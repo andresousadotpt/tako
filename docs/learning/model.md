@@ -52,4 +52,15 @@ They go to a project knowledge file. You practice from it, and agents read it as
 ## Reports
 
 - **2-minute retro** at the end of a session: "What surprised you today?" One line. If it was a wrong prediction, it becomes a practice item.
-- **Weekly brain map**: areas that got stronger, areas turning into a black box, learning debt.
+
+## Brain map
+
+A map of what you know. Open it any time, like the graph view in Obsidian. It's not a weekly report.
+
+- **Nodes** are areas: modules, concepts, business rules.
+- **Links** show how areas connect: imports, calls, shared concepts.
+- **Color** shows how well you know each area. Dark areas are black boxes.
+- **Click a node** to see its notes, practice items, last proven date, and learning debt.
+- **Filter** by project, by stage, or to show only what changed this week.
+
+It reads from the learner model, so it's always up to date.
