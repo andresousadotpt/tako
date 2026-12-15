@@ -78,8 +78,8 @@ Link repos to tako. It indexes and embeds them, so you and your arms can search 
 
 ## Schedules
 
-Run tasks on a schedule, like cron jobs.
+Run scripts and jobs on a schedule, like cron jobs. For work with a goal, use a [bot](bots/README.md).
 
-## Ideas not designed yet
+## Bots
 
-See [Open questions](../planning/questions.md): bots.
+Teammates you delegate work to. Give a bot a goal, and it works until it's done. See [Bots](bots/README.md).

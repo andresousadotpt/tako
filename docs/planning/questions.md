@@ -2,6 +2,4 @@
 
 Ideas not decided yet.
 
-## Workspace
-
-- **Bots.** A bot for almost anything. tako focuses on delivering and learning, but it can also be a productivity workspace. Research in progress.
+Nothing open right now. Each design page lists its own open points, like [Bots](../product/bots/README.md#open).
