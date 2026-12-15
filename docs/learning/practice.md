@@ -1,0 +1,73 @@
+# Practice
+
+The goal is **understanding, not memorizing**. Flashcards are one format of many.
+
+## When an item is made
+
+Only for things that aren't obvious **to you**. "Not obvious" is the gap between what you predicted and what happened, not a property of the code. tako makes an item when:
+
+- your prediction was wrong (always when you were confident and wrong),
+- the concept is new to you, or
+- a high-stakes change shipped without your review.
+
+Your confidence decides what happens:
+
+| | Right | Wrong |
+| --- | --- | --- |
+| **Confident** | You know it. No item now, a light check much later. | The most valuable item. Always kept. |
+| **Unsure** | Shaky. A light item, back soon. | New area. Teach first, item later. |
+
+This filters out boilerplate on its own. It's also personal: what's obvious to you may not be to someone else.
+
+## Formats
+
+The format depends on the kind of knowledge:
+
+| Kind of knowledge | Format |
+| --- | --- |
+| A fact ("where are tokens stored?") | Flashcard |
+| A reason ("why reuse sessions instead of a new table?") | Explain it back in one sentence. The agent checks it. |
+| Behavior ("what does this return for X?") | Predict the output, trace the code |
+| Structure ("how does this change fit together?") | Parsons problem: put the diff's lines in order |
+| Judgment ("which fix is safer?") | Multiple choice, then "why?" |
+| A skill ("write the retry logic") | Short coding session: fill a gap, fix a planted bug, extend a function |
+| A side effect ("what breaks if we remove this line?") | "Break it": predict, then run the tests |
+| Your own code | No-AI drill: rebuild a small function without help. Rare and optional. |
+
+Prefer items about reasons and concepts ("why does it reuse sessions?") over locations ("which file has X?"). Locations aren't worth remembering, and they go stale.
+
+## Items tied to code
+
+Codebase knowledge goes wrong when the code changes. Concepts stay true. So each codebase item stores the code it's about. When that code changes, the item turns into a new question: "This changed. What do you think changed, and why?"
+
+## Scheduling
+
+Items come back over days and weeks, scheduled with [FSRS](https://github.com/open-spaced-repetition) (what Anki uses now), not the old SM-2.
+
+## Flash rounds
+
+While arms run: 3 quick items in about 60 seconds, one tap each. It stops when the arms finish.
+
+- **Review only.** Only items you've seen before. New or hard items go to a [learning session](../loops/learning.md).
+- **Aim for about 85% right.** Too easy teaches nothing. Too hard makes people quit. (Wilson et al., 2019, found about 15% errors works best. That was in models and simple tasks, so it's a starting point to tune.)
+- **Difficulty adapts.** Two misses in a row: the next item is easier. Many right in a row: harder. "Too hard" moves the item to a learning session, with no penalty.
+- **A wrong answer is a short reveal.** The right answer and its source in one line, and the item comes back sooner. The explanation waits for a learning session.
+
+## Sources
+
+A wrong item teaches a wrong fact, and you trust it because it came from your own work. So every item needs a source. These rules come from the technical-research skill. They are on by default for the Researcher, the Scribe, and every item.
+
+- **Every item stores its source.** One of:
+    - the code: file, lines, and commit
+    - a test that proves the answer
+    - a doc link, with its tier and the version or date it describes
+- **Source tiers.**
+    - Tier 1: official docs, specs, changelogs, the code at a release tag, design proposals (PEPs, RFCs, KEPs, ADRs).
+    - Tier 2: a short list of trusted engineering sources (company engineering blogs, SRE books, CNCF whitepapers).
+    - Tier 3: everything else, always labeled.
+    - Product behavior (limits, defaults, config) must be confirmed in Tier 1.
+- **Read the real code**, at the release tag. Not from memory, not the default branch.
+- **`[AI INFERRED]`** marks anything the agent reasoned but didn't read in a source. Items that rest only on inferred claims aren't made, or are marked unconfirmed.
+- **Run it when possible.** For "predict the output" and "break it", the answer comes from running the code or tests, not from the model.
+- **"Read this"** on every item: 1–3 links to the primary source, best first, with what to look for and how long it takes. It also builds the habit of reading primary sources.
+- **Flag bad items.** One tap removes the item. It doesn't count against you.

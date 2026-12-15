@@ -1,0 +1,95 @@
+# Learning science
+
+The research behind tako's design. Each entry: what the research says, then what tako does with it.
+
+## Evidence: how you use AI decides whether you learn
+
+- **[Anthropic, 2026](https://www.anthropic.com/research/AI-assistance-coding-skills)**: engineers learning a new library scored about 50% on a quiz with AI, and about 67% by hand. AI didn't make them significantly faster. People who fully delegated scored about 39%. People who asked "why" questions stayed above 65%. Debugging showed the biggest gap.
+- **[Bastani et al., PNAS, 2025](https://knowledge.wharton.upenn.edu/article/without-guardrails-generative-ai-can-harm-education/)**: plain GPT-4 helped students practice, but they did about 17% worse on the exam without it. A tutor version with guardrails removed the harm.
+- **METR, 2025**: experienced developers were about 19% slower with AI, but believed they were about 20% faster. People can't judge their own speed or understanding, so tako measures instead of asking.
+
+**So:** learning must be part of the work, not a tax added after it.
+
+## How people learn
+
+**ICAP (Chi & Wylie, 2014).** Activities ranked by how much they teach: Passive (read) < Active (highlight, reorder) < Constructive (make a guess, an explanation, code) < Interactive (you explain, the agent pushes back, you fix it).
+→ Every learning moment in tako is Constructive or Interactive. A feature that only shows text is at the bottom. That's why a "learn mode" that explains each change isn't enough.
+
+**Generation effect.** You remember what you produce better than what you read.
+→ Predict before the reveal: "Which files will this touch?", "How would you fix this?"
+
+**Pretesting effect.** Guessing before you learn helps you remember the answer, even when the guess is wrong.
+→ Wrong guesses aren't failures. The UI says so.
+
+**Prediction error.** Surprise is when learning happens.
+→ tako points out where your guess and the agent's approach differed: "You expected a new table. It reused sessions because…"
+
+**Hypercorrection (Butterfield & Metcalfe, 2001).** Mistakes made with high confidence get corrected and remembered better than unsure ones. Some come back later, so they need review.
+→ Confidence decides what becomes a practice item. See [Practice](practice.md#when-an-item-is-made).
+
+**Retrieval practice.** Recalling something strengthens memory more than re-reading it. It also helps understanding: it beat concept mapping even on reasoning questions (Karpicke & Blunt, 2011).
+→ Save questions, not explanations. Items come from your own wrong predictions, not a generic summary.
+
+**Spacing.** Reviews spread over time beat cramming.
+→ Practice happens while arms run, scheduled with FSRS.
+
+**Interleaving.** Mixed practice beats blocks of one topic.
+→ Review sessions mix concepts across areas and projects.
+
+**Elaboration and self-explanation (Chi).** Explaining "why" in your own words makes it stick.
+→ The explain-back gate: for risky changes, one sentence on why it's safe. The agent checks it. One sentence only; long answers become a chore.
+
+**Worked examples, fading, expertise reversal.** Beginners learn best from worked examples (Sweller). Help should then fade step by step (Renkl). For experts, the same detailed help gets in the way (Kalyuga).
+→ The skill dial is per area and moves on its own. A fixed setting is wrong after a few weeks.
+
+**Productive failure (Kapur).** Trying a problem before being taught, even failing, leads to deeper understanding.
+→ In an area you're learning: a short attempt (about 5 minutes) before the Writer runs. Then both versions side by side.
+
+**Metacognition and calibration.** Knowing what you don't know, and whether your confidence is right.
+→ The knowledge map shows what you predicted, reviewed, or wrote, and what's a black box. Calibration: "When you say you're certain, you're right 55% of the time."
+
+**Desirable difficulty and the fluency trap (Bjork).** Some difficulty helps learning, but it *feels* worse. Learners rate it as less effective even when it works better.
+→ Users will feel slower. tako shows proof of progress. See [Motivation](motivation.md#show-progress-with-real-numbers).
+
+**Two kinds of knowledge.** Codebase knowledge goes wrong when the code changes. Concepts stay true.
+→ Items are tied to code and turn into "what changed?" questions. See [Practice](practice.md#items-tied-to-code).
+
+## Cognitive apprenticeship
+
+How masters teach apprentices (Collins, Brown & Newman, 1989). The skill dial moves you through these stages, per area:
+
+| Stage | In tako |
+| --- | --- |
+| Modeling | The agent does it and explains its reasoning. |
+| Coaching | The agent watches you do it and gives hints. |
+| Scaffolding | The agent leaves gaps for you. |
+| Articulation | You explain it back. |
+| Reflection | You compare your prediction with the result. |
+| Exploration | You do it alone. The agent only reviews. |
+
+## Learning to read code
+
+From computing education:
+
+- **PRIMM**: Predict → Run → Investigate → Modify → Make. Almost exactly tako's base loop.
+- **Parsons problems**: put shuffled lines of code in order. 30 seconds, good while arms run. tako builds them from real diffs.
+- **Code tracing**: "What does this return for input X?" Reading code comes before writing it.
+
+## Reading unfamiliar code
+
+The basis for the [explore loop](../loops/explore.md):
+
+- Experts read code top-down: they guess what the program does, then look for signs that confirm or reject the guess (Brooks, 1983).
+- Most developers learn code as they need it. Those who build a systematic picture of how parts connect make better changes (Littman et al., 1987). So: only what your goal needs, but learned systematically.
+- Developers' questions follow an order: find a starting point → expand from it → understand a group of related code → understand how groups connect (Sillito, Murphy & De Volder, 2006). The explore plan follows the same order.
+- Learning tests (Michael Feathers calls them characterization tests): write a test to check what you think the code does.
+
+## Other references
+
+- Roediger & Karpicke, 2006: the testing effect.
+- Dunlosky et al., 2013: practice testing and spaced practice are the most useful study methods.
+- Wilson et al., 2019: "The Eighty Five Percent Rule for optimal learning".
+- Butterfield & Metcalfe, [2006](https://link.springer.com/article/10.1007/s11409-006-6894-z): why hypercorrection happens. [Persistence over a week](https://pubmed.ncbi.nlm.nih.gov/21989771/).
+- [FSRS](https://github.com/open-spaced-repetition): the spaced-repetition algorithm.
+
+Some of these were written from memory. Check the citations before quoting them.

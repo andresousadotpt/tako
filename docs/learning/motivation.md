@@ -1,0 +1,40 @@
+# Motivation
+
+Learning shouldn't feel like school. It should be fun.
+
+## Careful with rewards
+
+External rewards can kill the joy of doing something for its own sake (the overjustification effect, Deci, Koestner & Ryan, 1999). Coins for shipping would reward skipping the learning.
+
+So tako rewards **learning behavior**, not volume:
+
+- predictions that get better
+- confidence that matches results
+- learning debt you cleared
+
+## Your tako is your knowledge
+
+- The tako pet is a picture of what you know, not a coin counter. An arm grows or changes color when you master an area.
+- **Fog of war**: a new repo's map starts dark. It lights up as you explore and prove what you know.
+- No streaks that punish breaks. "Freezes" are allowed.
+
+## Sharing
+
+Share with a team or publicly. Show off your pet, the areas you mastered, and your scores. Teams can see who knows which part of the codebase.
+
+## Why this works
+
+It fits self-determination theory, which says people stay motivated when they have:
+
+- **Autonomy**: you choose your loops and arms.
+- **Competence**: you see real progress.
+- **Relatedness**: you share with others.
+
+## Show progress with real numbers
+
+Learning feels slower step by step, even when it works better. People also misjudge their own speed (see the [METR study](science.md#evidence-how-you-use-ai-decides-whether-you-learn)). So tako shows both sides, measured:
+
+- **Delivery**: what shipped, and how long it took.
+- **Learning**: better predictions, better calibration, a smaller black box, cleared learning debt.
+
+> "You shipped 3 features this week, and your predictions in `auth` went from 40% to 75% right."
