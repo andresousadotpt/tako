@@ -12,6 +12,7 @@ tako's design kit. Open [kit.figcraft](kit.figcraft) in FigCraft.
 | A · Abyss    | Dark and dense, like a good terminal. Inter + JetBrains Mono, small radii.             |
 | B · Shallows | Light and calm, like a good doc. Avenir Next + JetBrains Mono, medium radii.           |
 | C · Tide     | Friendly and round, with a navy sidebar. SF Pro Rounded + JetBrains Mono, big radii.   |
+| D · Ideas    | Five low-friction ideas from the [research](research.md), as mockups                   |
 
 Each direction has the same parts, so you can compare them side by side:
 
