@@ -27,7 +27,7 @@ tako is **agent-agnostic**. It reads skills and rules from open standards, not f
 
 ## Editor
 
-A small editor inside tako, with LSP support, for when you want to write code yourself.
+An editor inside tako, with LSP support, for when you want to write code yourself. It opens as a small window for quick edits. You can expand it to a full editor when the task needs it.
 
 - **Go to definition** (Cmd+click), like VS Code.
 - **Ghost prediction**: the agent shows its version of the next line as ghost text, but only **after** you type yours. You compare instead of just accepting.
@@ -64,6 +64,22 @@ tako shows a change in the order it makes sense: why → main change → side ef
 
 tako never interrupts you while you're typing fast or in a hurry. Learning prompts only show up in natural gaps: while arms run, or after a merge.
 
+## Git
+
+tako uses existing git tools where they exist. It doesn't build its own git client.
+
+## Plans you can follow
+
+When you don't know how to build something, tako splits the work into small tasks, easiest first. It's the same way you learn by building smaller tasks: each step builds on the one before.
+
+## Knowledge library
+
+Link repos to tako. It indexes and embeds them, so you and your arms can search them fast (like RAG: search first, then answer with what was found).
+
+## Schedules
+
+Run tasks on a schedule, like cron jobs.
+
 ## Ideas not designed yet
 
-See [Open questions](../planning/questions.md): git client, knowledge base, schedules, bots.
+See [Open questions](../planning/questions.md): bots.

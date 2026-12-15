@@ -10,11 +10,11 @@ Intent → Predict → Delegate → Compare → Keep
 
 1. **Intent**: tako classifies the prompt: feature, debug, research, learning, explore a new codebase, refactor, or urgent.
 2. **Predict**: you make a small, fast guess and say how confident you are. Arms already work in the background; only their result is hidden. The time adapts to you:
-   - It starts at 30 seconds.
-   - While you type or dictate, the timer extends. Dictation is fast, so 30 seconds is usually enough. Typing gets more.
-   - No typing and no dictation: it stays at 30 seconds.
-   - No answer when time runs out counts as **a gap**: "I don't know this." It's a signal, not a failure. The area gets more learning.
-   - A "Don't know" button does the same without waiting.
+    - It starts at 30 seconds.
+    - While you type or dictate, the timer extends. Dictation is fast, so 30 seconds is usually enough. Typing gets more.
+    - No typing and no dictation: it stays at 30 seconds.
+    - No answer when time runs out counts as **a gap**: "I don't know this." It's a signal, not a failure. The area gets more learning.
+    - A "Don't know" button does the same without waiting.
 3. **Delegate**: arms do the work. You practice while you wait.
 4. **Compare**: tako shows your guess next to the result. This is where learning happens.
 5. **Keep**: tako decides what to save, and how. See [Practice](../learning/practice.md) and [Learner model](../learning/model.md).

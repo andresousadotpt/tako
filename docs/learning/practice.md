@@ -58,14 +58,14 @@ While arms run: 3 quick items in about 60 seconds, one tap each. It stops when t
 A wrong item teaches a wrong fact, and you trust it because it came from your own work. So every item needs a source. These rules come from the technical-research skill. They are on by default for the Researcher, the Scribe, and every item.
 
 - **Every item stores its source.** One of:
-  - the code: file, lines, and commit
-  - a test that proves the answer
-  - a doc link, with its tier and the version or date it describes
+    - the code: file, lines, and commit
+    - a test that proves the answer
+    - a doc link, with its tier and the version or date it describes
 - **Source tiers.**
-  - Tier 1: official docs, specs, changelogs, the code at a release tag, design proposals (PEPs, RFCs, KEPs, ADRs).
-  - Tier 2: a short list of trusted engineering sources (company engineering blogs, SRE books, CNCF whitepapers).
-  - Tier 3: everything else, always labeled.
-  - Product behavior (limits, defaults, config) must be confirmed in Tier 1.
+    - Tier 1: official docs, specs, changelogs, the code at a release tag, design proposals (PEPs, RFCs, KEPs, ADRs).
+    - Tier 2: a short list of trusted engineering sources (company engineering blogs, SRE books, CNCF whitepapers).
+    - Tier 3: everything else, always labeled.
+    - Product behavior (limits, defaults, config) must be confirmed in Tier 1.
 - **Read the real code**, at the release tag. Not from memory, not the default branch.
 - **`[AI INFERRED]`** marks anything the agent reasoned but didn't read in a source. Items that rest only on inferred claims aren't made, or are marked unconfirmed.
 - **Run it when possible.** For "predict the output" and "break it", the answer comes from running the code or tests, not from the model.

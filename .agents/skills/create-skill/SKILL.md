@@ -12,26 +12,26 @@ Skills live in `.agents/skills/`. Claude Code only reads `.claude/skills/`, so t
 1. Create the skill in `.agents/skills/<name>/SKILL.md`. Never put files in `.claude/skills/` directly.
 2. Start `SKILL.md` with this front matter:
 
-   ```markdown
-   ---
-   name: <name>
-   description: <what it does>. Use when <the trigger>.
-   ---
-   ```
+    ```markdown
+    ---
+    name: <name>
+    description: <what it does>. Use when <the trigger>.
+    ---
+    ```
 
-   `name` must match the folder name. Use lowercase and hyphens.
+    `name` must match the folder name. Use lowercase and hyphens.
 
 3. Check that the symlink exists and points to the right place:
 
-   ```sh
-   ls -l .claude/skills   # must show: skills -> ../.agents/skills
-   ```
+    ```sh
+    ls -l .claude/skills   # must show: skills -> ../.agents/skills
+    ```
 
-   If it's missing or wrong, fix it:
+    If it's missing or wrong, fix it:
 
-   ```sh
-   rm -rf .claude/skills && ln -s ../.agents/skills .claude/skills
-   ```
+    ```sh
+    rm -rf .claude/skills && ln -s ../.agents/skills .claude/skills
+    ```
 
 4. Check that git tracks the symlink. `.gitignore` must keep `!.claude/skills`.
 5. Write the skill text with the `writing-style` skill.
