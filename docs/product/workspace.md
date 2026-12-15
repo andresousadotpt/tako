@@ -16,9 +16,9 @@ tako works with the coding agents you already use (Claude Code, Codex, …). It 
 
 tako is **agent-agnostic**. It reads skills and rules from open standards, not from one agent's folders:
 
-| Level | Where |
-| --- | --- |
-| User | `~/.agents/skills/` and `~/.tako` |
+| Level   | Where                                                                              |
+| ------- | ---------------------------------------------------------------------------------- |
+| User    | `~/.agents/skills/` and `~/.tako`                                                  |
 | Project | `AGENTS.md` and `.agents/skills/`, committed with the repo so the team shares them |
 
 - Skills follow the [Agent Skills standard](https://agentskills.io): a folder with a `SKILL.md`.

@@ -12,10 +12,10 @@ Only for things that aren't obvious **to you**. "Not obvious" is the gap between
 
 Your confidence decides what happens:
 
-| | Right | Wrong |
-| --- | --- | --- |
+|               | Right                                               | Wrong                                |
+| ------------- | --------------------------------------------------- | ------------------------------------ |
 | **Confident** | You know it. No item now, a light check much later. | The most valuable item. Always kept. |
-| **Unsure** | Shaky. A light item, back soon. | New area. Teach first, item later. |
+| **Unsure**    | Shaky. A light item, back soon.                     | New area. Teach first, item later.   |
 
 This filters out boilerplate on its own. It's also personal: what's obvious to you may not be to someone else.
 
@@ -23,16 +23,16 @@ This filters out boilerplate on its own. It's also personal: what's obvious to y
 
 The format depends on the kind of knowledge:
 
-| Kind of knowledge | Format |
-| --- | --- |
-| A fact ("where are tokens stored?") | Flashcard |
-| A reason ("why reuse sessions instead of a new table?") | Explain it back in one sentence. The agent checks it. |
-| Behavior ("what does this return for X?") | Predict the output, trace the code |
-| Structure ("how does this change fit together?") | Parsons problem: put the diff's lines in order |
-| Judgment ("which fix is safer?") | Multiple choice, then "why?" |
-| A skill ("write the retry logic") | Short coding session: fill a gap, fix a planted bug, extend a function |
-| A side effect ("what breaks if we remove this line?") | "Break it": predict, then run the tests |
-| Your own code | No-AI drill: rebuild a small function without help. Rare and optional. |
+| Kind of knowledge                                       | Format                                                                 |
+| ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A fact ("where are tokens stored?")                     | Flashcard                                                              |
+| A reason ("why reuse sessions instead of a new table?") | Explain it back in one sentence. The agent checks it.                  |
+| Behavior ("what does this return for X?")               | Predict the output, trace the code                                     |
+| Structure ("how does this change fit together?")        | Parsons problem: put the diff's lines in order                         |
+| Judgment ("which fix is safer?")                        | Multiple choice, then "why?"                                           |
+| A skill ("write the retry logic")                       | Short coding session: fill a gap, fix a planted bug, extend a function |
+| A side effect ("what breaks if we remove this line?")   | "Break it": predict, then run the tests                                |
+| Your own code                                           | No-AI drill: rebuild a small function without help. Rare and optional. |
 
 Prefer items about reasons and concepts ("why does it reuse sessions?") over locations ("which file has X?"). Locations aren't worth remembering, and they go stale.
 
@@ -58,14 +58,14 @@ While arms run: 3 quick items in about 60 seconds, one tap each. It stops when t
 A wrong item teaches a wrong fact, and you trust it because it came from your own work. So every item needs a source. These rules come from the technical-research skill. They are on by default for the Researcher, the Scribe, and every item.
 
 - **Every item stores its source.** One of:
-    - the code: file, lines, and commit
-    - a test that proves the answer
-    - a doc link, with its tier and the version or date it describes
+  - the code: file, lines, and commit
+  - a test that proves the answer
+  - a doc link, with its tier and the version or date it describes
 - **Source tiers.**
-    - Tier 1: official docs, specs, changelogs, the code at a release tag, design proposals (PEPs, RFCs, KEPs, ADRs).
-    - Tier 2: a short list of trusted engineering sources (company engineering blogs, SRE books, CNCF whitepapers).
-    - Tier 3: everything else, always labeled.
-    - Product behavior (limits, defaults, config) must be confirmed in Tier 1.
+  - Tier 1: official docs, specs, changelogs, the code at a release tag, design proposals (PEPs, RFCs, KEPs, ADRs).
+  - Tier 2: a short list of trusted engineering sources (company engineering blogs, SRE books, CNCF whitepapers).
+  - Tier 3: everything else, always labeled.
+  - Product behavior (limits, defaults, config) must be confirmed in Tier 1.
 - **Read the real code**, at the release tag. Not from memory, not the default branch.
 - **`[AI INFERRED]`** marks anything the agent reasoned but didn't read in a source. Items that rest only on inferred claims aren't made, or are marked unconfirmed.
 - **Run it when possible.** For "predict the output" and "break it", the answer comes from running the code or tests, not from the model.

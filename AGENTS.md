@@ -25,3 +25,18 @@ Always keep the repo organized. No loose files.
 
 - Project rules go in `AGENTS.md`, skills in `.agents/skills/`. Never in agent-specific folders (`.claude/`, `.codex/`, …).
 - Before you create, change, or delete a skill, load the `create-skill` skill.
+
+### Code comments
+
+Don't write code comments. None.
+
+A comment describes the code, and it can drift from what the code does. Read the code, not its description.
+
+So the code must explain itself:
+
+- **Clear names.** A variable or function name says what it holds or does.
+- **Small functions.** One job each. Extract a block into a named function instead of commenting it.
+- **Simple over clever.** Pick the plain solution. No tricks, no workarounds, no hacks.
+- **Fix the cause.** If code needs a comment to make sense, rewrite the code.
+
+If you edit a file that already has comments, remove them and make the code clear enough without them.

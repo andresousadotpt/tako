@@ -2,9 +2,9 @@
 
 The learning layer: how tako turns work into knowledge you keep.
 
-| Page | What's in it |
-| --- | --- |
-| [Learner model](model.md) | tako's memory of you: what you know, confidence, ledgers, reports |
-| [Practice](practice.md) | When items are made, formats, flash rounds, sources |
-| [Motivation](motivation.md) | Gamification, sharing, showing progress |
-| [Science](science.md) | The research behind the design |
+| Page                        | What's in it                                                      |
+| --------------------------- | ----------------------------------------------------------------- |
+| [Learner model](model.md)   | tako's memory of you: what you know, confidence, ledgers, reports |
+| [Practice](practice.md)     | When items are made, formats, flash rounds, sources               |
+| [Motivation](motivation.md) | Gamification, sharing, showing progress                           |
+| [Science](science.md)       | The research behind the design                                    |

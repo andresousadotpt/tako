@@ -20,6 +20,7 @@ Skills live in `.agents/skills/`. Claude Code only reads `.claude/skills/`, so t
    ```
 
    `name` must match the folder name. Use lowercase and hyphens.
+
 3. Check that the symlink exists and points to the right place:
 
    ```sh

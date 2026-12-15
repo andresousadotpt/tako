@@ -9,8 +9,8 @@ Every second of learning feels like a tax. There's no single fix, but there are 
 - **The agent never waits for you.** Arms start as soon as you send the prompt. You predict while they work; only the result is hidden. Predicting adds no delay.
 - **During delivery, learning happens in wait time.** In feature, debug, refactor, and urgent work, learning ends when the arms finish. The only exception is the explain-back for high-stakes changes.
 - **Learning sessions are separate.** When you want to take your time, use a [learning session](../loops/learning.md).
-    - **Use the time your estimate leaves free.** A story estimated at 1 point is about 1 day. With arms, you deliver in the morning. The rest of the day can go to learning what you shipped.
-    - **Count review time.** Other people reviewing your work, and you fixing their comments, uses that time too. tako subtracts it first. A review comment that surprised you is also a wrong prediction, so it's good material for the session.
+  - **Use the time your estimate leaves free.** A story estimated at 1 point is about 1 day. With arms, you deliver in the morning. The rest of the day can go to learning what you shipped.
+  - **Count review time.** Other people reviewing your work, and you fixing their comments, uses that time too. tako subtracts it first. A review comment that surprised you is also a wrong prediction, so it's good material for the session.
 - **Flash rounds** are short and review-only. See [Practice](../learning/practice.md#flash-rounds).
 - **Cheapest input first.** Tap, then pick from a list, then dictate, then type. Typing is only for the one-line explain-back.
 - **A budget per task.** One prediction and one compare per task by default. Fewer in areas you know.
@@ -23,9 +23,9 @@ tako must be worth using as a workspace, even with learning turned down. If it's
 
 - **Useful first.** Parallel arms, git, the editor, schedules, and bots work without the learning layer.
 - **A dial, not a switch.** Per project or area:
-    - *Learn*: the full loop.
-    - *Balanced* (default): the [dose grid](../loops/README.md#how-much-learning-the-dose-grid) decides.
-    - *Ship*: no gates. Skipped learning goes to learning debt.
+  - _Learn_: the full loop.
+  - _Balanced_ (default): the [dose grid](../loops/README.md#how-much-learning-the-dose-grid) decides.
+  - _Ship_: no gates. Skipped learning goes to learning debt.
 - **Skipping is allowed.** A skip isn't punished. It counts as a gap and goes to learning debt.
 - **Never nag.** At most one learning-debt reminder per session. The weekly brain map shows the rest.
 

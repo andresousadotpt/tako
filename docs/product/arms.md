@@ -4,16 +4,16 @@ An arm is an agent with one job. Several arms work in parallel while you stay th
 
 ## Default arms
 
-| Arm            | Job                                                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Splitter**   | Breaks a task or prompt into small steps. You can watch it work, and a human approves the plan.                                     |
-| **Reader**     | Looks **inside** the repo: where the change goes, and what already exists to reuse. A lazy senior dev.                              |
-| **Researcher** | Looks **outside** the repo: official docs, changelogs, issues, other ways to solve the problem. Compares options and cites sources. |
-| **Writer**     | Writes the code. In an area you're learning, it leaves a gap for you.                                                               |
-| **Tester**     | Writes and runs the tests.                                                                                                          |
-| **Reviewer**   | Reviews the diff before it ships.                                                                                                   |
-| **Skeptic**    | Tries to break the Writer's code. Before it runs, you predict what it will find.                                                    |
-| **Coach**      | Decides how much learning a task gets (see [the dose grid](../loops/README.md#how-much-learning-the-dose-grid)) and asks the questions.       |
+| Arm            | Job                                                                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Splitter**   | Breaks a task or prompt into small steps. You can watch it work, and a human approves the plan.                                         |
+| **Reader**     | Looks **inside** the repo: where the change goes, and what already exists to reuse. A lazy senior dev.                                  |
+| **Researcher** | Looks **outside** the repo: official docs, changelogs, issues, other ways to solve the problem. Compares options and cites sources.     |
+| **Writer**     | Writes the code. In an area you're learning, it leaves a gap for you.                                                                   |
+| **Tester**     | Writes and runs the tests.                                                                                                              |
+| **Reviewer**   | Reviews the diff before it ships.                                                                                                       |
+| **Skeptic**    | Tries to break the Writer's code. Before it runs, you predict what it will find.                                                        |
+| **Coach**      | Decides how much learning a task gets (see [the dose grid](../loops/README.md#how-much-learning-the-dose-grid)) and asks the questions. |
 | **Scribe**     | Writes practice items and updates the [learner model](../learning/model.md).                                                            |
 
 The Researcher and the Scribe follow the [source rules](../learning/practice.md#sources) by default.

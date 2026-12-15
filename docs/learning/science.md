@@ -48,7 +48,7 @@ The research behind tako's design. Each entry: what the research says, then what
 **Metacognition and calibration.** Knowing what you don't know, and whether your confidence is right.
 → The knowledge map shows what you predicted, reviewed, or wrote, and what's a black box. Calibration: "When you say you're certain, you're right 55% of the time."
 
-**Desirable difficulty and the fluency trap (Bjork).** Some difficulty helps learning, but it *feels* worse. Learners rate it as less effective even when it works better.
+**Desirable difficulty and the fluency trap (Bjork).** Some difficulty helps learning, but it _feels_ worse. Learners rate it as less effective even when it works better.
 → Users will feel slower. tako shows proof of progress. See [Motivation](motivation.md#show-progress-with-real-numbers).
 
 **Two kinds of knowledge.** Codebase knowledge goes wrong when the code changes. Concepts stay true.
@@ -58,14 +58,14 @@ The research behind tako's design. Each entry: what the research says, then what
 
 How masters teach apprentices (Collins, Brown & Newman, 1989). The skill dial moves you through these stages, per area:
 
-| Stage | In tako |
-| --- | --- |
-| Modeling | The agent does it and explains its reasoning. |
-| Coaching | The agent watches you do it and gives hints. |
-| Scaffolding | The agent leaves gaps for you. |
-| Articulation | You explain it back. |
-| Reflection | You compare your prediction with the result. |
-| Exploration | You do it alone. The agent only reviews. |
+| Stage        | In tako                                       |
+| ------------ | --------------------------------------------- |
+| Modeling     | The agent does it and explains its reasoning. |
+| Coaching     | The agent watches you do it and gives hints.  |
+| Scaffolding  | The agent leaves gaps for you.                |
+| Articulation | You explain it back.                          |
+| Reflection   | You compare your prediction with the result.  |
+| Exploration  | You do it alone. The agent only reviews.      |
 
 ## Learning to read code
 
