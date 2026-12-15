@@ -21,6 +21,10 @@ Always keep the repo organized. No loose files.
 
 - Before you write or edit any text (docs, comments, UI text, arm prompts, etc...), load the `writing-style` skill.
 
+### Commits
+
+- Before you make a git commit, load the `commit` skill. Every commit follows Conventional Commits.
+
 ### Agent-agnostic
 
 - Project rules go in `AGENTS.md`, skills in `.agents/skills/`. Never in agent-specific folders (`.claude/`, `.codex/`, …).
