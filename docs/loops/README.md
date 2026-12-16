@@ -42,9 +42,22 @@ Intent → Predict → Delegate → Compare → Keep
 | [Urgent](urgent.md)     | Just ship it, learn later                        |
 | [Delayed](delayed.md)   | Practice that comes back days and weeks later    |
 
+## Pick a loop
+
+A loop decides which [arms](../product/arms.md) run: each stage names its arms. So you pick a loop, not arms one by one.
+
+The first one set wins:
+
+1. **Task**: you name a loop in the prompt or the palette (`/debug`).
+2. **Session**: the default you picked when you started the session.
+3. **Repo**: the repo's default, for example "payments always uses the careful loop".
+4. **You**: your default. Out of the box it's **Auto**: tako picks a loop from the prompt's intent.
+
+Before arms start, tako shows the loop and its arms. You can change them, then go. In Auto, a small task gets only the arms it needs, like the Reader and the Writer.
+
 ## Custom loops
 
 - A loop is a named list of stages (Predict, Delegate, Compare, Keep, …) plus rules: when it starts, and how much learning it adds.
-- Loops are YAML files. tako builds workflows from the YAML. A visual canvas (like n8n) edits the same file.
-- Run a loop by name, or let tako pick one from the prompt's intent.
+- Loops are YAML files. tako runs the loop from the YAML. A visual canvas (like n8n) edits the same file.
+- When you create a loop, tako asks: global (`~/.tako/loops/`) or repo (`.tako/loops/`)?
 - Share loops with a team or publicly.

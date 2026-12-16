@@ -30,12 +30,12 @@ Examples:
 
 ## Where bots live
 
-Bots are files, like skills: what the bot does in the body, the rest in frontmatter.
+Bots are files, like skills: what the bot does in the body, the rest in frontmatter. When you create one, tako asks: global or repo?
 
 | Level   | Where             | For                        |
 | ------- | ----------------- | -------------------------- |
-| Global  | `~/.agents/bots/` | Your own bots, in any repo |
-| Repo    | `.agents/bots/`   | Bots for one repo          |
+| Global  | `~/.tako/bots/`   | Your own bots, in any repo |
+| Repo    | `.tako/bots/`     | Bots for one repo          |
 
 The UI marks global bots with "(global)", so you can tell them apart from repo bots with the same name.
 

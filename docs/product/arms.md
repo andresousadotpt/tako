@@ -31,7 +31,7 @@ Every arm's prompt includes the same rule: **keep it interactive, short, and pla
 
 ## Custom arms
 
-You get full control. An arm is a file (YAML or Markdown) in `~/.tako/arms`, or in `.tako/arms/` in the repo to share with a team. Arms are tako's own, so they live in tako's folders, not in `.agents/`. It sets:
+You get full control. An arm is a file (YAML or Markdown). When you create one, tako asks where it goes: `~/.tako/arms/` (global) or `.tako/arms/` in the repo (shared with the team). It sets:
 
 - name and role (its prompt)
 - which agent and model runs it (Claude Code, Codex, …)
@@ -40,3 +40,16 @@ You get full control. An arm is a file (YAML or Markdown) in `~/.tako/arms`, or 
 - what it outputs (a plan, a diff, a practice item, a report)
 
 The default arms are the same kind of file. You can edit, copy, or turn them off. Every arm gets the writing rule by default. Share arms with a team or publicly, like [loops](../loops/README.md#custom-loops).
+
+## Swap a default arm
+
+A custom arm can take a default arm's place in every loop:
+
+```yaml
+name: rust-reviewer
+replaces: reviewer
+```
+
+Every loop now uses `rust-reviewer` where it used the Reviewer. You don't edit the loops.
+
+You can also turn an arm off for one session or one repo.

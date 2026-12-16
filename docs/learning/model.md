@@ -41,7 +41,7 @@ Business rules and decisions are often not in the code at all.
 - You can pin them: "keep this".
 - When you explain a business rule in a prompt, tako offers to keep it.
 
-They go to a knowledge file in the repo. You practice from it, and agents read it as context.
+They go to the repo's knowledge file in `~/.tako`. You practice from it, and agents read it as context.
 
 ## Ledgers
 

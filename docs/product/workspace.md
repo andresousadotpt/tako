@@ -20,12 +20,13 @@ tako is **agent-agnostic**. It reads skills and rules from open standards, not f
 
 | Level   | Where                                                                              |
 | ------- | ---------------------------------------------------------------------------------- |
-| User    | `~/.agents/skills/` and `~/.tako`                                                  |
+| User    | `~/.tako/skills/`                                                                  |
 | Repo    | `AGENTS.md` and `.agents/skills/`, committed with the repo so the team shares them |
 
 - Skills follow the [Agent Skills standard](https://agentskills.io): a folder with a `SKILL.md`.
+- When you create a skill, tako asks: global or repo? See [Sessions](sessions.md#global-or-repo).
 - tako shows the user's and the repo's skills in the UI. Every arm can use them, whatever agent runs it.
-- tako also reads agent-specific folders (`~/.claude/skills`, `.claude/`, `.codex/`, …) so nothing is lost. It never writes there. It can offer to move them to the standard place.
+- tako also reads `~/.agents/skills/` and agent-specific folders (`~/.claude/skills`, `.claude/`, `.codex/`, …) so nothing is lost. It never writes there. It can offer to move them to the standard place.
 
 ## Editor
 

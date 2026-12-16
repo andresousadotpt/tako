@@ -31,16 +31,34 @@ When a session has several repos:
 - **Diffs as a story.** One story for the whole task: why → API change → client update.
 - **Pull requests.** One PR per repo, linked to each other, with a merge order. Your summary covers the whole task. Each PR gets its own part.
 
-## What's global, what's per repo
+## Where files live
 
-Without projects, everything is either global or belongs to a repo. tako knows a repo by its git remote, so the same repo in two folders is one repo.
+`~/.tako` is the one source of truth. tako knows a repo by its git remote, so the same repo in two folders is one repo.
 
-| Thing                                 | Scope                                       |
-| ------------------------------------- | ------------------------------------------- |
-| [Learner model](../learning/model.md) | Global. What you know goes with you.        |
-| Knowledge map                         | Per repo. Each repo has its own fog of war. |
-| Skills and rules                      | Per repo, plus your user-level ones         |
-| [Bots](bots/README.md)                | Global or per repo                          |
+| Thing                                                     | Where                                         |
+| --------------------------------------------------------- | --------------------------------------------- |
+| [Learner model](../learning/model.md), notes, bot memory | `~/.tako`                                     |
+| Knowledge map, business knowledge, learning debt          | `~/.tako`, per repo                           |
+| Repo settings: learning dial, default loop                | `~/.tako`, per repo                           |
+| Skills, arms, loops, bots                                 | `~/.tako` (yours) or the repo (team's)        |
+
+tako writes to a repo only when you ask it to.
+
+### Global or repo
+
+When you create a skill, arm, loop, or bot, tako asks where it goes:
+
+- **Global**: only yours, in `~/.tako`. Works in every repo.
+- **Repo**: shared with the team, committed with the repo.
+
+| Thing  | Global            | Repo              |
+| ------ | ----------------- | ----------------- |
+| Skills | `~/.tako/skills/` | `.agents/skills/` |
+| Arms   | `~/.tako/arms/`   | `.tako/arms/`     |
+| Loops  | `~/.tako/loops/`  | `.tako/loops/`    |
+| Bots   | `~/.tako/bots/`   | `.tako/bots/`     |
+
+In a repo, tako uses both: yours and the repo's. The UI marks global ones with "(global)", so you can tell them apart when two have the same name.
 
 ## No arm limits
 
