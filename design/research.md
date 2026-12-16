@@ -2,7 +2,7 @@
 
 What other products do, what we take from it, and the ideas it led to. The main risk drives every choice: **friction kills adoption**.
 
-Mockups for the ideas are on the `D · Ideas` page of [kit.figcraft](kit.figcraft).
+The mockups are in [mockups.figcraft](mockups.figcraft). See the [design README](README.md).
 
 ## What we learned
 
@@ -40,10 +40,10 @@ Mockups for the ideas are on the `D · Ideas` page of [kit.figcraft](kit.figcraf
 
 ## The ideas
 
-1. **The guess lives where you type.** The prediction docks above the prompt box. Options come from the plan. One key answers: `1`–`4` picks, `Shift`+number means sure, `Esc` is a gap. No visible countdown.
+1. **The guess lives where you type.** The prediction docks above the prompt box. Options come from the plan. One key answers: `1`–`4` picks, then you say how sure you are (guessing, fairly sure, or certain). `Esc` is a gap. No visible countdown.
 2. **See every arm in one second.** A pulse strip in the title bar (one capsule per task, one glyph per arm) and a "needs you" queue, one key per answer. Permission prompts go in the same queue. A menu bar item shows the same when tako is in the background. Six arm states, each with its own shape.
 3. **Compare is a glance.** One row in the timeline. Right: a check. A miss: "surprise saved", reason first. `Space` opens the side-by-side view.
-4. **First run, zero setup.** `tako` opens the repo. It reuses your Claude Code login and skills. The first screen is one prompt box and a map of the repo: dark areas are code agents wrote that nobody read.
+4. **First run, zero setup, no gate.** `tako` opens the whole app on your repo. It reuses your Claude Code login and skills, and says what it found in a small notice. The brain map starts in fog. A skippable tour runs on top of the real UI, with a checklist you can reopen.
 5. **Show the cost.** The status bar splits learning time from blocking time. One dial: Learn, Balanced, Ship. A weekly recap with real numbers and no streaks.
 
 ## Other ideas from the brainstorm
