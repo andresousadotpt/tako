@@ -22,7 +22,7 @@ Every second of learning feels like a tax. There's no single fix, but there are 
 tako must be worth using as a workspace, even with learning turned down. If it's only a learning tool, people leave when they're busy.
 
 - **Useful first.** Parallel arms, git, the editor, schedules, and bots work without the learning layer.
-- **A dial, not a switch.** Per project or area:
+- **A dial, not a switch.** Per repo or area:
     - _Learn_: the full loop.
     - _Balanced_ (default): the [dose grid](../loops/README.md#how-much-learning-the-dose-grid) decides.
     - _Ship_: no gates. Skipped learning goes to learning debt.

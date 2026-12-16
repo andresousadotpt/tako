@@ -2,13 +2,15 @@
 
 tako must be a good place to work with agents, even with learning turned off. If it's only a learning tool, people leave when they're busy.
 
-## Open a folder
+## Start a session
 
 ```sh
-tako        # opens the current folder
+tako        # opens a new session in the current folder
 ```
 
 tako keeps its own files in `~/.tako`: the learner model, loops, and arms.
+
+tako has no projects. A session can work in several folders. See [Sessions](sessions.md).
 
 ## Bring your own agents
 
@@ -19,10 +21,10 @@ tako is **agent-agnostic**. It reads skills and rules from open standards, not f
 | Level   | Where                                                                              |
 | ------- | ---------------------------------------------------------------------------------- |
 | User    | `~/.agents/skills/` and `~/.tako`                                                  |
-| Project | `AGENTS.md` and `.agents/skills/`, committed with the repo so the team shares them |
+| Repo    | `AGENTS.md` and `.agents/skills/`, committed with the repo so the team shares them |
 
 - Skills follow the [Agent Skills standard](https://agentskills.io): a folder with a `SKILL.md`.
-- tako shows the user's and the project's skills in the UI. Every arm can use them, whatever agent runs it.
+- tako shows the user's and the repo's skills in the UI. Every arm can use them, whatever agent runs it.
 - tako also reads agent-specific folders (`~/.claude/skills`, `.claude/`, `.codex/`, …) so nothing is lost. It never writes there. It can offer to move them to the standard place.
 
 ## Editor

@@ -75,10 +75,10 @@ Input from a webhook, an email, or the web can plant false memories. One attack 
 - Facts from outside input wait for your review before the bot keeps them.
 - Each bot's memory folder is a git repo. You see every change and can roll it back.
 
-## Open
+## Limits
 
-- What size limit for the core?
-- Do you review every new fact, or only ones from outside input?
+- **Core size.** `MEMORY.md` loads up to 200 lines. If it grows past that, the bot cleans it up.
+- **Review.** You review facts that come from outside input: a webhook, an email, the web. Facts from your own chat are saved without asking. You can see and undo every change in git.
 
 [letta-bench]: https://www.letta.com/blog/benchmarking-ai-agent-memory
 [memory-tool]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool

@@ -31,7 +31,7 @@ Every arm's prompt includes the same rule: **keep it interactive, short, and pla
 
 ## Custom arms
 
-You get full control. An arm is a file (YAML or Markdown) in `~/.tako/arms`, or in the repo to share with a team. It sets:
+You get full control. An arm is a file (YAML or Markdown) in `~/.tako/arms`, or in `.tako/arms/` in the repo to share with a team. Arms are tako's own, so they live in tako's folders, not in `.agents/`. It sets:
 
 - name and role (its prompt)
 - which agent and model runs it (Claude Code, Codex, …)

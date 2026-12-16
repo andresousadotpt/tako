@@ -41,7 +41,7 @@ Business rules and decisions are often not in the code at all.
 - You can pin them: "keep this".
 - When you explain a business rule in a prompt, tako offers to keep it.
 
-They go to a project knowledge file. You practice from it, and agents read it as context.
+They go to a knowledge file in the repo. You practice from it, and agents read it as context.
 
 ## Ledgers
 
@@ -57,10 +57,33 @@ They go to a project knowledge file. You practice from it, and agents read it as
 
 A map of what you know. Open it any time, like the graph view in Obsidian. It's not a weekly report.
 
-- **Nodes** are areas: modules, concepts, business rules.
-- **Links** show how areas connect: imports, calls, shared concepts.
-- **Color** shows how well you know each area. Dark areas are black boxes.
-- **Click a node** to see its notes, practice items, last proven date, and learning debt.
-- **Filter** by project, by stage, or to show only what changed this week.
-
 It reads from the learner model, so it's always up to date.
+
+### Two kinds of knowledge
+
+- **Concepts**: OAuth, Rust async, a business rule. They're global and span repos.
+- **Code areas**: `src/auth/`, `lib/net.ts`. Each belongs to one repo.
+
+### Two views
+
+| View        | What it shows                                                                                                         |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Treemap** | Your code, sized by lines. You zoom in: all repos → one repo → folders → files. Code arms wrote that you never read shows as pale dashed boxes. |
+| **Graph**   | Concepts and how they connect across repos. "OAuth" links to 12 repos, and you see you know it in 3.                   |
+
+In both views:
+
+- **Color** shows how well you know each area. Dark areas are black boxes.
+- **Click a node** to see its [notes](notes.md), practice items, last proven date, and learning debt.
+- **Filter** by repo, by stage, or to show only what changed this week.
+
+### Hundreds of repos
+
+- The top of the treemap shows every repo as a tile, colored by how well you know it.
+- By default it shows the repos you worked on this month. Repos you haven't touched in a while fade out.
+- Search finds any repo, folder, or concept.
+- The header line follows where you are: "all repos · you know 40%" at the top, the repo name inside one.
+
+### Open
+
+- **UI, for the designer.** How zoom, fading, and the switch between the two views look.
