@@ -2,11 +2,25 @@
 
 Write down anything you want to keep. A note is a Markdown file in `~/.tako/notes`. You own it, like the [learner model](model.md).
 
+Notes are only notes. [Business knowledge](model.md#business-knowledge) and the [knowledge library](../product/workspace.md#knowledge-library) are separate things.
+
 ## Where notes come from
 
-- **You.** Type or dictate a note at any time.
+- **You.** Create a note at any time, from anywhere: type or dictate it.
 - **A session.** Say "save this" during a session. The [2-minute retro](model.md#reports) line is saved as a note too.
 - **A bot.** For example, a [bot](../product/bots/README.md) that sums up each session as a note.
+
+## Write in Markdown
+
+A note is a full Markdown page: headings, lists, links, code blocks. Write a short line or a long page.
+
+## Find your notes
+
+Notes have their own page: a list on one side, the open note on the other.
+
+- **Search** all your notes.
+- **Filter** by who wrote it (you, a bot, tako), by repo, or by area.
+- It works with thousands of notes, not only a few.
 
 ## Where notes go
 

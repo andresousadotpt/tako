@@ -9,7 +9,7 @@ Per area (a module, a concept, a language feature):
 - when you last proved you know it
 - how often your predictions are right
 - how well your confidence matches your results (calibration)
-- your stage, from "the agent shows you" to "you do it alone" (see [cognitive apprenticeship](science.md#cognitive-apprenticeship))
+- your level, from "the agent shows you" to "you do it alone" (see [cognitive apprenticeship](science.md#cognitive-apprenticeship))
 
 Everything else reads from it: the skill dial, practice items, and how much learning a task gets.
 
@@ -66,23 +66,25 @@ It reads from the learner model, so it's always up to date.
 
 ### Two views
 
-| View        | What it shows                                                                                                         |
-| ----------- | --------------------------------------------------------------------------------------------------------------------- |
-| **Treemap** | Your code, sized by lines. You zoom in: all repos → one repo → folders → files. Code arms wrote that you never read shows as pale dashed boxes. |
-| **Graph**   | Concepts and how they connect across repos. "OAuth" links to 12 repos, and you see you know it in 3.                   |
+| View         | What it shows                                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Graph**    | The default. All your repos at once. Round nodes are concepts, square nodes are code, and repos form clusters. "OAuth" links to 12 repos, and you see you know it in 3. |
+| **Repo map** | One repo at a time, as a treemap sized by lines of code. Pick the repo at the top. Code arms wrote that you never read shows as pale dashed boxes.             |
+
+A **bridge** in the graph links a concept you know in one repo to the same concept in code you never read. It points to what you can learn fast.
 
 In both views:
 
 - **Color** shows how well you know each area. Dark areas are black boxes.
 - **Click a node** to see its [notes](notes.md), practice items, last proven date, and learning debt.
-- **Filter** by repo, by stage, or to show only what changed this week.
+- **Filter** by repo, by level, or to show only what changed this week.
 
 ### Hundreds of repos
 
-- The top of the treemap shows every repo as a tile, colored by how well you know it.
-- By default it shows the repos you worked on this month. Repos you haven't touched in a while fade out.
+- By default, the graph shows the repos you worked on this month. Repos you haven't touched in a while fade out.
+- The repo picker lists recent repos first, and you can search it.
 - Search finds any repo, folder, or concept.
-- The header line follows where you are: "all repos · you know 40%" at the top, the repo name inside one.
+- The header line follows where you are: "all repos · you know 40%" in the graph, the repo name in the repo map.
 
 ### Open
 

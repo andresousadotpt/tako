@@ -19,6 +19,16 @@ tako ~/repos/api ~/repos/web   # one session, two folders
 
 You can also add a folder from the UI while the session runs.
 
+## Open in a terminal
+
+Every session can move to plain Claude Code in a terminal, with the same history and worktrees. No lock-in.
+
+```sh
+tako attach add-retry   # opens the session "add-retry" in your terminal
+```
+
+Come back to tako any time. The session stays the same in both places.
+
 ## A task across repos
 
 When a session has several repos:
@@ -38,7 +48,7 @@ When a session has several repos:
 | Thing                                                     | Where                                         |
 | --------------------------------------------------------- | --------------------------------------------- |
 | [Learner model](../learning/model.md), notes, bot memory | `~/.tako`                                     |
-| Knowledge map, business knowledge, learning debt          | `~/.tako`, per repo                           |
+| Brain map, business knowledge, learning debt              | `~/.tako`, per repo                           |
 | Repo settings: learning dial, default loop                | `~/.tako`, per repo                           |
 | Skills, arms, loops, bots                                 | `~/.tako` (yours) or the repo (team's)        |
 

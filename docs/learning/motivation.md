@@ -20,6 +20,8 @@ So tako rewards **learning behavior**, not volume:
 
 ## Sharing
 
+> **Soon.** Sharing needs a server. It comes with self-hosting.
+
 Share with a team or publicly. Show off your pet, the areas you mastered, and your scores. Teams can see who knows which part of the codebase.
 
 ## Why this works

@@ -8,7 +8,7 @@ tako must be a good place to work with agents, even with learning turned off. If
 tako        # opens a new session in the current folder
 ```
 
-tako keeps its own files in `~/.tako`: the learner model, loops, and arms.
+tako keeps its own files in `~/.tako`. It's the one source of truth. See [Where files live](sessions.md#where-files-live).
 
 tako has no projects. A session can work in several folders. See [Sessions](sessions.md).
 
@@ -18,9 +18,9 @@ tako works with the coding agents you already use (Claude Code, Codex, …). It 
 
 tako is **agent-agnostic**. It reads skills and rules from open standards, not from one agent's folders:
 
-| Level   | Where                                                                              |
+| Scope   | Where                                                                              |
 | ------- | ---------------------------------------------------------------------------------- |
-| User    | `~/.tako/skills/`                                                                  |
+| Global  | `~/.tako/skills/`                                                                  |
 | Repo    | `AGENTS.md` and `.agents/skills/`, committed with the repo so the team shares them |
 
 - Skills follow the [Agent Skills standard](https://agentskills.io): a folder with a `SKILL.md`.
@@ -78,6 +78,23 @@ When you don't know how to build something, tako splits the work into small task
 ## Knowledge library
 
 Link repos to tako. It indexes and embeds them, so you and your arms can search them fast (like RAG: search first, then answer with what was found).
+
+## Ask an agent
+
+Every error in tako has an **Ask an agent** button: a failed schedule, a bot that crashed, a file that fails `tako check`, a failed push, an index that stopped.
+
+1. You click **Ask an agent**.
+2. tako opens a new session in the folder where the error happened, with the [debug loop](../loops/debug.md).
+3. The first message is already written. It holds everything an agent needs to debug:
+    - what failed, and when
+    - the error message and the log or output
+    - the command and its exit code
+    - the files, repo, and folder involved
+    - the steps that ran just before
+    - the tako, agent, and OS versions
+4. You read it, add what you know, and send it.
+
+tako removes secrets (tokens, passwords, keys) from the message before you see it.
 
 ## Schedules
 

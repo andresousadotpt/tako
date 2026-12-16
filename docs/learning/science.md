@@ -34,7 +34,7 @@ The research behind tako's design. Each entry: what the research says, then what
 → Practice happens while arms run, scheduled with FSRS.
 
 **Interleaving.** Mixed practice beats blocks of one topic.
-→ Review sessions mix concepts across areas and projects.
+→ Review sessions mix concepts across areas and repos.
 
 **Elaboration and self-explanation (Chi).** Explaining "why" in your own words makes it stick.
 → The explain-back gate: for risky changes, one sentence on why it's safe. The agent checks it. One sentence only; long answers become a chore.
@@ -46,7 +46,7 @@ The research behind tako's design. Each entry: what the research says, then what
 → In an area you're learning: a short attempt (about 5 minutes) before the Writer runs. Then both versions side by side.
 
 **Metacognition and calibration.** Knowing what you don't know, and whether your confidence is right.
-→ The knowledge map shows what you predicted, reviewed, or wrote, and what's a black box. Calibration: "When you say you're certain, you're right 55% of the time."
+→ The brain map shows what you predicted, reviewed, or wrote, and what's a black box. Calibration: "When you say you're certain, you're right 55% of the time."
 
 **Desirable difficulty and the fluency trap (Bjork).** Some difficulty helps learning, but it _feels_ worse. Learners rate it as less effective even when it works better.
 → Users will feel slower. tako shows proof of progress. See [Motivation](motivation.md#show-progress-with-real-numbers).
@@ -56,9 +56,9 @@ The research behind tako's design. Each entry: what the research says, then what
 
 ## Cognitive apprenticeship
 
-How masters teach apprentices (Collins, Brown & Newman, 1989). The skill dial moves you through these stages, per area:
+How masters teach apprentices (Collins, Brown & Newman, 1989). The skill dial moves you through these levels, per area:
 
-| Stage        | In tako                                       |
+| Level        | In tako                                       |
 | ------------ | --------------------------------------------- |
 | Modeling     | The agent does it and explains its reasoning. |
 | Coaching     | The agent watches you do it and gives hints.  |

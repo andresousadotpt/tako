@@ -32,7 +32,7 @@ Examples:
 
 Bots are files, like skills: what the bot does in the body, the rest in frontmatter. When you create one, tako asks: global or repo?
 
-| Level   | Where             | For                        |
+| Scope   | Where             | For                        |
 | ------- | ----------------- | -------------------------- |
 | Global  | `~/.tako/bots/`   | Your own bots, in any repo |
 | Repo    | `.tako/bots/`     | Bots for one repo          |

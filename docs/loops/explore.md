@@ -12,7 +12,7 @@ For a codebase you've never been in. The goal is **not** to understand all of it
 8. **First small change**: the Reader picks a low-risk task near your goal. It runs through the feature loop with a lot of learning.
 9. **Widen**: as your goal grows, the plan adds the next ring of code.
 
-On the knowledge map, the repo starts as **fog of war**. Areas light up as you trace, predict, and change them.
+On the [brain map](../learning/model.md#brain-map), the repo starts as **fog of war**. Areas light up as you trace, predict, and change them.
 
 Why this order: see [Learning science › Reading code](../learning/science.md#reading-unfamiliar-code).
 
