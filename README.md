@@ -18,24 +18,28 @@
 
 ## What is tako?
 
-Most agent tools optimize for speed. You hand off the task, get the diff, and move on. You ship faster, but you learn less, and over time you understand less of your own code.
+Most agent tools optimize for speed. You give an agent a task, take the diff, and go to the next one. You ship faster, but you learn less, and over time you understand less of your own code.
 
-tako takes a different trade. It runs several agents in parallel so you deliver **faster and more**, and it turns that work into knowledge you keep: what changed, why it works, and what's worth remembering.
+tako does both. It runs several agents in parallel, so you deliver **faster and more**. And it turns that work into knowledge you keep: what changed, why it works, and what's worth remembering.
 
 ## How it works
 
 - **Arms do the work.** Each arm is an agent with one job: split the task, read the repo, research, write, test, review. They run in parallel. → [Arms](docs/product/arms.md)
-- **You predict, then compare.** While arms work, you make a quick guess. Then tako shows your guess next to the result. The gaps are where you learn. → [Loops](docs/loops/README.md)
+- **You predict, then compare.** While arms work, you make a quick guess. Then tako shows your guess next to the result. This is where you learn. → [Loops](docs/loops/README.md)
 - **tako remembers you.** Agents remember the code. tako remembers what _you_ know, and where your code is a black box to you. → [Learner model](docs/learning/model.md)
-- **Practice that builds understanding.** Quizzes, code tracing, small coding sessions, and flashcards, made from your own mistakes, with sources. → [Practice](docs/learning/practice.md)
-- **Bring your own agents.** Works with Claude Code, Codex, and others. Reads skills from open standards. → [Workspace](docs/product/workspace.md)
+- **Practice that builds understanding.** Quizzes, code tracing, coding exercises, and flashcards, made from what you got wrong or didn't know, with sources. → [Practice](docs/learning/practice.md)
+- **Bring your own agents.** Works with Claude Code, Codex, and others. Reads skills and rules in open formats, like `AGENTS.md` and `SKILL.md`. → [Workspace](docs/product/workspace.md)
 
 Everything is in the [docs](docs/README.md), including the [learning science](docs/learning/science.md) behind the design. The [glossary](GLOSSARY.md) explains every tako term.
 
 ## Status
 
 tako is in early development. There is nothing to install yet.
-Star or watch the repo to follow along.
+Star or watch the repo to get updates.
+
+## License
+
+[MIT](LICENSE).
 
 ## Why "tako"?
 
