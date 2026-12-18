@@ -2,15 +2,15 @@
 
 PNG exports of [mockups.figcraft](../mockups.figcraft). One folder per page, so the exports match the pages. Export them again when the mockups change.
 
-- [shared](shared/README.md): page "0 Shared". The parts every page uses: the sidebar, colours, type, and patterns.
+- [shared](shared/README.md): page "0 Shared". The parts every page uses: the sidebar, colors, type, and patterns.
 - [onboarding](onboarding/README.md): page "1 Onboarding". Your first launch: the whole app, with a skippable tour on top.
 - [ship-a-feature](ship-a-feature/README.md): page "2 Ship a feature across repos". One task in two repos, from an empty chat to merged PRs.
 - [fix-an-error](fix-an-error/README.md): page "3 Fix an error". Something fails. Ask an agent, then debug it with the Debug loop.
 - [learn-a-new-codebase](learn-a-new-codebase/README.md): page "4 Learn a new codebase". See what you know in a repo, and what you never read.
-- [practice-and-learning](practice-and-learning/README.md): page "5 Practice and learning sessions". Learn on purpose: a guided session, then practice.
+- [practice-and-learning](practice-and-learning/README.md): page "5 Practice and learning sessions". Learn on purpose: a learning session, then practice.
 - [build-your-own](build-your-own/README.md): page "6 Build your own". Make your own arms and loops, global or for one repo.
 - [delegate-to-a-bot](delegate-to-a-bot/README.md): page "7 Delegate to a bot". Hand work to a bot, review what it learned, and run scripts on a schedule.
 - [notes](notes/README.md): page "8 Notes". Write and find notes, in Markdown.
-- [repos-and-settings](repos-and-settings/README.md): page "9 Repos and settings". Settings that follow a repo, and settings for you.
+- [repos-and-settings](repos-and-settings/README.md): page "9 Repos and settings". Repo settings, and settings for you.
 - [progress](progress/README.md): page "10 Progress". How your learning goes, with real numbers.
 - [scale](scale/README.md): page "11 Scale". The same screens with 128 repos and hundreds of sessions.
