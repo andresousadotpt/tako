@@ -46,7 +46,11 @@ Keep things consistent everywhere: docs, designs, UI text, and code. Names most 
 
 ### Writing
 
-- Before you write or edit any text (docs, comments, UI text, arm prompts, etc...), load the `writing-style` skill.
+All text in this repo follows the `writing-style` skill. That means docs, AGENTS.md, skills, the glossary, UI text, arm prompts, commit messages, and your replies to the user.
+
+- **Load it first.** Before you write or edit any text, load the `writing-style` skill.
+- **Check before you finish.** Before you say the work is done, go through the skill's checklist on the final text. Do it after every edit, even a small one.
+- **Fix what you find.** If old text you touch breaks the style, fix it in the same change.
 
 ### Commits
 
