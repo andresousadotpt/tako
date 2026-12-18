@@ -30,7 +30,7 @@ The format depends on the kind of knowledge:
 | Behavior ("what does this return for X?")               | Predict the output, trace the code                                     |
 | Structure ("how does this change fit together?")        | Parsons problem: put the diff's lines in order                         |
 | Judgment ("which fix is safer?")                        | Multiple choice, then "why?"                                           |
-| A skill ("write the retry logic")                       | Short coding session: fill a gap, fix a planted bug, extend a function |
+| A skill ("write the retry logic")                       | Coding exercise: fill a gap, fix a planted bug, extend a function      |
 | A side effect ("what breaks if we remove this line?")   | "Break it": predict, then run the tests                                |
 | Your own code                                           | No-AI drill: rebuild a small function without help. Rare and optional. |
 
@@ -42,14 +42,14 @@ Codebase knowledge goes wrong when the code changes. Concepts stay true. So each
 
 ## Scheduling
 
-Items come back over days and weeks, scheduled with [FSRS](https://github.com/open-spaced-repetition) (what Anki uses now), not the old SM-2.
+Learning doesn't end with the task. Items come back over days and weeks, and this is where long-term memory forms. tako schedules them with [FSRS](https://github.com/open-spaced-repetition) (what Anki uses now), not the old SM-2.
 
 ## Flash rounds
 
 While arms run: 3 quick items in about 60 seconds, one tap each. It stops when the arms finish.
 
 - **Review only.** Only items you've seen before. New or hard items go to a [learning session](../loops/learning.md).
-- **Aim for about 85% right.** Too easy teaches nothing. Too hard makes people quit. (Wilson et al., 2019, found about 15% errors works best. That was in models and simple tasks, so it's a starting point to tune.)
+- **Aim for about 85% right.** Too easy teaches nothing. Too hard makes people quit. (Wilson et al., 2019, found that about 15% errors works best. They tested models and simple tasks, so 85% is a starting point to tune.)
 - **Difficulty adapts.** Two misses in a row: the next item is easier. Many right in a row: harder. "Too hard" moves the item to a learning session, with no penalty.
 - **A wrong answer is a short reveal.** The right answer and its source in one line, and the item comes back sooner. The explanation waits for a learning session.
 
@@ -65,9 +65,9 @@ A wrong item teaches a wrong fact, and you trust it because it came from your ow
     - Tier 1: official docs, specs, changelogs, the code at a release tag, design proposals (PEPs, RFCs, KEPs, ADRs).
     - Tier 2: a short list of trusted engineering sources (company engineering blogs, SRE books, CNCF whitepapers).
     - Tier 3: everything else, always labeled.
-    - Product behavior (limits, defaults, config) must be confirmed in Tier 1.
+    - Confirm product behavior (limits, defaults, config) in Tier 1.
 - **Read the real code**, at the release tag. Not from memory, not the default branch.
-- **`[AI INFERRED]`** marks anything the agent reasoned but didn't read in a source. Items that rest only on inferred claims aren't made, or are marked unconfirmed.
+- **`[AI INFERRED]`** marks anything the agent reasoned but didn't read in a source. tako doesn't make an item that rests only on inferred claims, or it marks the item unconfirmed.
 - **Run it when possible.** For "predict the output" and "break it", the answer comes from running the code or tests, not from the model.
 - **"Read this"** on every item: 1–3 links to the primary source, best first, with what to look for and how long it takes. It also builds the habit of reading primary sources.
 - **Flag bad items.** One tap removes the item. It doesn't count against you.

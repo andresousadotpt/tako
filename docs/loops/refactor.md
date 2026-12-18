@@ -1,5 +1,5 @@
-# Refactor and review loop
+# Refactor loop
 
-Swap roles: **you write, the agent reviews.** Good for areas you almost master.
+For areas you almost master. You swap roles: **you write, the agent reviews.**
 
 ← [All loops](README.md)

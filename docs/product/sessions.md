@@ -1,6 +1,6 @@
 # Sessions
 
-tako has no projects. It's a harness: you open sessions, and each session works in one or more folders.
+tako has no projects. You open sessions, and each session works in one or more folders.
 
 ## Start a session
 
@@ -19,15 +19,19 @@ tako ~/repos/api ~/repos/web   # one session, two folders
 
 You can also add a folder from the UI while the session runs.
 
+When you start a session, you can pick a model for it. Arms that don't set their own use it. See [ADR 0016](../adrs/0016-model-settings.md).
+
 ## Open in a terminal
 
-Every session can move to plain Claude Code in a terminal, with the same history and worktrees. No lock-in.
+Every arm can move to its agent's own CLI in a terminal, with the same history and worktree. No lock-in.
 
 ```sh
-tako attach add-retry   # opens the session "add-retry" in your terminal
+tako attach add-retry   # picks an arm in the session "add-retry" and opens it in your terminal
 ```
 
-Come back to tako any time. The session stays the same in both places.
+A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
+
+The agent's own CLI doesn't get tako's MCP servers or tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.
 
 ## A task across repos
 
@@ -45,12 +49,13 @@ When a session has several repos:
 
 `~/.tako` is the one source of truth. tako knows a repo by its git remote, so the same repo in two folders is one repo.
 
-| Thing                                                     | Where                                         |
-| --------------------------------------------------------- | --------------------------------------------- |
-| [Learner model](../learning/model.md), notes, bot memory | `~/.tako`                                     |
-| Brain map, business knowledge, learning debt              | `~/.tako`, per repo                           |
-| Repo settings: learning dial, default loop                | `~/.tako`, per repo                           |
-| Skills, arms, loops, bots                                 | `~/.tako` (yours) or the repo (team's)        |
+| Thing                                                    | Where                                  |
+| -------------------------------------------------------- | -------------------------------------- |
+| [Learner model](../learning/model.md), notes, bot memory | `~/.tako`                              |
+| Brain map, business knowledge, learning debt             | `~/.tako`, per repo                    |
+| Repo settings: learning dial, default loop               | `~/.tako`, per repo                    |
+| Skills, arms, loops, bots                                | `~/.tako` (yours) or the repo (team's) |
+| Agent profiles                                           | `~/.tako/agents/`                      |
 
 tako writes to a repo only when you ask it to.
 
@@ -61,15 +66,23 @@ When you create a skill, arm, loop, or bot, tako asks where it goes:
 - **Global**: only yours, in `~/.tako`. Works in every repo.
 - **Repo**: shared with the team, committed with the repo.
 
-| Thing  | Global            | Repo              |
-| ------ | ----------------- | ----------------- |
-| Skills | `~/.tako/skills/` | `.agents/skills/` |
-| Arms   | `~/.tako/arms/`   | `.tako/arms/`     |
-| Loops  | `~/.tako/loops/`  | `.tako/loops/`    |
-| Bots   | `~/.tako/bots/`   | `.tako/bots/`     |
+| Thing            | Global                  | Repo                     |
+| ---------------- | ----------------------- | ------------------------ |
+| Skills           | `~/.tako/skills/`       | `.agents/skills/`        |
+| MCP servers      | `~/.tako/mcp.json`      | `.agents/mcp.json`       |
+| Arms             | `~/.tako/arms/`         | `.tako/arms/`            |
+| Loops            | `~/.tako/loops/`        | `.tako/loops/`           |
+| Bots             | `~/.tako/bots/`         | `.tako/bots/`            |
+| Permission rules | `~/.tako/settings.yaml` | `.tako/permissions.yaml` |
+
+`.agents/` holds open formats that other agents read too. `.tako/` holds files only tako reads.
+
+A repo's MCP servers, arms, loops, bots, and rules run only after you trust the repo. Repo bots start off. See [ADR 0014](../adrs/0014-trust-sandbox.md).
 
 In a repo, tako uses both: yours and the repo's. The UI marks global ones with "(global)", so you can tell them apart when two have the same name.
 
 ## No arm limits
 
 Run as many arms as you want, in as many sessions as you want. tako shows what runs, and you can stop any arm.
+
+When an agent hits its rate limit, tako pauses that agent's arms and shows when they start again. See [ADR 0003](../adrs/0003-agents.md).

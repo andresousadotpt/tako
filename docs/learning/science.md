@@ -37,7 +37,7 @@ The research behind tako's design. Each entry: what the research says, then what
 → Review sessions mix concepts across areas and repos.
 
 **Elaboration and self-explanation (Chi).** Explaining "why" in your own words makes it stick.
-→ The explain-back gate: for risky changes, one sentence on why it's safe. The agent checks it. One sentence only; long answers become a chore.
+→ The explain back gate: for risky changes, one sentence on why it's safe. The agent checks it. One sentence only; long answers become a chore.
 
 **Worked examples, fading, expertise reversal.** Beginners learn best from worked examples (Sweller). Help should then fade step by step (Renkl). For experts, the same detailed help gets in the way (Kalyuga).
 → The skill dial is per area and moves on its own. A fixed setting is wrong after a few weeks.
@@ -92,4 +92,4 @@ The basis for the [explore loop](../loops/explore.md):
 - Butterfield & Metcalfe, [2006](https://link.springer.com/article/10.1007/s11409-006-6894-z): why hypercorrection happens. [Persistence over a week](https://pubmed.ncbi.nlm.nih.gov/21989771/).
 - [FSRS](https://github.com/open-spaced-repetition): the spaced-repetition algorithm.
 
-Some of these were written from memory. Check the citations before quoting them.
+Some of these citations come from memory. Check them before you quote them.

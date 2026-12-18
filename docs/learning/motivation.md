@@ -4,7 +4,7 @@ Learning shouldn't feel like school. It should be fun.
 
 ## Careful with rewards
 
-External rewards can kill the joy of doing something for its own sake (the overjustification effect, Deci, Koestner & Ryan, 1999). Coins for shipping would reward skipping the learning.
+External rewards can take away the joy of doing something for its own sake. This is the overjustification effect (Deci, Koestner & Ryan, 1999). Coins for shipping would reward skipping the learning.
 
 So tako rewards **learning behavior**, not volume:
 
@@ -16,13 +16,13 @@ So tako rewards **learning behavior**, not volume:
 
 - The tako pet is a picture of what you know, not a coin counter. An arm grows or changes color when you master an area.
 - **Fog of war**: a new repo's map starts dark. It lights up as you explore and prove what you know.
-- No streaks that punish breaks. "Freezes" are allowed.
+- No streaks that punish breaks. You can freeze a streak while you take a break.
 
 ## Sharing
 
 > **Soon.** Sharing needs a server. It comes with self-hosting.
 
-Share with a team or publicly. Show off your pet, the areas you mastered, and your scores. Teams can see who knows which part of the codebase.
+Share with a team or publicly. Show your pet, the areas you mastered, and your scores. Teams can see who knows which part of the codebase.
 
 ## Why this works
 

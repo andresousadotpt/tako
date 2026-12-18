@@ -1,17 +1,17 @@
 # Learner model
 
-tako's memory. Agents already remember **the code** (`AGENTS.md`, `CLAUDE.md`). Nobody remembers **the human**. The learner model does.
+tako's memory of you. Agents already remember **the code** (`AGENTS.md` and similar files). No tool remembers **you**. The learner model does.
 
 ## What it stores
 
-Per area (a module, a concept, a language feature):
+Per area (a concept or a code area):
 
 - when you last proved you know it
 - how often your predictions are right
 - how well your confidence matches your results (calibration)
 - your level, from "the agent shows you" to "you do it alone" (see [cognitive apprenticeship](science.md#cognitive-apprenticeship))
 
-Everything else reads from it: the skill dial, practice items, and how much learning a task gets.
+Everything else reads from it: the skill dial, practice items, and the [dose grid](../loops/README.md#how-much-learning-the-dose-grid).
 
 It's plain local files (Markdown or JSON) in `~/.tako`. You own them and can read them.
 
@@ -27,7 +27,7 @@ You set your confidence when you predict:
 
 Per area, not global. It moves on its own based on your results.
 
-- In areas you know well, the agent just ships.
+- In areas you know well, the agent does the whole task.
 - In areas you're learning, the agent leaves a small gap for you (one function, one test). The gap grows as you improve.
 
 ## Things you already know
@@ -51,7 +51,7 @@ They go to the repo's knowledge file in `~/.tako`. You practice from it, and age
 
 ## Reports
 
-- **2-minute retro** at the end of a session: "What surprised you today?" One line. If it was a wrong prediction, it becomes a practice item.
+- **2-minute retro** at the end of a session: "What surprised you?" One line. If it was a wrong prediction, it becomes a practice item.
 
 ## Brain map
 
@@ -66,12 +66,12 @@ It reads from the learner model, so it's always up to date.
 
 ### Two views
 
-| View         | What it shows                                                                                                                                                  |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| View         | What it shows                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Graph**    | The default. All your repos at once. Round nodes are concepts, square nodes are code, and repos form clusters. "OAuth" links to 12 repos, and you see you know it in 3. |
-| **Repo map** | One repo at a time, as a treemap sized by lines of code. Pick the repo at the top. Code arms wrote that you never read shows as pale dashed boxes.             |
+| **Repo map** | One repo at a time, as a treemap sized by lines of code. Pick the repo at the top. Code arms wrote that you never read shows as pale dashed boxes.                      |
 
-A **bridge** in the graph links a concept you know in one repo to the same concept in code you never read. It points to what you can learn fast.
+A **bridge** in the graph links a concept you know in one repo to the same concept in code you never read. It points to what you can learn fast. The Scribe tags code with concepts, so bridges work without search by meaning. Search by meaning finds more of them.
 
 In both views:
 

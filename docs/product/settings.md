@@ -1,0 +1,133 @@
+# Settings
+
+Settings holds your own defaults, for every repo. The ⚙ in the sidebar footer opens it.
+
+Repo settings (a repo's learning dial, default loop, and business knowledge) live on the Repos page, not here. See [Where files live](sessions.md#where-files-live).
+
+## One file
+
+Every setting is one line in `~/.tako/settings.yaml`. Change it in the UI or in the file, and the other one updates. The file is the source of truth, like every other file in `~/.tako`.
+
+```yaml
+appearance: system
+default_loop: auto
+learning_dial: balanced
+notify:
+    bot_stuck: notification
+    guess_waits: in-tako
+permission_mode: accept-edits
+permissions:
+    allow:
+        - run(npm test *)
+```
+
+## Sections
+
+The list on the left shows the sections, with a search field on top.
+
+| Section            | What you set                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| General            | Appearance, open at login, practice in the menu bar, the shortcut to open tako, the `tako` command, updates |
+| Agents and models  | The agents tako found, your default agent, model, and effort, permission modes and rules, token use         |
+| MCP servers        | Your MCP servers, global or repo, and the ones found in your agents' own configs                            |
+| Loops and learning | Your default loop, the learning dial for new repos, flash rounds, ghost prediction, retro, drills           |
+| Notifications      | Where each event goes, and macOS Focus                                                                      |
+| Dictation          | The key you hold to talk, the language, the microphone, and the models on your Mac                          |
+| Knowledge library  | Linked repos and folders, indexing, and search by meaning                                                   |
+| Privacy and data   | `~/.tako`, indexes, crash reports, secrets, and resetting the learner model                                 |
+| Tour and checklist | Start the [tour](onboarding.md) again, or open a step you skipped                                           |
+| Integrations       | Soon. See [Integrations](integrations.md)                                                                   |
+| Sharing            | Soon. See [Sharing](../learning/motivation.md#sharing)                                                      |
+
+## General
+
+| Setting                  | Default       | Notes                                                                |
+| ------------------------ | ------------- | -------------------------------------------------------------------- |
+| Appearance               | Same as macOS | Light, dark, or the same as macOS                                    |
+| Open at login            | On            | So bots and schedules run after a restart                            |
+| Practice in the menu bar | On            | One practice item in the menu. See [Menu bar](workspace.md#menu-bar) |
+| Open from any app        | ⌥ Space       | Opens the command palette on top of the app you're in                |
+| `tako` command           | Installed     | Shows where it's installed. **Install CLI** is also in the app menu  |
+| Update on its own        | On            | Installs when nothing runs. See [ADR 0008](../adrs/0008-release.md)  |
+| Update channel           | Stable        | Stable or Beta. Beta also gets every stable update                   |
+
+## Agents and models
+
+tako runs the agents you already use, over ACP, with their own login. It never sees your tokens ([ADR 0003](../adrs/0003-agents.md)).
+
+- **Agents found on this Mac**: each agent on your Mac that has a [profile](workspace.md#agent-profiles). Each row shows the version, whether you're signed in, and whether it supports ACP. ACP is the protocol tako uses to talk to agents.
+    - An agent with ACP gets a model picker.
+    - A signed-out agent says how to sign in, with **Open terminal**. tako never signs in for you.
+    - An agent without ACP runs in a terminal pane, with raw output only. It's off until you turn it on.
+- **Add agent**: creates a new profile in `~/.tako/agents/`.
+- **Default**: one agent, model, and effort for every arm that doesn't set its own. An arm, a loop, or a session can set its own. See [ADR 0016](../adrs/0016-model-settings.md).
+- **Permission mode for sessions**: Accept edits. Arms edit their own worktree without asking, and ask before commands, the network, or files outside it. The modes are Read only, Ask, Accept edits, Auto review, and Full access. A mode the agent doesn't offer is grayed out. See [ADR 0013](../adrs/0013-permission-modes.md).
+- **Permission rules**: your allow, ask, and deny rules, like `run(npm test *)` or `read(.env)`. tako ships deny rules for pushes and your keys. **Always allow** on a prompt adds a rule here.
+- **Permission mode for new bots**: Ask, with your rules. Bots run while you're away, so tako refuses what your rules don't allow, and the bot's report lists it. Each bot can set its own mode in its file. See [ADR 0013](../adrs/0013-permission-modes.md).
+- **Tokens**: how many tokens each agent and each bot used this week. Agents don't report how much of your plan is left, so tako shows tokens, not a percentage.
+
+## MCP servers
+
+Add a server once, and every arm gets it, on any agent. tako sends the list over ACP. See [ADR 0012](../adrs/0012-mcp-servers.md).
+
+- **Yours (global)** in `~/.tako/mcp.json`, and **the repo's** in `.agents/mcp.json`, shared with the team.
+- Each row shows which agents get the server. If an agent can't take it, the row says why.
+- **Add to an agent** also writes the server into that agent's own config, through its own CLI. You only need it when you use the agent outside tako.
+- **Sign in** shows when an agent needs you to sign in to a server. tako opens the agent's sign-in link in your browser. The agent keeps the token.
+- **Add with an agent** opens a session that writes the entry for you. You approve it, like a new arm. A token you paste goes to the Keychain.
+- **Found in your agents' own configs** lists servers only one agent sees, with **Copy to tako**. It warns when a name clashes with yours.
+- A bot gets only the servers its file names.
+- A repo's servers run only after you trust the repo. A repo file can't read Keychain values. See [ADR 0014](../adrs/0014-trust-sandbox.md).
+
+## Loops and learning
+
+| Setting                     | Default  | Notes                                                                                 |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------- |
+| Your default loop           | Auto     | Used when nothing else sets a loop. See [Pick a loop](../loops/README.md#pick-a-loop) |
+| Learning dial for new repos | Balanced | Each repo can change it on the Repos page                                             |
+| Flash rounds                | On       | See [Flash rounds](../learning/practice.md#flash-rounds)                              |
+| Ghost prediction            | On       | See [Editor](workspace.md#editor)                                                     |
+| Retro                       | On       | One line at the end of a session                                                      |
+| No-AI drills                | Off      | Rare and optional. See [Formats](../learning/practice.md#formats)                     |
+
+With every learning setting off, tako is still a full agent workspace. Learning prompts never show while you type fast, whatever you set here. See [Respect flow](workspace.md#respect-flow).
+
+## Notifications
+
+Each event goes to a macOS notification, stays in tako, or is off.
+
+| Event                            | Default      |
+| -------------------------------- | ------------ |
+| A bot is stuck                   | Notification |
+| A bot is done                    | Notification |
+| A schedule fails                 | Notification |
+| Arms finish and your guess waits | In tako only |
+| Practice items are ready         | In tako only |
+
+- A bot's file can change where its own reports go. See [How a bot works](bots/README.md#how-a-bot-works).
+- **Follow macOS Focus** (on): while Focus is on, notifications wait in tako.
+- **Sound** (off).
+
+## Dictation
+
+- **Hold to talk**: right ⌘. Press any other key while you hold it, and dictation stops, so ⌘ shortcuts still work.
+- **Language**: Detect, or pick one of the 25 European languages Parakeet covers. Other languages come later.
+- **Microphone**.
+- **Model**: Parakeet by default. It downloads the first time you dictate. Download another model or add your own files, and pick the one to use. See [ADR 0007](../adrs/0007-dictation.md).
+
+## Knowledge library
+
+- Link a repo or folder. Each one shows how many files are indexed, or how far indexing got.
+- Search the library from here.
+- **Search by meaning**: off until you turn it on. Then a small model runs on your Mac, or you use your own provider's API. The API sends your files to that provider, so tako warns you first. Arms always try keyword search first. See [ADR 0005](../adrs/0005-storage-search.md#grep-first-embeddings-second).
+- An index that stopped shows **Ask an agent**.
+
+## Privacy and data
+
+- **`~/.tako`**: its size, and **Show in Finder**.
+- **Indexes**: **Rebuild**. Indexes are a cache in `~/Library/Caches/tako`, so you lose nothing.
+- **Disk encryption**: tako doesn't encrypt `~/.tako`. It relies on FileVault, and warns you if FileVault is off.
+- **Cloud**: lists everything that leaves your Mac: your agents' model providers, and search by meaning when it uses an API.
+- **Crash reports**: Ask each time (default), Always, or Never. A report is a stack trace with secrets removed, not a memory dump. **Send** opens a GitHub issue draft. Reports wait in `~/.tako/crashes`.
+- **Remove secrets from Ask an agent**: always on. It has no switch.
+- **Reset the learner model**: the brain map goes back to fog. Notes, skills, arms, loops, and bots stay. tako asks before it resets.

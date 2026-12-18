@@ -11,7 +11,7 @@ Research from December 2026. Kiro Crew and Grok Bot are the closest to what tako
 | [GitHub Copilot][copilot] | Markdown profile in the repo                                 | Manual, issue assigned                          | GitHub cloud                  | Repo, org, and enterprise levels. Reads `AGENTS.md`                             |
 | [Devin][devin]            | Scheduled session with a playbook                            | Cron, one-off                                   | Cloud                         | Turns a good session into a skill. Weekly bot cleans up memory                  |
 | [Notion][notion]          | Instructions, triggers, tools, access                        | Schedule, page changes, Slack                   | Notion cloud                  | Chat, Activity, and Settings tabs. Roll back a bot's settings                   |
-| [ChatGPT][chatgpt]        | Workflow you describe in chat                                | Schedule, Slack                                 | Cloud                         | Approval before sensitive steps. Team directory of bots                         |
+| [ChatGPT][chatgpt]        | Steps you describe in chat                                   | Schedule, Slack                                 | Cloud                         | Approval before sensitive steps. Team directory of bots                         |
 | [Warp Oz][warp]           | Cloud agent                                                  | Cron, CLI, API, Slack, Linear, Jira, GitHub     | Cloud                         | Filter runs by what started them                                                |
 
 Two big differences between products:

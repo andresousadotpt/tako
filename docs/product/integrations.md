@@ -4,30 +4,33 @@
 
 An integration connects tako to an app you already use, like Google or Slack. You sign in once, and tako, its arms, and its bots can use the app.
 
-## Why not just MCP
+## Why not MCP alone
 
-MCP already works, so integrations must add something on top:
+MCP already works, so integrations must add more:
 
 - **Sign in once.** No server to install or configure. You click "Connect" and log in.
-- **Triggers.** An app can start a bot: a new email, a PR comment, a failed deploy.
+- **Triggers.** An app can start a bot: a new email, a PR comment, a failed deploy. Until then, a heartbeat checks PRs ([ADR 0009](../adrs/0009-git-hosts.md)).
 - **Knowledge.** tako can index an app's content into the [knowledge library](workspace.md#knowledge-library).
+
+## Where tokens live
+
+Local only, in the macOS Keychain (Secret Service on Linux). Only `takod` reads them. See [ADR 0006](../adrs/0006-system.md).
 
 ## Ideas
 
-| App                | What tako could do with it                                         |
-| ------------------ | ------------------------------------------------------------------ |
-| Gmail              | A bot reads your email and tells you what needs an answer          |
-| Google Calendar    | Plan work around meetings. Show learning prompts in free gaps      |
-| Google Drive, Docs | Index specs and notes into the knowledge library                   |
-| GitHub, GitLab     | Issues to tasks, PR comments as bot triggers, CI status            |
-| Slack              | Chat with a bot, get its reports, start it from a message          |
-| Linear, Jira       | Turn an issue into a plan. Update the issue when the work ships    |
-| Notion, Obsidian   | Index notes. Save what you learned as a note                       |
-| Sentry             | An error starts a bot that opens a [debug loop](../loops/debug.md) |
-| Vercel, Coolify    | A heartbeat watches a deploy until it's done                       |
+| App                | What tako could do with it                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| Gmail              | A bot reads your email and tells you what needs an answer                                |
+| Google Calendar    | Plan work around meetings. Show learning prompts in free gaps                            |
+| Google Drive, Docs | Index specs and notes into the knowledge library                                         |
+| GitHub, GitLab     | Sign in once. Today tako uses `gh` and `glab`. See [ADR 0009](../adrs/0009-git-hosts.md) |
+| Slack              | Chat with a bot, get its reports, start it from a message                                |
+| Linear, Jira       | Turn an issue into a plan. Update the issue when the work ships                          |
+| Notion, Obsidian   | Index notes. Save what you learned as a note                                             |
+| Sentry             | An error starts a bot that opens a [debug loop](../loops/debug.md)                       |
+| Vercel, Coolify    | A heartbeat watches a deploy until it's done                                             |
 
 ## Open
 
-- **Which apps first.** Google is the likely start.
-- **Where tokens live.** Local only, like bots, in the macOS Keychain.
-- **Access per bot.** Which bot can use which app, and what it may do without asking.
+- **Which apps first.** Google is likely first.
+- **What a bot may do without asking.** Which app a bot can use is decided: a bot gets only the MCP servers its file names ([ADR 0012](../adrs/0012-mcp-servers.md)).
