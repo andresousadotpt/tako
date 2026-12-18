@@ -6,6 +6,17 @@ Rules for every coding agent working in this repo (Claude Code, Codex, Copilot, 
 
 Always follow these. No exceptions.
 
+### Public repo
+
+This repo is public. Anyone can read every file and every commit, and a commit stays in the history even after you delete the file.
+
+- **No secrets.** No tokens, keys, passwords, certificates, or `.env` files. In examples, use placeholders like `example.com` and `${keychain:name}`.
+- **No personal data.** No emails, phone numbers, home paths like `/Users/<name>`, machine names, or private repo names. Write `~` for the home folder.
+- **No private links.** No internal hosts, private dashboards, or links that need a login.
+- **Sample data only** in screenshots, mockups, and previews.
+- **Check before you commit.** Read `git diff --cached` and open every new file. Leave out stray files, like API responses, logs, and dumps.
+- **If a secret gets in,** tell the user at once. The secret must be rotated: deleting it from the history isn't enough.
+
 ### Organization
 
 Always keep the repo organized. No loose files.

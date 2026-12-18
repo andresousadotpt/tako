@@ -1,5 +1,13 @@
 .DS_Store
 
-# Claude Code: keep local files out, but commit the skills symlink.
 .claude/*
 !.claude/skills
+
+.env
+.env.*
+.envrc
+*.pem
+*.key
+*.p12
+*.p8
+*.mobileprovision
