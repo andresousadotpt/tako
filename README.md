@@ -37,6 +37,10 @@ Everything is in the [docs](docs/README.md), including the [learning science](do
 tako is in early development. There is nothing to install yet.
 Star or watch the repo to get updates.
 
+## Security
+
+Report a security problem in private. [SECURITY.md](SECURITY.md) says how.
+
 ## License
 
 [MIT](LICENSE).
