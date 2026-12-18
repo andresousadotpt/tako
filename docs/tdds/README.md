@@ -1,0 +1,11 @@
+# TDDs
+
+Each TDD (technical design doc) says how we build one feature or part: the parts, the data, the interfaces, and the plan. It follows the [ADRs](../adrs/README.md).
+
+To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
+
+## TDDs
+
+| TDD                       | What it builds                                                                                                      | Status |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------ |
+| [0001](0001-token-use.md) | Use fewer tokens: model settings, the plan preview, handoffs, the prompt order, cache warm, and token use on screen | Draft  |

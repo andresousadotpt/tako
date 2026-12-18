@@ -1,0 +1,266 @@
+# 0001 Use fewer tokens
+
+**Status:** Draft · 2026-12-18
+
+## Context
+
+Every arm and bot spends tokens from your own plan or API key. [RFC 0001](../rfcs/0001-token-use.md) was accepted on 2026-12-18 with seven rules to spend fewer. This TDD plans how to build them.
+
+It follows these ADRs:
+
+| ADR                                      | What it decides for this build                                             |
+| ---------------------------------------- | -------------------------------------------------------------------------- |
+| [0002](../adrs/0002-process-model.md)    | `takod` runs arms. The app talks to it over JSON-RPC on a Unix socket      |
+| [0003](../adrs/0003-agents.md)           | ACP, agent profiles and their `models`, rate-limit pauses, usage per agent |
+| [0005](../adrs/0005-storage-search.md)   | Files in `~/.tako` are the source. SQLite is a cache. Grep first           |
+| [0010](../adrs/0010-agent-context.md)    | The system prompt text stays the same for a whole agent session            |
+| [0013](../adrs/0013-permission-modes.md) | An arm's permission rules limit its tools                                  |
+| [0016](../adrs/0016-model-settings.md)   | Model settings: agent, model, effort. The first one set wins               |
+| [0017](../adrs/0017-handoffs.md)         | Handoffs: a short summary, the decisions, and file paths                   |
+
+## Goals
+
+- Every arm runs on the model setting [ADR 0016](../adrs/0016-model-settings.md) picks, and its chip shows the model, the effort, and where they came from.
+- Before arms start, you see each arm and its model, and can change both.
+- In Auto, a small, low-stakes task starts one or two arms. The Skeptic and the Researcher start only when the stakes or the task call for them.
+- No handoff is longer than 8,000 characters ([ADR 0017](../adrs/0017-handoffs.md)).
+- In one session, arms with the same agent, model, effort, and permission rules get a byte-for-byte equal start of tako's part of the prompt.
+- Each arm shows its context ("84k / 200k"). Each session shows its total tokens. Settings shows tokens per agent and per bot this week.
+- When an agent hits a rate limit, its arms pause and say when they go on ([ADR 0003](../adrs/0003-agents.md)).
+
+## Non-goals
+
+- **Money.** tako shows tokens, never a price or a cost, even when the agent sends `cost`.
+- **Estimates.** No token guess before a task starts.
+- **Limits.** No token limit per task or per day, and no limit on how many arms run.
+- **Model per repo.** Not now ([RFC 0001](../rfcs/0001-token-use.md#decisions-so-far)).
+- **Model API calls.** tako never calls a model API itself, so it doesn't set prompt caching or thinking budgets ([ADR 0003](../adrs/0003-agents.md)).
+- **A tokenizer.** tako counts characters, not tokens, where it needs a size. Token counts come only from the agent.
+
+## Design
+
+```
+  arm, loop, session, settings files
+              │
+              ▼
+  ┌────────── takod ──────────────────────────────────────┐
+  │ planner ── model resolver ── prompt builder           │
+  │    │                              │                   │
+  │    ▼                              ▼                   │
+  │ launcher (cache warm) ──► ACP client ◄── usage meter  │
+  │                              │   ▲          │         │
+  │                   handoffs ◄─┘   │          ▼         │
+  │                              rate-limit   usage log   │
+  │                                queue                  │
+  └───────────────────────────────────────────────────────┘
+              │ JSON-RPC (ADR 0002)
+              ▼
+  app: plan preview, arm chips and context rings, top bar, Settings
+```
+
+### Parts
+
+| Part             | Job                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| Planner          | Picks the arms a task needs from the loop, the intent, and the stakes                                     |
+| Model resolver   | Finds each arm's model setting and the level it came from ([ADR 0016](../adrs/0016-model-settings.md))    |
+| Prompt builder   | Writes tako's part of each arm's prompt in a fixed order                                                  |
+| Launcher         | Starts the arms. Staggers arms that share a cache                                                         |
+| Handoffs         | Reads each arm's last message, applies the limit, and passes it on ([ADR 0017](../adrs/0017-handoffs.md)) |
+| Usage meter      | Reads `usage_update`, keeps totals, and sends them to the app                                             |
+| Rate-limit queue | Pauses an agent's arms on a rate limit, and starts them again ([ADR 0003](../adrs/0003-agents.md))        |
+
+### Planner
+
+1. Take the loop from [Pick a loop](../loops/README.md#pick-a-loop).
+2. In Auto, use the intent and the stakes from the [dose grid](../loops/README.md#how-much-learning-the-dose-grid):
+    - **Low stakes, small task:** one or two arms, like the Writer alone, or the Reader and the Writer.
+    - **High stakes:** add the Skeptic.
+    - **A question outside the repo:** add the Researcher.
+3. Skip the Coach and the Scribe when the dose grid says "Just ship".
+4. Send the plan to the app, with each arm's model. You change arms or models, then go.
+
+How tako tells a small task from a large one is open.
+
+### Model resolver
+
+For each arm, take the first `model` set, in this order ([ADR 0016](../adrs/0016-model-settings.md#which-one-wins)):
+
+1. the arm's file,
+2. the loop stage,
+3. the loop,
+4. the session, except for bots,
+5. your default in `~/.tako/settings.yaml`.
+
+It returns the setting and its source, like `{agent: claude-code, name: sonnet, effort: low, from: loop}`. The chip turns `from` into "from the loop".
+
+Before the plan shows, `takod` calls `session/options` once per agent and keeps the answer for the session. It grays out models and efforts the agent doesn't list.
+
+### Prompt builder
+
+tako writes its part of each arm's prompt in this order:
+
+| Part | What                                                                                               | Changes                  |
+| ---- | -------------------------------------------------------------------------------------------------- | ------------------------ |
+| 1    | The [writing rule](../product/arms.md#the-writing-rule), the handoff rule, and tako's shared rules | Only with a tako release |
+| 2    | The task's shared context: `AGENTS.md` and the task                                                | Once per task            |
+| 3    | The arm's role, then the handoffs it gets                                                          | Per arm                  |
+
+- Parts 1 and 2 hold no time, ID, path to a temp file, or anything else that changes between arms.
+- Part 1 goes in the ACP `systemPrompt` append, after the text from [ADR 0010](../adrs/0010-agent-context.md). Parts 2 and 3 go in the first `session/prompt`. An agent without `systemPrompt` gets all three parts there, in the same order.
+- The agent puts its own system prompt and tools in front. Arms share a cache only with the same agent, model, and tool list. `[AI INFERRED]` A different effort may also change the start of the call. The builder treats it as a different group.
+
+### Launcher and cache warm
+
+A cache entry exists only after the first reply starts ([Anthropic caching][caching]). So:
+
+1. Group the arms that start together by agent, model, effort, and a hash of their permission rules.
+2. In a group of two or more, start one arm. Wait for its first `session/update`, or 2 seconds at most `[AI INFERRED]`.
+3. Then start the rest of the group.
+
+The launcher staggers only while you predict, when the result is hidden anyway. With no Predict stage, every arm starts at once.
+
+### Handoffs
+
+1. When an arm's turn ends, read its last agent message.
+2. Find the Summary, Decisions, and Files headings. With none, the whole message is the summary.
+3. Over 8,000 characters: save the whole message to `.tako/handoffs/{arm}-{n}.md`, cut the summary until it fits, and add the path under Files. Never cut Decisions.
+4. Put the handoff in part 3 of the next arms' prompts.
+
+`takod` adds `.tako/handoffs/` to the worktree's git exclude file before the first arm starts, so handoff files never reach a commit `[AI INFERRED]`.
+
+### Usage meter
+
+ACP schema v1.39.0 sends `usage_update` with `used` (tokens in context), `size` (the context window), and an optional `cost`. The unstable schema adds `cumulativeUsage` with `totalTokens` ([ACP schema][acp-schema]).
+
+| Shows                      | Comes from                                             |
+| -------------------------- | ------------------------------------------------------ |
+| Arm context, "84k / 200k"  | The last `used` and `size` of the arm's agent session  |
+| Tokens the arm used        | `cumulativeUsage.totalTokens`, when the agent sends it |
+| Session total              | The sum of its arms' totals                            |
+| Per agent, per bot, a week | The usage log                                          |
+
+- An agent that sends no `cumulativeUsage` shows the context only. The hover card says "This agent doesn't report tokens used".
+- tako ignores `cost`.
+
+### Rate-limit queue
+
+When a turn ends with a rate-limit error, `takod` marks every arm of that agent as paused. It starts them again at the reset time, or tries again with backoff when the agent gives none. How each adapter reports the error and the reset time is open.
+
+### Data
+
+| What           | Where                                      | Format                                                      | Kind   |
+| -------------- | ------------------------------------------ | ----------------------------------------------------------- | ------ |
+| Model settings | Arm and loop files, and `settings.yaml`    | `model:` block ([ADR 0016](../adrs/0016-model-settings.md)) | Source |
+| Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only | One line per arm turn                                       | Source |
+| Usage totals   | SQLite in the cache folder                 | Built from the log                                          | Cache  |
+| Handoff files  | `.tako/handoffs/` in the arm's worktree    | Markdown                                                    | Source |
+
+A usage log line holds no prompt text:
+
+```json
+{
+    "at": "2026-12-18T14:02:11Z",
+    "session": "add-retry",
+    "arm": "reader",
+    "agent": "claude-code",
+    "model": "sonnet",
+    "effort": "low",
+    "bot": null,
+    "used": 84210,
+    "size": 200000,
+    "total": 131072
+}
+```
+
+### Interfaces
+
+`takod` adds these JSON-RPC methods and notifications ([ADR 0002](../adrs/0002-process-model.md)):
+
+| Name           | Kind         | What                                                           |
+| -------------- | ------------ | -------------------------------------------------------------- |
+| `task.plan`    | Request      | Returns the arms, each with its model setting and source       |
+| `task.start`   | Request      | Starts the plan, with your changes to arms and models          |
+| `arm.usage`    | Notification | An arm's `used`, `size`, and `total`, at most 4 times a second |
+| `arm.paused`   | Notification | An arm paused for a rate limit, with the time it goes on       |
+| `usage.totals` | Request      | Tokens per agent and per bot, for a date range                 |
+
+### UI
+
+- **Plan preview:** each arm with "Sonnet 5.5 · low · from the loop". Click to change.
+- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber `[AI INFERRED]`. Hover shows "Context 84k / 200k" and "Used in this task".
+- **Top bar:** "412k tokens used" for the session.
+- **Settings › Agents and models:** tokens per agent and per bot this week ([Settings](../product/settings.md#agents-and-models)).
+- **Paused arm:** "Paused: Claude limit. Resumes at 14:00".
+
+### Errors
+
+| What fails                               | What you see                                                  |
+| ---------------------------------------- | ------------------------------------------------------------- |
+| The agent doesn't offer the arm's model  | The arm fails. Its chip shows the error with the model's name |
+| The model doesn't offer the arm's effort | The arm runs on the agent's default effort. The chip says so  |
+| The agent lists no `model` option        | "Model set by the agent" on the chip                          |
+| No `usage_update` from the agent         | No ring. The hover card says the agent doesn't report usage   |
+| A handoff has no Decisions               | The chip marks it, so you can check the handoff               |
+| A rate limit                             | The arm pauses and shows when it goes on                      |
+
+## Options
+
+| Option                                    | Verdict                                                                                                      |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Usage log as JSONL in `~/.tako`**       | **Chosen.** Files are the source ([ADR 0005](../adrs/0005-storage-search.md)). Weekly totals rebuild from it |
+| Usage only in SQLite                      | No: SQLite is a cache in tako. Delete it, and your history is gone                                           |
+| **Cache warm: wait for the first update** | **Chosen.** Starts the rest as soon as the cache can exist                                                   |
+| Cache warm: a fixed delay                 | No: too short misses the cache, too long wastes your time                                                    |
+| **Count handoff size in characters**      | **Chosen.** Works for every agent, with no tokenizer to ship                                                 |
+| A tokenizer per model                     | No: tako would ship and update a tokenizer for each vendor                                                   |
+
+## Checks
+
+- **Speed:** `arm.usage` is sent at most 4 times a second per arm, so the rings never cost a frame. The ring draws in the chip's own layer. The model resolver reads files `takod` already holds in memory. Nothing here touches the [speed budget](../adrs/README.md#speed-budget) paths.
+- **Security and privacy:** the usage log holds counts, names, and times, never prompt text or file content. Handoff files stay in the worktree and never reach git. Nothing new leaves your Mac.
+- **Tests:**
+    - Model resolver: a table test for every level and every mix of levels.
+    - Prompt builder: for each shipped agent profile, two arms with the same group key get the same bytes in parts 1 and 2.
+    - Cache: run two arms on each shipped profile and check the second arm's cache reads, where the agent reports them.
+    - Handoffs: messages under, at, and over the limit. Decisions never cut. Handoff files never show in `git status`.
+    - Usage: a fake agent that sends `usage_update`, with and without `cumulativeUsage`.
+    - Rate limits: a fake agent that returns a rate-limit error, with and without a reset time.
+
+## Plan
+
+Each step ships on its own and leaves tako working.
+
+1. **Model settings.** Parse the `model` block in arm, loop, and settings files. Resolve it, send it in `configOptions` on `session/new`, and show it on the chip.
+2. **Plan preview.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
+3. **Usage meter.** Read `usage_update`, write the usage log, and show the ring, the top bar total, and the totals in Settings.
+4. **Rate-limit queue.** Pause and start again an agent's arms.
+5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files.
+6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile.
+7. **Cache warm.** Stagger arms that share a group, only while you predict.
+8. **Arms the task needs.** The planner rules for Auto.
+9. **Short tool output.** tako's own MCP servers cut large results and say how to get the rest.
+
+## Open
+
+- How the planner tells a small task from a large one.
+- How each shipped adapter reports a rate limit and its reset time.
+- The ring's amber point: 80% is a guess. Zed compacts at 90%. Agents compact on their own, at their own point.
+- Which arms need care, so tako warns before you give them a small model ([ADR 0016](../adrs/0016-model-settings.md#open)).
+- How many rows or characters tako's MCP servers return before they cut a result.
+
+## Sources
+
+Read on 2026-12-18.
+
+- RFC 0001, Use fewer tokens: [0001-token-use.md](../rfcs/0001-token-use.md)
+- ACP schema v1.39.0 and the unstable schema, `usage_update` and `cumulativeUsage`: https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.39.0
+- ACP session config options: https://agentclientprotocol.com/protocol/session-config-options
+- ACP token usage RFD (draft): https://agentclientprotocol.com/rfds/end-turn-token-usage
+- Anthropic prompt caching: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+- Code execution with MCP, short tool output: https://www.anthropic.com/engineering/code-execution-with-mcp
+- Zed compacts at 90% of the context: https://zed.dev/docs/ai/agent-panel
+- Context window UI in other tools: [Design research](../../design/research.md#tokens-and-the-context-window)
+
+[caching]: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+[acp-schema]: https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.39.0

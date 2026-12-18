@@ -1,0 +1,77 @@
+# 0010 Tell agents about tako's data: MCP instructions and the ACP system prompt
+
+**Status:** Accepted · 2026-12-18
+
+## Context
+
+tako holds data that agents can't see on their own:
+
+- the [knowledge library](../product/workspace.md#knowledge-library): repos and folders tako indexes,
+- your [notes](../learning/notes.md),
+- [bot memory](../product/bots/memory.md),
+- the [learner model](../learning/model.md): what you know, per area.
+
+tako serves this data through its own MCP servers. It hands them to every arm and bot in ACP `session/new` ([ADR 0003](0003-agents.md)). But a tool the agent doesn't know about is a tool it doesn't use:
+
+- Claude Code hides MCP tool schemas until the model searches for them. At the start of a session, it loads only tool names and each server's instructions.
+- So an agent answers from the repo it's in and misses what the library already holds.
+
+tako must tell every agent that this data exists, and when to search it. It must work the same for every agent, and it must not write into your repos or agent folders ([Workspace](../product/workspace.md#bring-your-own-agents)).
+
+## Decision
+
+tako tells agents about its data in two places, with the same short text:
+
+1. **MCP server instructions.** Each tako MCP server sends instructions: what it holds and when to search it. The most important line goes first.
+2. **ACP system prompt.** When an agent supports `systemPrompt`, tako adds the text in `append` mode on `session/new`, `session/load`, and `session/resume`. It never uses `override`, so the agent keeps its own prompt.
+
+Details:
+
+- **Built once per agent session.** `takod` writes the text when the agent session starts: which library sources are linked. A source you didn't link isn't named. The text stays the same for the whole agent session, so the agent's prompt cache keeps working ([RFC 0001](../rfcs/0001-token-use.md)). Whether a source is still indexing comes back in each search tool result, not in the prompt.
+- **Short.** A few lines, well under Claude Code's 4,096-character limit for server instructions. It says when to search, not how each tool works. The tool descriptions do that.
+- **Search first.** The text tells the agent to search the knowledge library before it answers from memory. This matches what [Workspace](../product/workspace.md#knowledge-library) promises.
+- **Always loaded.** For Claude Code, tako marks its search tool with `_meta["anthropic/alwaysLoad"]`, so Claude Code calls it without a tool search first. The key lives in the agent profile's `search_tool_meta` field ([0003](0003-agents.md#agent-profiles)), so tako's code never names an agent.
+- **Access.** tako's MCP servers listen on localhost. Each agent session gets its own bearer token, which `takod` sends in the server's `headers` on `session/new`. The servers reject a request without a valid token, and check the `Origin` header, as the MCP spec requires. Bot memory is scoped by the token, so one bot can't read another bot's memory.
+- **Learner model.** Arms read it through tako's MCP server. Only `takod` writes it, from the results the Coach and the Scribe return. No arm writes it directly.
+- **Fallback.** If an agent doesn't support `systemPrompt`, the server instructions alone carry the text.
+- **No files.** tako never writes the text into `AGENTS.md`, skills, or an agent's own folders.
+
+## Options
+
+| Option                                              | Verdict                                                                                        |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **MCP instructions plus ACP `systemPrompt` append** | **Chosen.** Both are standard. Claude Code, Codex, and Gemini CLI all read server instructions |
+| MCP instructions only                               | No: some agents cut them short. The system prompt is a second, stronger signal                 |
+| ACP `systemPrompt` only                             | No: Gemini CLI doesn't support it yet                                                          |
+| Write a rule into `AGENTS.md` or a skill            | No: it changes your repo, and tako never writes into agent folders                             |
+| Add the text to each arm's prompt                   | No: every custom arm and bot would need to copy it, and it can go out of date                  |
+| MCP resources or prompts                            | No: agents show them to you, not to the model. You'd have to add them by hand each time        |
+
+## Consequences
+
+- **Good:** every arm and bot knows the knowledge library, notes, bot memory, and learner model exist, whatever agent runs it.
+- **Good:** the same text sits in two places, so one missing place doesn't hide the data.
+- **Cost:** tokens in every session. Keep the text short, and measure it.
+- **Risk:** each agent treats server instructions its own way. Codex may show only the first line of a deferred server's instructions, cut at 250 characters. Put the key line first and keep it under that. `[AI INFERRED]` from Context7's source, not found in Codex's source.
+- **Risk:** the agent still skips the search. Test each shipped [agent profile](0003-agents.md#agent-profiles) with a question only the library can answer.
+- **Change:** MCP 2026-07-28 moves `instructions` from the `initialize` result to `server/discover`. `rmcp` must send both while agents move to the new version. `[AI INFERRED]`
+
+## Open
+
+- The exact wording. Test it like Context7 does: try a few versions and count how often agents search.
+- Whether notes, bot memory, and the learner model get their own servers, or one tako server serves them all.
+
+## Sources
+
+Read on 2026-12-18.
+
+- MCP `instructions`, 2025-11-25: https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/schema/2025-11-25/schema.ts
+- MCP `instructions` on `server/discover`, 2026-07-28: https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/schema/2026-07-28/schema.ts
+- Claude Code tool search, server instructions, and `alwaysLoad`: https://code.claude.com/docs/en/mcp.md#scale-with-mcp-tool-search
+- ACP `systemPrompt`, schema v1.39.0: https://github.com/agentclientprotocol/agent-client-protocol/blob/schema-v1.39.0/docs/protocol/v1/session-setup.mdx
+- claude-agent-acp v0.118.1, `src/client-system-prompt.ts`: https://github.com/agentclientprotocol/claude-agent-acp
+- codex-acp v2.16.1, `src/ClientSystemPrompt.ts`: https://github.com/agentclientprotocol/codex-acp
+- MCP transports, `Origin` check and authentication, 2025-11-25: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports
+- Codex rust-v0.179.0, `codex-rs/codex-mcp/src/rmcp_client.rs`: https://github.com/openai/codex
+- Gemini CLI v0.74.1, `packages/core/src/tools/mcp-client-manager.ts`: https://github.com/google-gemini/gemini-cli
+- Context7 server instructions, mcp v4.9.15: https://github.com/upstash/context7/blob/master/packages/mcp/src/lib/server-instructions.ts

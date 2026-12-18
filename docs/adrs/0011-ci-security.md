@@ -1,0 +1,115 @@
+# 0011 CI security: no secrets near untrusted code
+
+**Status:** Accepted · 2026-12-18
+
+## Context
+
+The tako repo is public. Anyone can open a pull request, and GitHub Actions runs CI on it.
+
+Two pipelines are planned:
+
+- **PR checks.** `make check` today. Later the Rust build and the [speed budget](README.md#speed-budget).
+- **The release job** from [0008](0008-release.md). It holds five secrets that can ship code as tako:
+
+| Secret                              | What someone could do with it                  |
+| ----------------------------------- | ---------------------------------------------- |
+| Developer ID certificate            | Sign any app as us                             |
+| Password of the `.p12` file         | Unlock that certificate                        |
+| App Store Connect API key           | Notarize that app, so Gatekeeper trusts it     |
+| Sparkle private key                 | Push an update to every installed copy of tako |
+| Private key of the tap's GitHub App | Point the cask at a different `.dmg`           |
+
+How attacks on GitHub Actions work today:
+
+- **Pwn requests.** A workflow runs a fork's code with secrets or a token that can write. GitHub announced that it blocks `pull_request_target` by default in public repos, and `actions/checkout` v7 refuses fork code in it. `issue_comment`, `workflow_run`, and checkouts done with `git` or `gh` are still open.
+- **Script injection.** A PR title or branch name goes straight into a `run:` step.
+- **Moved tags.** In March 2025 attackers moved the tags of `tj-actions/changed-files` to code that leaked secrets. Workflows pinned to a commit were safe.
+- **Impostor commits.** A fork's commit can load under the original action's name. A commit pin alone doesn't catch it. It hit Trivy in March 2026 and `actions-cool/issues-helper` in May 2026.
+- **Docker actions** can build their image at run time and pull new code, even when pinned.
+
+## Decision
+
+Untrusted code never runs where a secret or a write token is. Every action is locked to a commit that lives in its own repo.
+
+### GitHub repo settings
+
+1. Default `GITHUB_TOKEN` is read-only. Actions can't create or approve pull requests.
+2. PRs from all outside contributors wait for approval before their workflows run.
+3. Only GitHub's own actions and a short list of others are allowed. SHA pinning is required.
+4. Immutable releases are on. Nobody can swap a `.dmg` after it ships.
+5. Rulesets protect `main` and `v*` tags. Only the owner can push to `main` or create a `v*` tag.
+6. CODEOWNERS covers `.github/workflows/` and `.github/workflows/actions.lock`.
+
+### Workflows
+
+7. PR checks run on `pull_request` only, with `permissions: contents: read` and no secrets.
+8. No workflow uses `pull_request_target`, `issue_comment`, or `workflow_run` to run PR code.
+9. Every action that a workflow uses is in `.github/workflows/actions.lock`, made with `gh actions-lock`. Dependabot updates it.
+10. Event data reaches scripts through `env:`, never as `${{ github.event.* }}` inside `run:`.
+11. zizmor checks every workflow in CI, with its online audits on, so `impostor-commit` runs.
+12. No Docker actions that build their image at run time. Use JavaScript or composite actions, or an image pinned by digest.
+13. GitHub-hosted runners only.
+14. CI runs `cargo deny check` on every PR: known vulnerabilities, licenses, and crate sources. Every build uses `cargo build --locked`.
+
+### Release job
+
+The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc macros of every crate, so the build never sees a secret.
+
+| Job   | Secrets  | What it does                                                               |
+| ----- | -------- | -------------------------------------------------------------------------- |
+| Build | None     | Builds the three programs and uploads them as an artifact                  |
+| Sign  | All five | Downloads the artifact, signs, notarizes, builds the `.dmg`, and publishes |
+
+15. All five secrets live in a `release` environment. Only `v*` tags can use it, and each run waits for the owner's approval. Only the sign job uses it.
+16. The sign job restores no caches, so a poisoned cache can't reach the secrets.
+17. The sign job uses as few third-party actions as it can. It signs, notarizes, and builds the `.dmg` with Apple's own tools in `run:` steps.
+18. Notarization uses a team App Store Connect API key, not an Apple ID password.
+19. The tap push uses a GitHub App token that can only write to `homebrew-tap`, not a personal access token.
+20. The sign job adds an artifact attestation for each `.dmg`.
+21. The sign job signs the appcast with the Sparkle key.
+
+## Options
+
+| Option                                      | Verdict                                                                                                                          |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Locked actions, secrets behind approval** | **Chosen.** A fork never reaches a secret, and every release needs the owner                                                     |
+| Sign the appcast on the owner's Mac         | Safer for the Sparkle key, which never leaves the Mac. But every release needs a manual step, and the Mac becomes the weak point |
+| Commit pins without a lockfile              | No: misses actions that other actions use, and impostor commits                                                                  |
+| Self-hosted macOS runner                    | No: GitHub says they should almost never be used for public repos. Fork code could stay on the machine                           |
+| Build and sign in one job                   | No: any crate's build script could read the signing secrets                                                                      |
+| Do nothing until the first release          | No: the first workflow sets the pattern for the rest                                                                             |
+
+## Consequences
+
+- **Good:** a stranger's PR can't reach a secret or push code.
+- **Good:** users can check that a `.dmg` came from our release job.
+- **Cost:** each release waits for the owner to approve it.
+- **Cost:** each new action needs a review, a lockfile entry, and a place on the allowed list.
+- **Cost:** the artifact moves between two jobs, so the sign job must check that it came from the build job of the same run.
+- **Risk:** someone takes over the owner's GitHub account. They could approve a release. Fallback: a passkey or hardware key on the account, and rotate all five secrets `[AI INFERRED]`.
+- **Risk:** a bad action inside the sign job reads the secrets. That's why step 17 keeps actions out of it.
+
+## Open
+
+- **Sparkle in CI.** Sparkle's docs show `generate_keys -f` to import a key, but they don't say how to pass it to `sign_update` or `generate_appcast` on a runner. Check the tools' `--help` at the version we ship.
+- **Enforcement date.** GitHub set December 2, 2026 for the `pull_request_target` block. Its posts on that day still say "will block".
+- **Lockfiles.** Only a news article says Actions lockfiles are generally available. Check GitHub's changelog before we depend on `gh actions-lock`.
+
+## Sources
+
+- Secure use of GitHub Actions: https://docs.github.com/en/actions/reference/security/secure-use
+- `pull_request_target` blocked by default (Nov 2, 2026): https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/
+- Safer `actions/checkout` defaults (June 18, 2026): https://github.blog/changelog/2026-06-18-safer-pull_request_target-defaults-for-github-actions-checkout
+- Read-only cache for untrusted triggers (June 26, 2026): https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/
+- Action policy with SHA pinning (Aug 15, 2025): https://github.blog/changelog/2025-08-15-github-actions-policy-now-supports-blocking-and-sha-pinning-actions/
+- Actions lockfiles announced as GA, Tier 3 (Nov 6, 2026): https://infoq.com/news/2026/11/github-actions-lockfiles-ga
+- cargo-deny: https://embarkstudios.github.io/cargo-deny/
+- `cargo build --locked`: https://doc.rust-lang.org/cargo/commands/cargo-build.html
+- Approve runs from forks: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks
+- Immutable releases GA (Oct 28, 2025): https://github.blog/changelog/2025-10-28-immutable-releases-are-now-generally-available/
+- Artifact attestations: https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations
+- zizmor audits: https://docs.zizmor.sh/audits/
+- tj-actions compromise, CVE-2025-30066: https://www.cisa.gov/news-events/alerts/2025/03/18/supply-chain-compromise-third-party-github-action-cve-2025-30066
+- What still works against Actions, Tier 3 (Wiz, Oct 2026): https://www.wiz.io/blog/github-actions-security-pwn-request-reckoning
+- Impostor commits, Tier 3, sponsored (Nov 24, 2026): https://thehackernews.com/2026/11/hackers-found-way-around-github-sha.html
+- Sparkle setup and keys: https://sparkle-project.org/documentation/

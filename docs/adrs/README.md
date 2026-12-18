@@ -1,0 +1,51 @@
+# Architecture decisions
+
+Each ADR (architecture decision record) holds one decision: what we chose, what else we looked at, and why.
+
+## Goals
+
+Every decision serves three goals, in this order:
+
+1. **Fast.** Fast start, no input lag, smooth scrolling, low memory.
+2. **macOS first.** It must feel at home on a Mac.
+3. **Linux later.** Nothing we pick may block a Linux port.
+
+## Records
+
+| ADR                              | Decision                                                                                                                                     | Status   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| [0001](0001-app-shell.md)        | Build the app in Rust with GPUI, a UI framework that draws on the GPU                                                                        | Accepted |
+| [0002](0002-process-model.md)    | A background daemon, `takod`, runs the work and keeps running after you quit. The app and the `tako` CLI talk to it                          | Accepted |
+| [0003](0003-agents.md)           | Talk to every agent through ACP. An agent profile holds what differs per agent. No agent gets special treatment                              | Accepted |
+| [0004](0004-code-views.md)       | Terminal: libghostty-vt. Editor: gpui-component. Git: the `git` CLI, so any git repo works                                                   | Accepted |
+| [0005](0005-storage-search.md)   | Files in `~/.tako` stay the source of truth. SQLite and tantivy are indexes. Embeddings are optional                                         | Accepted |
+| [0006](0006-system.md)           | Secrets in the Keychain, held by `takod`. Notifications from a helper app that `takod` opens. Local crash reports. The right ⌘ dictation key | Accepted |
+| [0007](0007-dictation.md)        | Dictation with Parakeet, an open model that runs on your computer                                                                            | Accepted |
+| [0008](0008-release.md)          | Ship a notarized `.dmg` on GitHub releases, and a cask in our Homebrew tap. Sparkle updates                                                  | Accepted |
+| [0009](0009-git-hosts.md)        | Pull requests and issues on GitHub and GitLab, through `gh` and `glab`                                                                       | Accepted |
+| [0010](0010-agent-context.md)    | Tell agents about tako's data through MCP server instructions and an ACP system prompt, never through repo files                             | Accepted |
+| [0011](0011-ci-security.md)      | CI never runs untrusted code near secrets. Actions are locked. Release secrets wait for the owner's approval                                 | Accepted |
+| [0012](0012-mcp-servers.md)      | Your MCP servers live in one tako list, global or repo, and reach every agent over ACP. Agent configs only when you ask                      | Accepted |
+| [0013](0013-permission-modes.md) | Sessions and bots use five permission modes and one list of allow, ask, and deny rules, answered by tako                                     | Accepted |
+| [0014](0014-trust-sandbox.md)    | A repo's config runs only after you trust the repo. Bots run in an OS sandbox. Only `takod` pushes                                           | Accepted |
+| [0015](0015-license.md)          | tako's code is under the MIT License                                                                                                         | Accepted |
+| [0016](0016-model-settings.md)   | A model setting is an agent, a model, and an effort. One default, and an arm, loop, or session can set its own. The first one set wins       | Proposed |
+| [0017](0017-handoffs.md)         | An arm hands the next arm a short summary, its decisions, and file paths, never its transcript                                               | Proposed |
+
+## Speed budget
+
+Targets from the first build. A change that misses one is a bug.
+
+CI checks start time and memory on every change. Shared CI runners have no display and noisy timings, so the owner measures key-to-screen and scrolling on a real Mac before each release.
+
+| What                                                           | Target   |
+| -------------------------------------------------------------- | -------- |
+| Start to a usable window                                       | < 300 ms |
+| Key press to screen                                            | < 16 ms  |
+| `tako` CLI to a session in the open app                        | < 100 ms |
+| Scroll a 10,000-line diff                                      | 120 fps  |
+| Memory with one idle session, without a loaded dictation model | < 200 MB |
+
+## Write a new ADR
+
+Use the [`adr` skill](../../.agents/skills/adr/SKILL.md).
