@@ -30,7 +30,7 @@ tako takes a different trade. It runs several agents in parallel so you deliver 
 - **Practice that builds understanding.** Quizzes, code tracing, small coding sessions, and flashcards, made from your own mistakes, with sources. → [Practice](docs/learning/practice.md)
 - **Bring your own agents.** Works with Claude Code, Codex, and others. Reads skills from open standards. → [Workspace](docs/product/workspace.md)
 
-Everything is in the [docs](docs/README.md), including the [learning science](docs/learning/science.md) behind the design.
+Everything is in the [docs](docs/README.md), including the [learning science](docs/learning/science.md) behind the design. The [glossary](GLOSSARY.md) explains every tako term.
 
 ## Status
 

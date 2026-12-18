@@ -23,14 +23,23 @@ Always keep the docs up to date. They're the source of truth for what tako does.
 
 - **Same change.** When a decision changes how tako works, update every doc it touches in the same change.
 - **One answer.** No two docs may say different things. Fix or remove what's out of date.
-- **New terms** go in the [glossary](docs/glossary.md).
 - **Open points.** When a question is decided, remove it from the page's "Open" list and write the decision in.
+
+### Glossary
+
+[GLOSSARY.md](GLOSSARY.md) lists every tako term. Use it, and keep it up to date.
+
+- **Read it first.** Before you write docs, designs, UI text, or code, check the glossary for the right name.
+- **Same change.** When you add, rename, or remove a term, update the glossary in the same change.
+- **What counts.** A term is a word with a special meaning in tako: a feature, an arm, a loop step, a screen. Plain English words don't count.
+- **One row each.** A to Z. One or two short sentences. Link to the doc that explains it.
+- **Remove old terms.** When tako drops a thing, remove its row.
 
 ### Consistency
 
 Keep things consistent everywhere: docs, designs, UI text, and code. Names most of all.
 
-- **One name per thing.** Use the name from the [glossary](docs/glossary.md). No synonyms: "loop", never "workflow".
+- **One name per thing.** Use the name from the [glossary](GLOSSARY.md). No synonyms: "loop", never "workflow".
 - **One meaning per name.** A word can't mean two things. If it does, rename one of them.
 - **Rename everywhere.** When a name changes, change it in every file in the same change, and update the glossary.
 - **Same pattern, same way.** Do the same kind of thing the same way, like file locations, page layout, and table formats.
