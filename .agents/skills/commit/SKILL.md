@@ -53,7 +53,7 @@ style: format Markdown with 4-space tabs
 ## Steps
 
 1. Run `git status` and `git diff` to see what changed.
-2. Group the change into one commit per logical change.
+2. Make one commit per logical change.
 3. Pick the type and scope.
 4. Write the message with the `writing-style` skill.
 5. Commit.

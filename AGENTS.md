@@ -15,7 +15,7 @@ Always keep the repo organized. No loose files.
 - **Small files.** One subject per file. When a file covers several subjects, split it.
 - **Every folder with several files gets a `README.md`** that says what's in it and links to each file.
 - **Fix links when you move or rename.** No broken links.
-- When you add something new, put it in the folder it belongs to. If none fits, create one, don't leave the file at the root.
+- When you add something new, put it in the folder it belongs to. If none fits, create one. Don't leave the file at the root.
 
 ### Docs
 
@@ -24,6 +24,24 @@ Always keep the docs up to date. They're the source of truth for what tako does.
 - **Same change.** When a decision changes how tako works, update every doc it touches in the same change.
 - **One answer.** No two docs may say different things. Fix or remove what's out of date.
 - **Open points.** When a question is decided, remove it from the page's "Open" list and write the decision in.
+
+### Before you plan or build
+
+Research first, write it down, then build. Never plan or build from a guess.
+
+1. **Research.** Load the `research` skill. Read the repo's docs and code, then primary sources.
+2. **Pick the doc.** Use the table below. A small, clear change needs no doc. Tell the user what you found and do it.
+3. **Write it** with its skill. Set the status to Proposed or Draft. Only the user accepts.
+4. **Wait for the user** on an RFC, a TDD, or a Proposed ADR, unless they told you to go on.
+5. **Build from the doc.** If the build changes the design, update the doc in the same change.
+
+| You need to                                                 | Write | Where                             | Skill |
+| ----------------------------------------------------------- | ----- | --------------------------------- | ----- |
+| Record a choice that's hard to undo, like a library         | ADR   | [docs/adrs/](docs/adrs/README.md) | `adr` |
+| Get feedback before you decide, when the answer isn't clear | RFC   | [docs/rfcs/](docs/rfcs/README.md) | `rfc` |
+| Plan how to build a feature or part                         | TDD   | [docs/tdds/](docs/tdds/README.md) | `tdd` |
+
+They often come in order: an RFC asks, ADRs record what the user decided, and a TDD plans the build.
 
 ### Glossary
 
@@ -65,7 +83,7 @@ All text in this repo follows the `writing-style` skill. That means docs, AGENTS
 
 Don't write code comments. None.
 
-A comment describes the code, and it can drift from what the code does. Read the code, not its description.
+A comment describes the code, and it can stop matching what the code does. Read the code, not its description.
 
 So the code must explain itself:
 

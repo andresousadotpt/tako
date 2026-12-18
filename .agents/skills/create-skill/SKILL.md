@@ -5,7 +5,7 @@ description: How to add or change a project skill in tako so every agent finds i
 
 # Create a skill
 
-Skills live in `.agents/skills/`. Claude Code only reads `.claude/skills/`, so that folder is a symlink to `.agents/skills/`. Keep both in sync.
+Skills live in `.agents/skills/`. Claude Code only reads `.claude/skills/`, so that folder is a symlink to `.agents/skills/`.
 
 ## Steps
 
@@ -24,8 +24,10 @@ Skills live in `.agents/skills/`. Claude Code only reads `.claude/skills/`, so t
 3. Check that the symlink exists and points to the right place:
 
     ```sh
-    ls -l .claude/skills   # must show: skills -> ../.agents/skills
+    ls -l .claude/skills
     ```
+
+    It must show `skills -> ../.agents/skills`.
 
     If it's missing or wrong, fix it:
 

@@ -27,6 +27,7 @@ Loading the skill isn't enough. The checklist is the step that counts.
 
 - **Main point first.** Then details, only if needed.
 - **Short sentences.** One idea per sentence. Aim for under 20 words.
+- **American English.** "color", not "colour". "behavior", not "behaviour".
 - **Common words.** "use", not "utilize". "start", not "initiate".
 - **No slang or idioms.** "old terms", not "dead terms". "a list", not "a running list".
 - **Be exact.** "a word with a special meaning in tako", not "a word with a tako meaning".
@@ -39,7 +40,7 @@ Loading the skill isn't enough. The checklist is the step that counts.
 - **Show, don't describe.** A code block, a table, or an example beats a paragraph.
 - **Lists for steps and options.** Numbered for steps, bullets for the rest.
 - **No filler.** Drop "basically", "simply", "in order to", "it is important to note that".
-- **Cut, then cut again.** If a sentence or section can go without losing meaning, remove it.
+- **Cut what you can.** If a sentence or section can go without losing meaning, remove it.
 
 ## Replies to the user
 
@@ -52,7 +53,6 @@ Your replies follow the same rules. Say what you did and what the user needs to 
 | In order to facilitate the learning process, the system will utilize predictions. | tako asks you to predict first. It helps you learn. |
 | It should be noted that cards may become stale.                                   | Cards can go out of date.                           |
 | The configuration is loaded by the application at startup.                        | The app loads the config when it starts.            |
-| It defines every word with a tako meaning.                                        | It lists every tako term.                           |
 | When tako drops a thing, remove dead terms.                                       | When tako drops a thing, remove its row.            |
 
 ## Checklist
