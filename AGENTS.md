@@ -85,6 +85,11 @@ All text in this repo follows the `writing-style` skill. That means docs, AGENTS
 
 - Before you make a git commit, load the `commit` skill. Every commit follows Conventional Commits.
 
+### Issues
+
+- When you find a bug or idea outside your current issue, don't fix it. Load the `issue` skill, file an issue, and go back to your work.
+- To sort issues labeled `triage`, load the `issue` skill.
+
 ### Agent-agnostic
 
 - Project rules go in `AGENTS.md`, skills in `.agents/skills/`. Never in agent-specific folders (`.claude/`, `.codex/`, …).
