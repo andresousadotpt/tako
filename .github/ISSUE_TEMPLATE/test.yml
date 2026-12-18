@@ -1,0 +1,29 @@
+name: Test
+description: A test is missing, wrong, or flaky.
+type: Test
+labels: [triage]
+body:
+    - type: textarea
+      id: goal
+      attributes:
+          label: Goal
+          description: What to test, in one line.
+      validations:
+          required: true
+    - type: textarea
+      id: scope
+      attributes:
+          label: Scope
+          description: What's in, as a list.
+    - type: textarea
+      id: done-when
+      attributes:
+          label: Done when
+          description: A check anyone can run.
+      validations:
+          required: true
+    - type: textarea
+      id: docs
+      attributes:
+          label: Docs
+          description: Links to the docs it touches.

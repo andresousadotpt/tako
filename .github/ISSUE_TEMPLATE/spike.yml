@@ -1,0 +1,29 @@
+name: Spike
+description: You must research a question before you can build.
+type: Spike
+labels: [triage]
+body:
+    - type: textarea
+      id: goal
+      attributes:
+          label: Goal
+          description: The question to answer, and the time box, like 2 days.
+      validations:
+          required: true
+    - type: textarea
+      id: scope
+      attributes:
+          label: Scope
+          description: What's in, as a list.
+    - type: textarea
+      id: done-when
+      attributes:
+          label: Done when
+          description: The doc or decision it ends in.
+      validations:
+          required: true
+    - type: textarea
+      id: docs
+      attributes:
+          label: Docs
+          description: Links to the docs it touches.

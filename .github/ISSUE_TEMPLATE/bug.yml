@@ -1,0 +1,29 @@
+name: Bug
+description: Something doesn't work as the docs say.
+type: Bug
+labels: [triage]
+body:
+    - type: markdown
+      attributes:
+          value: Don't paste secrets, personal data, or home paths. Write `~` for the home folder.
+    - type: textarea
+      id: what-happened
+      attributes:
+          label: What happened
+      validations:
+          required: true
+    - type: textarea
+      id: steps
+      attributes:
+          label: Steps
+          placeholder: |
+              1. Start a bot.
+              2. Restart takod.
+      validations:
+          required: true
+    - type: textarea
+      id: expected
+      attributes:
+          label: Expected
+      validations:
+          required: true
