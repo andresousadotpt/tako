@@ -25,10 +25,12 @@ You set your confidence when you predict:
 
 ## The skill dial
 
-Per area, not global. It moves on its own based on your results.
+Per area, not global. It sets how much of the code the Writer leaves for you, and it moves on its own based on your results.
 
-- In areas you know well, the agent does the whole task.
-- In areas you're learning, the agent leaves a small gap for you (one function, one test). The gap grows as you improve.
+- In areas you know well, the Writer does the whole task.
+- In areas you're learning, the Writer leaves a **blank**: code for you to write, marked in the diff. It starts small, like one function or one test, and grows as you improve.
+- You write the blank in the editor, or hand it back to the Writer. Handing it back is a skip: it goes to learning debt.
+- A blank you fill moves the dial up. One you hand back or get wrong moves it down.
 
 ## Things you already know
 
@@ -49,9 +51,17 @@ They go to the repo's knowledge file in `~/.tako`. You practice from it, and age
 - **Learning debt**: reviews you skipped (urgent loop, skipped questions). tako offers to clear them in calm time.
 - **Delegation ratio**: per area, how much you predicted or wrote versus only approved. Shown, not enforced. There is no limit on prompts.
 
-## Reports
+## Friction
 
-- **2-minute retro** at the end of a session: "What surprised you?" One line. If it was a wrong prediction, it becomes a practice item.
+tako measures what learning costs you, like a performance bug ([Risks](../planning/risks.md#friction)). Per question type (a prediction, a flash round item, explain back), it stores:
+
+- the time you took to answer,
+- how often you skipped it.
+
+What it does with them:
+
+- **Shows the cost.** At the end of a task: "Learning took 40 seconds of this 12-minute task."
+- **Cuts what doesn't help.** If you skip a type more than half the time, and your predictions in those areas don't get better, tako asks it less.
 
 ## Brain map
 

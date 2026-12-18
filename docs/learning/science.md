@@ -62,7 +62,7 @@ How masters teach apprentices (Collins, Brown & Newman, 1989). The skill dial mo
 | ------------ | --------------------------------------------- |
 | Modeling     | The agent does it and explains its reasoning. |
 | Coaching     | The agent watches you do it and gives hints.  |
-| Scaffolding  | The agent leaves gaps for you.                |
+| Scaffolding  | The agent leaves blanks for you to write.     |
 | Articulation | You explain it back.                          |
 | Reflection   | You compare your prediction with the result.  |
 | Exploration  | You do it alone. The agent only reviews.      |

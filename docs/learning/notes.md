@@ -7,7 +7,7 @@ Notes are only notes. [Business knowledge](model.md#business-knowledge) and the 
 ## Where notes come from
 
 - **You.** Create a note at any time, from anywhere: type or dictate it.
-- **A session.** Say "save this" during a session. tako also saves your [retro](model.md#reports) line as a note.
+- **A session.** Say "save this" during a session. tako also saves your [retro](../loops/README.md#the-retro) line as a note.
 - **A bot.** For example, a [bot](../product/bots/README.md) that writes a summary of each session as a note.
 
 ## Write in Markdown

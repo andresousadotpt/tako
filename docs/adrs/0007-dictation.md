@@ -21,6 +21,7 @@ Use **NVIDIA Parakeet TDT 0.6B v3**, run through the **`transcribe-rs`** crate o
 - **Open.** The weights are CC-BY-4.0. NVIDIA's build page names its Open Model License, but only for its hosted service. tako credits NVIDIA in its About window and next to its copy of the files.
 - **Proven in Rust.** `transcribe-rs` came out of Handy, an open-source dictation app built with Rust. VoiceInk and MacParakeet use Parakeet too.
 - **One path for both OSes.** Same model, crate, and CPU provider on macOS and Linux.
+- **Pinned versions.** `transcribe-rs` 0.3.12 doesn't build with `ort` 2.0.0-rc.15, so tako pins `ort = "=2.0.0-rc.12"`. `transcribe-rs` is a thin layer over `ort`. If it stops getting fixes, tako calls `ort` directly with the same model files.
 - **Your pick of model.** Parakeet is the default. In Settings › Dictation you can download other models, or point to your own model files, and pick the one to use.
 
 ### Credit
@@ -32,12 +33,15 @@ The About window and the release notes carry this credit:
 ### How it works
 
 1. You hold **right ⌘** and talk. The screen shows that tako is recording.
-2. The app records 16 kHz mono audio. `takod` doesn't record.
-3. You let go. tako sends the whole clip to Parakeet, shows "Transcribing…", then the text.
+2. The app records 16 kHz mono audio.
+3. You let go. The app sends the whole clip to Parakeet, shows "Transcribing…", then the text.
+
+- **Where it runs.** Recording and the model both run in the app, not in `takod`. Dictation only works while tako is in front, so it needs no daemon. The model uses about 2 GB, and `takod` keeps running after you quit ([0002](0002-process-model.md)). In the app, Cmd+Q frees that memory. The audio never crosses the socket either.
 
 - **The key.** Right ⌘ works only while tako is the app in front, so macOS asks for no Input Monitoring permission. If you press any other key while you hold it, tako cancels dictation, so ⌘ shortcuts still work. On Linux, the key is right Super.
 - **Telling right ⌘ from left.** GPUI's key events can't: its `Modifiers` has only true or false values, with no key code. So the platform layer ([0006](0006-system.md)) adds a local `NSEvent` monitor for `flagsChanged` and checks key code 54, right ⌘. A local monitor needs no permission. On Linux, it checks the `Super_R` key.
 - **Microphone.** The app needs the microphone entitlement and a microphone usage text. See [0008](0008-release.md).
+- **Technical words.** Parakeet takes no custom word list, and answers are full of names like `tokio`, `OAuth`, and `camelCase`. tako puts the text in as Parakeet wrote it, and you fix it by hand. No agent cleans it up: that would send your words to a model and add a wait. A set of clips full of these words is a [release check](0008-release.md#release-checks), so we see how often it misses.
 
 ### The model file
 
@@ -50,7 +54,7 @@ The About window and the release notes carry this credit:
 
 ### Speed gate
 
-Before we build dictation, measure `transcribe-rs` with int8 Parakeet on Apple Silicon, with Core ML on. A 10-second clip must turn into text in under 0.5 s. If it doesn't, use FluidAudio, which runs Parakeet on Core ML, on macOS.
+Before we build dictation, measure `transcribe-rs` with int8 Parakeet on Apple Silicon, with both ONNX Runtime providers: CPU and Core ML. A 10-second clip must turn into text in under 0.5 s. If neither passes, use FluidAudio, which runs Parakeet on Core ML, on macOS.
 
 **Result, 2026-12-18.** Measured on an M4 Pro (24 GB, macOS 26.5.1) with `transcribe-rs` 0.3.12, ONNX Runtime 1.24.2, and int8 Parakeet. Times run from audio in memory to text, without drawing it.
 
@@ -82,14 +86,14 @@ Parakeet's 25 languages only. You pick **Detect**, or one of them. Other languag
 - **Good:** private, fast, and one engine for macOS and Linux.
 - **Cost:** a model download the first time you dictate.
 - **Cost:** reading right ⌘ needs a small macOS-only part in the platform layer.
+- **Cost:** a loaded model adds about 2 GB to the app, not to `takod`.
+- **Risk:** `transcribe-rs` had no release since 0.3.12 (2026-10-02), and Handy moved to `transcribe-cpp` (ggml) in v0.10.3, on 2026-12-07. The fallback is `ort` directly.
+- **Risk:** a crash in ONNX Runtime takes down the app, not your arms. They run in `takod`.
 - **Limit:** Parakeet waits for the whole clip. It doesn't show words while you talk. Fine for short answers.
 - **Limit:** only Parakeet's 25 languages in v1.
 
 ## Open
 
-- **Pin `ort`.** `transcribe-rs` 0.3.12 doesn't build with `ort` 2.0.0-rc.15. Pin `ort = "=2.0.0-rc.12"`.
-- **Is `transcribe-rs` still maintained?** Handy moved to `transcribe-cpp` (ggml) in v0.10.3, on 2026-12-07. Check before we build.
-- **Technical words.** Answers are full of names like `tokio`, `OAuth`, and `camelCase`. Parakeet takes no custom word list. Before release, test it on a set of clips full of these words, and decide whether tako cleans up the text after.
 - **Check again later.** Qwen3-ASR and Nemotron streaming. Either could replace Parakeet if their licenses and Rust support fit.
 
 ## Sources
@@ -99,6 +103,7 @@ Parakeet's 25 languages only. You pick **Detect**, or one of them. Other languag
 - NVIDIA build page, Open Model License for the hosted service (read 2026-12-18): https://build.nvidia.com/nvidia/parakeet-tdt-0_6b-v2.md
 - CC BY 4.0 legal code: https://creativecommons.org/licenses/by/4.0/legalcode.en
 - transcribe-rs 0.3.12, ONNX Runtime with an `ort-coreml` feature, Whisper through whisper.cpp (read 2026-12-18): https://docs.rs/crate/transcribe-rs
+- transcribe-rs releases, newest 0.3.12 on 2026-10-02 (read 2026-12-18): https://crates.io/crates/transcribe-rs
 - GPUI `Modifiers`, no key code, commit `edf25d5c` (read 2026-12-18): https://github.com/zed-industries/gpui
 - Qwen3-ASR weights, Apache-2.0 (read 2026-12-18): https://huggingface.co/Qwen/Qwen3-ASR-1.7B
 - FluidAudio, Apache-2.0 (read 2026-12-18): https://github.com/FluidInference/FluidAudio

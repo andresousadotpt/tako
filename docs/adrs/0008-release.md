@@ -67,27 +67,49 @@ cask "tako" do
   app "tako.app"
   binary "#{appdir}/tako.app/Contents/MacOS/tako"
 
-  uninstall quit:      "dev.tako.app",
-            launchctl: "dev.tako.takod"
+  uninstall quit:      "io.github.andresousadotpt.tako",
+            launchctl: "io.github.andresousadotpt.tako.takod"
 
   zap trash: [
-    "~/Library/Caches/dev.tako.app",
-    "~/Library/Preferences/dev.tako.app.plist",
+    "~/Library/Caches/tako",
+    "~/Library/Caches/io.github.andresousadotpt.tako",
+    "~/Library/Preferences/io.github.andresousadotpt.tako.plist",
   ]
 end
 ```
 
 - `auto_updates true`: Sparkle updates the app, so `brew upgrade` leaves it alone.
 - `binary` puts the `tako` CLI on your `PATH`. The `.dmg` install gets the same from the menu: **Install CLI** links `/usr/local/bin/tako`, after an admin prompt. VS Code's "Install 'code' command" works the same way.
-- `zap` never deletes `~/.tako`. Your notes, learner model, and bot memory are yours, even after you uninstall.
+- `zap` removes the index cache, `~/Library/Caches/tako` ([0005](0005-storage-search.md)), and the cache macOS and Sparkle keep under the bundle ID. It never deletes `~/.tako`. Your notes, learner model, and bot memory are yours, even after you uninstall.
 - `uninstall` quits the app and stops `takod`.
-- The bundle ID `dev.tako.app` and the LaunchAgent label `dev.tako.takod` are placeholders until we pick them.
+
+### Names
+
+| What              | Name                                      |
+| ----------------- | ----------------------------------------- |
+| Bundle ID         | `io.github.andresousadotpt.tako`          |
+| Notifier          | `io.github.andresousadotpt.tako.notifier` |
+| LaunchAgent label | `io.github.andresousadotpt.tako.takod`    |
+
+tako has no domain of its own. A bundle ID is reverse DNS, and it must never change after the first release: macOS ties notification access and settings to it. `andresousadotpt.github.io` is the owner's GitHub Pages name, so the owner already controls it and it can't expire like a bought domain.
 
 ### Updates
 
 **Sparkle 2** checks the appcast and installs signed updates. It never stops running work: it waits until no arm or bot runs. See [0002](0002-process-model.md#updates).
 
 - **Channels:** one appcast. A beta build has `<sparkle:channel>beta</sparkle:channel>`. In Settings you pick **Stable** or **Beta**, and the app passes it to Sparkle with `allowedChannels(for:)`. Beta users still get every stable build.
+
+### Release checks
+
+Some things only work on a signed build on a real Mac, so CI can't test them. Before each release, the owner installs the signed `.dmg` in `/Applications` and checks:
+
+1. With the app closed, `takod` opens `tako Notifier.app` and a notification shows ([0002](0002-process-model.md)).
+2. System Settings › Notifications lists the notifier as "tako", with tako's icon.
+3. Key to screen and scrolling meet the [speed budget](README.md#speed-budget).
+4. Every shipped agent profile runs as a bot, in tako's sandbox or its own. A profile that fails keeps its last working version ([0014](0014-trust-sandbox.md#release-check)).
+5. Dictation on a set of clips full of technical words. Note how many words it gets wrong ([0007](0007-dictation.md)).
+
+If check 1, 2, or 3 fails, the release waits. Check 5 records how often dictation misses, and blocks nothing.
 
 ## Options
 

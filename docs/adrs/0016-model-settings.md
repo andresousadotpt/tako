@@ -1,6 +1,6 @@
 # 0016 Model settings: one default, and the first one set wins
 
-**Status:** Proposed · 2026-12-18
+**Status:** Accepted · 2026-12-18
 
 ## Context
 
@@ -86,12 +86,8 @@ For each arm, tako uses the first level that sets `model`:
 - **Good:** cheap arms on cheap models, with one line in a file.
 - **Good:** an arm or loop you share runs on the same model for your team, as long as they use the same agent.
 - **Cost:** model names live in your files. When an agent renames or drops a model, those files need an edit. tako grays out the old name and says why.
-- **Risk:** a cheap model makes mistakes, like a Reader that misses a file. tako warns when you pick a small model for an arm that needs care. Which arms need care is still open.
+- **Risk:** a cheap model makes mistakes, like a Reviewer that misses a bug. tako warns when you pick a small model for an arm that needs care: an arm whose mistakes you might not see later. These are the Writer, the Tester, the Reviewer, the Skeptic, and the Scribe, whose wrong practice item would teach you a wrong fact. A custom arm needs care when its permission rules let it edit files.
 - **Risk:** an agent may not list `model` or `thought_level` options. Then the arm runs on the agent's defaults, and its chip says "Model set by the agent".
-
-## Open
-
-- Which arms count as "needs care", so tako warns before you give them a small model.
 
 ## Sources
 

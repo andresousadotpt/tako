@@ -4,17 +4,17 @@ An arm is an agent with one job. Several arms work in parallel, and you make the
 
 ## Default arms
 
-| Arm            | Job                                                                                                                                     |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Splitter**   | Breaks a task or prompt into small steps. You can watch it work, and you approve the plan.                                              |
-| **Reader**     | Looks **inside** the repo: where the change goes, and what already exists to reuse.                                                     |
-| **Researcher** | Looks **outside** the repo: official docs, changelogs, issues, other ways to solve the problem. Compares options and cites sources.     |
-| **Writer**     | Writes the code. In an area you're learning, it leaves a gap for you.                                                                   |
-| **Tester**     | Writes and runs the tests.                                                                                                              |
-| **Reviewer**   | Reviews the diff before it ships.                                                                                                       |
-| **Skeptic**    | Tries to break the Writer's code. Before it runs, you predict what it will find.                                                        |
-| **Coach**      | Decides how much learning a task gets (see [the dose grid](../loops/README.md#how-much-learning-the-dose-grid)) and asks the questions. |
-| **Scribe**     | Writes practice items and tells tako what to change in the [learner model](../learning/model.md). Only tako writes it.                  |
+| Arm            | Job                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Splitter**   | Breaks a task or prompt into small steps. You can watch it work, and you approve the plan.                                          |
+| **Reader**     | Looks **inside** the repo: where the change goes, and what already exists to reuse.                                                 |
+| **Researcher** | Looks **outside** the repo: official docs, changelogs, issues, other ways to solve the problem. Compares options and cites sources. |
+| **Writer**     | Writes the code. In an area you're learning, it leaves a [blank](../learning/model.md#the-skill-dial) for you to write.             |
+| **Tester**     | Writes and runs the tests.                                                                                                          |
+| **Reviewer**   | Reviews the diff before it ships.                                                                                                   |
+| **Skeptic**    | Tries to break the Writer's code. Before it runs, you predict what it will find.                                                    |
+| **Coach**      | Asks the learning questions, as many as [the dose grid](../loops/README.md#how-much-learning-the-dose-grid) allows.                 |
+| **Scribe**     | Writes practice items and tells tako what to change in the [learner model](../learning/model.md). Only tako writes it.              |
 
 The Researcher and the Scribe follow the [source rules](../learning/practice.md#sources) by default.
 

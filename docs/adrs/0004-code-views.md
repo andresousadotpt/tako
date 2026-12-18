@@ -15,19 +15,19 @@ The [git rule](../product/workspace.md#git): use existing git tools, don't build
 
 ## Decision
 
-| Part          | Choice                                                                                                          |
-| ------------- | --------------------------------------------------------------------------------------------------------------- |
-| Terminal      | **libghostty-vt** for terminal state, drawn by GPUI. Fallback: `alacritty_terminal`                             |
-| Editor        | **gpui-component editor**, plus our own ghost prediction layer. It also edits notes, in Markdown                |
-| LSP           | **`async-lsp`** with `lsp-types`. One server per language per worktree, started only when needed. See below     |
-| Syntax        | **tree-sitter** in Rust, for highlighting, code areas, and chunks                                               |
-| Lines of code | **`tokei`** as a library, for the repo map                                                                      |
-| Diffs         | **`imara-diff`** (Histogram) by line, then by word on changed lines. Optional structural mode with `difftastic` |
-| Structural    | **`difftastic`** as a separate program, at a pinned version. If it fails, tako shows the plain line diff        |
-| Git           | The **`git` CLI** for every write: worktrees, branches, commits, push                                           |
-| Pull requests | Through the git host layer: `gh` for GitHub, `glab` for GitLab. See [0009](0009-git-hosts.md)                   |
-| Fast reads    | Optional **`gix`** for status and diff in big repos. Never for writes                                           |
-| File watching | **`notify`** with its full debouncer, one watch per worktree, filtered by `.gitignore`. Polling as the fallback |
+| Part          | Choice                                                                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Terminal      | **libghostty-vt** for terminal state, drawn by GPUI. The shell runs in `takod` ([0002](0002-process-model.md#terminal-shells)). Fallback: `alacritty_terminal` |
+| Editor        | **gpui-component editor**, plus our own ghost prediction layer. It also edits notes, in Markdown                                                               |
+| LSP           | **`async-lsp`** with `lsp-types`. One server per language per worktree, started only when needed. See below                                                    |
+| Syntax        | **tree-sitter** in Rust, for highlighting, code areas, and chunks                                                                                              |
+| Lines of code | **`tokei`** as a library, for the repo map                                                                                                                     |
+| Diffs         | **`imara-diff`** (Histogram) by line, then by word on changed lines. Optional structural mode with `difftastic`                                                |
+| Structural    | **`difftastic`** as a separate program, at a pinned version. If it fails, tako shows the plain line diff                                                       |
+| Git           | The **`git` CLI** for every write: worktrees, branches, commits, push                                                                                          |
+| Pull requests | Through the git host layer: `gh` for GitHub, `glab` for GitLab. See [0009](0009-git-hosts.md)                                                                  |
+| Fast reads    | Optional **`gix`** for status and diff in big repos. Never for writes                                                                                          |
+| File watching | **`notify`** with its full debouncer, one watch per worktree, filtered by `.gitignore`. Polling as the fallback                                                |
 
 ### Keep it fast
 
@@ -52,6 +52,21 @@ The [ghost prediction](../product/workspace.md#editor) comes from the session's 
 - It uses a low-effort model, so the answer is quick and cheap.
 - Its tokens count like any arm's ([RFC 0001](../rfcs/0001-token-use.md)).
 
+### Diffs as a story
+
+The [story](../product/workspace.md#diffs-as-a-story) orders a diff: why → main change → side effects. The arm that wrote the change orders it, and tako's code checks the order and fills the gaps.
+
+- **The Writer writes the story.** It knows why it made each change, and it already writes a [handoff](0017-handoffs.md). Next to it, it writes `.tako/handoffs/story.yaml`. This costs a few lines of output, not a new arm run. tako never calls a model API itself ([0003](0003-agents.md)).
+- **tako's code checks it.** Every changed file appears once. A changed file the story leaves out goes to side effects. A file in the story with no change drops out. Inside a file, hunks stay in file order.
+- **No story.** A change you made yourself, or one from a pull request, has no story file. tako's code orders it: files whose definitions other changed files use come first, as the main change, found with tree-sitter. Tests, lockfiles, and generated files go last. The why comes from the task's prompt or the pull request's title.
+- **A task across repos** gets one story. tako joins each repo's story in the order of the Splitter's plan.
+
+```yaml
+why: Retry failed requests, so one slow API call doesn't fail the sync.
+main: [src/http/client.rs, src/http/backoff.rs]
+side_effects: [src/sync.rs, tests/retry.rs]
+```
+
 ### Worktrees
 
 tako removes a session's worktree when its branch merges, or when you delete the session. If the worktree has changes that aren't committed, tako asks first.
@@ -68,6 +83,7 @@ Linux limits how many folders one user can watch (inotify). When `notify` hits t
 | Editor   | Zed's editor crate, CodeMirror 6, Monaco, STTextView  | Zed's editor is GPL and tied to Zed. The others don't fit GPUI                                             |
 | Diffs    | `similar`, difftastic only                            | `similar` is slower. difftastic uses a lot of memory on big files                                          |
 | Ghost    | LSP `inlineCompletion` (LSP 3.18)                     | A completion engine, not the agent. Ghost prediction compares your line with the agent's                   |
+| Story    | tako's code only, a new arm only                      | Code alone can't say why. A new arm costs a full run of tokens. The Writer already knows the why           |
 | Git      | `gix` for everything, `git2` (libgit2)                | `gix` can't remove worktrees or push yet. libgit2 is missing newer git features                            |
 
 ## Consequences
@@ -76,6 +92,7 @@ Linux limits how many folders one user can watch (inotify). When `notify` hits t
 - **Cost:** libghostty-vt only keeps the terminal state. We draw the text grid ourselves.
 - **Cost:** gpui-component has no ghost prediction. We build it.
 - **Cost:** a ghost prediction costs tokens on every line you finish. You can turn it off in Settings.
+- **Limit:** a diff without a story file gets an order from code, which can't know the why. It's still better than files in alphabetical order.
 - **Risk:** gpui-component and GPUI are not 1.0 yet `[AI INFERRED]`. Their API can change. See [0001](0001-app-shell.md).
 - **Risk:** difftastic's JSON output isn't stable. Pinning its version keeps it working, and the plain diff is the fallback.
 - **Limit:** FSEvents can miss events in huge trees. The `git status` check covers this.

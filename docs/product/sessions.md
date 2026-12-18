@@ -31,7 +31,7 @@ tako attach add-retry   # picks an arm in the session "add-retry" and opens it i
 
 A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
 
-The agent's own CLI doesn't get tako's MCP servers or tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.
+The agent's own CLI doesn't get tako's MCP server or tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.
 
 ## A task across repos
 
@@ -61,7 +61,7 @@ tako writes to a repo only when you ask it to.
 
 ### Global or repo
 
-When you create a skill, arm, loop, or bot, tako asks where it goes:
+When you create a skill, arm, loop, bot, or schedule, tako asks where it goes:
 
 - **Global**: only yours, in `~/.tako`. Works in every repo.
 - **Repo**: shared with the team, committed with the repo.
@@ -73,11 +73,12 @@ When you create a skill, arm, loop, or bot, tako asks where it goes:
 | Arms             | `~/.tako/arms/`         | `.tako/arms/`            |
 | Loops            | `~/.tako/loops/`        | `.tako/loops/`           |
 | Bots             | `~/.tako/bots/`         | `.tako/bots/`            |
+| Schedules        | `~/.tako/schedules/`    | `.tako/schedules/`       |
 | Permission rules | `~/.tako/settings.yaml` | `.tako/permissions.yaml` |
 
 `.agents/` holds open formats that other agents read too. `.tako/` holds files only tako reads.
 
-A repo's MCP servers, arms, loops, bots, and rules run only after you trust the repo. Repo bots start off. See [ADR 0014](../adrs/0014-trust-sandbox.md).
+A repo's MCP servers, arms, loops, bots, and rules run only after you trust the repo. Repo bots and schedules start off. See [ADR 0014](../adrs/0014-trust-sandbox.md).
 
 In a repo, tako uses both: yours and the repo's. The UI marks global ones with "(global)", so you can tell them apart when two have the same name.
 

@@ -42,7 +42,7 @@ tako asks before it trusts a repo's config, keeps secrets and pushes out of arms
 ### Secrets
 
 - **Keychain values only in global files.** `${keychain:…}` works only in files under `~/.tako`. In a repo file, tako refuses to fill it in and says why.
-- **Repo bots start off.** After you trust a repo, you turn each of its bots on yourself.
+- **Repo bots and schedules start off.** After you trust a repo, you turn each of its bots and schedules on yourself ([0018](0018-bot-files.md)).
 
 ### Only `takod` pushes
 
@@ -72,7 +72,7 @@ permissions:
 
 Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox covers the whole bot agent.
 
-**1. The agent's own sandbox (sessions and bots).** tako turns it on when the session starts, over ACP or with a flag. It never writes the agent's config files.
+**1. The agent's own sandbox (sessions and bots).** tako turns it on when the session starts, over ACP or with a flag, from the agent profile's [`sandbox.on`](0003-agents.md#sandbox) field. It never writes the agent's config files.
 
 | Agent       | Covers                        | How tako turns it on                                                            |
 | ----------- | ----------------------------- | ------------------------------------------------------------------------------- |
@@ -92,7 +92,7 @@ An agent's own sandbox leaves out the agent process, its MCP servers, and, excep
 | Network  | All hosts, unless the bot's rules deny one with `fetch()`                                                  |
 | Linux    | bubblewrap, later                                                                                          |
 
-- **No nesting.** A sandboxed process can't start a second Seatbelt sandbox. Inside tako's sandbox, tako turns the agent's own sandbox off, and tako's profile plus your 0013 rules hold instead.
+- **No nesting.** A sandboxed process can't start a second Seatbelt sandbox. Inside tako's sandbox, tako turns the agent's own sandbox off with the profile's `sandbox.off` field, and tako's profile plus your 0013 rules hold instead.
 - **Fallback.** If `sandbox-exec` is missing or fails to start the agent, the bot runs with the agent's own sandbox (layer 1) and your rules. The bot shows "Agent sandbox only".
 - **Agent config stays read-only.** In the agent's folders, tako denies writes to settings, hooks, rules, and agent instructions, like `~/.claude/settings.json` and `~/.codex/config.toml`. A bot can't plant a hook that runs later outside the sandbox.
 - **No file or terminal hand-off.** For bots, tako doesn't offer the ACP `fs` and `terminal` capabilities. Otherwise the agent could hand file reads and commands to `takod`, which runs outside the sandbox.
@@ -100,15 +100,38 @@ An agent's own sandbox leaves out the agent process, its MCP servers, and, excep
 
 #### What each agent adds
 
-tako keeps a list per agent of what it needs inside the sandbox, and adds it to the bot's profile.
+Each agent profile's [`sandbox.bot`](0003-agents.md#sandbox) field lists what the agent needs inside tako's sandbox. tako adds it to the bot's profile. The shipped profiles hold:
 
-| Agent       | Also writes                                   | Login                        | Its own sandbox                                                 |
-| ----------- | --------------------------------------------- | ---------------------------- | --------------------------------------------------------------- |
-| Claude Code | `~/.claude`, `~/.claude.json`, `/private/tmp` | Keychain                     | Off: tako sends `sandbox: {enabled: false}`                     |
-| Codex       | `~/.codex`                                    | `~/.codex/auth.json`         | Off: a Codex permission profile with no sandbox that still asks |
-| Gemini CLI  | `~/.gemini`                                   | `~/.gemini/oauth_creds.json` | Off: tako sets `GEMINI_SANDBOX=false`                           |
+| Agent       | Also writes                                   | Login                        | Its own sandbox in a bot                                                      |
+| ----------- | --------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
+| Claude Code | `~/.claude`, `~/.claude.json`, `/private/tmp` | Keychain                     | Off: tako sends `sandbox: {enabled: false}`                                   |
+| Codex       | `~/.codex`                                    | `~/.codex/auth.json`         | On, and tako's sandbox is off: `use_own: true`. See [Codex bots](#codex-bots) |
+| Gemini CLI  | `~/.gemini`                                   | `~/.gemini/oauth_creds.json` | Off: tako sets `GEMINI_SANDBOX=false`                                         |
 
-Each agent reads its own login inside the sandbox, so a bot can read it too. tako sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` so Claude Code's shell commands don't get the token in their environment.
+#### Codex bots
+
+Codex can't turn its sandbox off and still ask. Its docs pair no sandbox (`danger-full-access`) only with `approval_policy = "never"`. Codex asks only when a command needs more than its sandbox allows, and it dropped `untrusted`, its policy that asked before most commands. Custom permission profiles can't extend `:danger-full-access`.
+
+- **Default:** a Codex bot runs in Codex's own sandbox, in the bot's [0013](0013-permission-modes.md#bots) mode, and tako answers its requests from your rules. The bot shows "Agent sandbox only". Why: Codex asks before anything its sandbox doesn't allow, like the network or a write, so your rules decide those. Without its sandbox, Codex would ask nothing, and no rule would hold.
+- **Gap:** Codex's sandbox doesn't cover the agent process or its MCP servers, and its commands can read `~/.ssh` `[AI INFERRED]`. They have no network unless your rules allow it, so they can't send a key out.
+- **Change:** when a Codex release lets a mode with no sandbox still ask, remove `use_own` from its profile, and its bots move into tako's sandbox.
+
+#### Bot logins
+
+Bots use the agent's own login, like sessions. tako doesn't make a separate token per bot.
+
+- **Why:** a separate token means tako holds the agent's login, which breaks the login rule in [0003](0003-agents.md) and, for Claude, Anthropic's terms.
+- **Limit:** each agent reads its login inside the sandbox, so a bot can read it too. The `sandbox.bot.env` field sets what keeps it out of shell commands, like `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` for Claude Code.
+
+#### Release check
+
+Before each release, and on each new macOS version, the owner runs every shipped agent profile as a bot on a real Mac, outside any other sandbox. A profile ships only when its bot:
+
+1. starts under tako's sandbox, or under its own with `use_own`,
+2. signs in, refreshes its token, and reaches its API,
+3. runs one allowed command, and, in tako's sandbox, is refused a read of `~/.ssh`. A `use_own` bot is refused network that your rules don't allow.
+
+A profile that fails keeps its last working version. One report says Node 22 crashes at start under a strict profile on macOS 26.6, so check Node-based adapters first.
 
 ## Options
 
@@ -123,20 +146,23 @@ Each agent reads its own login inside the sandbox, so a bot can read it too. tak
 ## Consequences
 
 - **Good:** opening a cloned repo runs nothing until you say so.
-- **Good:** a bot can't read your keys or push to your main branch, even if a comment fools it.
+- **Good:** a bot can't read your keys or push to your main branch, even if a comment fools it. A Codex bot's commands can read keys, but have no network to send them out. See [Codex bots](#codex-bots).
 - **Cost:** one more prompt per new repo, and again when its config changes.
-- **Cost:** a sandbox profile to keep working with each adapter. One report says Node 22 crashes at start under a strict profile on macOS 26.6.
+- **Cost:** a sandbox profile to keep working with each adapter. The [release check](#release-check) catches a break.
 - **Cost:** [Workspace › Gates](../product/workspace.md#gates) changes: tako now adds safety gates of its own.
-- **Risk:** the Keychain stays reachable inside the sandbox, because agents keep their own login there. `run(security *)` and `run(gh *)` close the common paths, not every one. See [Open](#open).
+- **Risk:** the Keychain stays reachable inside the sandbox, because agents keep their own login there. `run(security *)` and `run(gh *)` close the common paths, not every one. See [Bot logins](#bot-logins).
 - **Risk:** `sandbox-exec` is deprecated, and Apple doesn't support it for other apps. No removal is announced. Codex, Claude Code, Bazel, and Gemini CLI still use it. Fallback: the agent's own sandbox, then Endpoint Security.
 - **Risk:** deny rules don't hold in Auto review and Full access on most agents ([0013](0013-permission-modes.md)). The sandbox is what still holds.
+- **Risk:** Codex bots get Codex's sandbox, not tako's. See [Codex bots](#codex-bots).
 
 ## Sources
 
 Read on 2026-12-18.
 
 - Claude Code sandboxing: https://code.claude.com/docs/en/sandboxing
-- Codex sandboxing: https://developers.openai.com/codex/concepts/sandboxing
+- Codex sandboxing: https://learn.chatgpt.com/docs/sandboxing
+- Codex approvals, `untrusted` dropped: https://learn.chatgpt.com/docs/agent-approvals-security
+- Codex permission profiles, `:danger-full-access`: https://learn.chatgpt.com/docs/permissions
 - VS Code Workspace Trust: https://code.visualstudio.com/docs/editing/workspaces/workspace-trust
 - MCPoison, CVE-2025-54136 (Check Point): https://research.checkpoint.com/2025/cursor-vulnerability-mcpoison/
 - CVE-2025-54136 (NVD): https://nvd.nist.gov/vuln/detail/CVE-2025-54136
@@ -156,9 +182,3 @@ Read on 2026-12-18.
 - Codex Seatbelt, `codex-rs/sandboxing/src/seatbelt.rs`: https://github.com/openai/codex
 - Antigravity CLI permissions: https://antigravity.google/docs/cli-permissions
 - Cursor sandbox reference: https://cursor.com/docs/reference/sandbox.md
-
-## Open
-
-- **Codex profile.** Check that a Codex permission profile can turn its sandbox off and still ask before each action. Codex's Full access turns the sandbox off too, but it never asks, so your rules wouldn't hold.
-- **Bot logins.** Each bot can read its agent's login. Decide if bots get a separate token that tako keeps out of the sandbox. That would change the login rule in [0003](0003-agents.md).
-- **Test on a Mac.** Run each shipped agent under the bot profile, outside any other sandbox. Check that it starts, signs in, refreshes its token, and reaches its API. One report says Node 22 crashes at start under a strict profile on macOS 26.6.

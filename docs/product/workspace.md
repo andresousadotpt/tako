@@ -57,7 +57,7 @@ tako has two kinds of gates:
 When you repeat a kind of task, tako checks how well you know it:
 
 - **3+ times and your predictions are good:** "You know this pattern. Turn it into a skill so arms do it alone?"
-- **3+ times but you still miss a step:** "You still miss step X. One more time with a gap for you?"
+- **3+ times but you still miss a step:** "You still miss step X. One more time with a blank for you?"
 
 Automation is a reward for learning.
 
@@ -120,7 +120,17 @@ When something needs you and the app is closed, you get a notification. See [ADR
 
 ## Schedules
 
-Run scripts and jobs on a schedule, like cron jobs. For work with a goal, use a [bot](bots/README.md).
+Run scripts and jobs on a schedule, like cron jobs. A schedule runs no agent and costs no tokens. For work with a goal, use a [bot](bots/README.md), with a cron trigger if it must run at set times.
+
+A schedule is one YAML file. When you create one, tako asks: global (`~/.tako/schedules/`) or repo (`.tako/schedules/`)?
+
+```yaml
+name: stale-branches
+run: ts-node scripts/stale-branches.ts
+cron: "0 9 * * 1"
+```
+
+A schedule runs as you, like cron, outside any sandbox. So a repo schedule runs only after you trust the repo, and starts off. See [ADR 0018](../adrs/0018-bot-files.md#schedule-file).
 
 ## Bots
 

@@ -85,7 +85,7 @@ tako never puts a time, a random ID, or anything else that changes into the firs
 Tool definitions are part of every prompt. Five MCP servers with 58 tools took about 55,000 tokens ([Advanced tool use][tool-use]).
 
 - An arm may call only the tools its rules allow. The Reader doesn't need a write tool. Over ACP, tako can't remove an agent's built-in tools or the agent's own MCP servers. So tako limits tools through the arm's [permission rules](../adrs/0013-permission-modes.md), and refuses the calls they deny. Arms with the same rules keep the same tool list, so they share the cache (rule 4).
-- tako's own MCP servers, like [bot memory](../product/bots/memory.md#what-a-bot-can-do), keep their tool lists short.
+- tako's own MCP server, with tools like [bot memory](../product/bots/memory.md#what-a-bot-can-do), keeps its tool list short.
 - Prefer a CLI over an MCP server when both exist. Claude Code's docs say CLI tools cost less ([Claude Code costs][cc-costs]). tako already does this for git hosts ([ADR 0009](../adrs/0009-git-hosts.md)).
 
 ### 6. Load context when it's needed
@@ -104,7 +104,7 @@ Tool definitions are part of every prompt. Five MCP servers with 58 tools took a
 - Bots already show their usage ([Settings](../product/settings.md#agents-and-models)).
 - **Each arm** has a small ring on its chip that fills as its context fills. Hover shows the numbers: "Context 84k / 200k" and "Used in this task". Each arm has its own context, so each gets its own ring.
 - **The session** shows its total in the top bar: "412k tokens used".
-- At 80% full, the ring turns amber `[AI INFERRED]`. The agent compacts its context on its own.
+- At 80% full, the ring turns amber. The agent compacts its context on its own.
 - **Rate limits.** When an agent hits a rate limit (HTTP 429) or a plan limit, `takod` pauses that agent's arms and queues them. Each paused arm shows when it goes on, like "Paused: Claude limit. Resumes at 14:00" ([ADR 0003](../adrs/0003-agents.md)).
 - Cursor, Cline, Codex, and Zed show context in similar places. See [Design research](../../design/research.md).
 
@@ -143,8 +143,8 @@ Accepted on 2026-12-18. The decisions are in these docs:
 - [ADR 0003](../adrs/0003-agents.md): the `models` list in agent profiles, rate-limit pauses, and tokens per agent.
 - [ADR 0010](../adrs/0010-agent-context.md): the system prompt text stays the same for a whole agent session.
 - [ADR 0013](../adrs/0013-permission-modes.md): an arm's permission rules limit its tools.
-- [ADR 0016](../adrs/0016-model-settings.md): model settings, and which one wins. Proposed.
-- [ADR 0017](../adrs/0017-handoffs.md): handoffs. Proposed.
+- [ADR 0016](../adrs/0016-model-settings.md): model settings, and which one wins. Accepted.
+- [ADR 0017](../adrs/0017-handoffs.md): handoffs. Accepted.
 - [TDD 0001](../tdds/0001-token-use.md): the plan to build it. Draft.
 
 ## Sources

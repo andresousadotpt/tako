@@ -8,7 +8,7 @@ A loop is how tako moves from doing to learning. There is one base loop, and a v
 Intent → Predict → Delegate → Compare → Keep
 ```
 
-1. **Intent**: tako works out what kind of task the prompt is: feature, debug, research, learning, explore, refactor, or urgent.
+1. **Intent**: tako works out what kind of task the prompt is: feature, debug, research, learning, explore, refactor, or urgent. See [Read the prompt](#read-the-prompt).
 2. **Predict**: you make a small, fast guess and say how confident you are. Arms already work in the background; only their result is hidden. The time adapts to you:
     - It starts at 30 seconds.
     - While you type or dictate, the timer extends. Dictation is fast, so 30 seconds is usually enough. Typing gets more.
@@ -24,10 +24,38 @@ Intent → Predict → Delegate → Compare → Keep
 |                 | **Area you know**                | **New area**                                 |
 | --------------- | -------------------------------- | -------------------------------------------- |
 | **Low stakes**  | Just ship. No prediction.        | Light prediction, one practice item at most. |
-| **High stakes** | Explain it back before approval. | Full loop: try first, gaps, explain back.    |
+| **High stakes** | Explain it back before approval. | Full loop: try first, predict, explain back. |
 
 - "Know" comes from the [learner model](../learning/model.md).
 - Stakes come from the change. Auth, payments, migrations, concurrency, and deleting data are high stakes.
+- tako finds both with rules. See [Read the prompt](#read-the-prompt).
+
+## Read the prompt
+
+tako reads each prompt with fixed rules, in `takod`. It doesn't ask a model, so it costs no tokens and no wait. Before arms start, the plan shows what tako found. You change it, then go.
+
+| What                         | How tako finds it                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Intent**                   | Words in the prompt, like "error" or a stack trace for debug, "why" for research, "rename" for refactor, "hotfix" for urgent. Nothing matches: feature |
+| **Area**                     | The paths the prompt names, or the file open in the editor. With none, the repo                                                                        |
+| **You know it, or it's new** | The area's level in the [learner model](../learning/model.md). No data yet: new                                                                        |
+| **Stakes**                   | High when the prompt or the area matches the stakes list: auth, payments, migrations, concurrency, deleting data. A repo can add its own paths         |
+| **How many arms** (in Auto)  | From the intent, the stakes, and how many repos the session has. See [TDD 0001](../tdds/0001-token-use.md#planner)                                     |
+
+- **Stakes only go up.** When an arm's diff touches a path on the stakes list, the task turns high stakes, and explain back comes before approval.
+- **Your change wins.** A loop you name (`/debug`) skips the intent rules. A change in the plan holds for the rest of the task.
+- **Why rules:** they're instant and give the same answer every time. Asking the agent would cost tokens and make you wait before arms start.
+- tako counts how often you change what it found. If you change it often, the rules need work.
+
+## The retro
+
+At the end of a session, tako asks one line: "What surprised you?"
+
+- Type or dictate it. **Esc** skips it, with no penalty.
+- tako saves the line as a [note](../learning/notes.md).
+- If it names a surprise that has no practice item yet, the Scribe makes one.
+- A [learning session](learning.md) asks "What's still unclear?" instead.
+- Turn it off in [Settings](../product/settings.md#loops-and-learning).
 
 ## The loops
 
@@ -50,7 +78,7 @@ tako uses the first of these that is set:
 1. **Task**: you name a loop in the prompt or the palette (`/debug`).
 2. **Session**: the default you picked when you started the session.
 3. **Repo**: the repo's default, for example "payments always uses our custom `careful` loop".
-4. **You**: your default. Until you change it, it's **Auto**: tako picks a loop from the prompt's intent.
+4. **You**: your default. Until you change it, it's **Auto**: tako picks a loop from the prompt's [intent](#read-the-prompt).
 
 Before arms start, tako shows the loop and its arms. You can change them, then go. In Auto, a small task gets only the arms it needs, like the Reader and the Writer.
 

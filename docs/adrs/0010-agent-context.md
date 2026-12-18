@@ -9,9 +9,10 @@ tako holds data that agents can't see on their own:
 - the [knowledge library](../product/workspace.md#knowledge-library): repos and folders tako indexes,
 - your [notes](../learning/notes.md),
 - [bot memory](../product/bots/memory.md),
-- the [learner model](../learning/model.md): what you know, per area.
+- the [learner model](../learning/model.md): what you know, per area,
+- your [practice items](../learning/practice.md).
 
-tako serves this data through its own MCP servers. It hands them to every arm and bot in ACP `session/new` ([ADR 0003](0003-agents.md)). But a tool the agent doesn't know about is a tool it doesn't use:
+tako serves this data through its own MCP server. It hands it to every arm and bot in ACP `session/new` ([ADR 0003](0003-agents.md)). But a tool the agent doesn't know about is a tool it doesn't use:
 
 - Claude Code hides MCP tool schemas until the model searches for them. At the start of a session, it loads only tool names and each server's instructions.
 - So an agent answers from the repo it's in and misses what the library already holds.
@@ -22,16 +23,18 @@ tako must tell every agent that this data exists, and when to search it. It must
 
 tako tells agents about its data in two places, with the same short text:
 
-1. **MCP server instructions.** Each tako MCP server sends instructions: what it holds and when to search it. The most important line goes first.
+1. **MCP server instructions.** tako's MCP server sends instructions: what it holds and when to search it. The most important line goes first.
 2. **ACP system prompt.** When an agent supports `systemPrompt`, tako adds the text in `append` mode on `session/new`, `session/load`, and `session/resume`. It never uses `override`, so the agent keeps its own prompt.
 
 Details:
 
+- **One server.** One tako MCP server, named `tako`, serves all of this data. Why: one token, one entry in `session/new`, and one set of instructions for the agent to read. Several servers would each spend tokens on their own instructions, and Codex may show only the first line of each.
+- **Tools per agent session.** The token decides which tools the server lists. Only bots see bot memory tools.
 - **Built once per agent session.** `takod` writes the text when the agent session starts: which library sources are linked. A source you didn't link isn't named. The text stays the same for the whole agent session, so the agent's prompt cache keeps working ([RFC 0001](../rfcs/0001-token-use.md)). Whether a source is still indexing comes back in each search tool result, not in the prompt.
 - **Short.** A few lines, well under Claude Code's 4,096-character limit for server instructions. It says when to search, not how each tool works. The tool descriptions do that.
 - **Search first.** The text tells the agent to search the knowledge library before it answers from memory. This matches what [Workspace](../product/workspace.md#knowledge-library) promises.
 - **Always loaded.** For Claude Code, tako marks its search tool with `_meta["anthropic/alwaysLoad"]`, so Claude Code calls it without a tool search first. The key lives in the agent profile's `search_tool_meta` field ([0003](0003-agents.md#agent-profiles)), so tako's code never names an agent.
-- **Access.** tako's MCP servers listen on localhost. Each agent session gets its own bearer token, which `takod` sends in the server's `headers` on `session/new`. The servers reject a request without a valid token, and check the `Origin` header, as the MCP spec requires. Bot memory is scoped by the token, so one bot can't read another bot's memory.
+- **Access.** tako's MCP server listens on localhost. Each agent session gets its own bearer token, which `takod` sends in the server's `headers` on `session/new`. The server rejects a request without a valid token, and checks the `Origin` header, as the MCP spec requires. Bot memory is scoped by the token, so one bot can't read another bot's memory.
 - **Learner model.** Arms read it through tako's MCP server. Only `takod` writes it, from the results the Coach and the Scribe return. No arm writes it directly.
 - **Fallback.** If an agent doesn't support `systemPrompt`, the server instructions alone carry the text.
 - **No files.** tako never writes the text into `AGENTS.md`, skills, or an agent's own folders.
@@ -41,6 +44,7 @@ Details:
 | Option                                              | Verdict                                                                                        |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | **MCP instructions plus ACP `systemPrompt` append** | **Chosen.** Both are standard. Claude Code, Codex, and Gemini CLI all read server instructions |
+| One MCP server per kind of data                     | No: more tokens and setup per agent session, and the agent reads several instructions, not one |
 | MCP instructions only                               | No: some agents cut them short. The system prompt is a second, stronger signal                 |
 | ACP `systemPrompt` only                             | No: Gemini CLI doesn't support it yet                                                          |
 | Write a rule into `AGENTS.md` or a skill            | No: it changes your repo, and tako never writes into agent folders                             |
@@ -49,7 +53,7 @@ Details:
 
 ## Consequences
 
-- **Good:** every arm and bot knows the knowledge library, notes, bot memory, and learner model exist, whatever agent runs it.
+- **Good:** every arm and bot knows the knowledge library, notes, bot memory, the learner model, and practice items exist, whatever agent runs it.
 - **Good:** the same text sits in two places, so one missing place doesn't hide the data.
 - **Cost:** tokens in every session. Keep the text short, and measure it.
 - **Risk:** each agent treats server instructions its own way. Codex may show only the first line of a deferred server's instructions, cut at 250 characters. Put the key line first and keep it under that. `[AI INFERRED]` from Context7's source, not found in Codex's source.
@@ -59,7 +63,6 @@ Details:
 ## Open
 
 - The exact wording. Test it like Context7 does: try a few versions and count how often agents search.
-- Whether notes, bot memory, and the learner model get their own servers, or one tako server serves them all.
 
 ## Sources
 

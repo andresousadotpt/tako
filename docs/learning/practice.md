@@ -30,7 +30,7 @@ The format depends on the kind of knowledge:
 | Behavior ("what does this return for X?")               | Predict the output, trace the code                                     |
 | Structure ("how does this change fit together?")        | Parsons problem: put the diff's lines in order                         |
 | Judgment ("which fix is safer?")                        | Multiple choice, then "why?"                                           |
-| A skill ("write the retry logic")                       | Coding exercise: fill a gap, fix a planted bug, extend a function      |
+| A skill ("write the retry logic")                       | Coding exercise: fill a blank, fix a planted bug, extend a function    |
 | A side effect ("what breaks if we remove this line?")   | "Break it": predict, then run the tests                                |
 | Your own code                                           | No-AI drill: rebuild a small function without help. Rare and optional. |
 
@@ -52,6 +52,20 @@ While arms run: 3 quick items in about 60 seconds, one tap each. It stops when t
 - **Aim for about 85% right.** Too easy teaches nothing. Too hard makes people quit. (Wilson et al., 2019, found that about 15% errors works best. They tested models and simple tasks, so 85% is a starting point to tune.)
 - **Difficulty adapts.** Two misses in a row: the next item is easier. Many right in a row: harder. "Too hard" moves the item to a learning session, with no penalty.
 - **A wrong answer is a short reveal.** The right answer and its source in one line, and the item comes back sooner. The explanation waits for a learning session.
+
+## The Practice page
+
+**Practice** in the sidebar opens a page with every item that's ready now. The sidebar shows how many: "3 ready".
+
+- **Ready** means due today in [FSRS](#scheduling), or new from a surprise you saw at Compare.
+- **At most 20 a day.** After a break, the rest wait. tako shows the ones you're most likely to forget first.
+- **One card per item,** in its [format](#formats). The card's footer shows the repo, the source, **Read this**, and **Flag**.
+- **Answer in any order.** A flashcard flips with Space, and you rate it: **Forgot**, **Recalled with effort**, or **Recalled easily**. For other formats, tako checks your answer, and runs the code or tests when it can.
+- **Skip freely.** A skipped item stays ready. **Too hard** moves it to a [learning session](../loops/learning.md). Neither counts against you.
+- **Filter** by repo.
+- **Nothing ready:** "Nothing ready. Next item on Friday."
+
+The "Practice items are ready" notification opens this page. [Flash rounds](#flash-rounds) and the [menu bar](../product/workspace.md#menu-bar) take items from the same list, review items only.
 
 ## Sources
 

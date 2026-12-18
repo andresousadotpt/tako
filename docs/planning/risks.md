@@ -14,7 +14,7 @@ Every second of learning feels like a tax. There's no single fix, but there are 
 - **Flash rounds** are short and review-only. See [Practice](../learning/practice.md#flash-rounds).
 - **Cheapest input first.** Tap, then pick from a list, then dictate, then type. Typing is only for the one-line explain back.
 - **A budget per task.** One prediction and one compare per task by default. Fewer in areas you know.
-- **Measure friction like a performance bug.** Track the time and skip rate of each question type. If people skip a type and it doesn't improve predictions, tako shows it less or removes it.
+- **Measure friction like a performance bug.** Track the time and skip rate of each question type. If people skip a type and it doesn't improve predictions, tako shows it less or removes it. See [Learner model › Friction](../learning/model.md#friction).
 - **Show the cost.** "Learning took 40 seconds of this 12-minute task."
 
 ## People skip everything
@@ -58,6 +58,6 @@ Risks from the [ADRs](../adrs/README.md), and how each one is handled.
 | **Lost learning data.** A cache rebuild could wipe review history                                                     | Review logs, practice items, and the learner model are files. Only indexes live in the cache                                  | [0005](../adrs/0005-storage-search.md)                                          |
 | **Rate limits.** Parallel arms on one plan hit the agent's limit                                                      | tako pauses that agent's arms and shows when they resume                                                                      | [0003](../adrs/0003-agents.md)                                                  |
 | **Memory.** Language servers and local models use a lot of RAM                                                        | Language servers start on demand, stop when idle, at most 4. Models load on use and unload when idle                          | [0004](../adrs/0004-code-views.md), [0007](../adrs/0007-dictation.md)           |
-| **Dictation is slower or less accurate than tested**                                                                  | A speed gate on the real stack before building. Core ML on macOS, FluidAudio as the fallback                                  | [0007](../adrs/0007-dictation.md)                                               |
+| **Dictation is slower or less accurate than tested**                                                                  | A speed gate on the real stack before building. The CPU provider passed. FluidAudio is the fallback                           | [0007](../adrs/0007-dictation.md)                                               |
 | **Model licenses.** A model's terms or a gated download block shipping                                                | Only open-licensed, ungated models, mirrored by tako with hashes                                                              | [0005](../adrs/0005-storage-search.md), [0007](../adrs/0007-dictation.md)       |
 | **Data at rest.** `~/.tako` holds notes, bot episodes, and crash reports                                              | tako relies on FileVault and warns if it's off. Episodes and crash reports go through secret removal                          | [0006](../adrs/0006-system.md)                                                  |

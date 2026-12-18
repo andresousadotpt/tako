@@ -16,7 +16,7 @@ So tako rewards **learning behavior**, not volume:
 
 - The tako pet is a picture of what you know, not a coin counter. An arm grows or changes color when you master an area.
 - **Fog of war**: a new repo's map starts dark. It lights up as you explore and prove what you know.
-- No streaks that punish breaks. You can freeze a streak while you take a break.
+- **No streaks.** tako never counts days in a row, so a break costs you nothing. Items wait for you, and the [Practice page](practice.md#the-practice-page) shows only a few a day when you're back.
 
 ## Sharing
 
@@ -38,5 +38,6 @@ Learning feels slower step by step, even when it works better. People also misju
 
 - **Delivery**: what shipped, and how long it took.
 - **Learning**: better predictions, better calibration, a smaller black box, cleared learning debt.
+- **Cost**: the time learning took. See [Friction](model.md#friction).
 
 > "You shipped 3 features this week, and your predictions in `auth` went from 40% to 75% right."

@@ -27,6 +27,7 @@ It also schedules [practice items](../learning/practice.md#scheduling) with FSRS
 
 - Review logs are source data. FSRS needs the full history to schedule your practice, so they never live only in SQLite.
 - Indexes sit in the OS cache folder. Backups and sync tools skip them, and a synced SQLite file can't break.
+- The folder is named `tako`, not the bundle ID, so it has the same name on macOS and Linux. The cask's `zap` removes it ([0008](0008-release.md#the-cask)).
 
 | Part                    | Choice                                                                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

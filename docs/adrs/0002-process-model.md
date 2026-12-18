@@ -13,11 +13,11 @@
 
 Split tako into three programs:
 
-| Program  | Job                                                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------------------- |
-| `takod`  | A background daemon. Owns arms, bots, schedules, webhooks, indexing, the Keychain, and the files in `~/.tako` |
-| tako app | The UI ([0001](0001-app-shell.md)). A client of `takod`                                                       |
-| `tako`   | The CLI. A client of `takod`                                                                                  |
+| Program  | Job                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `takod`  | A background daemon. Owns arms, bots, schedules, webhooks, terminal shells, indexing, the Keychain, and the files in `~/.tako` |
+| tako app | The UI ([0001](0001-app-shell.md)) and [dictation](0007-dictation.md). A client of `takod`                                     |
+| `tako`   | The CLI. A client of `takod`                                                                                                   |
 
 ### How they talk
 
@@ -33,6 +33,17 @@ Split tako into three programs:
 - **Menu bar item:** the app owns it, so it goes away when you quit. Its menu has **Stop all and quit**: it stops every arm and bot, then `takod`, then the app.
 - **Stop a session:** this stops all its arms. Each arm runs in its own process group. tako asks the agent to stop, then sends SIGINT, then SIGTERM, then SIGKILL.
 - **Notifications:** `tako Notifier.app`, a small helper app inside `tako.app`, posts them all, open or closed. `takod` opens it through LaunchServices, the macOS service that opens apps, and sends it each notification over the socket. Click one to open the app.
+- **Notifier release check.** Only a signed build shows whether the notifier works, so it's a [release check](0008-release.md#release-checks), not a CI test.
+
+### Terminal shells
+
+The shell in tako's terminal runs in `takod`, not in the app.
+
+- **Why:** quitting the app must never stop work. A dev server or a long build in the terminal keeps running after Cmd+Q, like an arm.
+- **How:** `takod` owns each PTY (pseudo-terminal) and its shell. Keys go from the app to `takod`, and output comes back as raw bytes on the binary channel. The app parses the bytes with libghostty-vt and draws them ([0004](0004-code-views.md)).
+- **Reopen the app:** `takod` keeps the last output of each terminal, up to its scrollback, and sends it when the app connects. You see the screen you left.
+- **Speed:** a key takes one extra hop on a local Unix socket, well under 1 ms `[AI INFERRED]`. The key-to-screen target of 16 ms ([speed budget](README.md#speed-budget)) still applies, and the release check measures it.
+- **Stop:** closing a terminal pane ends its shell. **Stop all and quit** ends every shell too.
 
 ### Updates
 
@@ -55,16 +66,18 @@ tako ~/repos/api   # CLI sends session.open to takod; takod tells the app to sho
 
 ## Options
 
-| Option                                  | Verdict                                                                       |
-| --------------------------------------- | ----------------------------------------------------------------------------- |
-| **Daemon + clients over a Unix socket** | **Chosen.** Bots outlive the window. Same on macOS and Linux                  |
-| Everything in the app process           | No: bots stop when you quit, and a UI crash kills arms                        |
-| XPC                                     | No: macOS only                                                                |
-| URL scheme or single-instance plugin    | No: one way only, no reply                                                    |
-| gRPC or Cap'n Proto                     | No: too much for one machine                                                  |
-| `takod` posts notifications itself      | No: Apple says the notification framework doesn't work from a launch agent    |
-| A helper app that `takod` opens         | **Chosen** for notifications. One app posts, so you see one permission prompt |
-| `CFUserNotification` from `takod`       | No: it shows a dialog box, not a notification                                 |
+| Option                                  | Verdict                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| **Daemon + clients over a Unix socket** | **Chosen.** Bots outlive the window. Same on macOS and Linux                    |
+| Everything in the app process           | No: bots stop when you quit, and a UI crash kills arms                          |
+| XPC                                     | No: macOS only                                                                  |
+| URL scheme or single-instance plugin    | No: one way only, no reply                                                      |
+| gRPC or Cap'n Proto                     | No: too much for one machine                                                    |
+| `takod` posts notifications itself      | No: Apple says the notification framework doesn't work from a launch agent      |
+| A helper app that `takod` opens         | **Chosen** for notifications. One app posts, so you see one permission prompt   |
+| `CFUserNotification` from `takod`       | No: it shows a dialog box, not a notification                                   |
+| **Terminal shells in `takod`**          | **Chosen.** A shell keeps running after you quit, like every other kind of work |
+| Terminal shells in the app              | No: Cmd+Q would kill your dev server or build, and a UI crash would too         |
 
 ## Consequences
 
@@ -73,6 +86,7 @@ tako ~/repos/api   # CLI sends session.open to takod; takod tells the app to sho
 - **Cost:** one more app in the bundle to build, sign, and notarize. System Settings › Notifications lists it as "tako".
 - **Cost:** a protocol to version, and two programs to ship and update together.
 - **Cost:** an update can wait for hours while bots run.
+- **Cost:** `takod` holds each terminal's scrollback in memory, even with the app closed.
 - **Limit:** launchd can't wake a sleeping Mac. A schedule due during sleep runs on wake.
 - **Limit:** macOS asks for access to Documents, Desktop, and external drives per program. When an arm touches them, the prompt names `takod`, not tako. [Onboarding](../product/onboarding.md) explains why.
 
@@ -91,7 +105,3 @@ Read on 2026-12-18.
 - Notifications from a launch agent: https://developer.apple.com/forums/thread/804854
 - Notifications from a daemon, and why a child process fails: https://developer.apple.com/forums/thread/728836
 - Helper executables in the app bundle: https://developer.apple.com/documentation/servicemanagement/updating-helper-executables-from-earlier-versions-of-macos
-
-## Open
-
-- **Notifier on a signed build.** On a Developer ID build in `/Applications`, check two things: `takod` can open `tako Notifier.app` while the app is closed, and System Settings shows it with the name "tako" and tako's icon.

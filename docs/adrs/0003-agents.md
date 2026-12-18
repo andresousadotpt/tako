@@ -10,7 +10,7 @@ tako is agent-agnostic. It runs the agents you already use as [arms](../product/
 - show its permission prompts in tako's UI,
 - sign in the way each vendor's terms allow, without reading the agent's tokens,
 - let you open an arm's agent session in that agent's own CLI (`tako attach`),
-- give it tako's own MCP servers, like [bot memory](../product/bots/memory.md).
+- give it tako's own MCP server, with data like [bot memory](../product/bots/memory.md).
 
 ## Decision
 
@@ -19,7 +19,7 @@ Use **ACP** ([Agent Client Protocol](https://agentclientprotocol.com)) as tako's
 - ACP covers what tako needs: streamed updates, tool calls, `session/request_permission`, and load, resume, and list agent sessions.
 - **Agent session** means ACP's session: one agent's conversation. A tako [session](../product/sessions.md) holds many arms, each with its own agent session.
 - About 58 agents speak ACP, natively or through an adapter.
-- `session/new` takes a list of MCP servers, so tako hands its servers to every arm the same way.
+- `session/new` takes a list of MCP servers, so tako hands its server to every arm the same way.
 - tako's code never names an agent. Everything that differs between agents lives in an agent profile.
 
 ### Agent profiles
@@ -40,29 +40,74 @@ isolate:
     settingSources: []
 search_tool_meta:
     anthropic/alwaysLoad: true
+deny:
+    meta: claudeCode.options.disallowedTools
+    run: "Bash({cmd})"
+    edit: "Edit({path})"
+    read: "Read({path})"
+    fetch: "WebFetch(domain:{host})"
+    mcp: "mcp__{srv}__{tool}"
+sandbox:
+    on:
+        meta:
+            claudeCode.options.sandbox:
+                enabled: true
+                allowUnsandboxedCommands: false
+    off:
+        meta:
+            claudeCode.options.sandbox:
+                enabled: false
+    bot:
+        writes: [~/.claude, ~/.claude.json, /private/tmp]
+        network: [api.anthropic.com]
+        env:
+            CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
 ```
 
-The package name, commands, and model names above are examples. Check them against each agent before tako ships its profile. `[AI INFERRED]`
+The package name, commands, model names, and hosts above are examples. Check them against each agent before tako ships its profile. `[AI INFERRED]`
 
-| Field              | What it holds                                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `name`             | The name arms use to pick this agent                                                                        |
-| `start`            | The command or adapter that starts the agent in ACP mode, with an exact version and its SHA-256 checksum    |
-| `attach`           | The command that opens an agent session in the agent's own CLI. Optional                                    |
-| `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)    |
-| `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                 |
-| `models`           | The models you can pick for this agent. See [RFC 0001](../rfcs/0001-token-use.md)                           |
-| `isolate`          | The settings that make the agent ignore its own MCP config and settings. Bots always use them. Optional     |
-| `search_tool_meta` | Extra `_meta` keys tako puts on its search tool for this agent. See [0010](0010-agent-context.md). Optional |
+| Field              | What it holds                                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `name`             | The name arms use to pick this agent                                                                                 |
+| `start`            | The command or adapter that starts the agent in ACP mode, with an exact version and its SHA-256 checksum             |
+| `attach`           | The command that opens an agent session in the agent's own CLI. Optional                                             |
+| `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)             |
+| `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                          |
+| `models`           | The models you can pick for this agent. See [RFC 0001](../rfcs/0001-token-use.md)                                    |
+| `isolate`          | The settings that make the agent ignore its own MCP config and settings. Bots always use them. Optional              |
+| `search_tool_meta` | Extra `_meta` keys tako puts on its search tool for this agent. See [0010](0010-agent-context.md). Optional          |
+| `deny`             | How tako's deny rules reach the agent in Auto review and Full access. See [Deny](#deny). Optional                    |
+| `sandbox`          | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional |
 
 - **Pinned adapters.** A profile names an exact adapter version and its checksum. tako checks the checksum before it runs the adapter. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter.
 - **Isolate.** For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
 
+#### Deny
+
+In Auto review and Full access, the agent doesn't ask, so tako passes its deny rules to the agent at the start ([0013](0013-permission-modes.md#how-tako-applies-rules)).
+
+- `meta` is the `_meta` path on `session/new` that takes the list.
+- `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule.
+- A rule type with no template doesn't reach the agent. A profile with no `deny` gets none. tako warns on the mode picker in both cases.
+
+#### Sandbox
+
+| Field         | What it holds                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `on`          | What turns the agent's own sandbox on: `args` for the start command, `env`, or `meta` for `session/new`. Sessions and bots use it     |
+| `off`         | The same, to turn it off inside tako's sandbox. See [0014](0014-trust-sandbox.md#sandbox)                                             |
+| `bot.writes`  | Paths the agent writes, on top of the bot's worktree, memory folder, and temp. Its own login file goes here too                       |
+| `bot.network` | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                            |
+| `bot.env`     | Environment variables tako sets for the agent in a bot                                                                                |
+| `bot.use_own` | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional |
+
+With no `sandbox` field, tako sends nothing to turn the agent's sandbox on or off. Its bots run in tako's sandbox, with no extra paths, hosts, or variables.
+
 Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, like `codex-acp` or `claude-agent-acp`. The profile hides the difference.
 
-- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP servers or system prompt ([0010](0010-agent-context.md)).
+- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server or system prompt ([0010](0010-agent-context.md)).
 - **No ACP at all:** tako runs the agent's terminal UI in a PTY (a pseudo-terminal). You get raw output, with no structure and no permission prompts in tako's UI.
-- **tako's MCP servers:** built with `rmcp`, the official Rust SDK. `takod` serves them over streamable HTTP on localhost. A stdio launcher covers agents without HTTP support.
+- **tako's MCP server:** one server, built with `rmcp`, the official Rust SDK ([0010](0010-agent-context.md)). `takod` serves it over streamable HTTP on localhost. A stdio launcher covers agents without HTTP support.
 - **Telling agents about tako's data:** see [ADR 0010](0010-agent-context.md).
 - **Bots** run while you're away, so each bot needs its own permission mode, set in advance ([0013](0013-permission-modes.md)). Bots always run with the profile's `isolate` settings.
 - **Rate limits.** When an agent returns a rate-limit error (HTTP 429) or a plan limit, `takod` pauses that agent's arms and queues them. The UI shows when they go on, like "Paused: Claude limit. Resumes at 14:00". tako sets no limit on how many arms run.
@@ -93,7 +138,7 @@ Prove tako is agent-agnostic from the first build: do every step with two agents
 2. Agent profiles, with the first two shipped profiles.
 3. `tako attach` with both agents.
 4. Many arms in parallel, on both agents at once, with stop.
-5. The bot memory MCP server, passed in through `session/new`.
+5. tako's MCP server with bot memory, passed in through `session/new`.
 
 ## Sources
 

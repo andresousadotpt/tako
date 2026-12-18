@@ -73,14 +73,21 @@ It follows these ADRs:
 ### Planner
 
 1. Take the loop from [Pick a loop](../loops/README.md#pick-a-loop).
-2. In Auto, use the intent and the stakes from the [dose grid](../loops/README.md#how-much-learning-the-dose-grid):
-    - **Low stakes, small task:** one or two arms, like the Writer alone, or the Reader and the Writer.
-    - **High stakes:** add the Skeptic.
-    - **A question outside the repo:** add the Researcher.
-3. Skip the Coach and the Scribe when the dose grid says "Just ship".
-4. Send the plan to the app, with each arm's model. You change arms or models, then go.
+2. Read the prompt with the rules in [Read the prompt](../loops/README.md#read-the-prompt): the intent, the area, whether you know it, and the stakes. No model call.
+3. In Auto, start with the Writer, then add arms only for a reason the rules found:
 
-How tako tells a small task from a large one is open.
+    | Add           | When                                                                       |
+    | ------------- | -------------------------------------------------------------------------- |
+    | Reader        | A new area, or two or more repos in the session                            |
+    | Splitter      | Two or more repos, or the dose grid asks for a prediction ("which files?") |
+    | Skeptic       | High stakes                                                                |
+    | Researcher    | The research intent                                                        |
+    | Coach, Scribe | The dose grid says anything but "Just ship"                                |
+
+4. Send the plan to the app, with each arm's model and what the rules found. You change arms, models, or the stakes, then go.
+5. While arms run, check each diff against the stakes list. A match turns the task high stakes: add explain back before approval.
+
+tako doesn't measure a task's size. A small task is one where none of the rules above adds an arm.
 
 ### Model resolver
 
@@ -188,7 +195,7 @@ A usage log line holds no prompt text:
 ### UI
 
 - **Plan preview:** each arm with "Sonnet 5.5 · low · from the loop". Click to change.
-- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber `[AI INFERRED]`. Hover shows "Context 84k / 200k" and "Used in this task".
+- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k" and "Used in this task".
 - **Top bar:** "412k tokens used" for the session.
 - **Settings › Agents and models:** tokens per agent and per bot this week ([Settings](../product/settings.md#agents-and-models)).
 - **Paused arm:** "Paused: Claude limit. Resumes at 14:00".
@@ -214,6 +221,9 @@ A usage log line holds no prompt text:
 | Cache warm: a fixed delay                 | No: too short misses the cache, too long wastes your time                                                    |
 | **Count handoff size in characters**      | **Chosen.** Works for every agent, with no tokenizer to ship                                                 |
 | A tokenizer per model                     | No: tako would ship and update a tokenizer for each vendor                                                   |
+| **Planner: fixed rules in `takod`**       | **Chosen.** Instant, free, the same answer every time. You fix a wrong guess in the plan                     |
+| Planner: ask the agent to sort the prompt | No: costs tokens, and you wait for a reply before arms start                                                 |
+| Planner: you pick every time              | No: a question before every task. Auto exists so you don't have to                                           |
 
 ## Checks
 
@@ -221,6 +231,7 @@ A usage log line holds no prompt text:
 - **Security and privacy:** the usage log holds counts, names, and times, never prompt text or file content. Handoff files stay in the worktree and never reach git. Nothing new leaves your Mac.
 - **Tests:**
     - Model resolver: a table test for every level and every mix of levels.
+    - Planner: a table test of prompts, areas, and stakes, and the arms each one gets.
     - Prompt builder: for each shipped agent profile, two arms with the same group key get the same bytes in parts 1 and 2.
     - Cache: run two arms on each shipped profile and check the second arm's cache reads, where the agent reports them.
     - Handoffs: messages under, at, and over the limit. Decisions never cut. Handoff files never show in `git status`.
@@ -239,15 +250,11 @@ Each step ships on its own and leaves tako working.
 6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile.
 7. **Cache warm.** Stagger arms that share a group, only while you predict.
 8. **Arms the task needs.** The planner rules for Auto.
-9. **Short tool output.** tako's own MCP servers cut large results and say how to get the rest.
+9. **Short tool output.** tako's own MCP server returns at most 8,000 characters, the same limit as a handoff. A longer result is cut, and the cut says how many results were left out and how to get the next page.
 
 ## Open
 
-- How the planner tells a small task from a large one.
-- How each shipped adapter reports a rate limit and its reset time.
-- The ring's amber point: 80% is a guess. Zed compacts at 90%. Agents compact on their own, at their own point.
-- Which arms need care, so tako warns before you give them a small model ([ADR 0016](../adrs/0016-model-settings.md#open)).
-- How many rows or characters tako's MCP servers return before they cut a result.
+- How each shipped adapter reports a rate limit and its reset time. Step 4 of the plan tests each adapter to find out.
 
 ## Sources
 

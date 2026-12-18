@@ -1,6 +1,6 @@
 # 0017 Handoffs: a short summary, the decisions, and file paths
 
-**Status:** Proposed · 2026-12-18
+**Status:** Accepted · 2026-12-18
 
 ## Context
 

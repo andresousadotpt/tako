@@ -83,7 +83,7 @@ permissions:
 ### How tako applies rules
 
 1. **In Ask and Accept edits,** every request passes through tako. tako answers `allow_once` or `reject_once` from your rules. It shows you the rest. This works on every ACP agent, with no agent-specific code.
-2. **In Auto review and Full access,** the agent doesn't ask, so tako never sees the request. tako passes deny rules to the agent where ACP allows it. Today that's Claude Code only, through `disallowedTools`. For other agents, tako warns that deny rules don't hold in these modes.
+2. **In Auto review and Full access,** the agent doesn't ask, so tako never sees the request. tako passes deny rules to the agent at the start, through the agent profile's [`deny`](0003-agents.md#deny) field. Today only Claude Code's profile has one. For an agent without it, tako warns that deny rules don't hold in these modes.
 3. **"Always allow"** on a prompt adds a rule to tako's list. tako asks: global or repo, like for skills. It answers the agent `allow_once`, so the rule lives in tako, not in the agent.
 
 ### Bots
@@ -109,7 +109,7 @@ permissions:
 - **Good:** one rule list for every agent, session, and bot.
 - **Good:** bots are safe by default: they do only what you allowed.
 - **Cost:** tako now adds its own gate in Ask and Accept edits. Update [Workspace](../product/workspace.md#bring-your-own-agents), [Settings](../product/settings.md#agents-and-models), [Sessions](../product/sessions.md), [Bots](../product/bots/README.md), and the glossary.
-- **Risk:** in Auto review and Full access, deny rules hold only on Claude Code. Fallback: tako warns on the mode picker.
+- **Risk:** in Auto review and Full access, deny rules hold only on agents whose profile has a `deny` field, today Claude Code. Fallback: tako warns on the mode picker.
 - **Risk:** agent modes change often. tako reads the modes each agent lists, so it never shows one the agent dropped.
 
 ## Sources

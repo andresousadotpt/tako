@@ -29,14 +29,17 @@ Every decision serves three goals, in this order:
 | [0013](0013-permission-modes.md) | Sessions and bots use five permission modes and one list of allow, ask, and deny rules, answered by tako                                     | Accepted |
 | [0014](0014-trust-sandbox.md)    | A repo's config runs only after you trust the repo. Bots run in an OS sandbox. Only `takod` pushes                                           | Accepted |
 | [0015](0015-license.md)          | tako's code is under the MIT License                                                                                                         | Accepted |
-| [0016](0016-model-settings.md)   | A model setting is an agent, a model, and an effort. One default, and an arm, loop, or session can set its own. The first one set wins       | Proposed |
-| [0017](0017-handoffs.md)         | An arm hands the next arm a short summary, its decisions, and file paths, never its transcript                                               | Proposed |
+| [0016](0016-model-settings.md)   | A model setting is an agent, a model, and an effort. One default, and an arm, loop, or session can set its own. The first one set wins       | Accepted |
+| [0017](0017-handoffs.md)         | An arm hands the next arm a short summary, its decisions, and file paths, never its transcript                                               | Accepted |
+| [0018](0018-bot-files.md)        | A bot is a Markdown file: its goal in the body, the rest in frontmatter. A schedule is a YAML file that runs a script, not a bot             | Accepted |
 
 ## Speed budget
 
 Targets from the first build. A change that misses one is a bug.
 
-CI checks start time and memory on every change. Shared CI runners have no display and noisy timings, so the owner measures key-to-screen and scrolling on a real Mac before each release.
+CI checks start time and memory on every change. CI runners have no display, so CI can't time a window. Instead, it runs the app with `--measure-start`: the app starts, connects to `takod`, loads the last session, and lays out the first frame without drawing it. Then it prints the time and quits. CI runs it 10 times and checks the median against the start target.
+
+The owner checks the real window, key to screen, and scrolling on a real Mac before each release ([release checks](0008-release.md#release-checks)).
 
 | What                                                           | Target   |
 | -------------------------------------------------------------- | -------- |

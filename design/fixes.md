@@ -19,6 +19,17 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
 - **Should fix, permission prompts** in [1-workspace](previews/ship-a-feature/1-workspace.png), [2-compare](previews/ship-a-feature/2-compare.png), and [25-tour-step-4](previews/onboarding/25-tour-step-4.png). Name the arm ("Tester (Claude Code) wants to run…"). Show the options **Allow once**, **Always allow**, **Deny**. "Always allow" adds a rule. See [0013](../docs/adrs/0013-permission-modes.md).
 - **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
+- **Should fix, [10-plan](previews/ship-a-feature/10-plan.png).** Show what tako read from the prompt: the intent, the area, and the stakes, like "Debug · `src/auth/` · high stakes". You can change each one before **Go**. See [Read the prompt](../docs/loops/README.md#read-the-prompt).
+
+## Fix an error
+
+- **Should fix, [18-debug](previews/fix-an-error/18-debug.png).** "One more time, with a blank", not "with a gap". A gap means "I don't know this". See [The skill dial](../docs/learning/model.md#the-skill-dial).
+
+## Practice and learning sessions
+
+- **Should fix, [17-practice](previews/practice-and-learning/17-practice.png).** The header says "3 ready", the same as the sidebar, not "3 due today". See [The Practice page](../docs/learning/practice.md#the-practice-page).
+- **Should fix, [17-practice](previews/practice-and-learning/17-practice.png).** Rename the format "Coding gap" to "Coding exercise", and its prompt to "Fill the blank…".
+- **Should fix, [17-practice](previews/practice-and-learning/17-practice.png).** Add the empty state: "Nothing ready. Next item on Friday."
 
 ## Build your own
 

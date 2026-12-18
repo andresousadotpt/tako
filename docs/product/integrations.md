@@ -30,7 +30,10 @@ Local only, in the macOS Keychain (Secret Service on Linux). Only `takod` reads 
 | Sentry             | An error starts a bot that opens a [debug loop](../loops/debug.md)                       |
 | Vercel, Coolify    | A heartbeat watches a deploy until it's done                                             |
 
+## What a bot may do
+
+A bot uses only the MCP servers its file names ([ADR 0012](../adrs/0012-mcp-servers.md#bots)). Within them, it does only what its `mcp(server/tool)` rules allow, and tako refuses the rest ([ADR 0013](../adrs/0013-permission-modes.md#bots)). An integration follows the same rules.
+
 ## Open
 
-- **Which apps first.** Google is likely first.
-- **What a bot may do without asking.** Which app a bot can use is decided: a bot gets only the MCP servers its file names ([ADR 0012](../adrs/0012-mcp-servers.md)).
+- **Which apps first.** Google is likely first. We pick when we build integrations, from the MCP servers people use most with bots.

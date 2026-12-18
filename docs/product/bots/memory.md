@@ -1,6 +1,6 @@
 # Bot memory
 
-Each bot keeps its own memory in small Markdown files with a short index. The bot manages them itself: it adds, updates, and forgets. This is a proposal, based on what works in other products and in research.
+Each bot keeps its own memory in small Markdown files with a short index. The bot manages them itself: it adds, updates, and forgets. tako chose this from what works in other products and in research.
 
 ## Why files, not a framework
 
@@ -10,15 +10,15 @@ There's no memory standard yet. The setups that work best are plain files:
 - Claude Code, Kiro Crew, and Letta all use small Markdown files and a short index.
 - Frameworks like Mem0, Zep, and Cognee need graph databases or cloud models by default. basic-memory is close, but its license is AGPL.
 
-So tako builds a small file store and serves it to bots through one MCP server. Any agent can use it. The commands match [Anthropic's memory tool][memory-tool], which models already know.
+So tako builds a small file store and serves it to bots as tools on tako's MCP server ([ADR 0010](../../adrs/0010-agent-context.md)). Any agent can use them. The commands match [Anthropic's memory tool][memory-tool], which models already know.
 
 ## Three layers
 
-| Layer    | What it is                                      | Loaded                        |
-| -------- | ----------------------------------------------- | ----------------------------- |
-| Core     | `MEMORY.md`: one line per memory, plus the goal | Always, with a size limit     |
-| Facts    | One fact per file, with frontmatter             | Only when the bot needs it    |
-| Episodes | A raw log of each run                           | Only when the bot searches it |
+| Layer    | What it is                          | Loaded                        |
+| -------- | ----------------------------------- | ----------------------------- |
+| Core     | `MEMORY.md`: one line per fact      | Always, with a size limit     |
+| Facts    | One fact per file, with frontmatter | Only when the bot needs it    |
+| Episodes | A raw log of each run               | Only when the bot searches it |
 
 Keep episodes raw. Turning runs into single facts loses detail ([LongMemEval][longmemeval]).
 
@@ -37,11 +37,15 @@ Only emails from people, not newsletters, need an answer.
 ```
 
 ```text
-~/.tako/bots/<name>/memory/
+~/.tako/memory/<name>/
 ├── MEMORY.md
 ├── facts/
 └── episodes/
 ```
+
+A repo bot's memory goes in `~/.tako/memory/<repo>/<name>/`, where `<repo>` is the git remote, like `github.com/acme/api`. Memory stays in `~/.tako`, never in the repo, so your team doesn't share what a bot learned about you. See [ADR 0018](../../adrs/0018-bot-files.md#where-they-live).
+
+The bot's goal stays in its [file](../../adrs/0018-bot-files.md#bot-file). tako sends it with `MEMORY.md` at the start of each run.
 
 ## What a bot can do
 
