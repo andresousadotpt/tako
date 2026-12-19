@@ -11,6 +11,7 @@ repository = "https://github.com/andresousadotpt/tako"
 publish = false
 
 [workspace.dependencies]
+tako = { path = "crates/cli" }
 tako-crash = { path = "crates/crash" }
 tako-platform = { path = "crates/platform" }
 tako-protocol = { path = "crates/protocol" }

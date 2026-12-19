@@ -1,0 +1,48 @@
+mod args;
+mod connect;
+mod failure;
+mod open;
+mod restart;
+mod system;
+mod version;
+
+use std::ffi::OsString;
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+
+use tako_protocol::Launcher;
+
+pub use args::{Command, USAGE, parse};
+pub use failure::{EXIT_FAILED, EXIT_MISMATCH, EXIT_OK, Failure};
+pub use open::NO_APP;
+pub use restart::{END_SHELLS, NOTHING_STOPPED, quit_when_idle, restart_note};
+pub use system::run_on_this_system;
+
+pub struct Cli<'a> {
+    pub home: PathBuf,
+    pub current_folder: PathBuf,
+    pub logs_folder: Option<PathBuf>,
+    pub launcher: Option<&'a dyn Launcher>,
+    pub input: &'a mut dyn BufRead,
+    pub output: &'a mut dyn Write,
+    pub errors: &'a mut dyn Write,
+}
+
+pub fn run(cli: &mut Cli, args: Vec<OsString>) -> u8 {
+    match args::parse(args).and_then(|command| run_command(cli, command)) {
+        Ok(()) => EXIT_OK,
+        Err(failure) => {
+            let _ = writeln!(cli.errors, "{}", failure.message);
+            failure.code
+        }
+    }
+}
+
+fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
+    match command {
+        Command::Open(folders) => open::open(cli, folders),
+        Command::Restart => restart::restart(cli),
+        Command::Version => version::print_versions(cli),
+        Command::Help => Ok(writeln!(cli.output, "{USAGE}")?),
+    }
+}

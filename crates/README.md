@@ -85,7 +85,7 @@ The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for th
 | `bundle`      | Find `tako.app` from the running program                                                                     |
 | `launch`      | The dev-only flag `--quit-after <seconds>`                                                                   |
 
-The LaunchAgent plist is in [app/bundle/LaunchAgents/](app/bundle/LaunchAgents). The release build copies it to `tako.app/Contents/Library/LaunchAgents/`. `tako_platform::launch_agent` registers it and runs `launchctl kickstart`.
+The LaunchAgent plist is in [app/bundle/LaunchAgents/](app/bundle/LaunchAgents). The release build copies it to `tako.app/Contents/Library/LaunchAgents/`. `tako_platform::launch_agent` registers it, runs `launchctl kickstart`, and opens the app with `open -b`.
 
 To run the app without touching launchd, start `takod` yourself on a temp home, then the app with the same `TAKO_HOME`. With `TAKO_HOME` set, or outside `tako.app`, the app never registers or starts `takod`:
 
@@ -94,6 +94,40 @@ export TAKO_HOME="$(mktemp -d)"
 cargo run -p takod &
 cargo run -p tako-app -- --quit-after 10
 kill %1
+```
+
+## CLI
+
+`tako` is a library with a thin `main`. `tako::run(cli, args)` runs one command and returns the exit code. `Cli` holds the tako home, the current folder, the launcher, and the input and output, so the socket tests in [integration/tests/cli.rs](integration/tests/cli.rs) run it in the test process.
+
+```text
+Usage:
+  tako [folder]...   Open a session in these folders, or in this folder
+  tako restart       Restart takod
+  tako --version     Print the versions of tako, takod, and the protocol
+  tako --help        Print this help
+```
+
+| Module    | Job                                                                                             |
+| --------- | ----------------------------------------------------------------------------------------------- |
+| `args`    | Read the arguments. A hand parser: four commands don't need `clap` and its dependencies         |
+| `connect` | Connect, or start `takod` with `connect_or_start()`. Say hello, and turn a mismatch into exit 2 |
+| `open`    | Make each folder absolute, send `session.open`, and open the app when `shown` is false          |
+| `restart` | Ask about terminal shells, call `takod.quit_when_idle`, wait for the quit, and start `takod`    |
+| `version` | Print the versions of the CLI and `takod`. Never start `takod`                                  |
+| `system`  | Read `TAKO_HOME`, the current folder, and the log folder, and pick the launcher                 |
+| `failure` | The error text and the exit code: `0` it worked, `1` an error, `2` a protocol mismatch          |
+
+`connect_or_start()` in `tako_protocol::start` calls launchctl and `open` through the `Launcher` trait. The real one is `tako_platform::launch_agent::Launchd`, on macOS only. With `TAKO_HOME` set, or on Linux, the CLI has no launcher and never touches launchd. The socket tests pass a fake launcher that starts `takod` in the test process on the same temp home. See [TDD 0002 › Start](../docs/tdds/0002-takod.md#start).
+
+To try it on a temp home, start `takod` yourself:
+
+```sh
+export TAKO_HOME="$(mktemp -d)"
+cargo run -p takod &
+cargo run -p tako -- --version
+cargo run -p tako -- ~/repos/api
+cargo run -p tako -- restart
 ```
 
 ## Crash reports

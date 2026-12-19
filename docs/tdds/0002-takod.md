@@ -259,12 +259,15 @@ The socket mode and the `0700` folder stop other users from reaching the socket 
 
 **From the CLI** (#6). The client's `connect_or_start()` does this:
 
-1. Connect. If it works, say hello.
+1. Connect. If it works, return the connection. The caller says hello, because each command handles a mismatch its own way.
 2. If the socket is missing or refuses the connection, run `launchctl kickstart gui/<uid>/io.github.andresousadotpt.tako.takod`.
 3. If launchctl says it can't find the service (exit code 113), the app never registered `takod`, as after `brew install` before the first open. Open the app with `open -b io.github.andresousadotpt.tako`. The app registers `takod`.
 4. Try to connect every 50 ms, for at most 3 seconds `[AI INFERRED]`.
 
 The CLI never runs `takod` itself. Then launchd wouldn't own it, and two could race for the lock.
+
+- **The `Launcher` trait.** `connect_or_start()` calls launchctl and `open` through `Launcher` in `tako-protocol`, so tests pass a fake that starts `takod` in the test process. The real one is `tako_platform::launch_agent::Launchd`.
+- **`TAKO_HOME` and Linux.** With `TAKO_HOME` set, or off macOS, the CLI has no launcher. It never touches launchd, like the app. If `takod` doesn't run, the CLI says so and stops.
 
 **From the app** (#5). The app follows the same steps on GPUI's executor, with GPUI timers, so UI tests can move the clock:
 
@@ -283,16 +286,26 @@ The app registers and kickstarts only when it runs from `tako.app` and `TAKO_HOM
 3. The app shows the session, comes to the front, and replies.
 4. `takod` replies to the CLI with `shown: true`. The CLI quits.
 
-**App closed:** `takod` replies `shown: false` at once and keeps the session to show. The CLI opens the app with `open -b`. When the app says hello, `takod` sends it `app.show_session`.
+**App closed:** `takod` replies `shown: false` at once and keeps the session to show. The CLI opens the app with `open -b`. When the app says hello, `takod` sends it `app.show_session`. With no launcher, the CLI prints "No tako app is open. The session shows when you open tako."
 
 **`tako restart`** (#6): restarts `takod`, for a mismatch when the app is closed.
 
 1. The CLI connects and says hello. A mismatch doesn't block it: `takod.status` and `takod.quit_when_idle` are in the stable core.
 2. If terminal shells run, it lists them and asks "End these shells? [y/N]". If you answer no, it quits and stops nothing.
 3. It calls `takod.quit_when_idle` and prints "Restarting takod when 3 arms finish".
-4. When the socket closes, it calls `connect_or_start()`, which kickstarts `takod`, and says hello again.
+4. When the socket closes, it waits until the old `takod` lets go of `takod.lock`, for at most 5 seconds. `takod` closes connections before it quits, and a kickstart of a service that still runs does nothing.
+5. It calls `connect_or_start()`, which kickstarts `takod`, and says hello again.
+
+If `takod` doesn't run, `tako restart` only starts it.
 
 **`tako --version`:** prints the CLI's version and `PROTOCOL`. If `takod` runs, it adds `takod`'s versions from the hello result, or from the mismatch error's `data`. It never starts `takod`.
+
+```text
+tako 0.1.0 (protocol 3)
+takod 0.1.0 (protocol 3)
+```
+
+**CLI exit codes:** `0` when it worked, `2` on a protocol mismatch, and `1` for every other error.
 
 **Stop all and quit** (#5):
 
@@ -310,6 +323,7 @@ The app registers and kickstarts only when it runs from `tako.app` and `TAKO_HOM
 | What fails                                | What you see                                                                       |
 | ----------------------------------------- | ---------------------------------------------------------------------------------- |
 | `takod` doesn't start in 3 seconds        | CLI: "takod didn't start", and where its log is. App: the same, with **Try again** |
+| `takod` isn't registered, and no app      | CLI: "takod isn't set up, and tako can't open the app to set it up"                |
 | You turned tako off in Login Items        | App: "tako can't run in the background", with **Open Login Items**                 |
 | Protocol mismatch                         | See [Protocol version](#protocol-version)                                          |
 | A folder in `tako <folder>` doesn't exist | CLI: "No folder at ~/repos/apii"                                                   |

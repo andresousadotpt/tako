@@ -20,7 +20,7 @@ const POLL: Duration = Duration::from_millis(10);
 type Outcome = Result<StopReason, ServeError>;
 
 pub struct TestTakod {
-    home: TempHome,
+    home: Arc<TempHome>,
     thread: Option<JoinHandle<Outcome>>,
     shutdown: Option<oneshot::Sender<()>>,
 }
@@ -35,6 +35,10 @@ impl TestTakod {
     }
 
     pub fn start_in(home: TempHome, change: impl FnOnce(&mut Config)) -> TestTakod {
+        TestTakod::start_shared(Arc::new(home), change)
+    }
+
+    pub fn start_shared(home: Arc<TempHome>, change: impl FnOnce(&mut Config)) -> TestTakod {
         let mut config = Config::new(home.path().to_path_buf());
         config.disk_encryption = Arc::new(FixedFileVault(FileVaultState::On));
         change(&mut config);

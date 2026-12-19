@@ -4,11 +4,14 @@ use std::process::Command;
 use objc2::rc::Retained;
 use objc2_foundation::NSString;
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
+use tako_protocol::{LaunchError, Launcher};
 
 pub const LABEL: &str = "io.github.andresousadotpt.tako.takod";
 pub const PLIST_NAME: &str = "io.github.andresousadotpt.tako.takod.plist";
+pub const APP_BUNDLE_ID: &str = "io.github.andresousadotpt.tako";
 
 const LAUNCHCTL: &str = "/bin/launchctl";
+const OPEN: &str = "/usr/bin/open";
 const NO_SUCH_SERVICE: i32 = 113;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +62,38 @@ pub fn kickstart() -> Result<(), KickstartError> {
         .output()
         .map_err(|error| KickstartError::Failed(error.to_string()))?;
     kickstart_outcome(output.status.code(), &output.stderr)
+}
+
+pub fn open_app() -> Result<(), String> {
+    let output = Command::new(OPEN)
+        .arg("-b")
+        .arg(APP_BUNDLE_ID)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+    }
+}
+
+pub struct Launchd;
+
+impl Launcher for Launchd {
+    fn start_takod(&self) -> Result<(), LaunchError> {
+        kickstart().map_err(launch_error_from)
+    }
+
+    fn open_app(&self) -> Result<(), LaunchError> {
+        open_app().map_err(LaunchError::Failed)
+    }
+}
+
+fn launch_error_from(error: KickstartError) -> LaunchError {
+    match error {
+        KickstartError::NotRegistered => LaunchError::NotRegistered,
+        KickstartError::Failed(reason) => LaunchError::Failed(reason),
+    }
 }
 
 pub fn service_target(user_id: u32) -> String {
@@ -124,6 +159,14 @@ mod tests {
         assert_eq!(
             kickstart_outcome(Some(5), b"Input/output error\n"),
             Err(KickstartError::Failed("Input/output error".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_missing_service_means_launchd_must_open_the_app() {
+        assert_eq!(
+            launch_error_from(KickstartError::NotRegistered),
+            LaunchError::NotRegistered
         );
     }
 
