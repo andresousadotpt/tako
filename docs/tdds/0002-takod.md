@@ -156,6 +156,7 @@ No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name
 | [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                                                                                                                                                            |
 | [TDD 0005](0005-agents.md)    | `agent.*`, `session.get`, `session.add_folder`, `session.changed`, `session.stop`, `session.set_mode`, `arm.*`, and `permission.*`, with errors `-32009` to `-32012` and `-32019`. See [TDD 0005](0005-agents.md#interfaces) |
 | [TDD 0006](0006-gates.md)     | `permission_rule.*`, `repo_trust.*`, and `sandbox.check`, with errors `-32013` to `-32015`. See [TDD 0006](0006-gates.md#interfaces)                                                                                         |
+| [TDD 0007](0007-mcp.md)       | `mcp_server.*`, with errors `-32016` to `-32018`. See [TDD 0007](0007-mcp.md#interfaces)                                                                                                                                     |
 
 ### Errors
 

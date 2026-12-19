@@ -234,6 +234,7 @@ async fn set_up(
         .await
         .map_err(|error| agent_failure(&error))?;
     let tako = tako_setup(daemon, spec, &capabilities);
+    let tako = mcp::yours::add_yours(daemon, &spec.session, &spec.agent, &capabilities, tako).await;
     let setup = session_setup(spec, worktree, &capabilities, &tako);
     let session = open_agent_session(client, spec, &capabilities, &setup).await?;
     if let Some(context) = tako.context {

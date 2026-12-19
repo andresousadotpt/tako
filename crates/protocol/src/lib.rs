@@ -7,6 +7,7 @@ pub mod error;
 pub mod frame;
 pub mod home;
 pub mod index;
+pub mod mcp_server;
 pub mod message;
 pub mod method;
 pub mod mode;
@@ -26,5 +27,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 12;
+pub const PROTOCOL: u32 = 13;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

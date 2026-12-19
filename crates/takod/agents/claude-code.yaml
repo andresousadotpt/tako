@@ -6,6 +6,9 @@ start:
 lock: claude-code.lock.json
 attach: claude --resume {session}
 mcp_add: claude mcp add --scope user {name} -- {command}
+mcp_add_http: claude mcp add --transport http --scope user {name} {url}
+mcp_config:
+    - { path: ~/.claude.json, format: json, pointer: /mcpServers }
 models: [opus, fable, sonnet, haiku]
 modes:
     option: mode

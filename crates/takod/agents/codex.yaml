@@ -6,6 +6,9 @@ start:
 lock: codex.lock.json
 attach: codex resume {session}
 mcp_add: codex mcp add {name} -- {command}
+mcp_add_http: codex mcp add {name} --url {url}
+mcp_config:
+    - { path: ~/.codex/config.toml, format: toml, pointer: /mcp_servers }
 modes:
     option: mode
     read_only: { value: read-only, refuse_all: true }

@@ -57,6 +57,12 @@ pub const REPO_TRUST_CHANGED: &str = "repo_trust.changed";
 pub const PERMISSION_RULE_LIST: &str = "permission_rule.list";
 pub const PERMISSION_RULE_ADD: &str = "permission_rule.add";
 pub const PERMISSION_RULE_REMOVE: &str = "permission_rule.remove";
+pub const MCP_SERVER_LIST: &str = "mcp_server.list";
+pub const MCP_SERVER_ADD: &str = "mcp_server.add";
+pub const MCP_SERVER_REMOVE: &str = "mcp_server.remove";
+pub const MCP_SERVER_COPY: &str = "mcp_server.copy";
+pub const MCP_SERVER_ADD_TO_AGENT: &str = "mcp_server.add_to_agent";
+pub const MCP_SERVER_CHANGED: &str = "mcp_server.changed";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

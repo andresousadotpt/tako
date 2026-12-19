@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"mcp_server.add","params":{"name":"linear","scope":"global","server":{"headers":{"Authorization":"Bearer ${keychain:linear-token}"},"type":"http","url":"https://mcp.linear.app/mcp"}}}

@@ -50,7 +50,8 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `arms`            | Each running arm, its history, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                                          |
 | `arm_methods`     | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                   |
 | `attach_methods`  | Answer `arm.attach` and `arm.detach`. Unlock a connection's arms when it closes. Bring back an arm on its next prompt. See [Arms](#arms)                                                                                 |
-| `mcp`             | tako's MCP server, MCP tokens, and the context text. See [tako's MCP server](#takos-mcp-server)                                                                                                                          |
+| `mcp`             | tako's MCP server, MCP tokens, the context text, and your MCP servers. See [tako's MCP server](#takos-mcp-server) and [Your MCP servers](#your-mcp-servers)                                                              |
+| `mcp_methods`     | Answer `mcp_server.list`, `add`, `remove`, `copy`, and `add_to_agent`. Send `mcp_server.changed` when a server, a secret, `mcp.json`, or an agent's capabilities change                                                  |
 | `mode_methods`    | Answer `session.set_mode`. Read `permission_mode` from `settings.yaml` for a new session, and keep the mode in its session file                                                                                          |
 | `trust`           | Repo trust: hash a session folder's config, compare it with the trust record, and watch it. See [Repo trust](#repo-trust)                                                                                                |
 | `trust_methods`   | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`                                                                                      |
@@ -178,6 +179,27 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 - **Same text after a restart.** The runner saves the context text in the arm's `context` field in the session file. A restored arm sends that text again on `session/load` or `session/resume`, with a new MCP token.
 - **When a token ends.** When the agent process ends: the arm stops, crashes, or fails to start, or `takod` quits. A later request with it gets 401.
 - **Tests.** Unit tests call the checks and the whole pipeline on in-memory requests. [integration/tests/mcp.rs](integration/tests/mcp.rs) reads the token the `fake-agent` got from its request log, calls `search` over HTTP, stops the arm, and gets 401.
+
+## Your MCP servers
+
+`takod` sends your MCP servers to every agent, after tako's own entry, on `session/new`, `session/load`, and `session/resume` ([TDD 0007](../docs/tdds/0007-mcp.md#the-server-list)).
+
+| File               | Job                                                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `mcp/list.rs`      | Read and check `~/.tako/mcp.json`, then each session folder's `.agents/mcp.json`. Your global server wins a name clash |
+| `mcp/deliver.rs`   | Turn the list into one agent's ACP `mcpServers`: transports from `mcpCapabilities`, absolute paths, `secrets::fill`    |
+| `mcp/yours.rs`     | Add your servers to an agent session call, and build what `mcp_server.list` returns, without reading a secret          |
+| `mcp/seen.rs`      | Each agent's last `mcpCapabilities`, from its last `initialize`, in memory                                             |
+| `mcp/edit.rs`      | Add or remove one server in an `mcp.json` file, atomically. Keys keep their order                                      |
+| `mcp/found.rs`     | Read servers from agents' own files, from the profile's `mcp_config`, in JSON or TOML                                  |
+| `mcp/agent_add.rs` | **Add to an agent**: run the profile's `mcp_add` or `mcp_add_http` as a program with arguments, not through a shell    |
+
+- **Left out, never failed.** A server the agent can't take is left out, and its row in `mcp_server.list` says why. The agent session still starts. sse servers, and http servers for an agent without http, need the MCP relay, which isn't built yet.
+- **Repo files.** A repo's servers go out only while you trust the repo. A repo file can't use Keychain values: `secrets::fill` refuses them, and so does `mcp_server.add` for a repo. A repo write records itself in the trust record first, like a permission rule, and gets `-32015` in a repo you don't trust.
+- **Before the first start.** Until an agent starts, its column on each row is `unchecked`.
+- **Copy to tako.** `mcp_server.copy` moves each `env` or `headers` value that redaction matches into the Keychain, named `{server}-{field}`. The file gets `${keychain:…}`.
+- **Add to an agent** refuses a server with a Keychain value, and a server with `env` or `headers`: `mcp_add` can't pass them.
+- **Tests.** Unit tests in each file use temp folders, a fake `PATH`, and the memory secret store. [integration/tests/mcp_servers.rs](integration/tests/mcp_servers.rs) reads the `mcpServers` the `fake-agent` got from its request log: the merge, trust, Keychain values, an sse server left out, the Add flow and its rollback, **Add to an agent**, and **Copy to tako**.
 
 ## Repo trust
 

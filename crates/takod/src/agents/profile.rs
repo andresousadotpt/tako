@@ -19,7 +19,9 @@ pub struct Profile {
     pub version_args: Vec<String>,
     pub attach: Option<String>,
     pub mcp_add: Option<String>,
+    pub mcp_add_http: Option<String>,
     pub mcp_reconnect: Option<String>,
+    pub mcp_config: Vec<McpConfig>,
     pub models: Vec<String>,
     pub modes: Option<Modes>,
     pub isolate: Option<Delivery>,
@@ -50,6 +52,21 @@ pub struct CommandStart {
     pub version: Option<String>,
     pub sha256: Option<String>,
     pub pty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpConfig {
+    pub path: String,
+    pub format: ConfigFormat,
+    pub pointer: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigFormat {
+    Json,
+    Toml,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -142,7 +159,10 @@ struct ProfileFile {
     version_args: Option<Vec<String>>,
     attach: Option<String>,
     mcp_add: Option<String>,
+    mcp_add_http: Option<String>,
     mcp_reconnect: Option<String>,
+    #[serde(default)]
+    mcp_config: Vec<McpConfig>,
     #[serde(default)]
     models: Vec<String>,
     modes: Option<Modes>,
@@ -216,7 +236,9 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
             .unwrap_or_else(|| DEFAULT_VERSION_ARGS.map(String::from).to_vec()),
         attach: file.attach,
         mcp_add: file.mcp_add,
+        mcp_add_http: file.mcp_add_http,
         mcp_reconnect: file.mcp_reconnect,
+        mcp_config: file.mcp_config,
         models: file.models,
         modes: file.modes,
         isolate: file.isolate,
@@ -473,6 +495,24 @@ mod tests {
         assert_eq!(
             requests.mcp.unwrap().tool.as_deref(),
             Some("/rawInput/tool")
+        );
+    }
+
+    #[test]
+    fn reads_mcp_add_http_and_mcp_config() {
+        let text = "name: codex\nstart:\n    command: codex\nmcp_add_http: codex mcp add {name} --url {url}\nmcp_config:\n    - { path: ~/.codex/config.toml, format: toml, pointer: /mcp_servers }\n";
+        let profile = parsed(text);
+        assert_eq!(
+            profile.mcp_add_http.as_deref(),
+            Some("codex mcp add {name} --url {url}")
+        );
+        assert_eq!(
+            profile.mcp_config,
+            [McpConfig {
+                path: "~/.codex/config.toml".to_string(),
+                format: ConfigFormat::Toml,
+                pointer: "/mcp_servers".to_string(),
+            }]
         );
     }
 

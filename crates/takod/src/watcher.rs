@@ -26,6 +26,7 @@ pub enum Change {
 pub struct HomeChanged {
     pub settings: UnboundedSender<()>,
     pub agents: UnboundedSender<()>,
+    pub mcp: UnboundedSender<()>,
 }
 
 pub fn watch_home(
@@ -36,17 +37,21 @@ pub fn watch_home(
     let home = fs::canonicalize(home)?;
     let settings = layout::settings_path(&home);
     let agents = agents_folder(&home);
+    let mcp = home.join(layout::MCP_FILE);
     let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
     let mut watcher = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
         let change = without_skipped(change_of(&result), &skipped);
         if change == Change::Paths(Vec::new()) {
             return;
         }
-        if touches_settings(&change, &settings) {
+        if touches_file(&change, &settings) {
             let _ = changed.settings.send(());
         }
         if touches_folder(&change, &agents) {
             let _ = changed.agents.send(());
+        }
+        if touches_file(&change, &mcp) {
+            let _ = changed.mcp.send(());
         }
         files_changed(change);
     })?;
@@ -79,10 +84,10 @@ fn without_skipped(change: Change, skipped: &[PathBuf]) -> Change {
     }
 }
 
-fn touches_settings(change: &Change, settings: &PathBuf) -> bool {
+fn touches_file(change: &Change, file: &PathBuf) -> bool {
     match change {
         Change::Rescan => true,
-        Change::Paths(paths) => paths.contains(settings),
+        Change::Paths(paths) => paths.contains(file),
     }
 }
 

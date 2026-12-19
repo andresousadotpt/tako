@@ -16,6 +16,11 @@ use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
+use tako_protocol::mcp_server::{
+    AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
+    McpServerAddToAgentParams, McpServerCopyParams, McpServerList, McpServerListParams,
+    McpServerRemoveParams, McpServerRow, McpTransport, SecretState,
+};
 use tako_protocol::mode::{
     ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
 };
@@ -251,6 +256,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(trust_messages());
     all.extend(rule_messages());
     all.extend(model_messages());
+    all.extend(mcp_server_messages());
     all
 }
 
@@ -1215,6 +1221,153 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 "codex",
                 ModelSource::Session,
             )),
+        ),
+    ]
+}
+
+fn global_mcp_file() -> PathBuf {
+    PathBuf::from("/Users/example/.tako/mcp.json")
+}
+
+fn mcp_server_list() -> McpServerList {
+    McpServerList {
+        servers: vec![
+            McpServerRow {
+                name: "linear".to_string(),
+                scope: McpScope::Global,
+                file: global_mcp_file(),
+                transport: Some(McpTransport::Http),
+                agents: vec![
+                    AgentDelivery {
+                        agent: "claude-code".to_string(),
+                        state: DeliveryState::Sent,
+                        reason: None,
+                    },
+                    AgentDelivery {
+                        agent: "codex".to_string(),
+                        state: DeliveryState::Unchecked,
+                        reason: Some("Checked when codex first starts.".to_string()),
+                    },
+                ],
+                secrets: vec![SecretState {
+                    name: "linear-token".to_string(),
+                    set: true,
+                }],
+                error: None,
+            },
+            McpServerRow {
+                name: "sentry".to_string(),
+                scope: McpScope::Global,
+                file: global_mcp_file(),
+                transport: Some(McpTransport::Sse),
+                agents: vec![AgentDelivery {
+                    agent: "codex".to_string(),
+                    state: DeliveryState::LeftOut,
+                    reason: Some(
+                        "Needs the MCP relay: codex doesn't take sse servers.".to_string(),
+                    ),
+                }],
+                secrets: Vec::new(),
+                error: None,
+            },
+        ],
+        found: vec![FoundServer {
+            agent: "codex".to_string(),
+            file: PathBuf::from("/Users/example/.codex/config.toml"),
+            name: "linear".to_string(),
+            transport: Some(McpTransport::Http),
+            clash: true,
+        }],
+        broken: Vec::new(),
+    }
+}
+
+fn mcp_server_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "mcp-server-list-request",
+            request(
+                method::MCP_SERVER_LIST,
+                Some(value(McpServerListParams {
+                    session: Some(session()),
+                })),
+            ),
+        ),
+        ("mcp-server-list-result", result(mcp_server_list())),
+        (
+            "mcp-server-add-request",
+            request(
+                method::MCP_SERVER_ADD,
+                Some(value(McpServerAddParams {
+                    scope: McpScope::Global,
+                    folder: None,
+                    name: "linear".to_string(),
+                    server: json!({
+                        "type": "http",
+                        "url": "https://mcp.linear.app/mcp",
+                        "headers": { "Authorization": "Bearer ${keychain:linear-token}" }
+                    }),
+                })),
+            ),
+        ),
+        ("mcp-server-add-result", result(Empty {})),
+        (
+            "mcp-server-remove-request",
+            request(
+                method::MCP_SERVER_REMOVE,
+                Some(value(McpServerRemoveParams {
+                    scope: McpScope::Repo,
+                    folder: Some(trust_folder()),
+                    name: "postgres".to_string(),
+                })),
+            ),
+        ),
+        ("mcp-server-remove-result", result(Empty {})),
+        (
+            "mcp-server-copy-request",
+            request(
+                method::MCP_SERVER_COPY,
+                Some(value(McpServerCopyParams {
+                    agent: "codex".to_string(),
+                    name: "github".to_string(),
+                })),
+            ),
+        ),
+        ("mcp-server-copy-result", result(Empty {})),
+        (
+            "mcp-server-add-to-agent-request",
+            request(
+                method::MCP_SERVER_ADD_TO_AGENT,
+                Some(value(McpServerAddToAgentParams {
+                    name: "postgres".to_string(),
+                    agent: "codex".to_string(),
+                })),
+            ),
+        ),
+        ("mcp-server-add-to-agent-result", result(Empty {})),
+        (
+            "mcp-server-changed",
+            notification(method::MCP_SERVER_CHANGED, mcp_server_list()),
+        ),
+        (
+            "error-name-taken",
+            error(RpcError::name_taken("linear", &global_mcp_file())),
+        ),
+        (
+            "error-cant-add",
+            error(RpcError::cant_add(
+                "codex",
+                "This server has a Keychain value. codex would save your secret in plain text in its own file.",
+            )),
+        ),
+        (
+            "error-mcp-file-broken",
+            error(RpcError::mcp_file_broken(FileError {
+                path: global_mcp_file(),
+                line: Some(4),
+                column: Some(9),
+                message: "expected `,` or `}` at line 4 column 9".to_string(),
+            })),
         ),
     ]
 }

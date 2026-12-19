@@ -32,6 +32,10 @@ impl SecretCall {
         }
     }
 
+    pub fn changes_store(&self) -> bool {
+        !matches!(self, SecretCall::Check { .. })
+    }
+
     pub async fn run(self, store: Arc<dyn SecretStore>) -> Result<Value, RpcError> {
         tokio::task::spawn_blocking(move || self.run_on(store.as_ref()))
             .await

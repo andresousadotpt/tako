@@ -17,6 +17,7 @@ mod index;
 mod index_methods;
 mod layout;
 mod mcp;
+mod mcp_methods;
 mod mode_methods;
 mod model_settings;
 mod params;

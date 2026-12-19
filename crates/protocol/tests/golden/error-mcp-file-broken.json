@@ -1,0 +1,1 @@
+{"error":{"code":-32018,"data":{"column":9,"line":4,"message":"expected `,` or `}` at line 4 column 9","path":"/Users/example/.tako/mcp.json"},"message":"Fix /Users/example/.tako/mcp.json first."},"id":1,"jsonrpc":"2.0"}

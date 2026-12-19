@@ -21,6 +21,8 @@ use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
 use crate::framing::read_frame;
 use crate::index_methods;
+use crate::mcp;
+use crate::mcp_methods;
 use crate::mode_methods;
 use crate::params::field;
 use crate::peer;
@@ -236,6 +238,26 @@ impl Connection {
             method::PERMISSION_RULE_REMOVE => {
                 self.reply(id, rule_methods::remove(&self.daemon, params))
             }
+            method::MCP_SERVER_LIST => self.reply_later(
+                id,
+                mcp_methods::list(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::MCP_SERVER_ADD => self.reply_later(
+                id,
+                mcp_methods::add(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::MCP_SERVER_REMOVE => self.reply_later(
+                id,
+                mcp_methods::remove(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::MCP_SERVER_COPY => self.reply_later(
+                id,
+                mcp_methods::copy(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::MCP_SERVER_ADD_TO_AGENT => self.reply_later(
+                id,
+                mcp_methods::add_to_agent(Arc::clone(&self.daemon), params.cloned()),
+            ),
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }
@@ -309,7 +331,16 @@ impl Connection {
         };
         let store = Arc::clone(&self.daemon.config().secrets);
         let outbox = self.outbox.clone();
-        tokio::spawn(async move { send_reply(&outbox, id, call.run(store).await) });
+        let daemon = Arc::clone(&self.daemon);
+        tokio::spawn(async move {
+            let changes_store = call.changes_store();
+            let result = call.run(store).await;
+            let changed = changes_store && result.is_ok();
+            send_reply(&outbox, id, result);
+            if changed {
+                mcp::yours::notify_changed(&daemon).await;
+            }
+        });
     }
 
     fn reply<T: Serialize>(&self, id: u64, result: Result<T, RpcError>) {

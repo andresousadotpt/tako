@@ -520,11 +520,11 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 New error codes, after TDD 0005's:
 
-| Code     | Name          | When                                                                         | `data`             |
-| -------- | ------------- | ---------------------------------------------------------------------------- | ------------------ |
-| `-32013` | Bad rule      | `permission_rule.add` with a rule that doesn't parse                         | `rule`, `message`  |
-| `-32014` | Trust changed | `repo_trust.set` with a `digest` that no longer matches the files            | `folder`, `digest` |
-| `-32015` | Not trusted   | `permission_rule.add` with `scope: repo` on an `untrusted` or `changed` repo | `folder`           |
+| Code     | Name          | When                                                                                                                           | `data`             |
+| -------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| `-32013` | Bad rule      | `permission_rule.add` with a rule that doesn't parse                                                                           | `rule`, `message`  |
+| `-32014` | Trust changed | `repo_trust.set` with a `digest` that no longer matches the files                                                              | `folder`, `digest` |
+| `-32015` | Not trusted   | `permission_rule.add` with `scope: repo`, or a repo write by `mcp_server.add` or `remove`, on an `untrusted` or `changed` repo | `folder`           |
 
 ### Flow: a session prompt, answered from rules
 

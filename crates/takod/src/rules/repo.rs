@@ -28,6 +28,15 @@ pub fn trusted_folders(daemon: &Daemon, folders: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 pub fn record_own_write(daemon: &Daemon, folder: &Path, edit: &RepoEdit) -> io::Result<bool> {
+    record_own_file(daemon, folder, &RULES_FILE.join("/"), edit)
+}
+
+pub fn record_own_file(
+    daemon: &Daemon,
+    folder: &Path,
+    path: &str,
+    edit: &RepoEdit,
+) -> io::Result<bool> {
     let Some(known) = daemon.trust().known(folder) else {
         return Ok(false);
     };
@@ -35,7 +44,7 @@ pub fn record_own_write(daemon: &Daemon, folder: &Path, edit: &RepoEdit) -> io::
         return Ok(false);
     };
     let home = &daemon.config().home;
-    let path = RULES_FILE.join("/");
+    let path = path.to_string();
     match known.state {
         TrustState::Trusted => {
             record::record_own_write(home, &repo, &path, edit.before.as_deref(), &edit.after)

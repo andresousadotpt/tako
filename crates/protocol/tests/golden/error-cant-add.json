@@ -1,0 +1,1 @@
+{"error":{"code":-32017,"data":{"agent":"codex","reason":"This server has a Keychain value. codex would save your secret in plain text in its own file."},"message":"This server has a Keychain value. codex would save your secret in plain text in its own file."},"id":1,"jsonrpc":"2.0"}
