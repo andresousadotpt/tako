@@ -1,0 +1,526 @@
+# 0003 Files in ~/.tako and the indexes
+
+**Status:** Draft · 2026-12-19
+
+## Context
+
+`~/.tako` is the one source of truth: plain files you own. On top of them, `takod` keeps search indexes in a cache it can always rebuild. This TDD plans both. It's the plan for [#7](https://github.com/andresousadotpt/tako/issues/7) (the layout and `settings.yaml`) and [#8](https://github.com/andresousadotpt/tako/issues/8) (the indexes).
+
+It follows these docs:
+
+| Doc                                                         | What it decides for this build                                                                                 |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [ADR 0002](../adrs/0002-process-model.md)                   | `takod` owns the files in `~/.tako` and indexing. The socket is `~/.tako/takod.sock`, in a `0700` folder       |
+| [ADR 0005](../adrs/0005-storage-search.md)                  | Files first, indexes are a cache. SQLite, FTS5, tantivy, `ignore`, `notify`, `blake3`, `serde-saphyr`          |
+| [ADR 0006](../adrs/0006-system.md)                          | Crash reports in `~/.tako/crashes`. No encryption: tako relies on FileVault and warns on first run if it's off |
+| [ADR 0008](../adrs/0008-release.md#the-cask)                | The cask's `zap` removes `~/Library/Caches/tako` and never `~/.tako`                                           |
+| [ADR 0012](../adrs/0012-mcp-servers.md)                     | `~/.tako/mcp.json` holds your MCP servers                                                                      |
+| [ADR 0014](../adrs/0014-trust-sandbox.md)                   | Repo trust asks again when a repo's config changes. A bot reads none of `~/.tako` except its own memory        |
+| [ADR 0018](../adrs/0018-bot-files.md)                       | Bot and schedule files, and bot memory in `~/.tako/memory/`                                                    |
+| [Where files live](../product/sessions.md#where-files-live) | What goes in `~/.tako`, global or repo. tako knows a repo by its git remote                                    |
+| [Settings](../product/settings.md#one-file)                 | Every setting is in `~/.tako/settings.yaml`. Change it in the UI or the file, and the other one updates        |
+| [TDD 0001](0001-token-use.md#data)                          | The usage log in `~/.tako/usage/`                                                                              |
+
+[TDD 0002](0002-takod.md) plans `takod` and the socket protocol. It owns `takod.sock`, `takod.lock`, the `TAKO_HOME` override, and the `0700` mode on `~/.tako`. This TDD follows it, and names its socket methods in 0002's `noun.verb` style.
+
+## Goals
+
+- A fresh Mac gets the full `~/.tako` layout on the first `takod` start. An existing `~/.tako` keeps every file.
+- One rule turns any git remote into one **repo ID**, so the same repo in two folders is one repo.
+- A hand edit to `settings.yaml` reaches a running `takod` and the app within 1 second, without a restart.
+- A change in the app writes only the line it changed. Your comments, order, and other lines stay.
+- Delete `~/Library/Caches/tako`, and `takod` rebuilds every index from the files, with nothing lost.
+- A changed file re-indexes only its changed chunks, with no full rebuild.
+- Search keeps working while a full rebuild runs.
+
+## Non-goals
+
+- **Vectors and embeddings.** Search by meaning is off by default ([ADR 0005](../adrs/0005-storage-search.md#grep-first-embeddings-second)). Its index gets its own TDD. This one keeps chunk IDs stable, so vectors can key on them later.
+- **The learning data formats.** The learner model, practice items, and review logs get their file names here, but the fields come with the learning TDD.
+- **Repo files.** `.tako/` and `.agents/` in a repo belong to the repo and the team. This TDD only says how `takod` watches them.
+- **Worktrees and session state.** Where arms' worktrees and open sessions live is for TDD 0002 and the sessions TDD.
+- **Sync.** tako doesn't sync `~/.tako` between Macs. You can put it in git or a sync tool yourself.
+- **Encryption.** FileVault covers it ([ADR 0006](../adrs/0006-system.md)).
+
+## Design
+
+```
+  you, your editor, agents            the app, the tako CLI
+          │ edit files                         │ socket (TDD 0002)
+          ▼                                    ▼
+  ~/.tako ──────────────► ┌──────────────── takod ─────────────────┐
+  library repos           │ watcher ──► router ──► settings store  │
+                          │                 │                      │
+                          │                 ├──► definitions       │
+                          │                 │   (arms, bots, ...)  │
+                          │                 ▼                      │
+                          │             indexer ──► SQLite writer  │
+                          │                 │                      │
+                          │                 └─────► tantivy writer │
+                          │ search ◄── SQLite readers, tantivy     │
+                          └─────────────────────────────────────────┘
+                                            │
+                                            ▼
+                               ~/Library/Caches/tako
+```
+
+### Parts
+
+| Part           | Job                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------- |
+| Layout         | Creates the folders and files under `~/.tako` that are missing, on start                              |
+| Repo ID        | Turns a folder into its repo ID from the git remote                                                   |
+| YAML loader    | Splits frontmatter on `---`, parses YAML with `serde-saphyr`, and reports errors with line and column |
+| Settings store | Holds `settings.yaml` in memory. Writes one key at a time. Tells clients when it changes              |
+| Watcher        | One `notify` watcher for `~/.tako` and the library roots. Debounces and passes paths to the router    |
+| Router         | Sends each changed path to the part that owns it: settings, definitions, or the indexer               |
+| Indexer        | Hashes files and chunks with `blake3`, and updates SQLite and tantivy                                 |
+| SQLite writer  | The one connection that writes. Runs jobs from a queue, in batches                                    |
+| Search         | Read-only SQLite connections and one tantivy reader. Serves the search requests                       |
+
+### ~/.tako
+
+```text
+~/.tako/                         0700
+├── settings.yaml                your settings
+├── mcp.json                     your MCP servers
+├── takod.sock                   the socket, 0600 (TDD 0002)
+├── takod.lock                   one takod per user, 0600 (TDD 0002)
+├── agents/<name>.yaml           agent profiles
+├── skills/<name>/SKILL.md       skills
+├── arms/<name>.yaml|.md         arms
+├── loops/<name>.yaml            loops
+├── bots/<name>.md               bots
+├── bots/faces/<name>.png        uploaded bot faces
+├── schedules/<name>.yaml        schedules
+├── memory/<name>/               a global bot's memory
+├── memory/<repo ID>/<name>/     a repo bot's memory
+├── notes/<slug>.md              notes
+├── practice/                    practice items, not tied to one repo
+├── learner/                     the learner model, not tied to one repo
+├── repos/<repo ID>/             everything tako keeps about one repo
+├── usage/YYYY-MM.jsonl          the usage log
+└── crashes/                     crash reports
+```
+
+Each file, its format, and who writes it:
+
+| Path                           | Format                                                                                      | Writes                                   | Read by            |
+| ------------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------ |
+| `settings.yaml`                | YAML                                                                                        | You, and `takod` for a change in the app | Settings store     |
+| `mcp.json`                     | JSON, `mcpServers` ([ADR 0012](../adrs/0012-mcp-servers.md))                                | You, an agent you approve, `takod`       | MCP list           |
+| `takod.sock`                   | Unix socket                                                                                 | `takod`                                  | App, CLI, notifier |
+| `takod.lock`                   | Empty file, held with `flock` ([TDD 0002](0002-takod.md#files))                             | `takod`                                  | `takod`            |
+| `agents/`                      | YAML ([ADR 0003](../adrs/0003-agents.md#agent-profiles))                                    | You                                      | Definitions        |
+| `skills/`                      | A folder with a `SKILL.md`                                                                  | You, an agent you approve                | Agents             |
+| `arms/`, `loops/`              | YAML, or Markdown with frontmatter for arms                                                 | You, the loop canvas through `takod`     | Definitions        |
+| `bots/`, `schedules/`          | [ADR 0018](../adrs/0018-bot-files.md)                                                       | You                                      | Definitions        |
+| `memory/`                      | [Bot memory](../product/bots/memory.md): `MEMORY.md`, `facts/`, `episodes/`, and a git repo | The bot, through `takod`'s MCP tools     | Indexer (FTS5)     |
+| `notes/`                       | Markdown with frontmatter                                                                   | You, sessions and bots through `takod`   | Indexer (FTS5)     |
+| `practice/`, `learner/`        | Markdown, YAML, and JSON. Fields in the learning TDD                                        | `takod`                                  | Learning           |
+| `repos/<repo ID>/`             | See below                                                                                   | You and `takod`                          | See below          |
+| `usage/`                       | JSONL, append only ([TDD 0001](0001-token-use.md#data))                                     | `takod`                                  | Usage totals       |
+| `crashes/<time>-<program>.txt` | Plain text: a stack trace with secrets removed ([ADR 0006](../adrs/0006-system.md))         | The crash handler                        | Settings › Privacy |
+
+A repo's folder, `~/.tako/repos/github.com/acme/api/`:
+
+| File            | Format                                                                                                      | Writes                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `settings.yaml` | YAML: the [repo settings](../product/sessions.md#where-files-live), like `learning_dial` and `default_loop` | You, and `takod` from the Repos page |
+| `knowledge.md`  | Markdown: the repo's [business knowledge](../learning/model.md#business-knowledge)                          | You, and `takod` when you pin a rule |
+| `trust.yaml`    | YAML: when you trusted the repo, and a `blake3` hash of each config file you trusted                        | `takod`, when you pick **Trust**     |
+| `reviews.jsonl` | JSONL, append only: the FSRS review log ([ADR 0005](../adrs/0005-storage-search.md))                        | `takod`                              |
+| `areas.json`    | JSON: the learner model for the repo's code areas, and its ledgers                                          | `takod`                              |
+
+- **Shipped files.** Default arms, loops, and agent profiles ship inside `tako.app`, read only. A file in `~/.tako` with the same name wins. A repo file wins over both, after you trust the repo.
+- **Writes are atomic.** `takod` writes to a temp file in the same folder, syncs it, and renames it over the old one. A crash leaves the old file or the new one, never half of each.
+- **JSONL appends** add one whole line per write. A reader skips a last line with no newline: it's a write still in progress.
+- **Only `takod` writes** for the app and the CLI. They ask over the socket. You, your editor, and agents you approve write files directly. `takod` treats that as a hand edit.
+
+#### First run
+
+`~/.tako` is the tako home. `TAKO_HOME` sets another folder, for tests and CI only ([TDD 0002](0002-takod.md#files)). Every `~/.tako` path in this TDD means that folder.
+
+On every start, `takod`:
+
+1. Runs TDD 0002's start steps: creates the home or sets it to `0700`, takes `takod.lock`, and binds `takod.sock`.
+2. Creates each folder in the tree above that's missing.
+3. Creates `mcp.json` as `{"mcpServers": {}}` and `settings.yaml` with only a link to the docs, if they're missing. It never overwrites a file.
+4. Checks FileVault with `fdesetup status`. When `~/.tako` didn't exist before step 1, and FileVault is off, the app shows a banner once: "FileVault is off. Your notes and bot memory are stored unencrypted." **Privacy and data** always shows the state.
+
+`fdesetup status` runs without admin rights `[AI INFERRED]` from its man page, which asks for root only for other verbs. If it fails, the row shows "Unknown", and there's no banner.
+
+### Repo ID
+
+tako knows a repo by its remote, not its folder. The repo ID is the remote URL, cut down to `host/path`:
+
+| Remote                                  | Repo ID                    |
+| --------------------------------------- | -------------------------- |
+| `git@github.com:acme/api.git`           | `github.com/acme/api`      |
+| `https://github.com/Acme/API`           | `github.com/acme/api`      |
+| `ssh://git@github.com:22/acme/api.git/` | `github.com/acme/api`      |
+| `https://user@gitlab.com/group/sub/api` | `gitlab.com/group/sub/api` |
+| No remote, first commit `9f2c…`         | `local/9f2c…`              |
+
+1. **Pick the remote.** `origin`. With no `origin`, the first remote by name.
+2. **Read its URL** the way `git remote get-url` does, so `url.<base>.insteadOf` rewrites apply.
+3. **Parse it** with `gix-url`. It reads URLs, SCP-like SSH (`git@host:path`), and local paths.
+4. **Cut it down.** Drop the scheme, user, password, and port. Lowercase the host and the path. Drop a trailing `/` and `.git`.
+5. **No remote, or a local-path remote:** `local/` plus the hash of the repo's first commit. With several root commits, the smallest hash. With no commit yet, the folder isn't a repo for tako until the first commit.
+6. **Check it's a safe path.** Each `/` part must be non-empty, not `.` or `..`, and use only letters, digits, `.`, `-`, `_`, and `~`. Any other byte becomes `%XX`.
+
+- **Folders.** SQLite keeps a table of folder → repo ID. `takod` works out the ID again when it opens a folder, since you can change a remote.
+- **The ID changes** when you add a remote to a `local/` repo, or change `origin`. If `repos/<new ID>/` doesn't exist, `takod` moves `repos/<old ID>/` and `memory/<old ID>/` there. If it does, the app asks which one to keep.
+- **Case.** GitHub and GitLab paths aren't case-sensitive, so lowercase is safe there `[AI INFERRED]`. A host with case-sensitive paths could merge two repos whose names differ only in case.
+
+### YAML and frontmatter
+
+One loader reads every YAML file and every Markdown file with frontmatter.
+
+- **Frontmatter.** The file starts with a line that is exactly `---`. The YAML runs to the next line that is exactly `---`. The rest is the body. A file with no first `---` has no frontmatter. A first `---` with no second one is an error. The loader takes `\n` and `\r\n`, and drops a BOM.
+- **Parse.** `serde-saphyr` into the file's Rust type. Fields have defaults, so a missing key means the default. Unknown keys are a warning, not an error, so a newer file still loads.
+- **Budgets.** `serde-saphyr`'s `Budget` limits depth and size, so a broken file can't use all the memory.
+- **Errors** carry the path, line, and column, with `serde-saphyr`'s snippet. `tako check` prints the same text.
+
+### settings.yaml
+
+The settings store keeps the parsed settings in memory and the file's bytes and `blake3` hash.
+
+**Read.** On start, and when the watcher reports a change:
+
+1. Read the bytes. If the hash matches the last one, stop. This drops the echo of `takod`'s own writes.
+2. Parse. If it fails, keep the last good settings, and send the error to the app. The app shows a banner with the line, the column, and **Ask an agent**. Nothing overwrites your file.
+3. If it parses, swap in the new settings, and send `settings.changed` with the keys that changed.
+
+**Write.** The app calls `settings.set` with the key path, the new value, and the value it showed you:
+
+1. Read the file again, and parse it.
+2. If the key's value on disk isn't the value the app showed, refuse with a conflict. The app shows the value from the file, with "Changed in the file".
+3. If the key exists, find its value's byte range with `serde-saphyr`'s `Spanned`, and replace only those bytes.
+4. If it doesn't, add `key: value` at the end of its parent block, or the parent block at the end of the file.
+5. Write the file atomically, store its hash, and send `settings.changed`.
+
+This keeps your comments, your order, and every other line. While the file doesn't parse, writes are refused with "Fix settings.yaml first".
+
+**Watch.** The watcher covers `~/.tako`. Most editors save by writing a new file and renaming it, so the router matches on the path, not the inode.
+
+`repos/<repo ID>/settings.yaml` works the same way.
+
+### Watcher
+
+- **One watcher.** `notify` with the FSEvents backend, wrapped in `notify-debouncer-full`. It joins a rename's two events and drops repeats. Debounce: 250 ms.
+- **Roots.** `~/.tako`, each [knowledge library](../product/workspace.md#knowledge-library) root, and the `.tako/` and `.agents/` folders of each repo in an open session, for repo trust.
+- **Root limit.** `notify` allows at most a twelfth of the soft open-file limit in FSEvents roots per process: 21 at the macOS default of 256. `takod` raises its soft limit to the hard limit on start. When roots share a parent, it watches the parent once.
+- **Missed events.** On a `Rescan` flag, or an error from the watcher, `takod` walks that root again. It also walks every root on start, since nothing watched while it was off.
+- **Router.**
+
+    | Path                                                            | Goes to                                        |
+    | --------------------------------------------------------------- | ---------------------------------------------- |
+    | `settings.yaml`, `repos/*/settings.yaml`                        | Settings store                                 |
+    | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/` | Definitions: reload, then `tako check`         |
+    | `notes/`, `memory/`, `repos/*/knowledge.md`                     | Indexer, FTS5                                  |
+    | `repos/*/reviews.jsonl`, `usage/`                               | Their owners, which copy new lines into SQLite |
+    | A library root                                                  | Indexer, tantivy                               |
+    | A repo's `.tako/` or `.agents/`                                 | Repo trust                                     |
+
+### The cache
+
+```text
+~/Library/Caches/tako/
+├── version          one line: the index format number
+├── tako.db          SQLite, with tako.db-wal and tako.db-shm
+└── code/            the tantivy index
+```
+
+On Linux the folder is `$XDG_CACHE_HOME/tako` ([ADR 0005](../adrs/0005-storage-search.md)).
+
+- **`version`.** `takod` has one index format number. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and rebuilds.
+- **Nothing in the cache is source.** Every row comes from a file. Lose it, and you lose only time.
+
+### SQLite
+
+`rusqlite` with the `bundled` feature. Its build turns on FTS5 (`SQLITE_ENABLE_FTS5`), and ships SQLite 3.54.1 in rusqlite 0.43.0.
+
+**One writer, many readers.** All in `takod`. The app and the CLI never open the database.
+
+- **Writer.** One thread owns the only read-write connection. Other parts send it jobs on a channel. It runs them in batches, one transaction per batch, so a big re-index doesn't hold the lock for long.
+- **Readers.** A small pool of read-only connections, one per search at a time, on tokio's blocking threads.
+- **Pragmas** on every connection, outside migrations:
+
+    | Pragma               | Why                                                                                       |
+    | -------------------- | ----------------------------------------------------------------------------------------- |
+    | `journal_mode=WAL`   | Readers don't block the writer, and the writer doesn't block readers                      |
+    | `synchronous=NORMAL` | In WAL mode it can't corrupt the file. A power cut can lose the last commit: it's a cache |
+    | `busy_timeout=5000`  | A reader waits for a checkpoint instead of failing                                        |
+    | `foreign_keys=ON`    | The bundled build already turns it on. Set it anyway, so the code says it                 |
+
+**Migrations.** `rusqlite_migration`, with every migration in `takod` as SQL text. It keeps its place in `user_version`, not in a table.
+
+- A migration runs in one transaction on start, before the writer takes jobs.
+- **Down** means a newer tako made the file. `takod` deletes the cache and rebuilds. It never runs a down migration.
+- **A failed migration** also deletes the cache and rebuilds. The files are the source, so this is always safe.
+- A test checks `Migrations::validate()` on every build.
+
+**Tables.** Other features add their own tables with their own migrations, like FSRS review rows and usage totals.
+
+```sql
+CREATE TABLE repos (
+    id        TEXT PRIMARY KEY,
+    remote    TEXT
+);
+
+CREATE TABLE folders (
+    path      TEXT PRIMARY KEY,
+    repo_id   TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+    seen_at   INTEGER NOT NULL
+);
+
+CREATE TABLE roots (
+    id        INTEGER PRIMARY KEY,
+    path      TEXT NOT NULL UNIQUE,
+    kind      TEXT NOT NULL,
+    repo_id   TEXT REFERENCES repos(id),
+    state     TEXT NOT NULL,
+    error     TEXT
+);
+
+CREATE TABLE files (
+    id        INTEGER PRIMARY KEY,
+    root_id   INTEGER NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+    path      TEXT NOT NULL,
+    size      INTEGER NOT NULL,
+    mtime_ns  INTEGER NOT NULL,
+    hash      BLOB NOT NULL,
+    UNIQUE (root_id, path)
+);
+
+CREATE TABLE docs (
+    id        INTEGER PRIMARY KEY,
+    file_id   INTEGER NOT NULL UNIQUE REFERENCES files(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL,
+    bot       TEXT,
+    repo_id   TEXT,
+    author    TEXT,
+    created   TEXT,
+    title     TEXT NOT NULL,
+    body      TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE docs_fts USING fts5(
+    title, body,
+    content = 'docs', content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2',
+    prefix = '2 3'
+);
+
+CREATE TABLE chunks (
+    id         BLOB PRIMARY KEY,
+    file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    start_line INTEGER NOT NULL,
+    end_line   INTEGER NOT NULL,
+    symbol     TEXT,
+    lang       TEXT
+);
+```
+
+| Table      | Holds                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repos`    | Each repo ID, and the remote it came from                                                                                                     |
+| `folders`  | Each folder tako has seen, and its repo ID                                                                                                    |
+| `roots`    | What tako indexes: `tako` for `~/.tako`, `library` for a library repo or folder. Its state: `ready`, `indexing`, or `stopped`, with the error |
+| `files`    | Every indexed file, with its size, modified time, and `blake3` hash                                                                           |
+| `docs`     | One row per note, fact, episode, `MEMORY.md`, or `knowledge.md`. `kind` says which. `bot` and `repo_id` scope bot memory                      |
+| `docs_fts` | FTS5 over `docs`, as an external content table                                                                                                |
+| `chunks`   | One row per code chunk: where it is now. tantivy holds the text                                                                               |
+
+- **Why `docs` holds the body.** An external content table reads its text from `docs`, so `snippet()` and `highlight()` work for search results. Notes and memory are small, so the copy costs little.
+- **Keep FTS5 in step** with triggers on `docs`, as the FTS5 docs show: insert after insert, `'delete'` then insert after update, `'delete'` after delete.
+- **Ranking.** `ORDER BY bm25(docs_fts, 5.0, 1.0)`, so a hit in the title counts 5 times a hit in the body `[AI INFERRED]` weights.
+- **Tokenizer.** `unicode61` with `remove_diacritics 2`, so "café" finds "cafe" in any Latin script. `prefix = '2 3'` makes search as you type fast. No stemming: notes aren't all in English.
+- **Bot memory `recall`** is a `docs_fts` query with `bot` and `repo_id` set, and `kind` in `fact` or `episode`. "By date" filters on `created`.
+
+### tantivy
+
+One index for all code, in `code/`. tantivy 0.27.
+
+| Field      | Type                                        | Why                                                     |
+| ---------- | ------------------------------------------- | ------------------------------------------------------- |
+| `chunk_id` | `STRING`, indexed and stored                | Links a hit to its row in `chunks`. Deletes by term     |
+| `repo`     | `STRING`, indexed                           | Filters by repo. Deletes a whole repo by term           |
+| `path`     | `TEXT`, with the code tokenizer             | Finds `retry` in `src/net/retry.rs`                     |
+| `symbol`   | `TEXT`, with the code tokenizer             | A hit on a function name ranks high                     |
+| `lang`     | `STRING`, indexed                           | Filters by language                                     |
+| `body`     | `TEXT`, with the code tokenizer, not stored | The chunk's code. Results read the file for the snippet |
+
+- **Code tokenizer.** tantivy's simple tokenizer, then a filter that also splits `camelCase` and `snake_case`, then lowercase. So `getUserName` matches "user name".
+- **One writer.** tantivy allows one `IndexWriter` per index, with a lock file. The indexer opens it when it has work, and drops it when the queue is empty. That frees its memory, which matters for the 200 MB [speed budget](../adrs/README.md#speed-budget). Commit after each batch.
+- **A stale lock** after a crash: only one `takod` runs, since it holds `takod.lock`. So at start, `takod` deletes the lock file, as tantivy's docs say is safe.
+- **Reader.** One `IndexReader`, `ReloadPolicy::OnCommitWithDelay`, so search sees a commit without a restart.
+- **Search** runs BM25 in tantivy, gets chunk IDs, and reads the path and lines from `chunks`.
+
+### Chunks
+
+1. Walk the root with `ignore`. It skips what `.gitignore`, `.ignore`, and `.git/info/exclude` skip. Skip binary files, and files over 1 MB `[AI INFERRED]` limit.
+2. Parse the file with tree-sitter, and cut it at functions and classes ([ADR 0005](../adrs/0005-storage-search.md)). Each chunk keeps its symbol name. A language with no grammar is cut into 60-line windows `[AI INFERRED]` size.
+3. A chunk's ID is `blake3(repo ID, path, chunk text)`.
+
+The path is in the ID, so the same code in two files is two chunks. The line numbers aren't, so a chunk that only moved keeps its ID.
+
+### Re-index a changed file
+
+```
+file event
+   │
+   ▼
+size and mtime same as files? ── yes ──► stop
+   │ no
+   ▼
+blake3 of the file same as files.hash? ── yes ──► update size and mtime, stop
+   │ no
+   ▼
+cut into chunks, hash each one
+   │
+   ├── ID in both old and new:  update start_line and end_line in chunks
+   ├── ID only in the new set:  add to tantivy, insert into chunks
+   └── ID only in the old set:  delete_term(chunk_id) in tantivy, delete from chunks
+   │
+   ▼
+update files, commit SQLite, commit tantivy
+```
+
+- A deleted file deletes its `files` row. The cascade removes its `docs` and `chunks` rows. The indexer deletes its chunks from tantivy.
+- Notes and memory files skip the chunk step: one file is one `docs` row.
+- **Order.** `~/.tako` first, since it's small and you search it most. Library roots after, at utility priority `[AI INFERRED]`, so indexing doesn't slow your work.
+
+### Full rebuild
+
+**Rebuild** in Settings › Privacy and data calls `index.rebuild`. `takod` also rebuilds on its own when the cache is missing, its `version` doesn't match, or a migration fails.
+
+1. Create `~/Library/Caches/tako/rebuild/`, with a new `tako.db` and `code/`.
+2. Walk every root, and index every file into the new folder. Send `index.progress`: files done, and the total.
+3. Search keeps using the old cache. File changes during the rebuild queue their paths.
+4. When the walk ends, stop the writers, and swap the folders: rename the old cache to `old/`, then `rebuild/` to the live name. Delete `old/`.
+5. Re-index the queued paths. Open the new readers.
+
+A rebuild after a lost cache has no old cache, so search returns nothing until step 4. The app shows "Indexing…" with the progress.
+
+### Interfaces
+
+`takod` adds these methods and notifications. `index.rebuild` and `index.progress` are already in [TDD 0002](0002-takod.md). The other names follow its `noun.verb` rules, and are proposals until TDD 0002 lists them.
+
+| Name               | Kind         | Holds                                                                          |
+| ------------------ | ------------ | ------------------------------------------------------------------------------ |
+| `settings.get`     | Request      | The settings, and the parse error if the file is broken                        |
+| `settings.set`     | Request      | Key path, new value, the value the app showed. Returns ok or a conflict        |
+| `settings.changed` | Notification | The keys that changed                                                          |
+| `repo.identify`    | Request      | A path. Returns the repo ID, or "not a repo"                                   |
+| `docs.search`      | Request      | Query, and filters: kind, bot, repo, author, dates. Returns hits with snippets |
+| `code.search`      | Request      | Query, and filters: repo, language. Returns path, lines, symbol                |
+| `index.status`     | Request      | Each root: state, files indexed, total, error                                  |
+| `index.rebuild`    | Request      | Starts a full rebuild. Returns at once                                         |
+| `index.progress`   | Notification | Root, files done, total, state                                                 |
+| `file.failed`      | Notification | A file in `~/.tako` that doesn't parse: path, line, column, message            |
+
+`takod`'s MCP server uses the same two searches for arms, and the memory search for `recall` ([Bot memory](../product/bots/memory.md#what-a-bot-can-do)).
+
+### Errors
+
+| What fails                                 | What you see                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `settings.yaml` doesn't parse              | A banner with the line and column, and **Ask an agent**. tako keeps the last good settings |
+| You and the app change the same setting    | The app shows the file's value, with "Changed in the file"                                 |
+| A definition file doesn't parse            | Its row shows the error, as `tako check` prints it. The other files still load             |
+| `~/.tako` can't be created or written      | `takod` doesn't start. The app shows the path and the OS error                             |
+| A repo's ID changes and both folders exist | The app asks which repo's data to keep                                                     |
+| The cache is missing or old                | "Indexing…" with progress. Nothing else changes                                            |
+| A library root can't be read               | Its row in Settings › Knowledge library shows "Stopped", the error, and **Ask an agent**   |
+| The disk is full during indexing           | Indexing stops with "Stopped: disk full". Search keeps the last commit                     |
+| FileVault is off                           | One banner on first run. Privacy and data shows it always                                  |
+
+## Options
+
+| Option                                                    | Verdict                                                                                                         |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Settings write: replace only the value's bytes**        | **Chosen.** Keeps your comments and order. Uses `serde-saphyr`, which tako already has                          |
+| Settings write: serialize the whole file again            | No: drops every comment and reorders keys. `serde-saphyr` keeps comments only in `Commented<T>` fields          |
+| Settings write: `yaml-edit` 0.3.6, a lossless YAML editor | Fallback if the spike in plan step 3 fails. A second YAML crate, and still 0.x                                  |
+| **Conflict: refuse when the key changed on disk**         | **Chosen.** Hand edits to other keys stay. You never lose an edit you made in the file                          |
+| Conflict: last write wins                                 | No: the app could undo a hand edit it never showed you                                                          |
+| **Repo ID from the `origin` URL, cut to `host/path`**     | **Chosen.** The same repo in two folders, or cloned by SSH and HTTPS, is one repo                               |
+| Repo ID from the folder path                              | No: two clones are two repos. Claude Code keys its project folders by path, and loses history when you move one |
+| Repo ID from the first commit only                        | No: forks share it, and a repo ID like `github.com/acme/api` is readable                                        |
+| **One `docs` table and one FTS5 table, with a `kind`**    | **Chosen.** One search for notes, facts, episodes, and business knowledge. Filters cover the rest               |
+| One FTS5 table per kind                                   | No: the same schema and triggers, several times                                                                 |
+| Contentless FTS5 (`content=''`)                           | No: no `snippet()` or `highlight()`, and results need them                                                      |
+| **One tantivy index, with a `repo` field**                | **Chosen.** One writer, one reader. Removing a repo is one delete by term                                       |
+| One tantivy index per repo                                | No: hundreds of readers, and a search across repos runs hundreds of searches                                    |
+| **Code text in tantivy only, lines in SQLite**            | **Chosen.** A chunk that moved updates one row, with no tantivy delete and add                                  |
+| **Rebuild into a side folder, then swap**                 | **Chosen.** Search works during a rebuild                                                                       |
+| Rebuild in place                                          | No: search is empty or half full until it ends                                                                  |
+
+## Checks
+
+- **Speed:** search never waits on the writer, thanks to WAL and read-only connections. The tantivy writer only exists while there's work, so an idle `takod` stays inside the 200 MB [speed budget](../adrs/README.md#speed-budget). A settings change reaches the app within the 250 ms debounce plus one parse. Start time: the walk on start runs after the socket is up, so it never delays the window.
+- **Security and privacy:**
+    - `~/.tako` is `0700` and the socket `0600` ([ADR 0002](../adrs/0002-process-model.md)).
+    - No secrets in any file here. `${keychain:…}` values stay in the Keychain ([ADR 0012](../adrs/0012-mcp-servers.md)). Crash reports and episodes pass through the redaction rules before tako writes them ([ADR 0006](../adrs/0006-system.md)).
+    - A bot's sandbox can't read `~/.tako` beyond its memory ([ADR 0014](../adrs/0014-trust-sandbox.md)). It searches through `takod`'s MCP tools, which scope `recall` to its own memory.
+    - `trust.yaml` and the `permissions` in `settings.yaml` are outside every worktree, so an arm needs your approval to write them ([ADR 0013](../adrs/0013-permission-modes.md)).
+    - Nothing here leaves your Mac.
+- **Tests:**
+    - Repo ID: a table of remotes (SSH, SCP-like, HTTPS with user and port, `insteadOf`, trailing `/` and `.git`, case, GitLab subgroups, no remote) and the ID each one gets.
+    - Frontmatter: no `---`, one `---`, `\r\n`, a BOM, `---` inside the body.
+    - Settings: a hand edit reaches a fake client. A set keeps comments and every other byte. A set on a key you also changed by hand returns a conflict. A broken file keeps the last good settings and refuses writes.
+    - Layout: start on an empty home, then on a full one. Every file stays byte for byte.
+    - Migrations: `validate()`, and an old cache file from each past release upgrades or rebuilds.
+    - Index: change one function in a file, and only its chunk changes in tantivy. Move a function down, and only `chunks` lines change.
+    - Rebuild: delete the cache folder, start `takod`, and search finds every note, fact, and chunk again. Search answers during a rebuild.
+    - Watcher: a save by rename, a delete, a `Rescan` flag.
+
+## Plan
+
+Each step ships on its own and leaves tako working.
+
+1. **Layout** (#7). After TDD 0002's start steps, create the folders, `mcp.json`, and `settings.yaml`. The FileVault check and banner.
+2. **YAML loader** (#7). Frontmatter split and `serde-saphyr` parse with budgets and errors. Use it for every file type.
+3. **Settings** (#7). Read, watch, and notify. Then write one key at a time with conflict checks. Start with a spike: confirm `Spanned` gives byte ranges for nested keys and list items.
+4. **Repo ID** (#7). The rule, the `folders` table, and the move when an ID changes.
+5. **SQLite** (#8). The cache folder, `version`, the writer thread, the reader pool, pragmas, migrations, and `repos`, `folders`, `roots`, and `files`.
+6. **Notes and memory search** (#8). `docs`, `docs_fts`, the triggers, the watcher route, and the search request.
+7. **Code search** (#8). Chunks, the tantivy index, the code tokenizer, and incremental re-index for library roots.
+8. **Rebuild** (#8). The side folder and swap, progress notifications, and **Rebuild** in Settings.
+
+## Open
+
+- **Concept review logs.** [ADR 0005](../adrs/0005-storage-search.md) keeps FSRS review logs "one JSONL file per repo". A practice item about a concept, like OAuth, has no repo. This TDD proposes `~/.tako/practice/reviews.jsonl` for those. The ADR needs a line for it.
+- **Memory paths can clash.** [ADR 0018](../adrs/0018-bot-files.md#where-they-live) puts a global bot's memory in `memory/<name>/` and a repo bot's in `memory/<repo ID>/<name>/`. A global bot named `local` clashes with `memory/local/…` for repos with no remote. A bot name can't hold a `.`, so hosts like `github.com` are safe. Proposed: `tako check` refuses a bot named `local`. Or the ADR moves repo bot memory to `repos/<repo ID>/memory/<name>/`, next to the rest of the repo's data.
+- **Forks.** In a fork, `origin` is your fork and `upstream` is the real repo. With this rule, they're two repos with two brain maps. Should tako prefer `upstream` when it exists?
+- **Ports.** Dropping the port merges a self-hosted GitLab's SSH and HTTPS remotes, which is the aim. It also merges two different servers on one host with different ports. Is that rare enough?
+- **First `settings.yaml`.** Only a link to the docs, so new tako defaults reach you. Or every setting with its default, so you see them all in the file. [Settings](../product/settings.md#one-file) shows a full file as its example.
+- **The `serde-saphyr` spike.** If `Spanned` can't give byte ranges for every key, plan step 3 uses `yaml-edit` for writes.
+- **Crate versions.** `rusqlite_migration` 2.9.0 needs `rusqlite` 0.43. `rusqlite` 0.44.0 came out on 2026-12-10. Pin 0.43 until `rusqlite_migration` supports 0.44.
+- **The socket in `~/.tako`.** This TDD follows [TDD 0002](0002-takod.md#files): `takod.sock` and `takod.lock` live in the tako home. One concern for the user: [ADR 0005](../adrs/0005-storage-search.md) keeps the cache out of `~/.tako` so sync tools skip it, and a sync tool may also choke on a socket or a lock file `[AI INFERRED]`. If that matters, TDD 0002 could move both to `~/Library/Application Support/tako/`.
+- **The cache with `TAKO_HOME`.** Tests pass their own home and cache folders in `takod`'s config ([TDD 0004](0004-tests.md)). But when CI or you run the real `takod` with `TAKO_HOME`, the cache stays in `~/Library/Caches/tako`, next to your real one. Proposed: with `TAKO_HOME` set, the cache goes in `$TAKO_HOME/cache/`.
+- **Logs.** No doc says where `takod`'s `tracing` logs go. `~/Library/Logs/tako/` is the macOS place.
+- **Stemming.** No stemmer means "retries" doesn't find "retry". FTS5's `porter` stems English only. Try it on real notes before deciding.
+
+## Sources
+
+Read on 2026-12-18 and 2026-12-19.
+
+- rusqlite 0.43.0 and 0.44.0, the bundled build flags (`SQLITE_ENABLE_FTS5`) and SQLite 3.54.1: https://github.com/rusqlite/rusqlite/blob/v0.43.0/libsqlite3-sys/build.rs
+- rusqlite_migration 2.9.0, `user_version` and `validate()`, depends on rusqlite ^0.43.0: https://crates.io/crates/rusqlite_migration/2.9.0
+- SQLite WAL, readers and writers, no network filesystems, large transactions: https://sqlite.org/wal.html
+- SQLite `synchronous=NORMAL` in WAL mode: https://sqlite.org/pragma.html#pragma_synchronous
+- SQLite FTS5, external content tables, triggers, tokenizers, `bm25()`, `prefix`: https://sqlite.org/fts5.html
+- tantivy 0.27.0, `IndexWriter`, `delete_term`, `commit`: https://docs.rs/tantivy/0.27.0/tantivy/indexer/struct.IndexWriter.html
+- tantivy 0.27.0, `Index::writer` and the lock file: https://docs.rs/tantivy/0.27.0/tantivy/index/struct.Index.html
+- tantivy 0.27.0, `ReloadPolicy`: https://docs.rs/tantivy/0.27.0/tantivy/enum.ReloadPolicy.html
+- notify 9.0.0, FSEvents, the root limit, editors, `Rescan`: https://docs.rs/notify/9.0.0/notify/
+- notify-debouncer-full 0.8.0: https://docs.rs/notify-debouncer-full/0.8.0/notify_debouncer_full/
+- serde-saphyr 3.1.0, README, `Spanned`, `Span`, `Commented`, `Budget`: https://docs.rs/serde-saphyr/3.1.0/serde_saphyr/
+- yaml-edit 0.3.6: https://crates.io/crates/yaml-edit
+- gix-url 0.41.0, `parse` for URLs, SCP-like SSH, and local paths: https://docs.rs/gix-url/0.41.0/gix_url/fn.parse.html
+- ignore 0.4.35, `WalkBuilder` and its ignore rules: https://docs.rs/ignore/0.4.35/ignore/struct.WalkBuilder.html
+- blake3 1.8.9: https://crates.io/crates/blake3
+- `fdesetup` man page, macOS 26: `man fdesetup`
