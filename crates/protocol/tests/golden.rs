@@ -6,9 +6,18 @@ use serde_json::{Value, json};
 use tako_protocol::agent::{
     Agent, AgentFetchParams, AgentListResult, AgentSource, AgentState, PermissionMode,
 };
+use tako_protocol::arm::{
+    AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
+    ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, SessionStopParams,
+    SessionStopResult,
+};
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
+};
+use tako_protocol::permission::{
+    PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
+    PermissionListResult,
 };
 use tako_protocol::storage::{
     FileError, FileVaultCheckResult, FileVaultState, RepoId, RepoIdentifyParams,
@@ -217,6 +226,8 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(storage_messages());
     all.extend(index_messages());
     all.extend(agent_messages());
+    all.extend(arm_messages());
+    all.extend(permission_messages());
     all
 }
 
@@ -271,6 +282,203 @@ fn agent_messages() -> Vec<(&'static str, String)> {
                 Agent {
                     state: AgentState::Fetching,
                     ..claude_code()
+                },
+            ),
+        ),
+    ]
+}
+
+fn arm() -> ArmId {
+    ArmId("claude-code-1".to_string())
+}
+
+fn arm_params() -> Option<Value> {
+    Some(value(ArmParams { arm: arm() }))
+}
+
+fn text_chunk() -> Value {
+    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Reading src/lib.rs"}})
+}
+
+fn arm_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "arm-start-request",
+            request(
+                method::ARM_START,
+                Some(value(ArmStartParams {
+                    session: session(),
+                    agent: "claude-code".to_string(),
+                    prompt: "Fix the failing test".to_string(),
+                })),
+            ),
+        ),
+        ("arm-start-result", result(ArmStartResult { arm: arm() })),
+        (
+            "arm-prompt-request",
+            request(
+                method::ARM_PROMPT,
+                Some(value(ArmPromptParams {
+                    arm: arm(),
+                    prompt: "Now run the tests".to_string(),
+                })),
+            ),
+        ),
+        ("arm-prompt-result", result(Empty {})),
+        (
+            "arm-cancel-request",
+            request(method::ARM_CANCEL, arm_params()),
+        ),
+        ("arm-cancel-result", result(Empty {})),
+        ("arm-stop-request", request(method::ARM_STOP, arm_params())),
+        ("arm-stop-result", result(Empty {})),
+        (
+            "arm-history-request",
+            request(method::ARM_HISTORY, arm_params()),
+        ),
+        (
+            "arm-history-result",
+            result(ArmHistoryResult {
+                updates: vec![text_chunk()],
+            }),
+        ),
+        (
+            "session-stop-request",
+            request(
+                method::SESSION_STOP,
+                Some(value(SessionStopParams { session: session() })),
+            ),
+        ),
+        (
+            "session-stop-result",
+            result(SessionStopResult { arms: vec![arm()] }),
+        ),
+        (
+            "arm-started",
+            notification(
+                method::ARM_STARTED,
+                ArmStarted {
+                    arm: arm(),
+                    session: session(),
+                    agent: "claude-code".to_string(),
+                },
+            ),
+        ),
+        (
+            "arm-update",
+            notification(
+                method::ARM_UPDATE,
+                ArmUpdate {
+                    arm: arm(),
+                    update: text_chunk(),
+                },
+            ),
+        ),
+        (
+            "arm-turn-ended",
+            notification(
+                method::ARM_TURN_ENDED,
+                ArmTurnEnded {
+                    arm: arm(),
+                    stop_reason: "end_turn".to_string(),
+                },
+            ),
+        ),
+        (
+            "arm-failed",
+            notification(
+                method::ARM_FAILED,
+                ArmFailed {
+                    arm: arm(),
+                    code: -32603,
+                    message: "The agent stopped during a turn.".to_string(),
+                    stderr: "Error: not signed in".to_string(),
+                },
+            ),
+        ),
+        (
+            "arm-paused",
+            notification(
+                method::ARM_PAUSED,
+                ArmPaused {
+                    arm: arm(),
+                    agent: "claude-code".to_string(),
+                    until: Some("2026-12-19T14:00:00Z".to_string()),
+                },
+            ),
+        ),
+        (
+            "arm-resumed",
+            notification(method::ARM_RESUMED, ArmParams { arm: arm() }),
+        ),
+        (
+            "arm-stopped",
+            notification(method::ARM_STOPPED, ArmParams { arm: arm() }),
+        ),
+        (
+            "error-agent-not-ready",
+            error(RpcError::agent_not_ready(AgentNotReadyData {
+                agent: "claude-code".to_string(),
+                state: AgentState::NeedsFetch,
+                reason: "claude-agent-acp 0.118.1 isn't installed yet.".to_string(),
+            })),
+        ),
+    ]
+}
+
+fn permission() -> PermissionId {
+    PermissionId("1".to_string())
+}
+
+fn permission_asked() -> PermissionAsked {
+    PermissionAsked {
+        permission: permission(),
+        arm: arm(),
+        tool_call: json!({"toolCallId": "edit-1", "title": "Edit src/lib.rs", "kind": "edit"}),
+        options: json!([
+            {"optionId": "allow_once", "name": "Allow", "kind": "allow_once"},
+            {"optionId": "reject_once", "name": "Reject", "kind": "reject_once"}
+        ]),
+    }
+}
+
+fn permission_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "permission-asked",
+            notification(method::PERMISSION_ASKED, permission_asked()),
+        ),
+        (
+            "permission-answer-request",
+            request(
+                method::PERMISSION_ANSWER,
+                Some(value(PermissionAnswerParams {
+                    permission: permission(),
+                    option: "allow_once".to_string(),
+                })),
+            ),
+        ),
+        ("permission-answer-result", result(Empty {})),
+        (
+            "permission-list-request",
+            request(
+                method::PERMISSION_LIST,
+                Some(value(PermissionListParams { session: session() })),
+            ),
+        ),
+        (
+            "permission-list-result",
+            result(PermissionListResult {
+                permissions: vec![permission_asked()],
+            }),
+        ),
+        (
+            "permission-closed",
+            notification(
+                method::PERMISSION_CLOSED,
+                PermissionClosed {
+                    permission: permission(),
+                    outcome: "allow_once".to_string(),
                 },
             ),
         ),

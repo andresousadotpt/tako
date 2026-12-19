@@ -135,6 +135,14 @@ impl Client {
         }
     }
 
+    pub fn call_with<R: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: &impl Serialize,
+    ) -> Result<R, CallError> {
+        self.call(method, Some(to_params(params)?))
+    }
+
     pub fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {
         self.send(&Response {
             jsonrpc: Default::default(),

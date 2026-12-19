@@ -43,6 +43,9 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `filevault`     | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                     |
 | `agents`        | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                  |
 | `agent_methods` | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                  |
+| `acp`           | The ACP client: the agent process, the connection, modes, and the permission gate. See [Arms](#arms)                                                     |
+| `arms`          | Each running arm, its history, open permission requests, and the pause queue. See [Arms](#arms)                                                          |
+| `arm_methods`   | Answer `arm.*`, `session.stop`, and `permission.*`. Stop every arm when `takod` quits                                                                    |
 
 ## Indexes
 
@@ -88,6 +91,26 @@ The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-pro
 - **The check at each start.** `Agents::start_plan` hashes the installed files and compares them with the manifest. A command with `sha256` gets the same check. A failed check marks the agent `broken` until a later check passes, its profile changes, or a new fetch passes.
 - **Speed.** `codex-acp` 2.16.1 installs about 380 MB, and a full check takes about 210 ms in a release build. So `takod` keeps each file's hash in memory, by size and modified time. The first check after `takod` starts hashes every file.
 - **Tests.** No test calls npm or the network. Unit tests and socket tests pass their own `Installer`, which writes a tarball fixture. `config.agent_env` and `config.shipped_agents` set the `PATH` and the shipped profiles.
+
+## Arms
+
+An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#acp-client)). `arm.start` builds the start plan, then a runner task owns the arm until it stops.
+
+| File                  | Job                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| `acp/process.rs`      | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it  |
+| `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes             |
+| `acp/client.rs`       | `initialize`, the agent session calls, cancel, close, load or resume. Pass each update on as raw JSON    |
+| `acp/mode.rs`         | Map the arm's permission mode to the agent's config option or session mode, and check the agent lists it |
+| `acp/permission.rs`   | The `PermissionGate` trait. `ModeGate` rejects with `refuse_all` and asks you about the rest             |
+| `arms/runner.rs`      | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash     |
+| `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                              |
+| `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                       |
+| `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart |
+
+- **Stop order.** `session/cancel`, up to 2 seconds for the turn to end, `session/close` when the agent has it, then close stdin, and SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart.
+- **Running arms.** `takod.status` counts an arm only while it's in a turn, so a restart waits for turns, not for idle arms.
+- **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket.
 
 ## Secrets
 

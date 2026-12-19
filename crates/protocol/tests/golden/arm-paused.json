@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"arm.paused","params":{"agent":"claude-code","arm":"claude-code-1","until":"2026-12-19T14:00:00Z"}}

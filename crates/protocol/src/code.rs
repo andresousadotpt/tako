@@ -11,3 +11,5 @@ pub const BAD_FOLDER: i32 = -32005;
 pub const SECRET_STORE: i32 = -32006;
 pub const SETTINGS_CONFLICT: i32 = -32007;
 pub const SETTINGS_BROKEN: i32 = -32008;
+pub const AGENT_NOT_READY: i32 = -32009;
+pub const MODE_NOT_OFFERED: i32 = -32012;

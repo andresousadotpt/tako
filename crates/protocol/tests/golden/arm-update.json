@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"arm.update","params":{"arm":"claude-code-1","update":{"content":{"text":"Reading src/lib.rs","type":"text"},"sessionUpdate":"agent_message_chunk"}}}

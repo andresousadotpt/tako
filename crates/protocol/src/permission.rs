@@ -1,0 +1,72 @@
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::arm::ArmId;
+use crate::client::{CallError, Client};
+use crate::method;
+use crate::types::{Empty, SessionId};
+
+pub const CANCELLED: &str = "cancelled";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PermissionId(pub String);
+
+impl fmt::Display for PermissionId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PermissionAsked {
+    pub permission: PermissionId,
+    pub arm: ArmId,
+    pub tool_call: Value,
+    pub options: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionAnswerParams {
+    pub permission: PermissionId,
+    pub option: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionListParams {
+    pub session: SessionId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PermissionListResult {
+    pub permissions: Vec<PermissionAsked>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionClosed {
+    pub permission: PermissionId,
+    pub outcome: String,
+}
+
+impl Client {
+    pub fn answer_permission(
+        &self,
+        permission: &PermissionId,
+        option: &str,
+    ) -> Result<Empty, CallError> {
+        let params = PermissionAnswerParams {
+            permission: permission.clone(),
+            option: option.to_string(),
+        };
+        self.call_with(method::PERMISSION_ANSWER, &params)
+    }
+
+    pub fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError> {
+        let params = PermissionListParams {
+            session: session.clone(),
+        };
+        self.call_with(method::PERMISSION_LIST, &params)
+    }
+}

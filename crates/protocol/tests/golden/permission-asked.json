@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"permission.asked","params":{"arm":"claude-code-1","options":[{"kind":"allow_once","name":"Allow","optionId":"allow_once"},{"kind":"reject_once","name":"Reject","optionId":"reject_once"}],"permission":"1","tool_call":{"kind":"edit","title":"Edit src/lib.rs","toolCallId":"edit-1"}}}

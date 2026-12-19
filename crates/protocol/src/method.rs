@@ -25,6 +25,23 @@ pub const INDEX_PROGRESS: &str = "index.progress";
 pub const AGENT_LIST: &str = "agent.list";
 pub const AGENT_FETCH: &str = "agent.fetch";
 pub const AGENT_CHANGED: &str = "agent.changed";
+pub const SESSION_STOP: &str = "session.stop";
+pub const ARM_START: &str = "arm.start";
+pub const ARM_PROMPT: &str = "arm.prompt";
+pub const ARM_CANCEL: &str = "arm.cancel";
+pub const ARM_STOP: &str = "arm.stop";
+pub const ARM_HISTORY: &str = "arm.history";
+pub const ARM_STARTED: &str = "arm.started";
+pub const ARM_UPDATE: &str = "arm.update";
+pub const ARM_TURN_ENDED: &str = "arm.turn_ended";
+pub const ARM_FAILED: &str = "arm.failed";
+pub const ARM_PAUSED: &str = "arm.paused";
+pub const ARM_RESUMED: &str = "arm.resumed";
+pub const ARM_STOPPED: &str = "arm.stopped";
+pub const PERMISSION_ASKED: &str = "permission.asked";
+pub const PERMISSION_ANSWER: &str = "permission.answer";
+pub const PERMISSION_LIST: &str = "permission.list";
+pub const PERMISSION_CLOSED: &str = "permission.closed";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

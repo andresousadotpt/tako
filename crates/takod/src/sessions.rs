@@ -27,6 +27,13 @@ impl Sessions {
         u32::try_from(self.newest_first.len()).unwrap_or(u32::MAX)
     }
 
+    pub fn folders(&self, session: &SessionId) -> Option<Vec<PathBuf>> {
+        self.newest_first
+            .iter()
+            .find(|summary| summary.session == *session)
+            .map(|summary| summary.folders.clone())
+    }
+
     pub fn list(&self) -> Vec<SessionSummary> {
         self.newest_first.clone()
     }
@@ -104,6 +111,17 @@ mod tests {
         assert!(!again.is_new);
         assert_eq!(sessions.count(), 2);
         assert_eq!(sessions.list()[0].session, first.session);
+    }
+
+    #[test]
+    fn finds_a_sessions_folders() {
+        let mut sessions = Sessions::default();
+        let api = sessions.open(folders(&["/repos/api", "/repos/web"]));
+        assert_eq!(
+            sessions.folders(&api.session),
+            Some(folders(&["/repos/api", "/repos/web"]))
+        );
+        assert_eq!(sessions.folders(&SessionId("9".to_string())), None);
     }
 
     #[test]

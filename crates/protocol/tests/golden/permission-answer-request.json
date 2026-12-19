@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"permission.answer","params":{"option":"allow_once","permission":"1"}}

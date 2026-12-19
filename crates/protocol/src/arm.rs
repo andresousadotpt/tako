@@ -1,0 +1,142 @@
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::agent::AgentState;
+use crate::client::{CallError, Client};
+use crate::error::RpcError;
+use crate::types::{Empty, SessionId};
+use crate::{code, method};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ArmId(pub String);
+
+impl fmt::Display for ArmId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmStartParams {
+    pub session: SessionId,
+    pub agent: String,
+    pub prompt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmStartResult {
+    pub arm: ArmId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmPromptParams {
+    pub arm: ArmId,
+    pub prompt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmParams {
+    pub arm: ArmId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ArmHistoryResult {
+    pub updates: Vec<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionStopParams {
+    pub session: SessionId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionStopResult {
+    pub arms: Vec<ArmId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmStarted {
+    pub arm: ArmId,
+    pub session: SessionId,
+    pub agent: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArmUpdate {
+    pub arm: ArmId,
+    pub update: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmTurnEnded {
+    pub arm: ArmId,
+    pub stop_reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmFailed {
+    pub arm: ArmId,
+    pub code: i32,
+    pub message: String,
+    pub stderr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmPaused {
+    pub arm: ArmId,
+    pub agent: String,
+    pub until: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentNotReadyData {
+    pub agent: String,
+    pub state: AgentState,
+    pub reason: String,
+}
+
+impl RpcError {
+    pub fn agent_not_ready(data: AgentNotReadyData) -> RpcError {
+        RpcError::new(code::AGENT_NOT_READY, data.reason.clone()).with_data(data)
+    }
+}
+
+impl Client {
+    pub fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError> {
+        self.call_with(method::ARM_START, params)
+    }
+
+    pub fn prompt_arm(&self, arm: &ArmId, prompt: &str) -> Result<Empty, CallError> {
+        let params = ArmPromptParams {
+            arm: arm.clone(),
+            prompt: prompt.to_string(),
+        };
+        self.call_with(method::ARM_PROMPT, &params)
+    }
+
+    pub fn cancel_arm(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        self.call_with(method::ARM_CANCEL, &arm_params(arm))
+    }
+
+    pub fn stop_arm(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        self.call_with(method::ARM_STOP, &arm_params(arm))
+    }
+
+    pub fn arm_history(&self, arm: &ArmId) -> Result<ArmHistoryResult, CallError> {
+        self.call_with(method::ARM_HISTORY, &arm_params(arm))
+    }
+
+    pub fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError> {
+        let params = SessionStopParams {
+            session: session.clone(),
+        };
+        self.call_with(method::SESSION_STOP, &params)
+    }
+}
+
+fn arm_params(arm: &ArmId) -> ArmParams {
+    ArmParams { arm: arm.clone() }
+}

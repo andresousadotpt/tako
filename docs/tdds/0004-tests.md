@@ -142,18 +142,37 @@ steps:
     - end_turn
 ```
 
-| Step             | What the fake agent does                                                                                                                                                     |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expect`         | Waits for `initialize`, `session/new`, or `session/prompt`. It answers the first two at once. The session ID is `fake-session`. A prompt starts a turn                       |
-| `text`           | Sends the text as one `agent_message_chunk`                                                                                                                                  |
-| `send`           | Sends any ACP session update, written in ACP's own JSON fields: `tool_call`, `tool_call_update`, `usage_update`, and the rest                                                |
-| `ask_permission` | Sends `session/request_permission` for `tool_call`, with four options: `allow_once`, `allow_always`, `reject_once`, `reject_always`. Checks that the answer matches `expect` |
-| `handoff`        | Sends a [handoff](../adrs/0017-handoffs.md) as one `agent_message_chunk`: `summary`, `decisions`, and `files` in its Markdown shape                                          |
-| `error`          | Ends the turn with a JSON-RPC error: `code`, `message`, and optional `data`. Use it for a rate-limit error, with or without a reset time                                     |
-| `end_turn`       | Ends the turn with the stop reason `end_turn`                                                                                                                                |
+| Step              | What the fake agent does                                                                                                                                                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expect`          | Waits for one request: `initialize`, `session/new`, `session/load`, `session/resume`, `session/set_config_option`, `session/set_mode`, `session/close`, or `session/prompt`. It answers at once. The session ID is `fake-session`. A prompt starts a turn |
+| `text`            | Sends the text as one `agent_message_chunk`                                                                                                                                                                                                               |
+| `send`            | Sends any ACP session update, written in ACP's own JSON fields: `tool_call`, `tool_call_update`, `usage_update`, and the rest                                                                                                                             |
+| `ask_permission`  | Sends `session/request_permission` for `tool_call`, with four options: `allow_once`, `allow_always`, `reject_once`, `reject_always`. Checks that the answer matches `expect`                                                                              |
+| `handoff`         | Sends a [handoff](../adrs/0017-handoffs.md) as one `agent_message_chunk`: `summary`, `decisions`, and `files` in its Markdown shape                                                                                                                       |
+| `error`           | Ends the turn with a JSON-RPC error: `code`, `message`, and optional `data`. Use it for a rate-limit error, with or without a reset time                                                                                                                  |
+| `end_turn`        | Ends the turn with the stop reason `end_turn`                                                                                                                                                                                                             |
+| `wait_for_cancel` | Waits for `session/cancel`, then ends the turn with the stop reason `cancelled`                                                                                                                                                                           |
+| `crash`           | Exits at once, with code 1 and the step on stderr, like `fake-agent: Step 4 crashes the fake agent`                                                                                                                                                       |
 
 - **YAML, like every tako file.** `serde-saphyr` reads it. `send` and `ask_permission.tool_call` take ACP's types as they are, so a script can send any update without new code.
-- **Each turn ends** with `end_turn` or `error`. Steps between `expect: session/prompt` and that end run inside the turn.
+- **`expect` can check and reply.** The long form names the `method`, the `params` the request must hold, and a `reply` that adds fields to the answer, all in ACP's own JSON:
+
+    ```yaml
+    - expect:
+          method: session/new
+          reply:
+              configOptions:
+                  - id: mode
+                    name: Mode
+                    type: select
+                    currentValue: agent
+                    options: [{ value: agent, name: Agent }]
+    - expect:
+          method: session/set_config_option
+          params: { configId: mode, value: agent }
+    ```
+
+- **Each turn ends** with `end_turn`, `error`, `wait_for_cancel`, or `crash`. Steps between `expect: session/prompt` and that end run inside the turn.
 - **It fails loudly.** A request that doesn't match the next step, a wrong permission answer, or a script that ends inside a turn gets an error that names the step and what the fake agent got, like `Step 1 is expect session/new, but the fake agent got initialize`. Every later request gets the same error. When the client closes, `fake-agent` prints the error to stderr and exits with code 1.
 - **The rate-limit fixtures** use `-32003` with `data.resetsAt`, as both shipped adapters do when a plan runs out ([TDD 0001 › Rate-limit queue](0001-token-use.md#rate-limit-queue)). A script can use any code and data.
 - **The script runner is a library function,** `tako_testkit::fake_agent::serve(script, transport)`, so `takod` unit tests can run it over an in-memory pipe (`Channel::duplex()`), with no process. `one_turn(transport, answer)` is the client side for tests: it sends `initialize`, `session/new`, and one prompt, answers every permission prompt with `answer`, and returns the updates, the permission requests, and the turn's result.
@@ -167,7 +186,7 @@ steps:
         sha256: "..."
     ```
 
-- **Not built yet:** a turn that never ends (for stop), a crash, an agent reply sent out of order, and an `end_turn` with a per-turn `usage`. That last one needs `unstable_end_turn_token_usage`, the one unstable feature `takod` turns on ([TDD 0005](0005-agents.md#acp-client)). Add a step for each when a test needs it.
+- **Not built yet:** an agent reply sent out of order, history sent on `session/load`, and an `end_turn` with a per-turn `usage`. That last one needs `unstable_end_turn_token_usage`, the one unstable feature `takod` turns on ([TDD 0005](0005-agents.md#acp-client)). Add a step for each when a test needs it.
 
 Zed does the same split: `StubAgentConnection` for its tests, and an `e2e` feature for tests with real agents.
 

@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::agent_methods;
+use crate::arm_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
 use crate::framing::read_frame;
@@ -174,6 +175,27 @@ impl Connection {
                 id,
                 agent_methods::fetch(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::ARM_START => self.reply_later(
+                id,
+                arm_methods::start(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::ARM_PROMPT => self.reply(id, arm_methods::prompt(&self.daemon, params)),
+            method::ARM_CANCEL => self.reply(id, arm_methods::cancel(&self.daemon, params)),
+            method::ARM_HISTORY => self.reply(id, arm_methods::history(&self.daemon, params)),
+            method::ARM_STOP => self.reply_later(
+                id,
+                arm_methods::stop(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SESSION_STOP => self.reply_later(
+                id,
+                arm_methods::stop_session(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PERMISSION_ANSWER => {
+                self.reply(id, arm_methods::answer_permission(&self.daemon, params))
+            }
+            method::PERMISSION_LIST => {
+                self.reply(id, arm_methods::list_permissions(&self.daemon, params))
+            }
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }

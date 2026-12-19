@@ -13,6 +13,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 
 use crate::agents::Agents;
+use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::sessions::{self, Sessions};
@@ -68,6 +69,7 @@ pub struct Daemon {
     config: Config,
     storage: Storage,
     agents: Agents,
+    arms: Arms,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -78,6 +80,7 @@ impl Daemon {
         Daemon {
             storage: Storage::new(&config.home),
             agents: Agents::new(&config.home, config.shipped_agents.clone()),
+            arms: Arms::default(),
             config,
             shared: Mutex::new(Shared::default()),
             stop: watch::Sender::new(None),
@@ -97,8 +100,44 @@ impl Daemon {
         &self.agents
     }
 
+    pub fn arms(&self) -> &Arms {
+        &self.arms
+    }
+
     pub fn notify_apps(&self, method: &str, params: impl Serialize) {
         self.shared().notify_apps(method, params);
+    }
+
+    pub fn refuse_new_work(&self) -> Result<(), RpcError> {
+        if self.shared().draining {
+            return Err(RpcError::draining(StopReason::Idle));
+        }
+        Ok(())
+    }
+
+    pub fn session_folders(&self, session: &SessionId) -> Result<Vec<PathBuf>, RpcError> {
+        self.shared()
+            .sessions
+            .folders(session)
+            .ok_or_else(|| RpcError::not_found("session", &session.0))
+    }
+
+    pub fn turn_started(&self) {
+        let mut shared = self.shared();
+        shared.work.arms += 1;
+        shared.notify_status_changed();
+    }
+
+    pub fn turn_ended(&self) {
+        let is_idle_drain = {
+            let mut shared = self.shared();
+            shared.work.arms = shared.work.arms.saturating_sub(1);
+            shared.notify_status_changed();
+            shared.draining && shared.work.is_idle()
+        };
+        if is_idle_drain {
+            self.stop(StopReason::Idle);
+        }
     }
 
     pub fn next_connection_id(&self) -> ConnectionId {

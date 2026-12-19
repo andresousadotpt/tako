@@ -1,0 +1,423 @@
+use std::path::{Path, PathBuf};
+
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::schema::{
+    AgentCapabilities, CancelNotification, CloseSessionRequest, ContentBlock, InitializeRequest,
+    LoadSessionRequest, NewSessionRequest, PromptRequest, PromptResponse, RequestPermissionRequest,
+    RequestPermissionResponse, ResumeSessionRequest, SessionConfigOption, SessionConfigValueId,
+    SessionId, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
+};
+use agent_client_protocol::v1::{ConnectionTo, Responder};
+use agent_client_protocol::{Agent, Client, ConnectTo, Error, UntypedMessage};
+use serde_json::Value;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+pub const SESSION_UPDATE: &str = "session/update";
+
+pub enum AgentEvent {
+    Update(Value),
+    Permission(Box<PermissionRequest>),
+}
+
+pub struct PermissionRequest {
+    pub request: RequestPermissionRequest,
+    pub responder: Responder<RequestPermissionResponse>,
+}
+
+pub type Events = mpsc::UnboundedSender<AgentEvent>;
+
+#[derive(Debug, Clone)]
+pub struct AcpClient {
+    connection: ConnectionTo<Agent>,
+}
+
+pub struct Driver {
+    close: oneshot::Sender<()>,
+    task: JoinHandle<Result<(), Error>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentSession {
+    pub id: SessionId,
+    pub config_options: Vec<SessionConfigOption>,
+    pub modes: Option<SessionModeState>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restore {
+    Load,
+    Resume,
+    StartAgain,
+}
+
+pub async fn connect(
+    transport: impl ConnectTo<Client> + 'static,
+    events: Events,
+) -> Result<(AcpClient, Driver), Error> {
+    let (ready, connected) = oneshot::channel();
+    let (close, closed) = oneshot::channel::<()>();
+    let task = tokio::spawn(drive(transport, events, ready, closed));
+    match connected.await {
+        Ok(connection) => Ok((AcpClient { connection }, Driver { close, task })),
+        Err(_) => Err(task
+            .await
+            .map_err(Error::into_internal_error)?
+            .err()
+            .unwrap_or_else(Error::internal_error)),
+    }
+}
+
+async fn drive(
+    transport: impl ConnectTo<Client> + 'static,
+    events: Events,
+    ready: oneshot::Sender<ConnectionTo<Agent>>,
+    closed: oneshot::Receiver<()>,
+) -> Result<(), Error> {
+    let permissions = events.clone();
+    Client
+        .v1()
+        .name("takod")
+        .on_receive_request(
+            async move |request: RequestPermissionRequest, responder, _connection| {
+                let asked = PermissionRequest { request, responder };
+                let _ = permissions.send(AgentEvent::Permission(Box::new(asked)));
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_notification(
+            async move |message: UntypedMessage, _connection| {
+                forward(&events, message);
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .connect_with(transport, async move |connection: ConnectionTo<Agent>| {
+            let _ = ready.send(connection);
+            let _ = closed.await;
+            Ok(())
+        })
+        .await
+}
+
+fn forward(events: &Events, message: UntypedMessage) {
+    if message.method != SESSION_UPDATE {
+        tracing::debug!(
+            method = message.method,
+            "ignored a notification from an agent"
+        );
+        return;
+    }
+    if let Some(update) = message.params.get("update") {
+        let _ = events.send(AgentEvent::Update(update.clone()));
+    }
+}
+
+impl Driver {
+    pub async fn close(self) {
+        let _ = self.close.send(());
+        let _ = self.task.await;
+    }
+}
+
+impl AcpClient {
+    pub async fn initialize(&self) -> Result<AgentCapabilities, Error> {
+        let initialize = InitializeRequest::new(ProtocolVersion::V1);
+        let response = self
+            .connection
+            .send_request(initialize)
+            .block_task()
+            .await?;
+        Ok(response.agent_capabilities)
+    }
+
+    pub async fn new_session(&self, folder: &Path) -> Result<AgentSession, Error> {
+        let request = NewSessionRequest::new(folder.to_path_buf());
+        let response = self.connection.send_request(request).block_task().await?;
+        Ok(AgentSession {
+            id: response.session_id,
+            config_options: response.config_options.unwrap_or_default(),
+            modes: response.modes,
+        })
+    }
+
+    pub async fn set_config_option(
+        &self,
+        session: &SessionId,
+        option: &str,
+        value: &str,
+    ) -> Result<Vec<SessionConfigOption>, Error> {
+        let request = SetSessionConfigOptionRequest::new(
+            session.clone(),
+            option.to_string(),
+            SessionConfigValueId::new(value.to_string()),
+        );
+        let response = self.connection.send_request(request).block_task().await?;
+        Ok(response.config_options)
+    }
+
+    pub async fn set_mode(&self, session: &SessionId, mode: &str) -> Result<(), Error> {
+        let request = SetSessionModeRequest::new(session.clone(), mode.to_string());
+        self.connection.send_request(request).block_task().await?;
+        Ok(())
+    }
+
+    pub async fn prompt(&self, session: &SessionId, text: &str) -> Result<PromptResponse, Error> {
+        let request = PromptRequest::new(session.clone(), vec![ContentBlock::from(text)]);
+        self.connection.send_request(request).block_task().await
+    }
+
+    pub fn cancel(&self, session: &SessionId) -> Result<(), Error> {
+        self.connection
+            .send_notification(CancelNotification::new(session.clone()))
+    }
+
+    pub async fn close_session(&self, session: &SessionId) -> Result<(), Error> {
+        let request = CloseSessionRequest::new(session.clone());
+        self.connection.send_request(request).block_task().await?;
+        Ok(())
+    }
+
+    pub async fn restore(
+        &self,
+        capabilities: &AgentCapabilities,
+        session: &SessionId,
+        folder: &Path,
+    ) -> Result<Restore, Error> {
+        let restore = restore_kind(capabilities);
+        let folder = folder.to_path_buf();
+        match restore {
+            Restore::Load => self.load(session, folder).await?,
+            Restore::Resume => self.resume(session, folder).await?,
+            Restore::StartAgain => {}
+        }
+        Ok(restore)
+    }
+
+    async fn load(&self, session: &SessionId, folder: PathBuf) -> Result<(), Error> {
+        let request = LoadSessionRequest::new(session.clone(), folder);
+        self.connection.send_request(request).block_task().await?;
+        Ok(())
+    }
+
+    async fn resume(&self, session: &SessionId, folder: PathBuf) -> Result<(), Error> {
+        let request = ResumeSessionRequest::new(session.clone(), folder);
+        self.connection.send_request(request).block_task().await?;
+        Ok(())
+    }
+}
+
+pub fn restore_kind(capabilities: &AgentCapabilities) -> Restore {
+    if capabilities.load_session {
+        Restore::Load
+    } else if capabilities.session_capabilities.resume.is_some() {
+        Restore::Resume
+    } else {
+        Restore::StartAgain
+    }
+}
+
+pub fn can_close(capabilities: &AgentCapabilities) -> bool {
+    capabilities.session_capabilities.close.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use agent_client_protocol::Channel;
+    use agent_client_protocol::v1::schema::StopReason;
+    use tako_testkit::fake_agent::{self, Script};
+    use tokio::task::JoinHandle;
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    struct Fake {
+        client: AcpClient,
+        events: mpsc::UnboundedReceiver<AgentEvent>,
+        served: JoinHandle<Result<(), Error>>,
+        _driver: Driver,
+    }
+
+    async fn fake(steps: &str) -> Fake {
+        let script = Script::parse(&format!("steps:\n{steps}")).unwrap();
+        let (agent_end, client_end) = Channel::duplex();
+        let served = tokio::spawn(fake_agent::serve(script, agent_end));
+        let (sender, events) = mpsc::unbounded_channel();
+        let (client, driver) = connect(client_end, sender).await.unwrap();
+        Fake {
+            client,
+            events,
+            served,
+            _driver: driver,
+        }
+    }
+
+    async fn within<T>(work: impl Future<Output = T>) -> T {
+        tokio::time::timeout(WAIT, work)
+            .await
+            .expect("the fake agent still ran after 10 seconds")
+    }
+
+    fn folder() -> PathBuf {
+        PathBuf::from("/repos/api")
+    }
+
+    #[tokio::test]
+    async fn reads_the_capabilities_and_config_options() {
+        let fake = fake(concat!(
+            "    - expect:\n",
+            "          method: initialize\n",
+            "          reply: { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } }\n",
+            "    - expect:\n",
+            "          method: session/new\n",
+            "          params: { cwd: /repos/api }\n",
+            "          reply:\n",
+            "              configOptions:\n",
+            "                  - { id: mode, name: Mode, type: select, currentValue: agent, options: [{ value: agent, name: Agent }] }\n",
+        ))
+        .await;
+        let capabilities = within(fake.client.initialize()).await.unwrap();
+        assert!(capabilities.load_session);
+        assert!(can_close(&capabilities));
+        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        assert_eq!(session.id.0.as_ref(), fake_agent::SESSION_ID);
+        assert_eq!(session.config_options[0].id.0.as_ref(), "mode");
+    }
+
+    #[tokio::test]
+    async fn sets_a_config_option() {
+        let fake = fake(concat!(
+            "    - expect: session/new\n",
+            "    - expect:\n",
+            "          method: session/set_config_option\n",
+            "          params: { configId: mode, value: workspace-write }\n",
+        ))
+        .await;
+        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        within(
+            fake.client
+                .set_config_option(&session.id, "mode", "workspace-write"),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_wrong_config_value_fails_the_script() {
+        let fake = fake(concat!(
+            "    - expect: session/new\n",
+            "    - expect:\n",
+            "          method: session/set_config_option\n",
+            "          params: { value: workspace-write }\n",
+        ))
+        .await;
+        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let error = within(fake.client.set_config_option(&session.id, "mode", "agent"))
+            .await
+            .unwrap_err();
+        assert!(
+            error.message.starts_with("Step 2 expects"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[tokio::test]
+    async fn passes_each_update_on_as_the_agent_sent_it() {
+        let mut fake = fake(concat!(
+            "    - expect: session/new\n",
+            "    - expect: session/prompt\n",
+            "    - send: { sessionUpdate: plan, entries: [] }\n",
+            "    - end_turn\n",
+        ))
+        .await;
+        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let response = within(fake.client.prompt(&session.id, "Plan it"))
+            .await
+            .unwrap();
+        assert_eq!(response.stop_reason, StopReason::EndTurn);
+        let Some(AgentEvent::Update(update)) = fake.events.recv().await else {
+            panic!("expected an update");
+        };
+        assert_eq!(
+            update,
+            serde_json::json!({"sessionUpdate": "plan", "entries": []})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancel_ends_a_turn_that_waits() {
+        let fake = fake(concat!(
+            "    - expect: session/new\n",
+            "    - expect: session/prompt\n",
+            "    - wait_for_cancel\n",
+        ))
+        .await;
+        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let client = fake.client.clone();
+        let id = session.id.clone();
+        let turn = tokio::spawn(async move { client.prompt(&id, "Run").await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        fake.client.cancel(&session.id).unwrap();
+        let response = within(turn).await.unwrap().unwrap();
+        assert_eq!(response.stop_reason, StopReason::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn a_crash_ends_the_fake_agent() {
+        let fake = fake(concat!(
+            "    - expect: session/new\n",
+            "    - expect: session/prompt\n",
+            "    - crash\n",
+        ))
+        .await;
+        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let client = fake.client.clone();
+        let id = session.id.clone();
+        tokio::spawn(async move { client.prompt(&id, "Run").await });
+        let served = within(fake.served).await.unwrap();
+        assert_eq!(served.unwrap_err().message, "Step 3 crashes the fake agent");
+    }
+
+    async fn restore_with(initialize_reply: &str, expect: &str) -> Restore {
+        let fake = fake(&format!(
+            "    - expect:\n          method: initialize\n          reply: {initialize_reply}\n{expect}"
+        ))
+        .await;
+        let capabilities = within(fake.client.initialize()).await.unwrap();
+        let session = SessionId::new("old-session");
+        within(fake.client.restore(&capabilities, &session, &folder()))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn loads_an_agent_session_when_the_agent_can() {
+        let restore = restore_with(
+            "{ agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } }",
+            "    - expect:\n          method: session/load\n          params: { sessionId: old-session }\n",
+        )
+        .await;
+        assert_eq!(restore, Restore::Load);
+    }
+
+    #[tokio::test]
+    async fn resumes_when_the_agent_cant_load() {
+        let restore = restore_with(
+            "{ agentCapabilities: { sessionCapabilities: { resume: {} } } }",
+            "    - expect:\n          method: session/resume\n          params: { sessionId: old-session }\n",
+        )
+        .await;
+        assert_eq!(restore, Restore::Resume);
+    }
+
+    #[tokio::test]
+    async fn starts_again_when_the_agent_can_neither_load_nor_resume() {
+        let restore = restore_with("{}", "").await;
+        assert_eq!(restore, Restore::StartAgain);
+    }
+}

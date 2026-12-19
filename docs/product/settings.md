@@ -15,7 +15,7 @@ learning_dial: balanced
 notify:
     bot_stuck: notification
     guess_waits: in-tako
-permission_mode: accept-edits
+permission_mode: accept_edits
 permissions:
     allow:
         - run(npm test *)

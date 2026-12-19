@@ -17,13 +17,57 @@ pub struct Script {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
-    Expect(Method),
+    Expect(Expect),
     Text(String),
     Send(SessionUpdate),
     AskPermission(Permission),
     Handoff(Handoff),
     Error(ScriptedError),
     EndTurn,
+    WaitForCancel,
+    Crash,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(from = "ExpectForm")]
+pub struct Expect {
+    pub method: Method,
+    pub params: Option<Value>,
+    pub reply: Option<Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum ExpectForm {
+    Method(Method),
+    Exchange(Exchange),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Exchange {
+    method: Method,
+    #[serde(default)]
+    params: Option<Value>,
+    #[serde(default)]
+    reply: Option<Value>,
+}
+
+impl From<ExpectForm> for Expect {
+    fn from(form: ExpectForm) -> Expect {
+        match form {
+            ExpectForm::Method(method) => Expect {
+                method,
+                params: None,
+                reply: None,
+            },
+            ExpectForm::Exchange(exchange) => Expect {
+                method: exchange.method,
+                params: exchange.params,
+                reply: exchange.reply,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -34,6 +78,16 @@ pub enum Method {
     NewSession,
     #[serde(rename = "session/prompt")]
     Prompt,
+    #[serde(rename = "session/set_config_option")]
+    SetConfigOption,
+    #[serde(rename = "session/set_mode")]
+    SetMode,
+    #[serde(rename = "session/load")]
+    Load,
+    #[serde(rename = "session/resume")]
+    Resume,
+    #[serde(rename = "session/close")]
+    Close,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -91,13 +145,15 @@ impl Script {
 impl Step {
     pub fn name(&self) -> String {
         match self {
-            Step::Expect(method) => format!("expect {}", method.name()),
+            Step::Expect(expect) => format!("expect {}", expect.method.name()),
             Step::Text(_) => "text".to_string(),
             Step::Send(_) => "send".to_string(),
             Step::AskPermission(_) => "ask_permission".to_string(),
             Step::Handoff(_) => "handoff".to_string(),
             Step::Error(_) => "error".to_string(),
             Step::EndTurn => "end_turn".to_string(),
+            Step::WaitForCancel => "wait_for_cancel".to_string(),
+            Step::Crash => "crash".to_string(),
         }
     }
 }
@@ -108,6 +164,11 @@ impl Method {
             Method::Initialize => "initialize",
             Method::NewSession => "session/new",
             Method::Prompt => "session/prompt",
+            Method::SetConfigOption => "session/set_config_option",
+            Method::SetMode => "session/set_mode",
+            Method::Load => "session/load",
+            Method::Resume => "session/resume",
+            Method::Close => "session/close",
         }
     }
 }
@@ -206,6 +267,30 @@ mod tests {
             let script = Script::load(&script_path(name)).unwrap();
             assert!(matches!(&script.steps[3], Step::Error(error) if error.code == -32003));
         }
+    }
+
+    #[test]
+    fn reads_an_expect_with_params_and_a_reply() {
+        let script = Script::parse(
+            "steps:\n    - expect:\n          method: session/set_config_option\n          params: { configId: mode, value: plan }\n          reply: { configOptions: [] }\n    - wait_for_cancel\n    - crash\n",
+        )
+        .unwrap();
+        let Step::Expect(expect) = &script.steps[0] else {
+            panic!("expected an expect step, got {:?}", script.steps[0]);
+        };
+        assert_eq!(expect.method, Method::SetConfigOption);
+        assert_eq!(
+            expect.params,
+            Some(serde_json::json!({"configId": "mode", "value": "plan"}))
+        );
+        assert_eq!(
+            step_names(&script),
+            [
+                "expect session/set_config_option",
+                "wait_for_cancel",
+                "crash"
+            ]
+        );
     }
 
     #[test]

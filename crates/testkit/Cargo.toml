@@ -11,6 +11,7 @@ publish.workspace = true
 tako-platform.workspace = true
 tako-protocol.workspace = true
 agent-client-protocol.workspace = true
+futures.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
@@ -18,5 +19,4 @@ sha2.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
-futures.workspace = true
 tokio.workspace = true

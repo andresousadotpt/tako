@@ -19,6 +19,7 @@ use tokio::sync::watch;
 use self::env::AgentEnv;
 use self::load::{Loaded, Profiles};
 use self::manifest::HashCache;
+use self::profile::Modes;
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
@@ -135,6 +136,13 @@ impl Agents {
             .cloned();
         self::remember(&mut self.registry(), name, problem);
         planned
+    }
+
+    pub fn modes(&self, name: &str) -> Option<Modes> {
+        match &self.registry().profiles.get(name)? {
+            Loaded::Usable(definition) => definition.profile.modes.clone(),
+            Loaded::Broken { .. } => None,
+        }
     }
 
     pub fn describe(&self, snapshot: &Snapshot, env: &AgentEnv) -> Agent {

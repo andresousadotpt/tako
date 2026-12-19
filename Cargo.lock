@@ -6377,6 +6377,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "futures",
+ "serde",
  "serde_json",
  "sha2",
  "tako",
@@ -6455,7 +6456,9 @@ dependencies = [
 name = "takod"
 version = "0.1.0"
 dependencies = [
+ "agent-client-protocol",
  "blake3",
+ "futures",
  "gix-url",
  "ignore",
  "libc",
@@ -6474,6 +6477,7 @@ dependencies = [
  "tako-trace",
  "tantivy",
  "tempfile",
+ "time",
  "tokio",
  "tracing",
  "yaml-edit",

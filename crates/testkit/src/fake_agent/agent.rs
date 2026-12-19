@@ -2,28 +2,37 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use agent_client_protocol::v1::schema::{
-    ClientRequest, ContentBlock, ContentChunk, InitializeResponse, NewSessionResponse,
+    CancelNotification, ClientRequest, ContentBlock, ContentChunk, InitializeResponse,
     PermissionOption, PromptResponse, RequestPermissionRequest, SessionId, SessionNotification,
     SessionUpdate, StopReason,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error};
+use futures::channel::{mpsc, oneshot};
+use futures::future::{self, Either};
+use futures::{FutureExt, StreamExt};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
-use super::script::{Answer, Method, OFFERED_ANSWERS, Permission, Script, ScriptedError, Step};
+use super::script::{
+    Answer, Expect, Method, OFFERED_ANSWERS, Permission, Script, ScriptedError, Step,
+};
 
 pub const SESSION_ID: &str = "fake-session";
 
 const SCRIPT_FAILED: i32 = -32603;
 
-#[derive(Default)]
 struct State {
     steps: VecDeque<(usize, Step)>,
     failure: Option<Error>,
+    crash: Option<oneshot::Sender<usize>>,
 }
 
-struct Run(Mutex<State>);
+struct Run {
+    state: Mutex<State>,
+    cancels: futures::lock::Mutex<mpsc::UnboundedReceiver<()>>,
+    cancel: mpsc::UnboundedSender<()>,
+}
 
 enum TurnEnd {
     Stop(StopReason),
@@ -34,37 +43,61 @@ pub async fn serve(
     script: Script,
     transport: impl ConnectTo<Agent> + 'static,
 ) -> Result<(), Error> {
-    let run = Arc::new(Run::new(script));
-    let handler_run = run.clone();
-    Agent
+    let (crash, crashed) = oneshot::channel();
+    let run = Arc::new(Run::new(script, crash));
+    let request_run = run.clone();
+    let cancel_run = run.clone();
+    let connection = Agent
         .v1()
         .name("fake-agent")
         .on_receive_request(
             async move |request: ClientRequest, responder: Responder<Value>, connection| {
-                answer(&handler_run, request, responder, connection)
+                answer(&request_run, request, responder, connection)
             },
             agent_client_protocol::on_receive_request!(),
         )
+        .on_receive_notification(
+            async move |_cancel: CancelNotification, _connection| {
+                let _ = cancel_run.cancel.unbounded_send(());
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
         .connect_to(transport)
-        .await?;
+        .boxed();
+    match future::select(connection, crashed).await {
+        Either::Left((served, _)) => served?,
+        Either::Right((Ok(number), _)) => {
+            return Err(script_failed(format!(
+                "Step {number} crashes the fake agent"
+            )));
+        }
+        Either::Right((Err(_), connection)) => connection.await?,
+    }
     run.failure().map_or(Ok(()), Err)
 }
 
 impl Run {
-    fn new(script: Script) -> Run {
+    fn new(script: Script, crash: oneshot::Sender<usize>) -> Run {
         let numbered = script
             .steps
             .into_iter()
             .enumerate()
             .map(|(index, step)| (index + 1, step));
-        Run(Mutex::new(State {
-            steps: numbered.collect(),
-            failure: None,
-        }))
+        let (cancel, cancels) = mpsc::unbounded();
+        Run {
+            state: Mutex::new(State {
+                steps: numbered.collect(),
+                failure: None,
+                crash: Some(crash),
+            }),
+            cancels: futures::lock::Mutex::new(cancels),
+            cancel,
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn next(&self) -> Option<(usize, Step)> {
@@ -78,6 +111,16 @@ impl Run {
     fn fail(&self, responder: Responder<Value>, error: Error) -> Result<(), Error> {
         self.state().failure.get_or_insert(error.clone());
         responder.respond_with_error(error)
+    }
+
+    fn crash(&self, number: usize) {
+        if let Some(crash) = self.state().crash.take() {
+            let _ = crash.send(number);
+        }
+    }
+
+    async fn wait_for_cancel(&self) {
+        self.cancels.lock().await.next().await;
     }
 }
 
@@ -97,17 +140,31 @@ fn answer(
         ));
         return run.fail(responder, error);
     };
-    match (step, request) {
-        (Step::Expect(Method::Initialize), ClientRequest::InitializeRequest(initialize)) => {
-            respond(
-                responder,
-                InitializeResponse::new(initialize.protocol_version),
-            )
+    match step {
+        Step::Expect(expect) if expect.method.name() == method => {
+            exchange(run, number, &expect, request, responder, connection)
         }
-        (Step::Expect(Method::NewSession), ClientRequest::NewSessionRequest(_)) => {
-            respond(responder, NewSessionResponse::new(SESSION_ID))
+        Step::Crash => {
+            run.crash(number);
+            Ok(())
         }
-        (Step::Expect(Method::Prompt), ClientRequest::PromptRequest(prompt)) => {
+        step => run.fail(responder, unexpected(number, &step, &method)),
+    }
+}
+
+fn exchange(
+    run: &Arc<Run>,
+    number: usize,
+    expect: &Expect,
+    request: ClientRequest,
+    responder: Responder<Value>,
+    connection: ConnectionTo<Client>,
+) -> Result<(), Error> {
+    if let Some(error) = params_mismatch(number, expect, &request) {
+        return run.fail(responder, error);
+    }
+    match request {
+        ClientRequest::PromptRequest(prompt) => {
             let turn = run_turn(
                 run.clone(),
                 prompt.session_id,
@@ -116,7 +173,42 @@ fn answer(
             );
             connection.spawn(turn)
         }
-        (step, _) => run.fail(responder, unexpected(number, &step, &method)),
+        request => respond(responder, reply(expect, &request)?),
+    }
+}
+
+fn params_mismatch(number: usize, expect: &Expect, request: &ClientRequest) -> Option<Error> {
+    let expected = expect.params.as_ref()?.as_object()?;
+    let got = serde_json::to_value(request).unwrap_or(Value::Null);
+    let differs = expected
+        .iter()
+        .any(|(key, value)| got.get(key) != Some(value));
+    differs.then(|| {
+        script_failed(format!(
+            "Step {number} expects {} with {}, but the fake agent got {got}",
+            expect.method.name(),
+            Value::Object(expected.clone())
+        ))
+    })
+}
+
+fn reply(expect: &Expect, request: &ClientRequest) -> Result<Value, Error> {
+    let mut reply = default_reply(expect.method, request)?;
+    if let (Value::Object(fields), Some(Value::Object(extra))) = (&mut reply, &expect.reply) {
+        fields.extend(extra.clone());
+    }
+    Ok(reply)
+}
+
+fn default_reply(method: Method, request: &ClientRequest) -> Result<Value, Error> {
+    match (method, request) {
+        (Method::Initialize, ClientRequest::InitializeRequest(initialize)) => {
+            serde_json::to_value(InitializeResponse::new(initialize.protocol_version))
+                .map_err(Error::into_internal_error)
+        }
+        (Method::NewSession, _) => Ok(json!({ "sessionId": SESSION_ID })),
+        (Method::SetConfigOption, _) => Ok(json!({ "configOptions": [] })),
+        _ => Ok(Value::Object(Map::new())),
     }
 }
 
@@ -151,13 +243,20 @@ async fn play_turn(
             Step::AskPermission(permission) => ask(connection, session, number, permission).await?,
             Step::Error(error) => return Ok(TurnEnd::Error(error.into_error())),
             Step::EndTurn => return Ok(TurnEnd::Stop(StopReason::EndTurn)),
+            Step::WaitForCancel => {
+                run.wait_for_cancel().await;
+                return Ok(TurnEnd::Stop(StopReason::Cancelled));
+            }
+            Step::Crash => {
+                run.crash(number);
+                future::pending::<()>().await;
+            }
             Step::Expect(_) => {
                 return Err(unexpected(number, &step, "nothing: the turn is still open"));
             }
         }
     }
 }
-
 async fn ask(
     connection: &ConnectionTo<Client>,
     session: &SessionId,

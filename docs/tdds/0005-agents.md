@@ -234,6 +234,8 @@ For each arm, `agents::start` builds one start plan from the profile and the arm
 | `_meta`          | `meta` from `isolate`, `sandbox.on`, and `deny`, merged into one object for `session/new`                                               |
 | Files            | A `deny` file, written to the arm's temp folder (see below)                                                                             |
 
+When a session folder isn't trusted, the start plan also applies the profile's `untrusted`, in the same forms as `isolate` ([TDD 0006](0006-gates.md#repo-trust)).
+
 Bots wrap the program in `sandbox-exec` at this one point (#29).
 
 **The arm's temp folder** is `$TMPDIR/tako/arms/<arm>/`, mode `0700`. It holds files that last as long as the arm, like a `deny` file ([ADR 0020](../adrs/0020-profile-delivery.md)). `takod` deletes it when the arm stops. macOS empties `$TMPDIR` on its own, so a crash leaves nothing behind for long `[AI INFERRED]`. A bot's sandbox already allows temp.
@@ -255,7 +257,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 
 **Start an agent session:**
 
-1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says. `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
+1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says, from when `session/new` sends MCP servers (#25). `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
 2. `session/new` with the worktree as `cwd`, the other worktrees of the session as `additionalDirectories` when the agent takes them, the MCP servers, the `systemPrompt` append when the agent takes it, and the start plan's `_meta`.
 3. Read `configOptions` from the result. Set the mode (see [Modes](#modes)), then the model and effort from [ADR 0016](../adrs/0016-model-settings.md), each with `session/set_config_option`. An agent with no config options but `modes` gets `session/set_mode`.
 4. Only then send the first `session/prompt`.
@@ -268,6 +270,8 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 - `session/request_permission` goes to the permission gate.
 - A notification tako doesn't know, like `quota/status_update`, goes to the log only.
 - The turn ends when the `session/prompt` call returns: a stop reason, or an error. The result's `usage`, when there is one, goes to the usage meter.
+
+**When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone.
 
 **Restore after a restart.** The session file keeps each arm's agent session ID. When you open the session again, `takod` starts the agent and calls `session/load` when the agent has `loadSession`, so the app gets the whole history again. With only `resume`, it calls `session/resume`, and the app shows "History is in the agent's CLI" above the new turns. With neither, the arm can't come back: it shows **Start again**, with the old transcript kept read only. Both calls send the MCP servers, the `systemPrompt`, and the full `additionalDirectories` list again, as ACP requires.
 
@@ -291,10 +295,13 @@ enum Decision {
 - **Your answer:** `permission.answer` with the `permission` ID and one of the agent's own option IDs. `takod` answers the agent, then sends `permission.closed` to every app.
 - **Cancel or stop:** `takod` answers every open request of that arm with `cancelled`, and sends `permission.closed`.
 - **No time limit** in a session. A prompt waits for you.
+- **An answer must be one of the agent's own option IDs.** Any other gets `-32602`.
 
 ### Modes
 
-The session holds one mode. The default comes from `permission_mode` in `settings.yaml`, which is Accept edits ([ADR 0013](../adrs/0013-permission-modes.md#modes)).
+The session holds one mode. The default comes from `permission_mode` in `settings.yaml`, which is Accept edits ([ADR 0013](../adrs/0013-permission-modes.md#modes)). Until sessions hold a mode (plan step 2), every arm starts in Accept edits.
+
+A profile with no `modes` leaves the mode to the agent.
 
 1. **Before an agent session exists,** the mode picker grays out each mode with no row in the profile's `modes`.
 2. **After `session/new`,** `takod` finds the config option named by `modes.option`. It checks that the mapped value is in its list. If it isn't, the mode is grayed out for that arm, with "Claude Code 0.118.1 doesn't list `acceptEdits`", and the arm doesn't start.
@@ -325,7 +332,8 @@ A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 - **Backoff:** 1 minute, then double, up to 30 minutes `[AI INFERRED]`.
 - **While paused:** arms in a turn keep running. A prompt to any arm of that agent waits in the queue, in order. A new arm on that agent starts its process and agent session, then waits before its first prompt.
 - **The failed turn** goes back to the front of the queue. It may or may not be in the agent's history. When the turn sent no update, tako sends the same prompt again. When it sent one, tako sends "Go on". The first real limit checks this.
-- **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. If it fails again with a rate limit, the agent pauses again.
+- **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. A turn starts with no error when it sends its first update, or ends with no rate limit. If it fails again with a rate limit, the agent pauses again.
+- **A stopped arm** leaves the queue. If its prompt was the first one sent, the rest go on.
 - **On screen:** `arm.paused` for each arm, with `until` and the agent's name: "Paused: Claude Code limit. Resumes at 14:00". `arm.resumed` when it goes on.
 - **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` picks it up.
 
@@ -386,6 +394,8 @@ The folder holds your work, so it's hard to move later. It sits outside your rep
 4. Close stdin. Then SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart, until it exits ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)).
 5. Delete the arm's temp folder. Keep the worktree and the session file entry, so you can see the diff.
 
+An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)) only while it's in a turn. When `takod` quits, it stops every arm this way, for at most 10 seconds.
+
 **Cancel a turn** (`arm.cancel`) does only step 1. The arm stays, and you can prompt it again.
 
 **Stop a session** (`session.stop`) stops all its arms at once.
@@ -427,7 +437,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `session.set_mode`   | Request      | `session`, `mode`                                   | `arms`: each arm and whether it took the mode                                             |
 | `session.stop`       | Request      | `session`                                           | `arms` stopped                                                                            |
 | `session.changed`    | Notification |                                                     | The `session.get` shape                                                                   |
-| `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of` | `arm`: its ID                                                                             |
+| `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of` | `arm`: its ID, like `claude-code-1`                                                       |
 | `arm.prompt`         | Request      | `arm`, `prompt`                                     | `{}` once sent or queued                                                                  |
 | `arm.cancel`         | Request      | `arm`                                               | `{}`                                                                                      |
 | `arm.stop`           | Request      | `arm`                                               | `{}` once the process exits                                                               |
@@ -450,6 +460,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
+- **Before plan step 2,** `arm.start` takes only `session`, `agent`, and `prompt`, and the arm runs in the session's first folder, with no worktree. `arm.started` has no `worktree`. Step 2 adds `repo`, `worktree_of`, and `worktree`.
 
 New error codes:
 
@@ -459,6 +470,8 @@ New error codes:
 | `-32010` | Arm busy         | `arm.attach` during a turn, or `arm.prompt` to an attached arm | `arm`, `attached`          |
 | `-32011` | No attach        | `arm.attach` on a profile with no `attach`                     | `agent`                    |
 | `-32012` | Mode not offered | `session.set_mode` that no arm in the session can take         | `mode`                     |
+
+An arm that can't take the session's mode fails with `arm.failed` and code `-32012`.
 
 ### Flow: one arm, start to end
 
