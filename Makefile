@@ -5,6 +5,7 @@ LINUX_TARGET := x86_64-unknown-linux-gnu
 LINUX_CRATES := -p takod -p tako -p tako-protocol -p tako-platform -p tako-redact -p tako-crash -p tako-trace
 RELEASE_FOLDER := target/aarch64-apple-darwin/release
 MEASURE_START ?= --measure-start
+START_LIMIT_MS ?= 300
 
 .PHONY: fmt check check-md check-rust check-linux check-speed check-workflows
 
@@ -32,7 +33,7 @@ check-linux:
 
 check-speed:
 	cargo build --release --locked -p tako-app -p takod -p tako
-	scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START)
+	START_LIMIT_MS=$(START_LIMIT_MS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START)
 
 check-workflows:
 	@test -n "$$GH_TOKEN" || { echo "Set GH_TOKEN so zizmor runs its online audits." >&2; exit 1; }

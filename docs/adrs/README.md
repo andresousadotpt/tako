@@ -44,10 +44,11 @@ Targets from the first build. A change that misses one is a bug.
 - **Start:** the app starts, connects to `takod`, loads the last session, and lays out its first frame. Then it prints the time since the process started, and quits. The check runs it once first, because macOS checks a new binary on its first launch ([0001](0001-app-shell.md)). Then it takes the median of 10 runs.
     - `tako-app --measure-start` lays out the frame in a hidden window without drawing it. `make check-speed` uses it, so it opens no window on your Mac.
     - `tako-app --measure-start-window` draws the frame in a real window. CI uses it: the macOS runner logs in to a desktop, so it has a display.
+    - CI checks start against < 600 ms, not < 300 ms. Its runner is a 3-CPU VM: there, a real window took 426 ms, and 227 to 278 ms on an Apple Silicon Mac. The CI limit still catches a big slowdown. The release check holds start to < 300 ms.
 - **CLI:** the time `tako <folder>` takes until the open app shows the session. The median of 10 runs. The app runs as usual here, so this step opens one window.
 - **Memory:** the app and `takod` together, after 5 seconds idle with one session. It's `phys_footprint` from `footprint`, the number Activity Monitor shows.
 
-The owner checks key to screen and scrolling on a real Mac before each release ([release checks](0008-release.md#release-checks)).
+The owner checks start, key to screen, and scrolling on a real Mac before each release ([release checks](0008-release.md#release-checks)).
 
 | What                                                                                            | Target   |
 | ----------------------------------------------------------------------------------------------- | -------- |

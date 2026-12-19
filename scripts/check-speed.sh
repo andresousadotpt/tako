@@ -4,7 +4,7 @@ set -euo pipefail
 readonly BIN=${1:?Give the folder with the release build of tako-app, takod, and tako.}
 readonly START_FLAG=${2:---measure-start}
 readonly RUNS=10
-readonly START_LIMIT_MS=300
+readonly START_LIMIT_MS=${START_LIMIT_MS:-300}
 readonly CLI_LIMIT_MS=100
 readonly MEMORY_LIMIT_MB=200
 readonly IDLE_SECONDS=5
