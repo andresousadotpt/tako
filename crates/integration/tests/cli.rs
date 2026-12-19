@@ -171,15 +171,17 @@ fn session_folders(takod: &TestTakod) -> Vec<PathBuf> {
 fn a_folder_opens_in_the_app() {
     let takod = TestTakod::start();
     let shown = answer_show_session(takod.connect_as(ClientKind::App));
-    let folder = tempfile::tempdir().unwrap();
-    let printed = tako(takod.home(), None, &[folder.path().to_str().unwrap()]);
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("api");
+    fs::create_dir(&folder).unwrap();
+    let printed = tako(takod.home(), None, &[folder.to_str().unwrap()]);
     assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
     assert_eq!(printed.output, "");
     let shown = shown.join().unwrap();
-    assert_eq!(shown.session.0, "1");
+    assert_eq!(shown.session.0, "api");
     assert_eq!(
         session_folders(&takod),
-        [fs::canonicalize(folder.path()).unwrap()]
+        [fs::canonicalize(&folder).unwrap()]
     );
 }
 

@@ -6,10 +6,14 @@ use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::agents::adapter::ADAPTERS_FOLDER;
 use crate::agents::load::agents_folder;
 use crate::layout;
+use crate::sessions::SESSIONS;
+use crate::worktrees::WORKTREES;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
+pub const SKIPPED: [&str; 3] = [SESSIONS, ADAPTERS_FOLDER, WORKTREES];
 
 pub type HomeWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 
@@ -32,8 +36,12 @@ pub fn watch_home(
     let home = fs::canonicalize(home)?;
     let settings = layout::settings_path(&home);
     let agents = agents_folder(&home);
+    let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
     let mut watcher = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
-        let change = change_of(&result);
+        let change = without_skipped(change_of(&result), &skipped);
+        if change == Change::Paths(Vec::new()) {
+            return;
+        }
         if touches_settings(&change, &settings) {
             let _ = changed.settings.send(());
         }
@@ -59,6 +67,18 @@ fn change_of(result: &DebounceEventResult) -> Change {
     }
 }
 
+fn without_skipped(change: Change, skipped: &[PathBuf]) -> Change {
+    match change {
+        Change::Rescan => Change::Rescan,
+        Change::Paths(paths) => Change::Paths(
+            paths
+                .into_iter()
+                .filter(|path| !skipped.iter().any(|folder| path.starts_with(folder)))
+                .collect(),
+        ),
+    }
+}
+
 fn touches_settings(change: &Change, settings: &PathBuf) -> bool {
     match change {
         Change::Rescan => true,
@@ -70,5 +90,29 @@ fn touches_folder(change: &Change, folder: &Path) -> bool {
     match change {
         Change::Rescan => true,
         Change::Paths(paths) => paths.iter().any(|path| path.starts_with(folder)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drops_paths_in_worktrees_adapters_and_sessions() {
+        let home = Path::new("/home/.tako");
+        let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
+        let note = home.join("notes/idea.md");
+        let change = Change::Paths(vec![
+            home.join("worktrees/local/abc/api/fake-1/src/lib.rs"),
+            home.join("adapters/codex-acp@2.16.1/package.json"),
+            home.join("sessions/api.yaml"),
+            note.clone(),
+        ]);
+        assert_eq!(without_skipped(change, &skipped), Change::Paths(vec![note]));
+    }
+
+    #[test]
+    fn keeps_a_rescan() {
+        assert_eq!(without_skipped(Change::Rescan, &[]), Change::Rescan);
     }
 }

@@ -2,8 +2,11 @@ pub mod batch;
 pub mod pause;
 pub mod permissions;
 pub mod runner;
+pub mod temp;
+pub mod workplace;
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
@@ -14,18 +17,24 @@ use tako_protocol::method;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Mutex as TurnLock, mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{Permissions, Reply};
 use crate::daemon::Daemon;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopKind {
+    Arm,
+    Quit,
+}
+
 #[derive(Debug)]
 pub enum Command {
     Prompt(String),
     Cancel,
-    Stop(oneshot::Sender<()>),
+    Stop(StopKind, oneshot::Sender<()>),
 }
 
 pub type Commands = mpsc::UnboundedReceiver<Command>;
@@ -42,6 +51,7 @@ struct Registry {
     arms: BTreeMap<ArmId, ArmEntry>,
     permissions: Permissions,
     pauses: BTreeMap<String, PauseQueue>,
+    turn_locks: BTreeMap<PathBuf, Arc<TurnLock<()>>>,
     last_arm: u64,
 }
 
@@ -55,15 +65,43 @@ impl Arms {
         let mut registry = self.registry();
         registry.last_arm += 1;
         let arm = ArmId(format!("{agent}-{}", registry.last_arm));
-        let (commands, received) = mpsc::unbounded_channel();
-        let entry = ArmEntry {
-            session: session.clone(),
-            agent: agent.to_string(),
-            commands,
-            history: Vec::new(),
-        };
-        registry.arms.insert(arm.clone(), entry);
+        let received = registry.insert(&arm, session, agent);
         (arm, received)
+    }
+
+    pub fn add_restored(&self, session: &SessionId, agent: &str, arm: &ArmId) -> Option<Commands> {
+        let mut registry = self.registry();
+        if registry.arms.contains_key(arm) {
+            return None;
+        }
+        Some(registry.insert(arm, session, agent))
+    }
+
+    pub fn number_after<'a>(&self, arms: impl Iterator<Item = &'a ArmId>) {
+        let highest = arms.filter_map(arm_number).max().unwrap_or(0);
+        let mut registry = self.registry();
+        registry.last_arm = registry.last_arm.max(highest);
+    }
+
+    pub fn is_running(&self, arm: &ArmId) -> bool {
+        self.registry().arms.contains_key(arm)
+    }
+
+    pub fn turn_lock(&self, worktree: &Path) -> Arc<TurnLock<()>> {
+        let mut registry = self.registry();
+        let lock = registry
+            .turn_locks
+            .entry(worktree.to_path_buf())
+            .or_default();
+        Arc::clone(lock)
+    }
+
+    pub fn queued_prompts(&self, agent: &str, arm: &ArmId) -> Vec<String> {
+        self.registry()
+            .pauses
+            .get(agent)
+            .map(|queue| queue.prompts_of(arm))
+            .unwrap_or_default()
     }
 
     pub fn remove(&self, arm: &ArmId) {
@@ -88,7 +126,7 @@ impl Arms {
         entry.commands.send(command).map_err(|_| arm_not_found(arm))
     }
 
-    pub fn submit(&self, arm: &ArmId, prompt: String) -> Result<(), RpcError> {
+    fn submit(&self, arm: &ArmId, prompt: String) -> Result<String, RpcError> {
         let mut registry = self.registry();
         let agent = registry
             .arms
@@ -99,11 +137,15 @@ impl Arms {
             arm: arm.clone(),
             prompt,
         };
-        let cleared = registry.pauses.entry(agent).or_default().submit(waiting);
+        let cleared = registry
+            .pauses
+            .entry(agent.clone())
+            .or_default()
+            .submit(waiting);
         if let Some(cleared) = cleared {
             deliver(&registry, cleared);
         }
-        Ok(())
+        Ok(agent)
     }
 
     pub fn of_session(&self, session: &SessionId) -> Vec<ArmId> {
@@ -216,6 +258,24 @@ impl Arms {
     }
 }
 
+impl Registry {
+    fn insert(&mut self, arm: &ArmId, session: &SessionId, agent: &str) -> Commands {
+        let (commands, received) = mpsc::unbounded_channel();
+        let entry = ArmEntry {
+            session: session.clone(),
+            agent: agent.to_string(),
+            commands,
+            history: Vec::new(),
+        };
+        self.arms.insert(arm.clone(), entry);
+        received
+    }
+}
+
+fn arm_number(arm: &ArmId) -> Option<u64> {
+    arm.0.rsplit_once('-')?.1.parse().ok()
+}
+
 enum Release {
     Nothing,
     Resumed,
@@ -231,6 +291,19 @@ fn arm_not_found(arm: &ArmId) -> RpcError {
     RpcError::not_found("arm", &arm.0)
 }
 
+pub fn submit(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<(), RpcError> {
+    let agent = daemon.arms().submit(arm, prompt)?;
+    save_queues(daemon, &agent);
+    Ok(())
+}
+
+pub fn save_queues(daemon: &Daemon, agent: &str) {
+    for arm in daemon.arms().of_agent(agent) {
+        let prompts = daemon.arms().queued_prompts(agent, &arm);
+        daemon.set_arm_queue(&arm, prompts);
+    }
+}
+
 pub fn rate_limited(
     daemon: &Arc<Daemon>,
     agent: &str,
@@ -239,6 +312,7 @@ pub fn rate_limited(
     later: Vec<Waiting>,
 ) {
     let pause = daemon.arms().pause(agent, limit, failed, later);
+    save_queues(daemon, agent);
     for arm in daemon.arms().of_agent(agent) {
         let paused = ArmPaused {
             arm,
@@ -259,6 +333,7 @@ fn release(daemon: &Arc<Daemon>, agent: &str) {
     if let Release::Nothing = daemon.arms().release_due(agent) {
         return;
     }
+    save_queues(daemon, agent);
     for arm in daemon.arms().of_agent(agent) {
         daemon.notify_apps(method::ARM_RESUMED, ArmParams { arm });
     }
@@ -271,7 +346,9 @@ pub fn went_on(daemon: &Arc<Daemon>, agent: &str, arm: &ArmId) {
 }
 
 pub fn forget(daemon: &Arc<Daemon>, agent: &str, arm: &ArmId) {
-    if daemon.arms().forget(agent, arm) {
+    let went_on = daemon.arms().forget(agent, arm);
+    save_queues(daemon, agent);
+    if went_on {
         drain(daemon, agent);
     }
 }
@@ -285,6 +362,24 @@ fn drain(daemon: &Arc<Daemon>, agent: &str) {
             if !daemon.arms().drain_one(&agent) {
                 return;
             }
+            save_queues(&daemon, &agent);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_arm_numbers_go_past_the_arms_in_session_files() {
+        let arms = Arms::default();
+        let saved = [
+            ArmId("claude-code-4".to_string()),
+            ArmId("codex-2".to_string()),
+        ];
+        arms.number_after(saved.iter());
+        let (arm, _commands) = arms.add(&SessionId("api".to_string()), "codex");
+        assert_eq!(arm.0, "codex-5");
+    }
 }

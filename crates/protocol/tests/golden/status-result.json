@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"arms":0,"bots":0,"draining":false,"sessions":1,"shells":1,"terminals":[{"session":"1","terminal":"1","title":"npm run dev"}]}}
+{"id":1,"jsonrpc":"2.0","result":{"arms":0,"bots":0,"draining":false,"sessions":1,"shells":1,"terminals":[{"session":"api","terminal":"1","title":"npm run dev"}]}}

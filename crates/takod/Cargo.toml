@@ -29,7 +29,7 @@ serde.workspace = true
 serde_json.workspace = true
 time = { workspace = true, features = ["parsing"] }
 tokio = { workspace = true, features = ["process"] }
-serde-saphyr.workspace = true
+serde-saphyr = { workspace = true, features = ["serialize"] }
 yaml-edit.workspace = true
 gix-url.workspace = true
 notify-debouncer-full.workspace = true

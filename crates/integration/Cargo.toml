@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 tako-protocol.workspace = true
+serde.workspace = true
 agent-client-protocol = { workspace = true, features = ["stdio"] }
 futures.workspace = true
 tako-testkit.workspace = true
@@ -18,7 +19,6 @@ tempfile.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-serde.workspace = true
 agent-client-protocol = { workspace = true, features = ["process"] }
 tako.workspace = true
 tako-crash.workspace = true

@@ -1,9 +1,10 @@
 use std::io;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use gix_url::Scheme;
 use tako_protocol::storage::RepoId;
+
+use crate::git::Git;
 
 pub const LOCAL_HOST: &str = "local";
 const ORIGIN: &str = "origin";
@@ -90,35 +91,6 @@ fn is_safe(byte: u8) -> bool {
 
 fn percent_encoded(byte: u8) -> String {
     format!("%{byte:02X}")
-}
-
-struct Git<'a> {
-    program: &'a Path,
-    folder: &'a Path,
-}
-
-impl Git<'_> {
-    fn lines(&self, args: &[&str]) -> io::Result<Option<Vec<String>>> {
-        let output = Command::new(self.program)
-            .arg("-C")
-            .arg(self.folder)
-            .args(["-c", "core.fsmonitor=false"])
-            .args(args)
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()?;
-        if !output.status.success() {
-            return Ok(None);
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        Ok(Some(
-            text.lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_string)
-                .collect(),
-        ))
-    }
 }
 
 #[cfg(test)]

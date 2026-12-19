@@ -1,0 +1,106 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::session::{
+    ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionGetParams,
+    SessionInfo,
+};
+use tako_protocol::storage::RepoId;
+use tako_protocol::types::SessionId;
+
+use crate::arm_methods;
+use crate::daemon::Daemon;
+use crate::params::field;
+use crate::repo_id;
+use crate::sessions::check_folders;
+use crate::sessions::file::{ArmRecord, SessionFile};
+
+pub type Identified = Vec<(PathBuf, Option<RepoId>)>;
+
+pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
+    SessionInfo {
+        session: file.session.clone(),
+        folders: file.folders.clone(),
+        repos: file.repos.clone(),
+        mode: file.mode,
+        arms: file
+            .arms
+            .iter()
+            .map(|record| arm_info(daemon, record))
+            .collect(),
+    }
+}
+
+fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
+    let state = if daemon.arms().is_running(&record.arm) {
+        ArmState::Running
+    } else {
+        ArmState::Stopped
+    };
+    SessionArm {
+        arm: record.arm.clone(),
+        agent: record.agent.clone(),
+        repo: record.repo.clone(),
+        worktree: record.worktree.clone(),
+        branch: record.branch.clone(),
+        state,
+    }
+}
+
+pub fn get(daemon: &Daemon, params: Option<&Value>) -> Result<SessionInfo, RpcError> {
+    let params = SessionGetParams {
+        session: field(params, "session")?,
+    };
+    let file = daemon.session_file(&params.session)?;
+    Ok(info(daemon, &file))
+}
+
+pub async fn add_folder(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<SessionAddFolderResult, RpcError> {
+    let params = SessionAddFolderParams {
+        session: field(params.as_ref(), "session")?,
+        folder: field(params.as_ref(), "folder")?,
+    };
+    check_folders(std::slice::from_ref(&params.folder))?;
+    daemon.session_file(&params.session)?;
+    let identified = identify_folders(&daemon, vec![params.folder.clone()]).await;
+    let repo = identified.first().and_then(|(_, repo)| repo.clone());
+    daemon.change_session(&params.session, |file| {
+        if !file.folders.contains(&params.folder) {
+            file.folders.push(params.folder.clone());
+        }
+        file.add_repos(&identified);
+    });
+    Ok(SessionAddFolderResult { repo })
+}
+
+pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        let Ok(file) = daemon.session_file(&session) else {
+            return;
+        };
+        let identified = identify_folders(&daemon, file.folders.clone()).await;
+        daemon.add_repos(&session, &identified);
+        arm_methods::restore_arms(&daemon, &file, &identified).await;
+    });
+}
+
+pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identified {
+    let git = daemon.config().git.clone();
+    let identified = tokio::task::spawn_blocking(move || {
+        folders
+            .into_iter()
+            .map(|folder| {
+                let repo = repo_id::identify(&git, &folder).ok().flatten();
+                (folder, repo)
+            })
+            .collect()
+    })
+    .await;
+    identified.unwrap_or_default()
+}

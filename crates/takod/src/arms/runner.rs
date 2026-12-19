@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
@@ -11,16 +12,20 @@ use agent_client_protocol::{Error, is_connection_terminated, is_incoming_transpo
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmFailed, ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate};
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId as TakoSessionId;
 use tako_protocol::{code, method};
-use tokio::sync::mpsc;
+use tokio::sync::{Mutex as TurnLock, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::batch::{BATCH_GAP, Batch};
 use super::pause::{self, GO_ON, Waiting};
-use super::{Command, Commands};
-use crate::acp::client::{self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest};
+use super::workplace::{self, Workplace};
+use super::{Command, Commands, StopKind, temp};
+use crate::acp::client::{
+    self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, SessionSetup,
+};
 use crate::acp::mode::{self, ModeChoice};
 use crate::acp::permission::{ArmContext, Decision, ModeGate, PermissionGate};
 use crate::acp::process::{self, AgentProcess};
@@ -28,18 +33,22 @@ use crate::agents::profile::Modes;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 
-pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
+pub const CANCELLED: &str = "cancelled";
 
 pub struct ArmSpec {
     pub arm: ArmId,
     pub session: TakoSessionId,
     pub agent: String,
-    pub folder: PathBuf,
+    pub repo: RepoId,
+    pub workplace: Workplace,
+    pub additional_directories: Vec<PathBuf>,
     pub mode: PermissionMode,
     pub modes: Option<Modes>,
     pub plan: StartPlan,
+    pub turn_lock: Arc<TurnLock<()>>,
+    pub temp: PathBuf,
 }
 
 struct Failure {
@@ -50,7 +59,14 @@ struct Failure {
 struct Turn {
     prompt: String,
     task: JoinHandle<Result<PromptResponse, Error>>,
+    prompting: Arc<AtomicBool>,
     sent_update: bool,
+}
+
+impl Turn {
+    fn waits_for_the_worktree(&self) -> bool {
+        !self.prompting.load(Ordering::Acquire)
+    }
 }
 
 enum Flow {
@@ -66,6 +82,7 @@ struct Runner {
     process: AgentProcess,
     capabilities: AgentCapabilities,
     session: SessionId,
+    worktree: PathBuf,
     context: ArmContext,
     events: mpsc::UnboundedReceiver<AgentEvent>,
     batch: Batch,
@@ -75,7 +92,17 @@ struct Runner {
 }
 
 pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
-    let spawned = match process::spawn(&spec.plan, &spec.folder) {
+    let worktree = match workplace::prepare(&daemon, &spec).await {
+        Ok(worktree) => worktree,
+        Err(message) => {
+            let failure = Failure {
+                code: code::INTERNAL_ERROR,
+                message,
+            };
+            return fail_start(&daemon, &spec, failure, String::new());
+        }
+    };
+    let spawned = match process::spawn(&spec.plan, &worktree) {
         Ok(spawned) => spawned,
         Err(error) => {
             let failure = Failure {
@@ -95,8 +122,9 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
             return fail_start(&daemon, &spec, agent_failure(&error), stderr);
         }
     };
-    match set_up(&client, &spec).await {
+    match set_up(&client, &spec, &worktree).await {
         Ok((capabilities, session, choice)) => {
+            workplace::remember_agent_session(&daemon, &spec.arm, &session.id);
             let context = ArmContext {
                 arm: spec.arm.clone(),
                 refuse_all: choice.refuse_all(),
@@ -109,6 +137,7 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
                 process,
                 capabilities,
                 session: session.id,
+                worktree,
                 context,
                 events,
                 batch: Batch::default(),
@@ -129,20 +158,20 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
 fn fail_start(daemon: &Daemon, spec: &ArmSpec, failure: Failure, stderr: String) {
     notify_failed(daemon, &spec.arm, failure, stderr);
     daemon.arms().remove(&spec.arm);
+    temp::remove(&spec.temp);
 }
 
 async fn set_up(
     client: &AcpClient,
     spec: &ArmSpec,
+    worktree: &Path,
 ) -> Result<(AgentCapabilities, AgentSession, ModeChoice), Failure> {
     let capabilities = client
         .initialize()
         .await
         .map_err(|error| agent_failure(&error))?;
-    let session = client
-        .new_session(&spec.folder)
-        .await
-        .map_err(|error| agent_failure(&error))?;
+    let setup = session_setup(spec, worktree, &capabilities);
+    let session = open_agent_session(client, spec, &capabilities, &setup).await?;
     let choice = mode::choose(&spec.agent, spec.modes.as_ref(), spec.mode, &session).map_err(
         |not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
@@ -153,6 +182,48 @@ async fn set_up(
         .await
         .map_err(|error| agent_failure(&error))?;
     Ok((capabilities, session, choice))
+}
+
+fn session_setup(
+    spec: &ArmSpec,
+    worktree: &Path,
+    capabilities: &AgentCapabilities,
+) -> SessionSetup {
+    let additional_directories = if client::takes_additional_directories(capabilities) {
+        spec.additional_directories.clone()
+    } else {
+        Vec::new()
+    };
+    SessionSetup {
+        cwd: worktree.to_path_buf(),
+        additional_directories,
+    }
+}
+
+async fn open_agent_session(
+    client: &AcpClient,
+    spec: &ArmSpec,
+    capabilities: &AgentCapabilities,
+    setup: &SessionSetup,
+) -> Result<AgentSession, Failure> {
+    let Workplace::Restore { agent_session, .. } = &spec.workplace else {
+        return client
+            .new_session(setup)
+            .await
+            .map_err(|error| agent_failure(&error));
+    };
+    let id = SessionId::new(agent_session.as_str());
+    let restored = client
+        .restore(capabilities, &id, setup)
+        .await
+        .map_err(|error| agent_failure(&error))?;
+    restored.ok_or_else(|| Failure {
+        code: code::INTERNAL_ERROR,
+        message: format!(
+            "{} can't load or resume its agent session. Start the arm again.",
+            spec.agent
+        ),
+    })
 }
 
 async fn set_mode(
@@ -202,13 +273,13 @@ impl Runner {
                         self.cancel();
                         Flow::Go
                     }
-                    Some(Command::Stop(done)) => {
-                        self.stop().await;
+                    Some(Command::Stop(kind, done)) => {
+                        self.stop(kind).await;
                         let _ = done.send(());
                         return;
                     }
                     None => {
-                        self.stop().await;
+                        self.stop(StopKind::Arm).await;
                         return;
                     }
                 },
@@ -235,6 +306,7 @@ impl Runner {
             arm: self.spec.arm.clone(),
             session: self.spec.session.clone(),
             agent: self.spec.agent.clone(),
+            worktree: self.worktree.clone(),
         };
         self.daemon.notify_apps(method::ARM_STARTED, started);
     }
@@ -250,10 +322,18 @@ impl Runner {
         let client = self.client.clone();
         let session = self.session.clone();
         let text = prompt.clone();
-        let task = tokio::spawn(async move { client.prompt(&session, &text).await });
+        let lock = Arc::clone(&self.spec.turn_lock);
+        let prompting = Arc::new(AtomicBool::new(false));
+        let started = Arc::clone(&prompting);
+        let task = tokio::spawn(async move {
+            let _writes_the_worktree = lock.lock_owned().await;
+            started.store(true, Ordering::Release);
+            client.prompt(&session, &text).await
+        });
         self.turn = Some(Turn {
             prompt,
             task,
+            prompting,
             sent_update: false,
         });
     }
@@ -355,6 +435,10 @@ impl Runner {
             .ok()
             .and_then(|reason| reason.as_str().map(str::to_string))
             .unwrap_or_default();
+        self.notify_stop_reason(stop_reason);
+    }
+
+    fn notify_stop_reason(&self, stop_reason: String) {
         let ended = ArmTurnEnded {
             arm: self.spec.arm.clone(),
             stop_reason,
@@ -393,10 +477,21 @@ impl Runner {
     }
 
     fn cancel(&mut self) {
-        if self.turn.is_some() {
-            let _ = self.client.cancel(&self.session);
+        match &self.turn {
+            Some(turn) if turn.waits_for_the_worktree() => self.drop_waiting_turn(),
+            Some(_) => {
+                let _ = self.client.cancel(&self.session);
+            }
+            None => {}
         }
         self.cancel_permissions();
+    }
+
+    fn drop_waiting_turn(&mut self) {
+        if let Some(turn) = self.take_turn() {
+            turn.task.abort();
+            self.notify_stop_reason(CANCELLED.to_string());
+        }
     }
 
     fn cancel_permissions(&self) {
@@ -405,22 +500,28 @@ impl Runner {
         }
     }
 
-    async fn stop(mut self) {
+    async fn stop(mut self, kind: StopKind) {
         self.cancel();
         self.wait_for_turn_end().await;
-        if client::can_close(&self.capabilities) {
+        if kind == StopKind::Arm && client::can_close(&self.capabilities) {
             let _ = timeout(CLOSE_WAIT, self.client.close_session(&self.session)).await;
         }
         self.flush();
         self.end_process().await;
-        super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
+        if kind == StopKind::Arm {
+            super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
+        }
+        self.daemon.arms().remove(&self.spec.arm);
+        if kind == StopKind::Arm {
+            workplace::forget_agent_session(&self.daemon, &self.spec.arm);
+        }
+        temp::remove(&self.spec.temp);
         self.daemon.notify_apps(
             method::ARM_STOPPED,
             ArmParams {
                 arm: self.spec.arm.clone(),
             },
         );
-        self.daemon.arms().remove(&self.spec.arm);
     }
 
     async fn wait_for_turn_end(&mut self) {
@@ -459,6 +560,8 @@ impl Runner {
         notify_failed(&self.daemon, &self.spec.arm, failure, stderr);
         super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
         self.daemon.arms().remove(&self.spec.arm);
+        workplace::forget_agent_session(&self.daemon, &self.spec.arm);
+        temp::remove(&self.spec.temp);
     }
 }
 

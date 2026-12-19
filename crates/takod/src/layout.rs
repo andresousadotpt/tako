@@ -12,7 +12,7 @@ pub const NEW_SETTINGS: &str =
     "# tako settings: https://github.com/andresousadotpt/tako/blob/main/docs/product/settings.md\n";
 pub const NEW_MCP: &str = "{\"mcpServers\": {}}\n";
 
-pub const FOLDERS: [&str; 14] = [
+pub const FOLDERS: [&str; 15] = [
     "agents",
     "skills",
     "arms",
@@ -26,6 +26,7 @@ pub const FOLDERS: [&str; 14] = [
     "learner",
     "repos",
     "usage",
+    "sessions",
     "crashes",
 ];
 

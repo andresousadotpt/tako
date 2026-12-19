@@ -258,7 +258,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 **Start an agent session:**
 
 1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says, from when `session/new` sends MCP servers (#25). `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
-2. `session/new` with the worktree as `cwd`, the other worktrees of the session as `additionalDirectories` when the agent takes them, the MCP servers, the `systemPrompt` append when the agent takes it, and the start plan's `_meta`.
+2. `session/new` with the worktree as `cwd`, the session's folders that hold other repos as `additionalDirectories` when the agent takes them, the MCP servers, the `systemPrompt` append when the agent takes it, and the start plan's `_meta`.
 3. Read `configOptions` from the result. Set the mode (see [Modes](#modes)), then the model and effort from [ADR 0016](../adrs/0016-model-settings.md), each with `session/set_config_option`. An agent with no config options but `modes` gets `session/set_mode`.
 4. Only then send the first `session/prompt`.
 
@@ -335,7 +335,7 @@ A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 - **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. A turn starts with no error when it sends its first update, or ends with no rate limit. If it fails again with a rate limit, the agent pauses again.
 - **A stopped arm** leaves the queue. If its prompt was the first one sent, the rest go on.
 - **On screen:** `arm.paused` for each arm, with `until` and the agent's name: "Paused: Claude Code limit. Resumes at 14:00". `arm.resumed` when it goes on.
-- **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` picks it up.
+- **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` sends it when you open the session again.
 
 ### Sessions
 
@@ -343,8 +343,11 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 
 - **Session ID:** a name made from the first folder, in place of today's counter. It's unique, and it never changes. See below.
 - **Session file:** `~/.tako/sessions/<session>.yaml`, written atomically on each change ([TDD 0003](0003-storage.md#tako)). `takod` reads it when it starts, so the app can show the last session.
-- **Repo ID per folder,** from [TDD 0003](0003-storage.md#repo-id). Two folders with one repo ID are one repo in the session: the second folder is only a place you work.
+- **Repo ID per folder,** from [TDD 0003](0003-storage.md#repo-id). Two folders with one repo ID are one repo in the session: the second folder is only a place you work. `takod` runs `git` for them after `session.open` replies, and again at each `arm.start`. `session.changed` sends the new list.
 - **Add a folder** while the session runs: `session.add_folder`. New arms get it. A running arm gets it in `additionalDirectories` the next time its agent session loads, since ACP only takes the list at the start.
+- **Context text:** each arm's `context`, the text sent as tako's server instructions and the `systemPrompt`. `session/load` and `session/resume` send it again ([TDD 0007](0007-mcp.md#context-text)).
+- **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` comes back when you open the session again.
+- **Arm IDs** go on past the arms in the session files, so a new arm never gets an old arm's branch.
 
 ```yaml
 session: api-2
@@ -361,6 +364,7 @@ arms:
       worktree: ~/.tako/worktrees/github.com/acme/api/api-2/writer-1
       branch: tako/api-2/writer-1
       base: 9f2c1e0
+      context: <the context text>
       queue: []
 ```
 
@@ -394,7 +398,7 @@ The folder holds your work, so it's hard to move later. It sits outside your rep
 4. Close stdin. Then SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart, until it exits ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)).
 5. Delete the arm's temp folder. Keep the worktree and the session file entry, so you can see the diff.
 
-An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)) only while it's in a turn. When `takod` quits, it stops every arm this way, for at most 10 seconds.
+An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)) only while it's in a turn. When `takod` quits, it stops every arm this way, for at most 10 seconds, with two changes: no `session/close`, and the arm keeps its `agent_session` and `queue` in the session file, so it comes back after the restart.
 
 **Cancel a turn** (`arm.cancel`) does only step 1. The arm stays, and you can prompt it again.
 
@@ -460,7 +464,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
-- **Before plan step 2,** `arm.start` takes only `session`, `agent`, and `prompt`, and the arm runs in the session's first folder, with no worktree. `arm.started` has no `worktree`. Step 2 adds `repo`, `worktree_of`, and `worktree`.
+- **`arm.start` picks the repo.** `repo` is optional: with no `repo`, the arm edits the first folder's repo. With `worktree_of`, the arm joins that arm's worktree and repo. A repo that isn't in the session gets `-32602`.
 
 New error codes:
 

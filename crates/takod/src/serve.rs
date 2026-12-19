@@ -41,6 +41,7 @@ pub async fn serve(
     layout::create(&home)?;
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
+    daemon.load_sessions();
     let _storage = storage::start(&daemon, is_new_home);
     agent_methods::start(&daemon);
     let mut connections = JoinSet::new();

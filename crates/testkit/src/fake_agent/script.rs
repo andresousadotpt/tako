@@ -22,6 +22,7 @@ pub enum Step {
     Send(SessionUpdate),
     AskPermission(Permission),
     Handoff(Handoff),
+    Write(WriteFile),
     Error(ScriptedError),
     EndTurn,
     WaitForCancel,
@@ -119,6 +120,13 @@ pub struct Handoff {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct WriteFile {
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScriptedError {
     pub code: i32,
     pub message: String,
@@ -150,6 +158,7 @@ impl Step {
             Step::Send(_) => "send".to_string(),
             Step::AskPermission(_) => "ask_permission".to_string(),
             Step::Handoff(_) => "handoff".to_string(),
+            Step::Write(_) => "write".to_string(),
             Step::Error(_) => "error".to_string(),
             Step::EndTurn => "end_turn".to_string(),
             Step::WaitForCancel => "wait_for_cancel".to_string(),
@@ -290,6 +299,19 @@ mod tests {
                 "wait_for_cancel",
                 "crash"
             ]
+        );
+    }
+
+    #[test]
+    fn reads_a_write() {
+        let script =
+            Script::parse("steps:\n    - write: { path: notes.txt, text: \"Done\\n\" }\n").unwrap();
+        let Step::Write(write) = &script.steps[0] else {
+            panic!("expected a write, got {:?}", script.steps[0]);
+        };
+        assert_eq!(
+            (write.path.as_str(), write.text.as_str()),
+            ("notes.txt", "Done\n")
         );
     }
 

@@ -67,6 +67,14 @@ impl PauseQueue {
         None
     }
 
+    pub fn prompts_of(&self, arm: &ArmId) -> Vec<String> {
+        self.waiting
+            .iter()
+            .filter(|waiting| waiting.arm == *arm)
+            .map(|waiting| waiting.prompt.clone())
+            .collect()
+    }
+
     pub fn is_paused(&self) -> bool {
         matches!(self.state, State::Paused(_))
     }
@@ -261,6 +269,20 @@ mod tests {
             queue.submit(waiting("a", "four")),
             Some(waiting("a", "four"))
         );
+    }
+
+    #[test]
+    fn lists_the_prompts_of_one_arm_in_order() {
+        let mut queue = PauseQueue::default();
+        queue.pause(
+            &RateLimit::Backoff,
+            waiting("a", "one"),
+            Instant::now(),
+            WALL_NOW,
+        );
+        queue.submit(waiting("b", "two"));
+        queue.submit(waiting("a", "three"));
+        assert_eq!(queue.prompts_of(&ArmId("a".to_string())), ["one", "three"]);
     }
 
     #[test]

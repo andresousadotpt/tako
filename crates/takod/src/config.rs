@@ -13,6 +13,7 @@ use crate::peer;
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 pub const GIT: &str = "/usr/bin/git";
 pub const CACHE_IN_HOME: &str = "cache";
+pub const ARM_TEMP: [&str; 2] = ["tako", "arms"];
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -22,6 +23,7 @@ pub struct Config {
     pub hello_timeout: Duration,
     pub secrets: Arc<dyn SecretStore>,
     pub git: PathBuf,
+    pub arm_temp: PathBuf,
     pub disk_encryption: Arc<dyn DiskEncryption>,
     pub agent_env: AgentEnvSetup,
     pub installer: Arc<dyn Installer>,
@@ -37,6 +39,9 @@ impl Config {
             hello_timeout: HELLO_TIMEOUT,
             secrets: Arc::new(NoStore),
             git: PathBuf::from(GIT),
+            arm_temp: ARM_TEMP
+                .iter()
+                .fold(std::env::temp_dir(), |folder, part| folder.join(part)),
             disk_encryption: Arc::new(FdeSetup),
             agent_env: AgentEnvSetup::default(),
             installer: Arc::new(NpmInstaller),

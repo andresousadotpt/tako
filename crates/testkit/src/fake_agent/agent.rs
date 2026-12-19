@@ -1,4 +1,6 @@
 use std::collections::VecDeque;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use agent_client_protocol::v1::schema::{
@@ -15,7 +17,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::script::{
-    Answer, Expect, Method, OFFERED_ANSWERS, Permission, Script, ScriptedError, Step,
+    Answer, Expect, Method, OFFERED_ANSWERS, Permission, Script, ScriptedError, Step, WriteFile,
 };
 
 pub const SESSION_ID: &str = "fake-session";
@@ -26,6 +28,7 @@ struct State {
     steps: VecDeque<(usize, Step)>,
     failure: Option<Error>,
     crash: Option<oneshot::Sender<usize>>,
+    cwd: Option<PathBuf>,
 }
 
 struct Run {
@@ -90,6 +93,7 @@ impl Run {
                 steps: numbered.collect(),
                 failure: None,
                 crash: Some(crash),
+                cwd: None,
             }),
             cancels: futures::lock::Mutex::new(cancels),
             cancel,
@@ -117,6 +121,31 @@ impl Run {
         if let Some(crash) = self.state().crash.take() {
             let _ = crash.send(number);
         }
+    }
+
+    fn remember_cwd(&self, request: &ClientRequest) {
+        let cwd = match request {
+            ClientRequest::NewSessionRequest(new) => &new.cwd,
+            ClientRequest::LoadSessionRequest(load) => &load.cwd,
+            ClientRequest::ResumeSessionRequest(resume) => &resume.cwd,
+            _ => return,
+        };
+        self.state().cwd = Some(cwd.clone());
+    }
+
+    fn write(&self, number: usize, write: &WriteFile) -> Result<(), Error> {
+        let cwd = self.state().cwd.clone().ok_or_else(|| {
+            script_failed(format!(
+                "Step {number} writes a file, but no session has a cwd"
+            ))
+        })?;
+        let path = cwd.join(&write.path);
+        fs::write(&path, &write.text).map_err(|error| {
+            script_failed(format!(
+                "Step {number} can't write {}: {error}",
+                path.display()
+            ))
+        })
     }
 
     async fn wait_for_cancel(&self) {
@@ -163,6 +192,7 @@ fn exchange(
     if let Some(error) = params_mismatch(number, expect, &request) {
         return run.fail(responder, error);
     }
+    run.remember_cwd(&request);
     match request {
         ClientRequest::PromptRequest(prompt) => {
             let turn = run_turn(
@@ -240,6 +270,7 @@ async fn play_turn(
             Step::Text(text) => notify(connection, session, agent_text(text))?,
             Step::Send(update) => notify(connection, session, update)?,
             Step::Handoff(handoff) => notify(connection, session, agent_text(handoff.markdown()))?,
+            Step::Write(write) => run.write(number, &write)?,
             Step::AskPermission(permission) => ask(connection, session, number, permission).await?,
             Step::Error(error) => return Ok(TurnEnd::Error(error.into_error())),
             Step::EndTurn => return Ok(TurnEnd::Stop(StopReason::EndTurn)),

@@ -1,0 +1,229 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+use tako_protocol::agent::PermissionMode;
+use tako_protocol::arm::ArmId;
+use tako_protocol::session::SessionRepo;
+use tako_protocol::storage::RepoId;
+use tako_protocol::types::SessionId;
+
+use crate::atomic;
+use crate::worktrees::Worktree;
+use crate::yaml;
+
+pub const EXTENSION: &str = "yaml";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionFile {
+    pub session: SessionId,
+    pub mode: PermissionMode,
+    pub folders: Vec<PathBuf>,
+    #[serde(default)]
+    pub repos: Vec<SessionRepo>,
+    #[serde(default)]
+    pub arms: Vec<ArmRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmRecord {
+    pub arm: ArmId,
+    pub agent: String,
+    #[serde(default)]
+    pub agent_session: Option<String>,
+    pub repo: RepoId,
+    pub worktree: PathBuf,
+    pub branch: String,
+    pub base: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub queue: Vec<String>,
+}
+
+impl SessionFile {
+    pub fn new(session: SessionId, mode: PermissionMode, folders: Vec<PathBuf>) -> SessionFile {
+        SessionFile {
+            session,
+            mode,
+            folders,
+            repos: Vec::new(),
+            arms: Vec::new(),
+        }
+    }
+
+    pub fn arm(&self, arm: &ArmId) -> Option<&ArmRecord> {
+        self.arms.iter().find(|record| record.arm == *arm)
+    }
+
+    pub fn arm_mut(&mut self, arm: &ArmId) -> Option<&mut ArmRecord> {
+        self.arms.iter_mut().find(|record| record.arm == *arm)
+    }
+
+    pub fn folder_of(&self, repo: &RepoId) -> Option<&Path> {
+        self.repos
+            .iter()
+            .find(|entry| entry.repo == *repo)
+            .map(|entry| entry.folder.as_path())
+    }
+}
+
+impl SessionFile {
+    pub fn lacks_a_repo(&self, identified: &[(PathBuf, Option<RepoId>)]) -> bool {
+        identified
+            .iter()
+            .filter_map(|(_, repo)| repo.as_ref())
+            .any(|repo| self.folder_of(repo).is_none())
+    }
+
+    pub fn add_repos(&mut self, identified: &[(PathBuf, Option<RepoId>)]) {
+        for (folder, repo) in identified {
+            let Some(repo) = repo else {
+                continue;
+            };
+            if self.folder_of(repo).is_none() {
+                self.repos.push(SessionRepo {
+                    repo: repo.clone(),
+                    folder: folder.clone(),
+                });
+            }
+        }
+    }
+}
+
+impl ArmRecord {
+    pub fn worktree(&self) -> Worktree {
+        Worktree {
+            worktree: self.worktree.clone(),
+            branch: self.branch.clone(),
+            base: self.base.clone(),
+        }
+    }
+}
+
+pub fn path(folder: &Path, session: &SessionId) -> PathBuf {
+    folder.join(format!("{session}.{EXTENSION}"))
+}
+
+pub fn write(folder: &Path, file: &SessionFile) -> io::Result<()> {
+    let text = serde_saphyr::to_string(file).map_err(io::Error::other)?;
+    atomic::replace_file(&path(folder, &file.session), text.as_bytes())
+}
+
+pub fn read_all(folder: &Path) -> Vec<(SessionFile, SystemTime)> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == EXTENSION)
+        })
+        .filter_map(|path| read_one(&path))
+        .collect()
+}
+
+fn read_one(path: &Path) -> Option<(SessionFile, SystemTime)> {
+    let read =
+        fs::read_to_string(path).and_then(|text| Ok((text, fs::metadata(path)?.modified()?)));
+    let (text, modified) = read
+        .inspect_err(
+            |error| tracing::warn!(%error, path = %path.display(), "can't read a session file"),
+        )
+        .ok()?;
+    let file: SessionFile = yaml::parse(path, &text)
+        .inspect_err(|error| tracing::warn!(message = error.message, path = %path.display(), "can't parse a session file"))
+        .ok()?;
+    Some((file, modified))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> SessionFile {
+        let mut file = SessionFile::new(
+            SessionId("api-2".to_string()),
+            PermissionMode::AcceptEdits,
+            vec![PathBuf::from("/repos/api"), PathBuf::from("/repos/web")],
+        );
+        file.repos.push(SessionRepo {
+            repo: RepoId("github.com/acme/api".to_string()),
+            folder: PathBuf::from("/repos/api"),
+        });
+        file.arms.push(ArmRecord {
+            arm: ArmId("writer-1".to_string()),
+            agent: "claude-code".to_string(),
+            agent_session: Some("0199a2f4".to_string()),
+            repo: RepoId("github.com/acme/api".to_string()),
+            worktree: PathBuf::from("/home/.tako/worktrees/github.com/acme/api/api-2/writer-1"),
+            branch: "tako/api-2/writer-1".to_string(),
+            base: "9f2c1e0".to_string(),
+            context: Some("Call tako's search tool first.".to_string()),
+            queue: vec!["Go on".to_string()],
+        });
+        file
+    }
+
+    #[test]
+    fn writes_and_reads_back_the_same_session() {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), &sample()).unwrap();
+        let read = read_all(folder.path());
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].0, sample());
+    }
+
+    #[test]
+    fn the_file_is_yaml_named_after_the_session() {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), &sample()).unwrap();
+        let text = fs::read_to_string(folder.path().join("api-2.yaml")).unwrap();
+        assert!(text.contains("session: api-2"), "{text}");
+        assert!(text.contains("mode: accept_edits"), "{text}");
+    }
+
+    #[test]
+    fn reads_an_arm_with_no_context_and_no_queue() {
+        let text = "session: api\nmode: ask\nfolders: [/repos/api]\narms:\n  - arm: fake-1\n    agent: fake\n    agent_session: null\n    repo: local/abc\n    worktree: /w\n    branch: tako/api/fake-1\n    base: abc\n";
+        let file: SessionFile = yaml::parse(Path::new("api.yaml"), text).unwrap();
+        assert_eq!(file.arms[0].context, None);
+        assert!(file.arms[0].queue.is_empty());
+        assert!(file.repos.is_empty());
+    }
+
+    #[test]
+    fn two_folders_of_one_repo_are_one_repo() {
+        let mut file = SessionFile::new(
+            SessionId("api".to_string()),
+            PermissionMode::AcceptEdits,
+            vec![
+                PathBuf::from("/repos/api"),
+                PathBuf::from("/repos/api-copy"),
+            ],
+        );
+        let api = RepoId("github.com/acme/api".to_string());
+        let identified = vec![
+            (PathBuf::from("/repos/api"), Some(api.clone())),
+            (PathBuf::from("/repos/api-copy"), Some(api.clone())),
+            (PathBuf::from("/notes"), None),
+        ];
+        assert!(file.lacks_a_repo(&identified));
+        file.add_repos(&identified);
+        assert_eq!(file.repos.len(), 1);
+        assert_eq!(file.folder_of(&api), Some(Path::new("/repos/api")));
+        assert!(!file.lacks_a_repo(&identified));
+    }
+
+    #[test]
+    fn skips_a_file_that_doesnt_parse() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("broken.yaml"), "session: [").unwrap();
+        write(folder.path(), &sample()).unwrap();
+        assert_eq!(read_all(folder.path()).len(), 1);
+    }
+}

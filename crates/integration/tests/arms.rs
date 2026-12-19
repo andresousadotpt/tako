@@ -1,19 +1,16 @@
-use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tako_integration::{TestTakod, WAIT};
+use tako_integration::TestTakod;
+use tako_integration::arms::{Arms, FakeAgent, arm_of, params, rpc_error, write_agents};
+use tako_integration::git::repo_with_readme;
 use tako_protocol::arm::{
-    AgentNotReadyData, ArmFailed, ArmId, ArmParams, ArmPaused, ArmStartParams, ArmTurnEnded,
-    ArmUpdate,
+    AgentNotReadyData, ArmFailed, ArmParams, ArmPaused, ArmTurnEnded, ArmUpdate,
 };
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
-use tako_protocol::types::{ClientKind, SessionId};
-use tako_protocol::{CallError, Client, Notification, code, method};
+use tako_protocol::{code, method};
 use tako_testkit::TempHome;
-use tako_testkit::fake_agent::FakeAgentProfile;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 
@@ -23,121 +20,44 @@ const MODES: &str = "modes:\n    option: mode\n    accept_edits: { value: worksp
 
 const MODE_OPTION: &str = "    - expect:\n          method: session/new\n          reply:\n              configOptions:\n                  - { id: mode, name: Mode, type: select, currentValue: agent, options: [{ value: agent, name: Agent }, { value: workspace-write, name: Write }] }\n";
 
-struct Arms {
-    _takod: TestTakod,
-    app: Client,
-    session: SessionId,
-    _folder: tempfile::TempDir,
+struct Running {
+    arms: Arms,
+    _repo: tempfile::TempDir,
 }
 
-fn agent_profile(home: &Path, name: &str, script: &str, extra: &str) -> String {
-    let script_path = home.join(format!("{name}-script.yaml"));
-    fs::write(&script_path, script).unwrap();
-    let profile = FakeAgentProfile::write(home, Path::new(FAKE_AGENT), &script_path).unwrap();
-    let yaml = fs::read_to_string(&profile.path).unwrap();
-    fs::remove_file(&profile.path).unwrap();
-    yaml.replace("name: fake", &format!("name: {name}")) + extra
+impl std::ops::Deref for Running {
+    type Target = Arms;
+
+    fn deref(&self) -> &Arms {
+        &self.arms
+    }
 }
 
-fn start_with(agents: &[(&str, &str, &str)]) -> Arms {
+fn start_with(agents: &[(&str, &str, &str)]) -> Running {
     let home = TempHome::new();
-    let profiles: Vec<(String, String)> = agents
+    let agents: Vec<FakeAgent> = agents
         .iter()
-        .map(|(name, script, extra)| {
-            (
-                name.to_string(),
-                agent_profile(home.path(), name, script, extra),
-            )
+        .map(|(name, script, extra)| FakeAgent {
+            name,
+            script,
+            extra,
         })
         .collect();
-    for (name, yaml) in profiles {
-        fs::write(
-            home.path().join("agents").join(format!("{name}.yaml")),
-            yaml,
-        )
-        .unwrap();
-    }
+    write_agents(home.path(), Path::new(FAKE_AGENT), &agents);
     let takod = TestTakod::start_in(home, |config| config.shipped_agents = Vec::new());
-    let folder = tempfile::tempdir().unwrap();
-    let test = takod.connect_as(ClientKind::Test);
-    let session = test
-        .open_session(vec![folder.path().to_path_buf()])
-        .unwrap()
-        .session;
-    let app = takod.connect_as(ClientKind::App);
-    Arms {
-        _takod: takod,
-        app,
-        session,
-        _folder: folder,
+    let repo = repo_with_readme("# api\n");
+    Running {
+        arms: Arms::open(takod, &[repo.path()]),
+        _repo: repo,
     }
 }
 
-fn one_agent(script: &str) -> Arms {
+fn one_agent(script: &str) -> Running {
     start_with(&[("fake", script, "")])
-}
-
-impl Arms {
-    fn start(&self, agent: &str, prompt: &str) -> ArmId {
-        let params = ArmStartParams {
-            session: self.session.clone(),
-            agent: agent.to_string(),
-            prompt: prompt.to_string(),
-        };
-        self.app.start_arm(&params).expect("arm.start failed").arm
-    }
-
-    fn next(&self, method: &str) -> Notification {
-        self.next_where(|notification| notification.method == method)
-    }
-
-    fn next_of<T: DeserializeOwned>(&self, method: &str, arm: &ArmId) -> T {
-        let notification = self.next_where(|notification| {
-            notification.method == method && arm_of(notification) == Some(arm.0.as_str())
-        });
-        params(&notification)
-    }
-
-    fn next_where(&self, wanted: impl Fn(&Notification) -> bool) -> Notification {
-        self.until(wanted).pop().unwrap()
-    }
-
-    fn until(&self, wanted: impl Fn(&Notification) -> bool) -> Vec<Notification> {
-        let started = Instant::now();
-        let mut seen = Vec::new();
-        loop {
-            let left = WAIT.saturating_sub(started.elapsed());
-            let notification = self
-                .app
-                .notifications()
-                .recv_timeout(left)
-                .unwrap_or_else(|error| panic!("no notification in time: {error}. Saw {seen:?}"));
-            let found = wanted(&notification);
-            seen.push(notification);
-            if found {
-                return seen;
-            }
-        }
-    }
-}
-
-fn arm_of(notification: &Notification) -> Option<&str> {
-    notification.params.as_ref()?.get("arm")?.as_str()
-}
-
-fn params<T: DeserializeOwned>(notification: &Notification) -> T {
-    serde_json::from_value(notification.params.clone().unwrap()).unwrap()
 }
 
 fn text_of(update: &Value) -> Option<&str> {
     update.get("content")?.get("text")?.as_str()
-}
-
-fn rpc_error(result: Result<impl std::fmt::Debug, CallError>) -> tako_protocol::RpcError {
-    match result {
-        Err(CallError::Rpc(error)) => error,
-        other => panic!("expected an error from takod, got {other:?}"),
-    }
 }
 
 fn stream_and_ask() -> String {
@@ -263,11 +183,7 @@ fn a_mode_the_agent_doesnt_list_stops_the_arm() {
 #[test]
 fn an_agent_that_isnt_ready_is_refused() {
     let arms = one_agent(HANDSHAKE);
-    let params = ArmStartParams {
-        session: arms.session.clone(),
-        agent: "nobody".to_string(),
-        prompt: "Hi".to_string(),
-    };
+    let params = arms.params(None, "nobody", "Hi");
     let error = rpc_error(arms.app.start_arm(&params));
     assert_eq!(error.code, code::AGENT_NOT_READY);
     assert_eq!(

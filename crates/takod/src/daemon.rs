@@ -4,6 +4,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
+use tako_protocol::arm::ArmId;
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::{
     ClientKind, MismatchData, SessionId, SessionListResult, ShowSessionParams, Status,
     StopAllResult, StopReason, Stopping,
@@ -16,6 +18,8 @@ use crate::agents::Agents;
 use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
+use crate::session_methods;
+use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::{self, Sessions};
 use crate::storage::Storage;
 
@@ -81,8 +85,11 @@ impl Daemon {
             storage: Storage::new(&config.home),
             agents: Agents::new(&config.home, config.shipped_agents.clone()),
             arms: Arms::default(),
+            shared: Mutex::new(Shared {
+                sessions: Sessions::new(&config.home),
+                ..Shared::default()
+            }),
             config,
-            shared: Mutex::new(Shared::default()),
             stop: watch::Sender::new(None),
             next_connection: AtomicU64::new(1),
         }
@@ -120,6 +127,70 @@ impl Daemon {
             .sessions
             .folders(session)
             .ok_or_else(|| RpcError::not_found("session", &session.0))
+    }
+
+    pub fn load_sessions(&self) {
+        let mut shared = self.shared();
+        shared.sessions.load();
+        self.arms.number_after(shared.sessions.arm_ids());
+    }
+
+    pub fn session_file(&self, session: &SessionId) -> Result<SessionFile, RpcError> {
+        self.shared()
+            .sessions
+            .get(session)
+            .cloned()
+            .ok_or_else(|| RpcError::not_found("session", &session.0))
+    }
+
+    pub fn change_session(
+        &self,
+        session: &SessionId,
+        change: impl FnOnce(&mut SessionFile),
+    ) -> Option<SessionFile> {
+        let changed = self.shared().sessions.change(session, change)?;
+        self.notify_apps(
+            method::SESSION_CHANGED,
+            session_methods::info(self, &changed),
+        );
+        Some(changed)
+    }
+
+    pub fn change_arm_record(&self, arm: &ArmId, change: impl FnOnce(&mut ArmRecord)) {
+        let Some(session) = self.shared().sessions.session_of(arm) else {
+            return;
+        };
+        self.change_session(&session, |file| {
+            if let Some(record) = file.arm_mut(arm) {
+                change(record);
+            }
+        });
+    }
+
+    pub fn set_arm_queue(&self, arm: &ArmId, prompts: Vec<String>) {
+        let is_same = {
+            let shared = self.shared();
+            let session = shared.sessions.session_of(arm);
+            let record = session
+                .as_ref()
+                .and_then(|session| shared.sessions.get(session))
+                .and_then(|file| file.arm(arm));
+            record.is_none_or(|record| record.queue == prompts)
+        };
+        if !is_same {
+            self.change_arm_record(arm, |record| record.queue = prompts);
+        }
+    }
+
+    pub fn add_repos(&self, session: &SessionId, identified: &[(PathBuf, Option<RepoId>)]) {
+        let lacks_one = self
+            .shared()
+            .sessions
+            .get(session)
+            .is_some_and(|file| file.lacks_a_repo(identified));
+        if lacks_one {
+            self.change_session(session, |file| file.add_repos(identified));
+        }
     }
 
     pub fn turn_started(&self) {
@@ -195,7 +266,9 @@ impl Daemon {
         if shared.draining {
             return Err(RpcError::draining(StopReason::Idle));
         }
-        let opened = shared.sessions.open(folders);
+        let opened = shared.sessions.open(folders).map_err(|error| {
+            RpcError::internal(format!("Can't write the session file: {error}"))
+        })?;
         if opened.is_new {
             shared.notify_status_changed();
         }

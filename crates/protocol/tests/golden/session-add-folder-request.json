@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"session.add_folder","params":{"folder":"/Users/example/repos/web","session":"api"}}

@@ -1,7 +1,19 @@
-use std::path::PathBuf;
+pub mod file;
+pub mod name;
+
+use std::cmp::Reverse;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
+use tako_protocol::agent::PermissionMode;
+use tako_protocol::arm::ArmId;
 use tako_protocol::types::{SessionId, SessionSummary};
+
+use self::file::SessionFile;
+
+pub const SESSIONS: &str = "sessions";
+pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opened {
@@ -11,14 +23,27 @@ pub struct Opened {
 
 #[derive(Debug, Default)]
 pub struct Sessions {
-    newest_first: Vec<SessionSummary>,
-    opened_count: u64,
+    folder: PathBuf,
+    newest_first: Vec<SessionFile>,
 }
 
 impl Sessions {
-    pub fn open(&mut self, folders: Vec<PathBuf>) -> Opened {
+    pub fn new(home: &Path) -> Sessions {
+        Sessions {
+            folder: home.join(SESSIONS),
+            newest_first: Vec::new(),
+        }
+    }
+
+    pub fn load(&mut self) {
+        let mut read = file::read_all(&self.folder);
+        read.sort_by_key(|(_, modified)| Reverse(*modified));
+        self.newest_first = read.into_iter().map(|(session, _)| session).collect();
+    }
+
+    pub fn open(&mut self, folders: Vec<PathBuf>) -> io::Result<Opened> {
         match self.position_of(&folders) {
-            Some(position) => self.bring_to_front(position),
+            Some(position) => Ok(self.bring_to_front(position)),
             None => self.add(folders),
         }
     }
@@ -27,15 +52,53 @@ impl Sessions {
         u32::try_from(self.newest_first.len()).unwrap_or(u32::MAX)
     }
 
-    pub fn folders(&self, session: &SessionId) -> Option<Vec<PathBuf>> {
+    pub fn get(&self, session: &SessionId) -> Option<&SessionFile> {
         self.newest_first
             .iter()
-            .find(|summary| summary.session == *session)
-            .map(|summary| summary.folders.clone())
+            .find(|file| file.session == *session)
+    }
+
+    pub fn folders(&self, session: &SessionId) -> Option<Vec<PathBuf>> {
+        self.get(session).map(|file| file.folders.clone())
     }
 
     pub fn list(&self) -> Vec<SessionSummary> {
-        self.newest_first.clone()
+        self.newest_first
+            .iter()
+            .map(|file| SessionSummary {
+                session: file.session.clone(),
+                folders: file.folders.clone(),
+            })
+            .collect()
+    }
+
+    pub fn session_of(&self, arm: &ArmId) -> Option<SessionId> {
+        self.newest_first
+            .iter()
+            .find(|file| file.arm(arm).is_some())
+            .map(|file| file.session.clone())
+    }
+
+    pub fn arm_ids(&self) -> impl Iterator<Item = &ArmId> {
+        self.newest_first
+            .iter()
+            .flat_map(|file| file.arms.iter().map(|record| &record.arm))
+    }
+
+    pub fn change(
+        &mut self,
+        session: &SessionId,
+        change: impl FnOnce(&mut SessionFile),
+    ) -> Option<SessionFile> {
+        let file = self
+            .newest_first
+            .iter_mut()
+            .find(|file| file.session == *session)?;
+        change(file);
+        if let Err(error) = file::write(&self.folder, file) {
+            tracing::warn!(%error, session = %file.session, "can't write a session file");
+        }
+        Some(file.clone())
     }
 
     fn position_of(&self, folders: &[PathBuf]) -> Option<usize> {
@@ -54,20 +117,28 @@ impl Sessions {
         }
     }
 
-    fn add(&mut self, folders: Vec<PathBuf>) -> Opened {
-        self.opened_count += 1;
-        let session = SessionId(self.opened_count.to_string());
-        self.newest_first.insert(
-            0,
-            SessionSummary {
-                session: session.clone(),
-                folders,
-            },
-        );
-        Opened {
+    fn add(&mut self, folders: Vec<PathBuf>) -> io::Result<Opened> {
+        let session = SessionId(self.free_name(&folders));
+        let new = SessionFile::new(session.clone(), DEFAULT_MODE, folders);
+        file::write(&self.folder, &new)?;
+        self.newest_first.insert(0, new);
+        Ok(Opened {
             session,
             is_new: true,
-        }
+        })
+    }
+
+    fn free_name(&self, folders: &[PathBuf]) -> String {
+        let wanted = folders.first().map_or_else(
+            || name::FALLBACK.to_string(),
+            |folder| name::from_folder(folder),
+        );
+        name::unique(&wanted, |candidate| self.is_taken(candidate))
+    }
+
+    fn is_taken(&self, candidate: &str) -> bool {
+        let id = SessionId(candidate.to_string());
+        self.get(&id).is_some() || file::path(&self.folder, &id).exists()
     }
 }
 
@@ -83,6 +154,8 @@ pub fn check_folders(folders: &[PathBuf]) -> Result<(), RpcError> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use tako_protocol::code;
     use tako_protocol::types::BadFolderData;
 
@@ -92,21 +165,44 @@ mod tests {
         paths.iter().map(PathBuf::from).collect()
     }
 
+    fn sessions(home: &Path) -> Sessions {
+        fs::create_dir_all(home.join(SESSIONS)).unwrap();
+        Sessions::new(home)
+    }
+
+    fn open(sessions: &mut Sessions, paths: &[&str]) -> Opened {
+        sessions.open(folders(paths)).unwrap()
+    }
+
     #[test]
     fn lists_newest_first() {
-        let mut sessions = Sessions::default();
-        let api = sessions.open(folders(&["/repos/api"]));
-        let web = sessions.open(folders(&["/repos/web"]));
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = open(&mut sessions, &["/repos/api"]);
+        let web = open(&mut sessions, &["/repos/web"]);
         let ids: Vec<SessionId> = sessions.list().into_iter().map(|s| s.session).collect();
         assert_eq!(ids, vec![web.session, api.session]);
     }
 
     #[test]
+    fn names_a_session_from_its_first_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = open(&mut sessions, &["/repos/api"]);
+        let second = open(&mut sessions, &["/repos/api", "/repos/web"]);
+        let app = open(&mut sessions, &["/repos/My App!"]);
+        assert_eq!(api.session.0, "api");
+        assert_eq!(second.session.0, "api-2");
+        assert_eq!(app.session.0, "my-app");
+    }
+
+    #[test]
     fn opening_the_same_folders_again_reuses_the_session() {
-        let mut sessions = Sessions::default();
-        let first = sessions.open(folders(&["/repos/api"]));
-        sessions.open(folders(&["/repos/web"]));
-        let again = sessions.open(folders(&["/repos/api"]));
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let first = open(&mut sessions, &["/repos/api"]);
+        open(&mut sessions, &["/repos/web"]);
+        let again = open(&mut sessions, &["/repos/api"]);
         assert_eq!(again.session, first.session);
         assert!(!again.is_new);
         assert_eq!(sessions.count(), 2);
@@ -114,9 +210,45 @@ mod tests {
     }
 
     #[test]
+    fn writes_a_session_file_and_loads_it_again() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = open(&mut sessions, &["/repos/api", "/repos/web"]);
+        assert!(home.path().join("sessions/api.yaml").is_file());
+        let mut loaded = Sessions::new(home.path());
+        loaded.load();
+        assert_eq!(
+            loaded.folders(&api.session),
+            Some(folders(&["/repos/api", "/repos/web"]))
+        );
+    }
+
+    #[test]
+    fn a_name_with_a_session_file_is_taken() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        fs::write(home.path().join("sessions/api.yaml"), "not a session").unwrap();
+        assert_eq!(open(&mut sessions, &["/repos/api"]).session.0, "api-2");
+    }
+
+    #[test]
+    fn adding_a_folder_keeps_the_name() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = open(&mut sessions, &["/repos/api"]);
+        sessions.change(&api.session, |file| {
+            file.folders.push(PathBuf::from("/repos/web"));
+        });
+        let file = sessions.get(&api.session).unwrap();
+        assert_eq!(file.session.0, "api");
+        assert_eq!(file.folders, folders(&["/repos/api", "/repos/web"]));
+    }
+
+    #[test]
     fn finds_a_sessions_folders() {
-        let mut sessions = Sessions::default();
-        let api = sessions.open(folders(&["/repos/api", "/repos/web"]));
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = open(&mut sessions, &["/repos/api", "/repos/web"]);
         assert_eq!(
             sessions.folders(&api.session),
             Some(folders(&["/repos/api", "/repos/web"]))

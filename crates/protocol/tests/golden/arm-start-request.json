@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"arm.start","params":{"agent":"claude-code","prompt":"Fix the failing test","session":"1"}}
+{"id":1,"jsonrpc":"2.0","method":"arm.start","params":{"agent":"claude-code","prompt":"Fix the failing test","repo":"github.com/acme/api","session":"api","worktree_of":null}}

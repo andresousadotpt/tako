@@ -1,3 +1,6 @@
+pub mod arms;
+pub mod git;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -21,6 +24,7 @@ type Outcome = Result<StopReason, ServeError>;
 
 pub struct TestTakod {
     home: Arc<TempHome>,
+    _arm_temp: tempfile::TempDir,
     thread: Option<JoinHandle<Outcome>>,
     shutdown: Option<oneshot::Sender<()>>,
 }
@@ -39,7 +43,9 @@ impl TestTakod {
     }
 
     pub fn start_shared(home: Arc<TempHome>, change: impl FnOnce(&mut Config)) -> TestTakod {
+        let arm_temp = tempfile::tempdir().expect("can't make a temp folder for arms");
         let mut config = Config::new(home.path().to_path_buf());
+        config.arm_temp = arm_temp.path().to_path_buf();
         config.disk_encryption = Arc::new(FixedFileVault(FileVaultState::On));
         change(&mut config);
         let (shutdown, shutdown_received) = oneshot::channel::<()>();
@@ -50,6 +56,7 @@ impl TestTakod {
         });
         let mut takod = TestTakod {
             home,
+            _arm_temp: arm_temp,
             thread: Some(thread),
             shutdown: Some(shutdown),
         };

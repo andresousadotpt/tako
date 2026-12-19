@@ -19,6 +19,10 @@ use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
 };
+use tako_protocol::session::{
+    ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionGetParams,
+    SessionInfo, SessionRepo,
+};
 use tako_protocol::storage::{
     FileError, FileVaultCheckResult, FileVaultState, RepoId, RepoIdentifyParams,
     RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
@@ -43,7 +47,7 @@ fn value(message: impl Serialize) -> Value {
 }
 
 fn session() -> SessionId {
-    SessionId("1".to_string())
+    SessionId("api".to_string())
 }
 
 fn folders() -> Vec<PathBuf> {
@@ -228,6 +232,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(agent_messages());
     all.extend(arm_messages());
     all.extend(permission_messages());
+    all.extend(session_messages());
     all
 }
 
@@ -308,8 +313,10 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                 method::ARM_START,
                 Some(value(ArmStartParams {
                     session: session(),
+                    repo: Some(api_repo()),
                     agent: "claude-code".to_string(),
                     prompt: "Fix the failing test".to_string(),
+                    worktree_of: None,
                 })),
             ),
         ),
@@ -361,6 +368,7 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                     arm: arm(),
                     session: session(),
                     agent: "claude-code".to_string(),
+                    worktree: worktree(),
                 },
             ),
         ),
@@ -481,6 +489,66 @@ fn permission_messages() -> Vec<(&'static str, String)> {
                     outcome: "allow_once".to_string(),
                 },
             ),
+        ),
+    ]
+}
+
+fn worktree() -> PathBuf {
+    PathBuf::from("/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1")
+}
+
+fn session_info() -> SessionInfo {
+    SessionInfo {
+        session: session(),
+        folders: vec![
+            PathBuf::from("/Users/example/repos/api"),
+            PathBuf::from("/Users/example/repos/web"),
+        ],
+        repos: vec![SessionRepo {
+            repo: api_repo(),
+            folder: PathBuf::from("/Users/example/repos/api"),
+        }],
+        mode: PermissionMode::AcceptEdits,
+        arms: vec![SessionArm {
+            arm: arm(),
+            agent: "claude-code".to_string(),
+            repo: api_repo(),
+            worktree: worktree(),
+            branch: "tako/api/claude-code-1".to_string(),
+            state: ArmState::Running,
+        }],
+    }
+}
+
+fn session_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "session-get-request",
+            request(
+                method::SESSION_GET,
+                Some(value(SessionGetParams { session: session() })),
+            ),
+        ),
+        ("session-get-result", result(session_info())),
+        (
+            "session-add-folder-request",
+            request(
+                method::SESSION_ADD_FOLDER,
+                Some(value(SessionAddFolderParams {
+                    session: session(),
+                    folder: PathBuf::from("/Users/example/repos/web"),
+                })),
+            ),
+        ),
+        (
+            "session-add-folder-result",
+            result(SessionAddFolderResult {
+                repo: Some(RepoId("github.com/acme/web".to_string())),
+            }),
+        ),
+        (
+            "session-changed",
+            notification(method::SESSION_CHANGED, session_info()),
         ),
     ]
 }

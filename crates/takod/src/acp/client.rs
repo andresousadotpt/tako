@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
@@ -42,6 +42,12 @@ pub struct AgentSession {
     pub id: SessionId,
     pub config_options: Vec<SessionConfigOption>,
     pub modes: Option<SessionModeState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSetup {
+    pub cwd: PathBuf,
+    pub additional_directories: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,8 +138,9 @@ impl AcpClient {
         Ok(response.agent_capabilities)
     }
 
-    pub async fn new_session(&self, folder: &Path) -> Result<AgentSession, Error> {
-        let request = NewSessionRequest::new(folder.to_path_buf());
+    pub async fn new_session(&self, setup: &SessionSetup) -> Result<AgentSession, Error> {
+        let request = NewSessionRequest::new(setup.cwd.clone())
+            .additional_directories(setup.additional_directories.clone());
         let response = self.connection.send_request(request).block_task().await?;
         Ok(AgentSession {
             id: response.session_id,
@@ -183,28 +190,39 @@ impl AcpClient {
         &self,
         capabilities: &AgentCapabilities,
         session: &SessionId,
-        folder: &Path,
-    ) -> Result<Restore, Error> {
-        let restore = restore_kind(capabilities);
-        let folder = folder.to_path_buf();
-        match restore {
-            Restore::Load => self.load(session, folder).await?,
-            Restore::Resume => self.resume(session, folder).await?,
-            Restore::StartAgain => {}
+        setup: &SessionSetup,
+    ) -> Result<Option<AgentSession>, Error> {
+        match restore_kind(capabilities) {
+            Restore::Load => self.load(session, setup).await.map(Some),
+            Restore::Resume => self.resume(session, setup).await.map(Some),
+            Restore::StartAgain => Ok(None),
         }
-        Ok(restore)
     }
 
-    async fn load(&self, session: &SessionId, folder: PathBuf) -> Result<(), Error> {
-        let request = LoadSessionRequest::new(session.clone(), folder);
-        self.connection.send_request(request).block_task().await?;
-        Ok(())
+    async fn load(&self, session: &SessionId, setup: &SessionSetup) -> Result<AgentSession, Error> {
+        let request = LoadSessionRequest::new(session.clone(), setup.cwd.clone())
+            .additional_directories(setup.additional_directories.clone());
+        let response = self.connection.send_request(request).block_task().await?;
+        Ok(AgentSession {
+            id: session.clone(),
+            config_options: response.config_options.unwrap_or_default(),
+            modes: response.modes,
+        })
     }
 
-    async fn resume(&self, session: &SessionId, folder: PathBuf) -> Result<(), Error> {
-        let request = ResumeSessionRequest::new(session.clone(), folder);
-        self.connection.send_request(request).block_task().await?;
-        Ok(())
+    async fn resume(
+        &self,
+        session: &SessionId,
+        setup: &SessionSetup,
+    ) -> Result<AgentSession, Error> {
+        let request = ResumeSessionRequest::new(session.clone(), setup.cwd.clone())
+            .additional_directories(setup.additional_directories.clone());
+        let response = self.connection.send_request(request).block_task().await?;
+        Ok(AgentSession {
+            id: session.clone(),
+            config_options: response.config_options.unwrap_or_default(),
+            modes: response.modes,
+        })
     }
 }
 
@@ -216,6 +234,13 @@ pub fn restore_kind(capabilities: &AgentCapabilities) -> Restore {
     } else {
         Restore::StartAgain
     }
+}
+
+pub fn takes_additional_directories(capabilities: &AgentCapabilities) -> bool {
+    capabilities
+        .session_capabilities
+        .additional_directories
+        .is_some()
 }
 
 pub fn can_close(capabilities: &AgentCapabilities) -> bool {
@@ -262,8 +287,11 @@ mod tests {
             .expect("the fake agent still ran after 10 seconds")
     }
 
-    fn folder() -> PathBuf {
-        PathBuf::from("/repos/api")
+    fn setup() -> SessionSetup {
+        SessionSetup {
+            cwd: PathBuf::from("/repos/api"),
+            additional_directories: Vec::new(),
+        }
     }
 
     #[tokio::test]
@@ -283,7 +311,7 @@ mod tests {
         let capabilities = within(fake.client.initialize()).await.unwrap();
         assert!(capabilities.load_session);
         assert!(can_close(&capabilities));
-        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
         assert_eq!(session.id.0.as_ref(), fake_agent::SESSION_ID);
         assert_eq!(session.config_options[0].id.0.as_ref(), "mode");
     }
@@ -297,7 +325,7 @@ mod tests {
             "          params: { configId: mode, value: workspace-write }\n",
         ))
         .await;
-        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
         within(
             fake.client
                 .set_config_option(&session.id, "mode", "workspace-write"),
@@ -315,7 +343,7 @@ mod tests {
             "          params: { value: workspace-write }\n",
         ))
         .await;
-        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
         let error = within(fake.client.set_config_option(&session.id, "mode", "agent"))
             .await
             .unwrap_err();
@@ -335,7 +363,7 @@ mod tests {
             "    - end_turn\n",
         ))
         .await;
-        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
         let response = within(fake.client.prompt(&session.id, "Plan it"))
             .await
             .unwrap();
@@ -357,7 +385,7 @@ mod tests {
             "    - wait_for_cancel\n",
         ))
         .await;
-        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
         let client = fake.client.clone();
         let id = session.id.clone();
         let turn = tokio::spawn(async move { client.prompt(&id, "Run").await });
@@ -375,7 +403,7 @@ mod tests {
             "    - crash\n",
         ))
         .await;
-        let session = within(fake.client.new_session(&folder())).await.unwrap();
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
         let client = fake.client.clone();
         let id = session.id.clone();
         tokio::spawn(async move { client.prompt(&id, "Run").await });
@@ -383,16 +411,17 @@ mod tests {
         assert_eq!(served.unwrap_err().message, "Step 3 crashes the fake agent");
     }
 
-    async fn restore_with(initialize_reply: &str, expect: &str) -> Restore {
+    async fn restore_with(initialize_reply: &str, expect: &str) -> (Restore, bool) {
         let fake = fake(&format!(
             "    - expect:\n          method: initialize\n          reply: {initialize_reply}\n{expect}"
         ))
         .await;
         let capabilities = within(fake.client.initialize()).await.unwrap();
         let session = SessionId::new("old-session");
-        within(fake.client.restore(&capabilities, &session, &folder()))
+        let restored = within(fake.client.restore(&capabilities, &session, &setup()))
             .await
-            .unwrap()
+            .unwrap();
+        (restore_kind(&capabilities), restored.is_some())
     }
 
     #[tokio::test]
@@ -402,7 +431,27 @@ mod tests {
             "    - expect:\n          method: session/load\n          params: { sessionId: old-session }\n",
         )
         .await;
-        assert_eq!(restore, Restore::Load);
+        assert_eq!(restore, (Restore::Load, true));
+    }
+
+    #[tokio::test]
+    async fn sends_the_additional_directories_when_the_agent_takes_them() {
+        let fake = fake(concat!(
+            "    - expect:\n",
+            "          method: initialize\n",
+            "          reply: { agentCapabilities: { sessionCapabilities: { additionalDirectories: {} } } }\n",
+            "    - expect:\n",
+            "          method: session/new\n",
+            "          params: { cwd: /repos/api, additionalDirectories: [/repos/web] }\n",
+        ))
+        .await;
+        let capabilities = within(fake.client.initialize()).await.unwrap();
+        assert!(takes_additional_directories(&capabilities));
+        let setup = SessionSetup {
+            additional_directories: vec![PathBuf::from("/repos/web")],
+            ..setup()
+        };
+        within(fake.client.new_session(&setup)).await.unwrap();
     }
 
     #[tokio::test]
@@ -412,12 +461,12 @@ mod tests {
             "    - expect:\n          method: session/resume\n          params: { sessionId: old-session }\n",
         )
         .await;
-        assert_eq!(restore, Restore::Resume);
+        assert_eq!(restore, (Restore::Resume, true));
     }
 
     #[tokio::test]
     async fn starts_again_when_the_agent_can_neither_load_nor_resume() {
         let restore = restore_with("{}", "").await;
-        assert_eq!(restore, Restore::StartAgain);
+        assert_eq!(restore, (Restore::StartAgain, false));
     }
 }

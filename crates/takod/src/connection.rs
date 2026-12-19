@@ -23,6 +23,7 @@ use crate::index_methods;
 use crate::params::field;
 use crate::peer;
 use crate::secrets::SecretCall;
+use crate::session_methods;
 use crate::storage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +187,11 @@ impl Connection {
                 id,
                 arm_methods::stop(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
+            method::SESSION_ADD_FOLDER => self.reply_later(
+                id,
+                session_methods::add_folder(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::SESSION_STOP => self.reply_later(
                 id,
                 arm_methods::stop_session(Arc::clone(&self.daemon), params.cloned()),
@@ -243,7 +249,10 @@ impl Connection {
         let opened = field::<Vec<PathBuf>>(params, "folders")
             .and_then(|folders| self.daemon.open_session(folders));
         match opened {
-            Ok(session) => self.show_then_reply(id, session),
+            Ok(session) => {
+                session_methods::opened(&self.daemon, session.clone());
+                self.show_then_reply(id, session);
+            }
             Err(error) => self.reply::<Empty>(id, Err(error)),
         }
     }

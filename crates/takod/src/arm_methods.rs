@@ -1,53 +1,209 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 use tako_protocol::arm::{
-    AgentNotReadyData, ArmHistoryResult, ArmId, ArmParams, ArmPromptParams, ArmStartParams,
-    ArmStartResult, SessionStopParams, SessionStopResult,
+    AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPromptParams,
+    ArmStartParams, ArmStartResult, SessionStopParams, SessionStopResult,
 };
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionListParams, PermissionListResult,
 };
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::Empty;
 use tako_protocol::{RpcError, method};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use crate::agents::start::StartPlan;
-use crate::arms::Command;
-use crate::arms::runner::{self, ArmSpec, DEFAULT_MODE};
+use crate::arms::runner::{self, ArmSpec};
+use crate::arms::workplace::Workplace;
+use crate::arms::{self, Command, Commands, StopKind};
 use crate::daemon::Daemon;
 use crate::params::field;
+use crate::session_methods::{Identified, identify_folders};
+use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::worktrees::{NewWorktree, Worktree};
 
 pub const STOP_EVERY_ARM_LIMIT: Duration = Duration::from_secs(10);
+
+struct Placement {
+    repo: RepoId,
+    workplace: Workplace,
+    additional_directories: Vec<PathBuf>,
+}
+
+struct Target {
+    repo: RepoId,
+    folder: PathBuf,
+    joins: Option<Worktree>,
+    additional_directories: Vec<PathBuf>,
+}
 
 pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStartResult, RpcError> {
     let params = ArmStartParams {
         session: field(params.as_ref(), "session")?,
+        repo: field(params.as_ref(), "repo")?,
         agent: field(params.as_ref(), "agent")?,
         prompt: field(params.as_ref(), "prompt")?,
+        worktree_of: field(params.as_ref(), "worktree_of")?,
     };
     daemon.refuse_new_work()?;
     let folders = daemon.session_folders(&params.session)?;
-    let folder = folders
-        .first()
-        .cloned()
-        .ok_or_else(|| RpcError::invalid_params("session"))?;
+    let identified = identify_folders(&daemon, folders).await;
+    daemon.add_repos(&params.session, &identified);
+    let file = daemon.session_file(&params.session)?;
+    let target = target(&file, &params, &identified)?;
     let plan = plan(&daemon, &params.agent).await?;
     let (arm, commands) = daemon.arms().add(&params.session, &params.agent);
-    let spec = ArmSpec {
-        arm: arm.clone(),
-        session: params.session,
-        modes: daemon.agents().modes(&params.agent),
-        agent: params.agent,
-        folder,
-        mode: DEFAULT_MODE,
-        plan,
+    let workplace = match target.joins {
+        Some(worktree) => Workplace::Join(worktree),
+        None => Workplace::Create(NewWorktree::for_arm(
+            &daemon.config().home,
+            &target.folder,
+            &target.repo,
+            &params.session,
+            &arm,
+        )),
     };
+    let placement = Placement {
+        repo: target.repo,
+        workplace,
+        additional_directories: target.additional_directories,
+    };
+    let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan);
     tokio::spawn(runner::run(Arc::clone(&daemon), spec, commands));
-    daemon.arms().submit(&arm, params.prompt)?;
+    arms::submit(&daemon, &arm, params.prompt)?;
     Ok(ArmStartResult { arm })
+}
+
+fn target(
+    file: &SessionFile,
+    params: &ArmStartParams,
+    identified: &Identified,
+) -> Result<Target, RpcError> {
+    let (repo, joins) = match &params.worktree_of {
+        Some(other) => {
+            let record = file
+                .arm(other)
+                .ok_or_else(|| RpcError::not_found("arm", &other.0))?;
+            (record.repo.clone(), Some(record.worktree()))
+        }
+        None => (chosen_repo(params.repo.as_ref(), identified)?, None),
+    };
+    let folder = file
+        .folder_of(&repo)
+        .map(PathBuf::from)
+        .ok_or_else(|| RpcError::invalid_params("repo"))?;
+    Ok(Target {
+        additional_directories: other_folders(identified, &repo),
+        repo,
+        folder,
+        joins,
+    })
+}
+
+fn chosen_repo(asked: Option<&RepoId>, identified: &Identified) -> Result<RepoId, RpcError> {
+    let found = match asked {
+        Some(asked) => identified
+            .iter()
+            .find_map(|(_, repo)| repo.as_ref().filter(|repo| *repo == asked)),
+        None => identified.first().and_then(|(_, repo)| repo.as_ref()),
+    };
+    found
+        .cloned()
+        .ok_or_else(|| RpcError::invalid_params("repo"))
+}
+
+fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<PathBuf> {
+    identified
+        .iter()
+        .filter(|(_, folder_repo)| folder_repo.as_ref() != Some(repo))
+        .map(|(folder, _)| folder.clone())
+        .collect()
+}
+
+fn arm_spec(
+    daemon: &Daemon,
+    file: &SessionFile,
+    arm: &ArmId,
+    agent: &str,
+    placement: Placement,
+    plan: StartPlan,
+) -> ArmSpec {
+    ArmSpec {
+        arm: arm.clone(),
+        session: file.session.clone(),
+        agent: agent.to_string(),
+        repo: placement.repo,
+        turn_lock: daemon.arms().turn_lock(placement.workplace.worktree()),
+        workplace: placement.workplace,
+        additional_directories: placement.additional_directories,
+        mode: file.mode,
+        modes: daemon.agents().modes(agent),
+        plan,
+        temp: daemon.config().arm_temp.join(&arm.0),
+    }
+}
+
+pub async fn restore_arms(daemon: &Arc<Daemon>, file: &SessionFile, identified: &Identified) {
+    let restorable = file
+        .arms
+        .iter()
+        .filter(|record| record.agent_session.is_some() && !daemon.arms().is_running(&record.arm));
+    for record in restorable {
+        restore_arm(daemon, file, record, identified).await;
+    }
+}
+
+async fn restore_arm(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    record: &ArmRecord,
+    identified: &Identified,
+) {
+    let Some(agent_session) = record.agent_session.clone() else {
+        return;
+    };
+    let plan = match plan(daemon, &record.agent).await {
+        Ok(plan) => plan,
+        Err(error) => return notify_not_restored(daemon, &record.arm, error),
+    };
+    let Some(commands) = daemon
+        .arms()
+        .add_restored(&file.session, &record.agent, &record.arm)
+    else {
+        return;
+    };
+    let placement = Placement {
+        repo: record.repo.clone(),
+        workplace: Workplace::Restore {
+            worktree: record.worktree(),
+            agent_session,
+        },
+        additional_directories: other_folders(identified, &record.repo),
+    };
+    let spec = arm_spec(daemon, file, &record.arm, &record.agent, placement, plan);
+    run_restored(daemon, spec, commands, &record.queue);
+}
+
+fn run_restored(daemon: &Arc<Daemon>, spec: ArmSpec, commands: Commands, queue: &[String]) {
+    let arm = spec.arm.clone();
+    tokio::spawn(runner::run(Arc::clone(daemon), spec, commands));
+    for prompt in queue {
+        let _ = arms::submit(daemon, &arm, prompt.clone());
+    }
+}
+
+fn notify_not_restored(daemon: &Daemon, arm: &ArmId, error: RpcError) {
+    let failed = ArmFailed {
+        arm: arm.clone(),
+        code: error.code,
+        message: error.message,
+        stderr: String::new(),
+    };
+    daemon.notify_apps(method::ARM_FAILED, failed);
 }
 
 async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
@@ -71,7 +227,7 @@ pub fn prompt(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError
         arm: field(params, "arm")?,
         prompt: field(params, "prompt")?,
     };
-    daemon.arms().submit(&params.arm, params.prompt)?;
+    arms::submit(daemon, &params.arm, params.prompt)?;
     Ok(Empty {})
 }
 
@@ -95,13 +251,13 @@ pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     let params = ArmParams {
         arm: field(params.as_ref(), "arm")?,
     };
-    stop_arm(&daemon, &params.arm).await?;
+    stop_arm(&daemon, &params.arm, StopKind::Arm).await?;
     Ok(Empty {})
 }
 
-async fn stop_arm(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
+async fn stop_arm(daemon: &Daemon, arm: &ArmId, kind: StopKind) -> Result<(), RpcError> {
     let (done, stopped) = oneshot::channel();
-    daemon.arms().send(arm, Command::Stop(done))?;
+    daemon.arms().send(arm, Command::Stop(kind, done))?;
     let _ = stopped.await;
     Ok(())
 }
@@ -115,17 +271,21 @@ pub async fn stop_session(
     };
     daemon.session_folders(&params.session)?;
     let arms = daemon.arms().of_session(&params.session);
-    stop_all_of(&daemon, &arms).await;
+    stop_all_of(&daemon, &arms, StopKind::Arm).await;
     Ok(SessionStopResult { arms })
 }
 
 pub async fn stop_every_arm(daemon: &Daemon) {
     let arms = daemon.arms().all();
-    let _ = timeout(STOP_EVERY_ARM_LIMIT, stop_all_of(daemon, &arms)).await;
+    let _ = timeout(
+        STOP_EVERY_ARM_LIMIT,
+        stop_all_of(daemon, &arms, StopKind::Quit),
+    )
+    .await;
 }
 
-async fn stop_all_of(daemon: &Daemon, arms: &[ArmId]) {
-    let stops = arms.iter().map(|arm| stop_arm(daemon, arm));
+async fn stop_all_of(daemon: &Daemon, arms: &[ArmId], kind: StopKind) {
+    let stops = arms.iter().map(|arm| stop_arm(daemon, arm, kind));
     futures::future::join_all(stops).await;
 }
 

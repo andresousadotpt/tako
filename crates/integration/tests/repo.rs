@@ -1,41 +1,10 @@
 use std::path::Path;
-use std::process::Command;
 
 use tako_integration::TestTakod;
+use tako_integration::git::{git, new_repo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::ClientKind;
 use tako_protocol::{CallError, code};
-
-fn git(folder: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args([
-            "-c",
-            "user.name=Example",
-            "-c",
-            "user.email=example@example.com",
-        ])
-        .args([
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "init.defaultBranch=main",
-        ])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .expect("can't run git");
-    assert!(output.status.success(), "git {args:?} failed");
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
-}
-
-fn new_repo() -> tempfile::TempDir {
-    let folder = tempfile::tempdir().unwrap();
-    git(folder.path(), &["init", "--quiet"]);
-    folder
-}
 
 fn commit(folder: &Path) -> String {
     git(

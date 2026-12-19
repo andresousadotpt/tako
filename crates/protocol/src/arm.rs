@@ -1,4 +1,5 @@
 use std::fmt;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -6,6 +7,7 @@ use serde_json::Value;
 use crate::agent::AgentState;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::storage::RepoId;
 use crate::types::{Empty, SessionId};
 use crate::{code, method};
 
@@ -22,8 +24,10 @@ impl fmt::Display for ArmId {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArmStartParams {
     pub session: SessionId,
+    pub repo: Option<RepoId>,
     pub agent: String,
     pub prompt: String,
+    pub worktree_of: Option<ArmId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +66,7 @@ pub struct ArmStarted {
     pub arm: ArmId,
     pub session: SessionId,
     pub agent: String,
+    pub worktree: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
