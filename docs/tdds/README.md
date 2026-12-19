@@ -9,3 +9,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | TDD                       | What it builds                                                                                                      | Status |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------ |
 | [0001](0001-token-use.md) | Use fewer tokens: model settings, the plan preview, handoffs, the prompt order, cache warm, and token use on screen | Draft  |
+| [0002](0002-takod.md)     | `takod` and its socket protocol: messages, method names, errors, the binary channel, start and stop                 | Draft  |
