@@ -1,8 +1,10 @@
 PRETTIER := node_modules/.bin/prettier
 ZIZMOR ?= $(if $(shell command -v zizmor),zizmor,pipx run zizmor==1.33.1)
 MD := "**/*.md"
+LINUX_TARGET := x86_64-unknown-linux-gnu
+LINUX_CRATES := -p takod -p tako -p tako-protocol
 
-.PHONY: fmt check check-md check-rust check-workflows
+.PHONY: fmt check check-md check-rust check-linux check-workflows
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -21,6 +23,10 @@ check-rust:
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 	cargo test --workspace --locked
 	cargo deny check
+
+check-linux:
+	rustup target add $(LINUX_TARGET)
+	cargo check --locked --target $(LINUX_TARGET) $(LINUX_CRATES)
 
 check-workflows:
 	@test -n "$$GH_TOKEN" || { echo "Set GH_TOKEN so zizmor runs its online audits." >&2; exit 1; }

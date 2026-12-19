@@ -23,5 +23,6 @@ make check
 - **Pinned versions:** GPUI `=0.3.0` and gpui-component `=1.0.0`, in the root `Cargo.toml`.
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
+- **`make check-linux`** runs `cargo check` on `takod`, the CLI, and `tako-protocol` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). The app and `tako-platform` stay macOS-only. It adds the Linux target with `rustup` the first time.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
 - **CI** runs the same checks on each PR with the `run-ci` label. See [.github/](../.github/README.md#pr-checks).

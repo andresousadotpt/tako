@@ -5,7 +5,7 @@ GitHub settings for this repo.
 | Path                                             | What's in it                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label |
-| [workflows/check.yml](workflows/check.yml)       | PR checks: `make check` and `cargo build --locked` on macOS, and zizmor on every workflow                                                                       |
+| [workflows/check.yml](workflows/check.yml)       | PR checks: `make check` and `cargo build --locked` on macOS, `cargo check` on Linux, and zizmor on every workflow                                               |
 | [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                       |
 | [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, and Prettier, 7 days after each release                                                                                     |
 | [CODEOWNERS](CODEOWNERS)                         | The owner reviews every change to `workflows/` and to `CODEOWNERS`                                                                                              |
@@ -16,15 +16,17 @@ Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKI
 
 The checks run only when a PR has the `run-ci` label. Without it, they show as skipped.
 
-| Job         | Runner         | What it runs                                          |
-| ----------- | -------------- | ----------------------------------------------------- |
-| `rust`      | `macos-15`     | `make check`, then `cargo build --workspace --locked` |
-| `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits     |
+| Job         | Runner         | What it runs                                                                         |
+| ----------- | -------------- | ------------------------------------------------------------------------------------ |
+| `rust`      | `macos-15`     | `make check`, then `cargo build --workspace --locked`                                |
+| `linux`     | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux |
+| `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                    |
 
 Run the same checks on your Mac:
 
 ```sh
 make check
+make check-linux
 GH_TOKEN=$(gh auth token) make check-workflows
 ```
 
