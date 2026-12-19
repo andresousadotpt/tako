@@ -132,16 +132,17 @@ Each file, its format, and who writes it:
 
 A repo's folder, `~/.tako/repos/github.com/acme/api/`:
 
-| File            | Format                                                                                                      | Writes                               |
-| --------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `settings.yaml` | YAML: the [repo settings](../product/sessions.md#where-files-live), like `learning_dial` and `default_loop` | You, and `takod` from the Repos page |
-| `knowledge.md`  | Markdown: the repo's [business knowledge](../learning/model.md#business-knowledge)                          | You, and `takod` when you pin a rule |
-| `trust.yaml`    | YAML: when you trusted the repo, and a `blake3` hash of each config file you trusted                        | `takod`, when you pick **Trust**     |
-| `reviews.jsonl` | JSONL, append only: the FSRS review log ([ADR 0005](../adrs/0005-storage-search.md))                        | `takod`                              |
-| `areas.json`    | JSON: the learner model for the repo's code areas, and its ledgers                                          | `takod`                              |
+| File            | Format                                                                                                                                                            | Writes                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `settings.yaml` | YAML: the [repo settings](../product/sessions.md#where-files-live), like `learning_dial` and `default_loop`. `on` lists the repo bots and schedules you turned on | You, and `takod` from the Repos page |
+| `knowledge.md`  | Markdown: the repo's [business knowledge](../learning/model.md#business-knowledge)                                                                                | You, and `takod` when you pin a rule |
+| `trust.yaml`    | YAML: when you trusted the repo, and a `blake3` hash of each config file you trusted ([TDD 0006](0006-gates.md#repo-trust))                                       | `takod`, when you pick **Trust**     |
+| `trusted/`      | A copy of each config file you trusted, for the diff when one changes                                                                                             | `takod`, when you pick **Trust**     |
+| `reviews.jsonl` | JSONL, append only: the FSRS review log ([ADR 0005](../adrs/0005-storage-search.md))                                                                              | `takod`                              |
+| `areas.json`    | JSON: the learner model for the repo's code areas, and its ledgers                                                                                                | `takod`                              |
 
 - **Shipped files.** Default arms, loops, and agent profiles ship inside `tako.app`, read only. A file in `~/.tako` with the same name wins. A repo file wins over both, after you trust the repo.
-- **Outside `~/.tako`.** An arm's temp files, like a `deny` file, go in `$TMPDIR/tako/arms/<arm>/`, mode `0700`. `takod` deletes the folder when the arm stops ([TDD 0005](0005-agents.md#start-plan)).
+- **Outside `~/.tako`.** An arm's temp files, like a `deny` file or a bot's `sandbox.sb` ([TDD 0006](0006-gates.md#seatbelt-backend)), go in `$TMPDIR/tako/arms/<arm>/`, mode `0700`. `takod` deletes the folder when the arm stops ([TDD 0005](0005-agents.md#start-plan)).
 - **Writes are atomic.** `takod` writes to a temp file in the same folder, syncs it, and renames it over the old one. A crash leaves the old file or the new one, never half of each.
 - **JSONL appends** add one whole line per write. A reader skips a last line with no newline: it's a write still in progress.
 - **Only `takod` writes** for the app and the CLI. They ask over the socket. You, your editor, and agents you approve write files directly. `takod` treats that as a hand edit.
@@ -518,7 +519,7 @@ The fields, as #8 built them:
     - `~/.tako` is `0700` and the socket `0600` ([ADR 0002](../adrs/0002-process-model.md)).
     - No secrets in any file here. `${keychain:…}` values stay in the Keychain ([ADR 0012](../adrs/0012-mcp-servers.md)). Crash reports and episodes pass through the redaction rules before tako writes them ([ADR 0006](../adrs/0006-system.md)).
     - A bot's sandbox can't read `~/.tako` beyond its memory ([ADR 0014](../adrs/0014-trust-sandbox.md)). It searches through `takod`'s MCP tools, which scope `recall` to its own memory.
-    - `trust.yaml` and the `permissions` in `settings.yaml` are outside every worktree, so an arm needs your approval to write them ([ADR 0013](../adrs/0013-permission-modes.md)).
+    - `trust.yaml`, `trusted/`, and the `permissions` in `settings.yaml` are outside every worktree, so an arm needs your approval to write them ([ADR 0013](../adrs/0013-permission-modes.md)).
     - Nothing here leaves your Mac.
 - **Tests:**
     - Repo ID: a table of remotes (SSH, SCP-like, HTTPS with user and port, `insteadOf`, trailing `/` and `.git`, case, GitLab subgroups, no remote) and the ID each one gets.

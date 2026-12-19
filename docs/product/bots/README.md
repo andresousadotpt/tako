@@ -28,7 +28,7 @@ A schedule runs no agent. For agent work at set times, give a bot a cron trigger
 - **Memory.** Each bot manages its own memory: small files and a short index, not one big file. See [Memory](memory.md).
 - **Apps.** A bot reaches your email and other apps through the MCP servers its file names. See [ADR 0012](../../adrs/0012-mcp-servers.md). Built-in [integrations](../integrations.md) come later.
 - **Reports.** A bot tells you when it's done, in the UI or as a notification. You choose which, per bot, with `reports`.
-- **Local only.** Bots run on your computer, in a sandbox: a bot writes only to its own worktree and memory, and can't read your keys. It pushes only to `tako/` branches and opens draft PRs. See [ADR 0014](../../adrs/0014-trust-sandbox.md).
+- **Local only.** Bots run on your computer, in a sandbox: a bot writes only to its own worktree and memory, and can't read your keys. tako commits its changes and pushes them only to `tako/` branches, then opens draft PRs. See [ADR 0014](../../adrs/0014-trust-sandbox.md).
 - **No learning gates.** tako doesn't ask you to predict or explain back.
 
 ## Where bots live

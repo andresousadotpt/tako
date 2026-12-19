@@ -48,6 +48,14 @@ isolate:
         claudeCode.options.settingSources: []
 search_tool_meta:
     anthropic/alwaysLoad: true
+requests:
+    command: [/rawInput/command]
+    url: [/rawInput/url]
+    host: [/rawInput/host]
+    mcp:
+        server: /_meta/claudeCode/mcpServer/name
+        name: /_meta/claudeCode/toolName
+        pattern: "mcp__{srv}__{tool}"
 deny:
     pass:
         meta: claudeCode.options.disallowedTools
@@ -76,9 +84,24 @@ sandbox:
         env:
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
             CLAUDE_CODE_TMPDIR: "{tmp}"
+        protect:
+            paths:
+                - ~/.claude/settings.json
+                - ~/.claude/settings.local.json
+                - ~/.claude/CLAUDE.md
+                - ~/.claude/hooks
+                - ~/.claude/rules
+                - ~/.claude/agents
+                - ~/.claude/commands
+                - ~/.claude/skills
+                - ~/.claude/plugins
+                - ~/.claude/projects
+            except: [~/.claude/projects/{worktree_dashed}]
+            watch:
+                ~/.claude.json: [/mcpServers]
 ```
 
-The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.1 on 2026-12-19 ([spike results](#spike-results)). The `sandbox.bot` values come from the [sandbox spike](0014-trust-sandbox.md#spike-results). `sha256` is the npm tarball's. `models` are the short names the `model` config option listed for the account in the spike. Another plan can list others. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
+The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.1 on 2026-12-19 ([spike results](#spike-results)). The `sandbox.bot` values come from the [sandbox spike](0014-trust-sandbox.md#spike-results), and `protect` from [TDD 0006](../tdds/0006-gates.md#agent-config). The `requests` values come from the adapter's source ([TDD 0006](../tdds/0006-gates.md#requests)). `sha256` is the npm tarball's. `models` are the short names the `model` config option listed for the account in the spike. Another plan can list others. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
 
 | Field              | What it holds                                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -93,8 +116,10 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | `modes`            | How tako's five permission modes map to the agent's own. See [Modes](#modes)                                         |
 | `isolate`          | What makes the agent ignore its own MCP config and settings: `meta`, `args`, or `env`. Bots always use it. Optional  |
 | `search_tool_meta` | Extra `_meta` keys tako puts on its search tool for this agent. See [0010](0010-agent-context.md). Optional          |
-| `deny`             | How tako's deny rules reach the agent in Auto review and Full access. See [Deny](#deny). Optional                    |
+| `requests`         | Where a permission request holds a command, a host, or an MCP tool. See [Requests](#requests). Optional              |
+| `deny`             | How tako's deny rules reach the agent at the start. See [Deny](#deny). Optional                                      |
 | `sandbox`          | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional |
+| `untrusted`        | What tells the agent not to trust a repo you haven't trusted in tako. See [Untrusted](#untrusted). Optional          |
 
 - **Pinned adapters.** A profile names an exact adapter version, its checksum, and a lockfile. tako checks the checksum, then installs the adapter's dependencies from the lockfile, into `~/.tako/adapters/`. It records a hash of every installed file, and checks them all before each start. The checksum alone pins only the adapter's own files: its dependencies would float. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter. See [TDD 0005](../tdds/0005-agents.md#adapters).
 - **Isolate.** `isolate` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). `{servers}` stands for the names of the MCP servers tako sends. For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
@@ -142,9 +167,32 @@ modes:
 - A mode with no row is grayed out.
 - `refuse_all` makes tako refuse every permission request in that mode.
 
+#### Requests
+
+ACP has no field for a command, a host, or an MCP tool. Each agent puts them in the request's `rawInput` or `_meta`, in its own shape. `requests` says where, as JSON Pointers into the request's `toolCall`, so tako's [permission rules](0013-permission-modes.md#rules) can match them. Codex's:
+
+```yaml
+requests:
+    command: [/rawInput/command]
+    url: [/rawInput/url]
+    mcp:
+        server: /rawInput/server
+        tool: /rawInput/tool
+```
+
+| Field         | What it holds                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `command`     | Pointers to the shell command. The first one that holds a string wins                                             |
+| `url`, `host` | Pointers to a URL or a host, for `fetch` rules                                                                    |
+| `mcp.server`  | A pointer to the MCP server's name                                                                                |
+| `mcp.tool`    | A pointer to the tool's name                                                                                      |
+| `mcp.name`    | Instead of `tool`: a pointer to one name that holds both. `mcp.pattern` takes it apart, with `{srv}` and `{tool}` |
+
+With no `requests`, `edit` and `read` rules still match, from ACP's own fields. `run`, `fetch`, and `mcp` rules never match, so those requests ask. See [TDD 0006](../tdds/0006-gates.md#requests).
+
 #### Deny
 
-In Auto review and Full access, the agent doesn't ask, so tako passes its deny rules to the agent at the start ([0013](0013-permission-modes.md#how-tako-applies-rules)).
+tako passes its deny rules to the agent at the start, in every mode ([0013](0013-permission-modes.md#how-tako-applies-rules)). In Auto review and Full access, the agent doesn't ask. In the other modes, it still skips some requests, like Claude Code's reads in its working folders.
 
 - `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule. `{path}` is absolute.
 - `pass` says how the rules reach the agent:
@@ -164,16 +212,30 @@ See [0020](0020-profile-delivery.md) for why, and for examples of each form.
 
 #### Sandbox
 
-| Field         | What it holds                                                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `on`          | What turns the agent's own sandbox on: `args` for the start command, `env`, or `meta` for `session/new`. Sessions and bots use it                                              |
-| `off`         | The same, to turn it off inside tako's sandbox. See [0014](0014-trust-sandbox.md#sandbox)                                                                                      |
-| `bot.writes`  | Paths the agent writes, on top of the bot's worktree, memory folder, and temp. Its own login file goes here too. A path that ends in `*` covers every path that starts with it |
-| `bot.network` | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                                                                     |
-| `bot.env`     | Environment variables tako sets for the agent in a bot. `{tmp}` is the bot's temp folder                                                                                       |
-| `bot.use_own` | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional                                          |
+| Field                | What it holds                                                                                                                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on`                 | What turns the agent's own sandbox on: `args` for the start command, `env`, or `meta` for `session/new`. Sessions and bots use it                                                  |
+| `off`                | The same, to turn it off inside tako's sandbox. See [0014](0014-trust-sandbox.md#sandbox)                                                                                          |
+| `bot.writes`         | Paths the agent writes, on top of the bot's worktree, memory folder, and temp. Its own login file goes here too. A path that ends in `*` covers every path that starts with it     |
+| `bot.network`        | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                                                                         |
+| `bot.env`            | Environment variables tako sets for the agent in a bot. `{tmp}` is the bot's temp folder                                                                                           |
+| `bot.use_own`        | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional                                              |
+| `bot.protect.paths`  | Agent files a bot can't write, after `bot.writes`, like settings, hooks, and instructions. Optional                                                                                |
+| `bot.protect.except` | Paths under `bot.protect.paths` a bot may still write. `{worktree_dashed}` is the worktree's real path with every character that isn't a letter or digit turned into `-`. Optional |
+| `bot.protect.watch`  | Files, each with JSON Pointers that `takod` compares before and after each bot run. A change pauses the bot. Optional                                                              |
 
-With no `sandbox` field, tako sends nothing to turn the agent's sandbox on or off. Its bots run in tako's sandbox, with no extra paths, hosts, or variables.
+With no `sandbox` field, tako sends nothing to turn the agent's sandbox on or off. Its bots run in tako's sandbox, with no extra paths, hosts, or variables. A profile with no `sandbox.on` has no agent sandbox to fall back to. So when tako's sandbox is missing, its bots don't start, unless they use `use_own` ([TDD 0006](../tdds/0006-gates.md#fallback)).
+
+#### Untrusted
+
+`untrusted` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). tako sends it only when a session folder is a repo you haven't trusted ([0014](0014-trust-sandbox.md#repo-trust)). Kiro's, for example:
+
+```yaml
+untrusted:
+    args: ["--workspace-trust=untrusted"]
+```
+
+A profile with no `untrusted` shows a warning in such a repo: the agent may load the repo's own config. See [TDD 0006](../tdds/0006-gates.md#repo-trust).
 
 Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, like `codex-acp` or `claude-agent-acp`. The profile hides the difference.
 

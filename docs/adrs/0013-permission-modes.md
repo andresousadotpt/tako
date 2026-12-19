@@ -83,7 +83,7 @@ permissions:
 
 ### How tako applies rules
 
-1. **In Ask and Accept edits,** every request passes through tako. tako answers `allow_once` or `reject_once` from your rules. It shows you the rest. This works on every ACP agent, with no agent-specific code.
+1. **In Ask and Accept edits,** every request passes through tako. tako answers `allow_once` or `reject_once` from your rules. It shows you the rest. This works on every ACP agent, with no agent-specific code. When the profile has [`deny`](0003-agents.md#deny), tako also passes the deny rules at the start, as in step 2. The agent doesn't ask about everything, and a mode switch can't add them later ([TDD 0006](../tdds/0006-gates.md#deny-hand-off)).
 2. **In Auto review and Full access,** the agent doesn't ask, so tako never sees the request. tako passes deny rules to the agent at the start, through the agent profile's [`deny`](0003-agents.md#deny) field. The shipped profiles for Claude Code, Gemini CLI, OpenCode, and GitHub Copilot CLI have one ([0019](0019-shipped-agents.md#deny-rules-and-isolation)). For an agent without it, tako warns that deny rules don't hold in these modes.
 3. **"Always allow"** on a prompt adds a rule to tako's list. tako asks: global or repo, like for skills. It answers the agent `allow_once`, so the rule lives in tako, not in the agent.
 
@@ -110,7 +110,7 @@ permissions:
 - **Good:** one rule list for every agent, session, and bot.
 - **Good:** bots are safe by default: they do only what you allowed.
 - **Cost:** tako now adds its own gate in Ask and Accept edits. Update [Workspace](../product/workspace.md#bring-your-own-agents), [Settings](../product/settings.md#agents-and-models), [Sessions](../product/sessions.md), [Bots](../product/bots/README.md), and the glossary.
-- **Risk:** in Auto review and Full access, deny rules hold only on agents whose profile has a `deny` field, today Claude Code. Fallback: tako warns on the mode picker.
+- **Risk:** in Auto review and Full access, deny rules hold only on agents whose profile has a `deny` field: Claude Code, Gemini CLI, OpenCode, and GitHub Copilot CLI. Fallback: tako warns on the mode picker.
 - **Risk:** agent modes change often. tako reads the modes each agent lists, so it never shows one the agent dropped.
 
 ## Sources

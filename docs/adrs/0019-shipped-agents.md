@@ -64,6 +64,8 @@ tako never uses an agent's login methods that pass a key or token through the cl
 | GitHub Copilot CLI | `--deny-tool` and `--deny-url`, per process   | `--disable-builtin-mcps`, `--no-custom-instructions`                                   |
 | Grok Build         | Not confirmed                                 | `GROK_CLAUDE_MCPS_ENABLED=0`, `GROK_CURSOR_MCPS_ENABLED=0`. Its own config still loads |
 
+Kiro's `--workspace-trust=untrusted` also fits the profile's [`untrusted`](0003-agents.md#untrusted) field. Codex has no such value yet. A profile with no `untrusted` gets a warning in a repo you haven't trusted.
+
 An agent with "None" gets tako's warning on the mode picker ([0013](0013-permission-modes.md#how-tako-applies-rules)), and on bots ([0003](0003-agents.md#agent-profiles)).
 
 Each agent's rule syntax:
@@ -89,6 +91,8 @@ Each agent's rule syntax:
 | OpenCode           | None                              | -                                 | -                                     | Yes             |
 | GitHub Copilot CLI | Shell, MCP, file and web tools    | `--sandbox`                       | `--no-sandbox`                        | Yes             |
 | Grok Build         | The whole process, off by default | `GROK_SANDBOX=workspace`          | `GROK_SANDBOX=off`                    | Yes             |
+
+OpenCode has no sandbox of its own. So when tako's sandbox is missing, its bots don't start ([TDD 0006](../tdds/0006-gates.md#fallback)).
 
 What each agent needs in a bot ([`sandbox.bot`](0003-agents.md#sandbox)):
 
