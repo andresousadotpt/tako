@@ -1,5 +1,6 @@
 pub mod fake_agent;
 mod fake_takod;
+pub mod http;
 mod memory_secret_store;
 pub mod process;
 pub mod sample;

@@ -20,7 +20,7 @@ use std::thread::{self, JoinHandle};
 
 use notify_debouncer_full::notify::RecursiveMode;
 use tako_protocol::index::{
-    CodeSearchParams, CodeSearchResult, DocsSearchParams, DocsSearchResult, IndexProgress,
+    CodeSearchParams, CodeSearchResult, DocKind, DocsSearchParams, DocsSearchResult, IndexProgress,
     IndexStatusResult, RootStatus,
 };
 use tako_protocol::storage::RepoId;
@@ -40,6 +40,10 @@ pub enum Job {
     Library(Vec<PathBuf>),
     Folder { path: PathBuf, repo: RepoId },
     Rebuild,
+}
+
+pub fn doc_kind(relative: &std::path::Path) -> Option<DocKind> {
+    docs::place(relative).map(|place| place.kind)
 }
 
 pub type Progress = Box<dyn Fn(IndexProgress) + Send>;

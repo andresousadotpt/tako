@@ -1,0 +1,366 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, MetaObject, Tool};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tako_protocol::index::{
+    CodeHit, CodeSearchParams, DocHit, DocKind, DocsSearchParams, RootKind, RootState,
+};
+
+use super::output;
+use super::token::Grant;
+use crate::daemon::Daemon;
+use crate::index;
+
+pub const SEARCH: &str = "search";
+pub const READ: &str = "read";
+pub const ARM_DOC_KINDS: [DocKind; 2] = [DocKind::Note, DocKind::Knowledge];
+
+const SEARCH_ABOUT: &str = "Search tako's knowledge library, notes, and knowledge files, or the code of your repos. Returns titles, paths, and short snippets. Call read on a path for the whole file.";
+const READ_ABOUT: &str = "Read one file that a search result named. Long files come in parts: call again with the offset the result gives.";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchKind {
+    #[default]
+    Docs,
+    Code,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchArgs {
+    pub query: String,
+    #[serde(default)]
+    pub kind: SearchKind,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadArgs {
+    pub path: PathBuf,
+    #[serde(default)]
+    pub offset: usize,
+}
+
+pub fn list(grant: &Grant) -> Vec<Tool> {
+    vec![search_tool(grant), read_tool()]
+}
+
+fn search_tool(grant: &Grant) -> Tool {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "query": { "type": "string", "description": "Words to look for" },
+            "kind": { "type": "string", "enum": ["docs", "code"], "description": "docs: the knowledge library, notes, and knowledge files. code: your repos. Default docs" },
+            "limit": { "type": "integer", "minimum": 1, "description": "Most results to return. Default 20" }
+        },
+        "required": ["query"]
+    });
+    let tool = Tool::new(SEARCH, SEARCH_ABOUT, schema_object(schema));
+    if grant.search_tool_meta.is_empty() {
+        tool
+    } else {
+        tool.with_meta(MetaObject(grant.search_tool_meta.clone()))
+    }
+}
+
+fn read_tool() -> Tool {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string", "description": "The absolute path from a search result" },
+            "offset": { "type": "integer", "minimum": 0, "description": "The character to start at. Default 0" }
+        },
+        "required": ["path"]
+    });
+    Tool::new(READ, READ_ABOUT, schema_object(schema))
+}
+
+fn schema_object(schema: Value) -> Arc<JsonObject> {
+    match schema {
+        Value::Object(object) => Arc::new(object),
+        _ => Arc::new(JsonObject::new()),
+    }
+}
+
+pub async fn call(
+    daemon: Arc<Daemon>,
+    name: &str,
+    arguments: Option<JsonObject>,
+) -> CallToolResult {
+    let arguments = Value::Object(arguments.unwrap_or_default());
+    let outcome = match name {
+        SEARCH => match serde_json::from_value(arguments) {
+            Ok(args) => search(daemon, args).await,
+            Err(error) => Err(format!("The search arguments are wrong: {error}.")),
+        },
+        READ => match serde_json::from_value(arguments) {
+            Ok(args) => read(daemon, args).await,
+            Err(error) => Err(format!("The read arguments are wrong: {error}.")),
+        },
+        _ => Err(format!("tako has no tool named {name}.")),
+    };
+    match outcome {
+        Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
+    }
+}
+
+async fn search(daemon: Arc<Daemon>, args: SearchArgs) -> Result<String, String> {
+    let searcher = Arc::clone(&daemon);
+    let found = tokio::task::spawn_blocking(move || run_search(&searcher, &args))
+        .await
+        .map_err(|error| error.to_string())??;
+    let indexing = indexing_roots(&daemon);
+    Ok(output::limit(
+        &with_indexing(found, &indexing),
+        output::SEARCH_REST,
+    ))
+}
+
+fn run_search(daemon: &Daemon, args: &SearchArgs) -> Result<String, String> {
+    let index = daemon.storage().index();
+    let failed = |error: index::StoreError| format!("The search failed: {error}");
+    match args.kind {
+        SearchKind::Docs => {
+            let params = DocsSearchParams {
+                query: args.query.clone(),
+                kinds: ARM_DOC_KINDS.to_vec(),
+                limit: args.limit,
+                ..DocsSearchParams::default()
+            };
+            let hits = index.search_docs(&params).map_err(failed)?.hits;
+            Ok(listed(&args.query, hits.iter().map(doc_hit_text)))
+        }
+        SearchKind::Code => {
+            let params = CodeSearchParams {
+                query: args.query.clone(),
+                limit: args.limit,
+                ..CodeSearchParams::default()
+            };
+            let hits = index.search_code(&params).map_err(failed)?.hits;
+            Ok(listed(&args.query, hits.iter().map(code_hit_text)))
+        }
+    }
+}
+
+fn listed(query: &str, hits: impl Iterator<Item = String>) -> String {
+    let hits: Vec<String> = hits.collect();
+    if hits.is_empty() {
+        format!("No results for \"{query}\".")
+    } else {
+        hits.join("\n\n")
+    }
+}
+
+fn doc_hit_text(hit: &DocHit) -> String {
+    format!(
+        "{}\n{} ({})\n{}",
+        hit.title,
+        hit.path.display(),
+        hit.kind.as_str(),
+        hit.snippet
+    )
+}
+
+fn code_hit_text(hit: &CodeHit) -> String {
+    let place = format!("{}:{}-{}", hit.path.display(), hit.start_line, hit.end_line);
+    let lang = hit.lang.as_deref().unwrap_or("text");
+    match &hit.symbol {
+        Some(symbol) => format!("{place} {symbol} ({lang})"),
+        None => format!("{place} ({lang})"),
+    }
+}
+
+fn indexing_roots(daemon: &Daemon) -> Vec<PathBuf> {
+    daemon
+        .index_status()
+        .roots
+        .into_iter()
+        .filter(|root| root.kind == RootKind::Library && root.state == RootState::Indexing)
+        .map(|root| root.root)
+        .collect()
+}
+
+fn with_indexing(found: String, indexing: &[PathBuf]) -> String {
+    if indexing.is_empty() {
+        return found;
+    }
+    let names: Vec<String> = indexing
+        .iter()
+        .map(|root| root.display().to_string())
+        .collect();
+    format!(
+        "{found}\n\nStill indexing, so results may be missing: {}.",
+        names.join(", ")
+    )
+}
+
+async fn read(daemon: Arc<Daemon>, args: ReadArgs) -> Result<String, String> {
+    let home = daemon.config().home.clone();
+    let roots: Vec<PathBuf> = daemon
+        .index_status()
+        .roots
+        .into_iter()
+        .map(|root| root.root)
+        .collect();
+    tokio::task::spawn_blocking(move || read_file(&home, &roots, &args))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn read_file(home: &Path, roots: &[PathBuf], args: &ReadArgs) -> Result<String, String> {
+    let path = readable_path(home, roots, &args.path)?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|error| format!("Can't read {}: {error}.", args.path.display()))?;
+    Ok(output::part(&text, args.offset))
+}
+
+pub fn readable_path(home: &Path, roots: &[PathBuf], asked: &Path) -> Result<PathBuf, String> {
+    let refused = || {
+        format!(
+            "{} isn't in tako's knowledge library or notes.",
+            asked.display()
+        )
+    };
+    if !asked.is_absolute() {
+        return Err(refused());
+    }
+    let path = asked.canonicalize().map_err(|_| refused())?;
+    let home = home.canonicalize().map_err(|_| refused())?;
+    if let Ok(relative) = path.strip_prefix(&home) {
+        return is_arm_doc(relative).then_some(path).ok_or_else(refused);
+    }
+    let in_a_root = roots
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .any(|root| root != home && path.starts_with(&root));
+    in_a_root.then_some(path).ok_or_else(refused)
+}
+
+fn is_arm_doc(relative: &Path) -> bool {
+    index::doc_kind(relative).is_some_and(|kind| ARM_DOC_KINDS.contains(&kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::mcp::token::grant_for;
+
+    struct Folders {
+        home: tempfile::TempDir,
+        library: tempfile::TempDir,
+    }
+
+    fn folders() -> Folders {
+        let folders = Folders {
+            home: tempfile::tempdir().unwrap(),
+            library: tempfile::tempdir().unwrap(),
+        };
+        let home = folders.home.path();
+        for (path, text) in [
+            ("notes/oauth.md", "# OAuth"),
+            ("memory/inbox/MEMORY.md", "# Inbox"),
+            ("settings.yaml", "theme: dark"),
+        ] {
+            fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+            fs::write(home.join(path), text).unwrap();
+        }
+        fs::write(folders.library.path().join("guide.md"), "# Guide").unwrap();
+        folders
+    }
+
+    fn readable(folders: &Folders, path: &Path) -> Result<PathBuf, String> {
+        let roots = [
+            folders.home.path().to_path_buf(),
+            folders.library.path().to_path_buf(),
+        ];
+        readable_path(folders.home.path(), &roots, path)
+    }
+
+    #[test]
+    fn an_arm_reads_a_note() {
+        let folders = folders();
+        assert!(readable(&folders, &folders.home.path().join("notes/oauth.md")).is_ok());
+    }
+
+    #[test]
+    fn an_arm_reads_a_library_file() {
+        let folders = folders();
+        assert!(readable(&folders, &folders.library.path().join("guide.md")).is_ok());
+    }
+
+    #[test]
+    fn an_arm_cant_read_bot_memory() {
+        let folders = folders();
+        let memory = folders.home.path().join("memory/inbox/MEMORY.md");
+        assert!(readable(&folders, &memory).is_err());
+    }
+
+    #[test]
+    fn an_arm_cant_read_other_files_in_the_tako_home() {
+        let folders = folders();
+        let settings = folders.home.path().join("settings.yaml");
+        assert!(readable(&folders, &settings).is_err());
+    }
+
+    #[test]
+    fn a_path_outside_the_roots_is_refused() {
+        let folders = folders();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        assert!(readable(&folders, outside.path()).is_err());
+    }
+
+    #[test]
+    fn dot_dot_cant_climb_out_of_a_root() {
+        let folders = folders();
+        let climb = folders
+            .library
+            .path()
+            .join("..")
+            .join(folders.home.path().file_name().unwrap())
+            .join("settings.yaml");
+        assert!(readable(&folders, &climb).is_err());
+    }
+
+    #[test]
+    fn a_relative_path_is_refused() {
+        let folders = folders();
+        assert!(readable(&folders, Path::new("notes/oauth.md")).is_err());
+    }
+
+    #[test]
+    fn the_search_tool_carries_the_profiles_meta() {
+        let mut grant = grant_for("fake-1");
+        grant
+            .search_tool_meta
+            .insert("anthropic/alwaysLoad".to_string(), Value::Bool(true));
+        let tools = list(&grant);
+        let meta = tools[0].meta.as_ref().unwrap();
+        assert_eq!(meta.0["anthropic/alwaysLoad"], Value::Bool(true));
+        assert!(tools[1].meta.is_none());
+    }
+
+    #[test]
+    fn an_arm_gets_search_and_read_only() {
+        let names: Vec<String> = list(&grant_for("fake-1"))
+            .iter()
+            .map(|tool| tool.name.to_string())
+            .collect();
+        assert_eq!(names, [SEARCH, READ]);
+    }
+
+    #[test]
+    fn says_when_a_source_is_still_indexing() {
+        let text = with_indexing("No results.".to_string(), &[PathBuf::from("/docs/api")]);
+        assert!(
+            text.ends_with("results may be missing: /docs/api."),
+            "{text}"
+        );
+    }
+}

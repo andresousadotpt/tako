@@ -173,6 +173,14 @@ steps:
           params: { configId: mode, value: agent }
     ```
 
+- **`log` names a file** for the request log. The fake agent adds one JSON line per request it gets: `method` and `params`. A test reads it to see what `takod` sent, like the MCP token on `session/new`:
+
+    ```yaml
+    log: /tmp/tako-x1/requests.jsonl
+    steps:
+        - expect: initialize
+    ```
+
 - **Each turn ends** with `end_turn`, `error`, `wait_for_cancel`, or `crash`. Steps between `expect: session/prompt` and that end run inside the turn.
 - **It fails loudly.** A request that doesn't match the next step, a wrong permission answer, or a script that ends inside a turn gets an error that names the step and what the fake agent got, like `Step 1 is expect session/new, but the fake agent got initialize`. Every later request gets the same error. When the client closes, `fake-agent` prints the error to stderr and exits with code 1.
 - **The rate-limit fixtures** use `-32003` with `data.resetsAt`, as both shipped adapters do when a plan runs out ([TDD 0001 › Pause queue](0001-token-use.md#pause-queue)). A script can use any code and data.

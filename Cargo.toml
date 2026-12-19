@@ -54,3 +54,12 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 png = "0.18.1"
 tray-icon = { version = "0.28.0", default-features = false }
+rmcp = { version = "=3.16.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", features = ["tokio"] }
+http = "1.6.0"
+http-body-util = "0.1.5"
+bytes = "1.12.2"
+base64 = "0.22.1"
+getrandom = "0.4.4"
+subtle = "2.6.1"

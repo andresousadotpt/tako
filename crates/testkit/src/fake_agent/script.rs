@@ -1,6 +1,6 @@
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use agent_client_protocol::v1::schema::{
     PermissionOptionKind, RequestPermissionOutcome, SessionUpdate, ToolCallUpdate,
@@ -11,6 +11,8 @@ use serde_json::Value;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Script {
+    #[serde(default)]
+    pub log: Option<PathBuf>,
     pub steps: Vec<Step>,
 }
 
@@ -313,6 +315,12 @@ mod tests {
             (write.path.as_str(), write.text.as_str()),
             ("notes.txt", "Done\n")
         );
+    }
+
+    #[test]
+    fn reads_the_request_log_path() {
+        let script = Script::parse("log: /tmp/requests.jsonl\nsteps: []\n").unwrap();
+        assert_eq!(script.log, Some(PathBuf::from("/tmp/requests.jsonl")));
     }
 
     #[test]

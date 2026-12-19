@@ -3,9 +3,10 @@ use std::path::PathBuf;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, CancelNotification, CloseSessionRequest, ContentBlock, InitializeRequest,
-    LoadSessionRequest, NewSessionRequest, PromptRequest, PromptResponse, RequestPermissionRequest,
-    RequestPermissionResponse, ResumeSessionRequest, SessionConfigOption, SessionConfigValueId,
-    SessionId, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    LoadSessionRequest, McpServer, NewSessionRequest, PromptRequest, PromptResponse,
+    RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest, SessionConfigOption,
+    SessionConfigValueId, SessionId, SessionModeState, SetSessionConfigOptionRequest,
+    SetSessionModeRequest, SystemPrompt,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error, UntypedMessage};
@@ -48,6 +49,8 @@ pub struct AgentSession {
 pub struct SessionSetup {
     pub cwd: PathBuf,
     pub additional_directories: Vec<PathBuf>,
+    pub mcp_servers: Vec<McpServer>,
+    pub system_prompt: Option<SystemPrompt>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,7 +143,9 @@ impl AcpClient {
 
     pub async fn new_session(&self, setup: &SessionSetup) -> Result<AgentSession, Error> {
         let request = NewSessionRequest::new(setup.cwd.clone())
-            .additional_directories(setup.additional_directories.clone());
+            .additional_directories(setup.additional_directories.clone())
+            .mcp_servers(setup.mcp_servers.clone())
+            .system_prompt(setup.system_prompt.clone());
         let response = self.connection.send_request(request).block_task().await?;
         Ok(AgentSession {
             id: response.session_id,
@@ -201,7 +206,9 @@ impl AcpClient {
 
     async fn load(&self, session: &SessionId, setup: &SessionSetup) -> Result<AgentSession, Error> {
         let request = LoadSessionRequest::new(session.clone(), setup.cwd.clone())
-            .additional_directories(setup.additional_directories.clone());
+            .additional_directories(setup.additional_directories.clone())
+            .mcp_servers(setup.mcp_servers.clone())
+            .system_prompt(setup.system_prompt.clone());
         let response = self.connection.send_request(request).block_task().await?;
         Ok(AgentSession {
             id: session.clone(),
@@ -216,7 +223,9 @@ impl AcpClient {
         setup: &SessionSetup,
     ) -> Result<AgentSession, Error> {
         let request = ResumeSessionRequest::new(session.clone(), setup.cwd.clone())
-            .additional_directories(setup.additional_directories.clone());
+            .additional_directories(setup.additional_directories.clone())
+            .mcp_servers(setup.mcp_servers.clone())
+            .system_prompt(setup.system_prompt.clone());
         let response = self.connection.send_request(request).block_task().await?;
         Ok(AgentSession {
             id: session.clone(),
@@ -291,7 +300,33 @@ mod tests {
         SessionSetup {
             cwd: PathBuf::from("/repos/api"),
             additional_directories: Vec::new(),
+            mcp_servers: Vec::new(),
+            system_prompt: None,
         }
+    }
+
+    const SETUP_PARAMS: &str = concat!(
+        "              mcpServers: [{ type: http, name: tako, url: \"http://127.0.0.1:49152/mcp\", headers: [{ name: Authorization, value: Bearer token }] }]\n",
+        "              systemPrompt: { mode: append, content: [{ type: text, text: Search tako first. }] }\n",
+    );
+
+    fn with_tako() -> SessionSetup {
+        let address = "127.0.0.1:49152".parse().unwrap();
+        let prompt = SystemPrompt::new(vec![ContentBlock::from("Search tako first.")]);
+        SessionSetup {
+            mcp_servers: vec![crate::mcp::entry::http_entry(address, "token")],
+            system_prompt: Some(prompt),
+            ..setup()
+        }
+    }
+
+    #[tokio::test]
+    async fn sends_takos_server_and_the_system_prompt_on_session_new() {
+        let fake = fake(&format!(
+            "    - expect:\n          method: session/new\n          params:\n{SETUP_PARAMS}"
+        ))
+        .await;
+        within(fake.client.new_session(&with_tako())).await.unwrap();
     }
 
     #[tokio::test]
@@ -452,6 +487,20 @@ mod tests {
             ..setup()
         };
         within(fake.client.new_session(&setup)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn sends_takos_server_and_the_system_prompt_on_session_load() {
+        let fake = fake(&format!(
+            "    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/load\n          params:\n{SETUP_PARAMS}"
+        ))
+        .await;
+        let capabilities = within(fake.client.initialize()).await.unwrap();
+        let session = SessionId::new("old-session");
+        let restored = within(fake.client.restore(&capabilities, &session, &with_tako()))
+            .await
+            .unwrap();
+        assert!(restored.is_some());
     }
 
     #[tokio::test]

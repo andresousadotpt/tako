@@ -15,6 +15,7 @@ mod git;
 mod index;
 mod index_methods;
 mod layout;
+mod mcp;
 mod params;
 mod peer;
 mod repo_id;

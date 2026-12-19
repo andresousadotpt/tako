@@ -18,6 +18,7 @@ use crate::agents::Agents;
 use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
+use crate::mcp::Mcp;
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::{self, Sessions};
@@ -74,6 +75,7 @@ pub struct Daemon {
     storage: Storage,
     agents: Agents,
     arms: Arms,
+    mcp: Mcp,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -85,6 +87,7 @@ impl Daemon {
             storage: Storage::new(&config.home),
             agents: Agents::new(&config.home, config.shipped_agents.clone()),
             arms: Arms::default(),
+            mcp: Mcp::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 ..Shared::default()
@@ -109,6 +112,10 @@ impl Daemon {
 
     pub fn arms(&self) -> &Arms {
         &self.arms
+    }
+
+    pub fn mcp(&self) -> &Mcp {
+        &self.mcp
     }
 
     pub fn notify_apps(&self, method: &str, params: impl Serialize) {

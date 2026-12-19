@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -32,6 +33,7 @@ struct State {
 }
 
 struct Run {
+    log: Option<PathBuf>,
     state: Mutex<State>,
     cancels: futures::lock::Mutex<mpsc::UnboundedReceiver<()>>,
     cancel: mpsc::UnboundedSender<()>,
@@ -89,6 +91,7 @@ impl Run {
             .map(|(index, step)| (index + 1, step));
         let (cancel, cancels) = mpsc::unbounded();
         Run {
+            log: script.log,
             state: Mutex::new(State {
                 steps: numbered.collect(),
                 failure: None,
@@ -98,6 +101,19 @@ impl Run {
             cancels: futures::lock::Mutex::new(cancels),
             cancel,
         }
+    }
+
+    fn record(&self, request: &ClientRequest) -> Result<(), Error> {
+        let Some(log) = &self.log else {
+            return Ok(());
+        };
+        let line = json!({ "method": request.method(), "params": request });
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .map_err(Error::into_internal_error)?;
+        writeln!(file, "{line}").map_err(Error::into_internal_error)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -161,6 +177,9 @@ fn answer(
 ) -> Result<(), Error> {
     if let Some(failure) = run.failure() {
         return responder.respond_with_error(failure);
+    }
+    if let Err(error) = run.record(&request) {
+        return run.fail(responder, error);
     }
     let method = request.method().to_string();
     let Some((number, step)) = run.next() else {
@@ -388,6 +407,27 @@ mod tests {
         assert_eq!(turn.result.unwrap().stop_reason, StopReason::EndTurn);
         assert_eq!(turn.updates.len(), 5);
         assert_eq!(turn.permission_requests.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn logs_each_request_it_gets() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("requests.jsonl");
+        let mut script = Script::load(&script_path("every-step.yaml")).unwrap();
+        script.log = Some(log.clone());
+        let (served, _) = run(script, Answer::AllowOnce).await;
+        served.unwrap();
+        let lines: Vec<Value> = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let methods: Vec<&str> = lines
+            .iter()
+            .filter_map(|line| line["method"].as_str())
+            .collect();
+        assert_eq!(methods, ["initialize", "session/new", "session/prompt"]);
+        assert!(lines[1]["params"]["cwd"].is_string());
     }
 
     #[tokio::test]

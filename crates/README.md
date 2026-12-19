@@ -2,18 +2,18 @@
 
 tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), five libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
 
-| Folder                      | Crate              | What it is                                                                                                                                                       |
-| --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                                                           |
-| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                    |
-| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                                                   |
-| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                      |
-| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))                                                           |
-| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                  |
-| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                        |
-| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                             |
-| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, sample tokens built at run time, and a program run with a time limit |
-| [integration/](integration) | `tako-integration` | The socket tests, and the `fake-agent` program. Each socket test runs `takod` in the test process on a temp home, and connects with the real client              |
+| Folder                      | Crate              | What it is                                                                                                                                                                            |
+| --------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                                                                                |
+| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                                         |
+| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                                                                        |
+| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                                           |
+| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))                                                                                |
+| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                                       |
+| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                             |
+| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                  |
+| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, sample tokens built at run time, a program run with a time limit, and a small HTTP `post` |
+| [integration/](integration) | `tako-integration` | The socket tests, and the `fake-agent` program. Each socket test runs `takod` in the test process on a temp home, and connects with the real client                                   |
 
 ## takod
 
@@ -49,6 +49,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `acp`             | The ACP client: the agent process, the connection, modes, and the permission gate. See [Arms](#arms)                                                                                                                     |
 | `arms`            | Each running arm, its history, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                                          |
 | `arm_methods`     | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                   |
+| `mcp`             | tako's MCP server, MCP tokens, and the context text. See [tako's MCP server](#takos-mcp-server)                                                                                                                          |
 
 ## Indexes
 
@@ -117,6 +118,28 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 - **Worktrees.** An arm runs in its own worktree, `~/.tako/worktrees/<repo ID>/<session>/<arm>`, on the branch `tako/<session>/<arm>`. Arms that share a worktree take turns: one turn at a time.
 - **Running arms.** `takod.status` counts an arm only while it's in a turn, so a restart waits for turns, not for idle arms.
 - **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart. Both use the harness in `integration/src/arms.rs`.
+
+## tako's MCP server
+
+`takod` serves tako's MCP server on `http://127.0.0.1:<port>/mcp`, on a port the OS picks at each start ([TDD 0007](../docs/tdds/0007-mcp.md#takos-mcp-server)). `rmcp`'s `StreamableHttpService` answers MCP, and `hyper` runs it.
+
+| File             | Job                                                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `mcp/server.rs`  | Bind the listener after the socket, run each connection with `hyper`, check each request, then hand it on               |
+| `mcp/check.rs`   | The checks, in order: `Host` is `127.0.0.1:<port>` or `localhost:<port>`, no `Origin`, a live `Bearer` token            |
+| `mcp/token.rs`   | Make an MCP token: 32 random bytes, base64url. Keep only its SHA-256, compare in constant time, end it                  |
+| `mcp/handler.rs` | The `rmcp` handler. `initialize` and `server/discover` return the token's context text as instructions                  |
+| `mcp/tools.rs`   | `search` and `read` for arms. `search` carries the profile's `search_tool_meta` in `_meta`                              |
+| `mcp/output.rs`  | Cut each result at 8,000 characters, with a note on how to get the rest                                                 |
+| `mcp/context.rs` | The context text: the key line, then the names of the linked library sources, under 1,000 characters                    |
+| `mcp/entry.rs`   | What an agent session call carries: tako's http entry with a new token, the `systemPrompt` append, and the text to save |
+
+- **Who gets it.** An arm gets tako's entry only when its agent lists `mcpCapabilities.http`, and the `systemPrompt` only when it also lists `sessionCapabilities.systemPrompt`. Agents without http wait for the MCP relay.
+- **Mode.** No protocol sessions and JSON replies (`legacy_session_mode` off, `json_response` on), so the server keeps no state per agent. It serves MCP 2026-07-28 and older clients that send `initialize`.
+- **Arms only.** An arm's `search` covers notes and knowledge files, never bot memory. `read` takes a path in a library root, or a note or knowledge file in `~/.tako`.
+- **Same text after a restart.** The runner saves the context text in the arm's `context` field in the session file. A restored arm sends that text again on `session/load` or `session/resume`, with a new MCP token.
+- **When a token ends.** When the agent process ends: the arm stops, crashes, or fails to start, or `takod` quits. A later request with it gets 401.
+- **Tests.** Unit tests call the checks and the whole pipeline on in-memory requests. [integration/tests/mcp.rs](integration/tests/mcp.rs) reads the token the `fake-agent` got from its request log, calls `search` over HTTP, stops the arm, and gets 401.
 
 ## Secrets
 

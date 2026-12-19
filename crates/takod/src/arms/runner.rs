@@ -32,6 +32,8 @@ use crate::acp::process::{self, AgentProcess};
 use crate::agents::profile::Modes;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
+use crate::mcp;
+use crate::mcp::entry::{SetupFor, TakoSetup};
 
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -122,7 +124,7 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
             return fail_start(&daemon, &spec, agent_failure(&error), stderr);
         }
     };
-    match set_up(&client, &spec, &worktree).await {
+    match set_up(&daemon, &client, &spec, &worktree).await {
         Ok((capabilities, session, choice)) => {
             workplace::remember_agent_session(&daemon, &spec.arm, &session.id);
             let context = ArmContext {
@@ -157,11 +159,17 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
 
 fn fail_start(daemon: &Daemon, spec: &ArmSpec, failure: Failure, stderr: String) {
     notify_failed(daemon, &spec.arm, failure, stderr);
-    daemon.arms().remove(&spec.arm);
+    forget_arm(daemon, &spec.arm);
     temp::remove(&spec.temp);
 }
 
+fn forget_arm(daemon: &Daemon, arm: &ArmId) {
+    daemon.mcp().tokens().end_arm(arm);
+    daemon.arms().remove(arm);
+}
+
 async fn set_up(
+    daemon: &Daemon,
     client: &AcpClient,
     spec: &ArmSpec,
     worktree: &Path,
@@ -170,8 +178,12 @@ async fn set_up(
         .initialize()
         .await
         .map_err(|error| agent_failure(&error))?;
-    let setup = session_setup(spec, worktree, &capabilities);
+    let tako = tako_setup(daemon, spec, &capabilities);
+    let setup = session_setup(spec, worktree, &capabilities, &tako);
     let session = open_agent_session(client, spec, &capabilities, &setup).await?;
+    if let Some(context) = tako.context {
+        workplace::remember_context(daemon, &spec.arm, context);
+    }
     let choice = mode::choose(&spec.agent, spec.modes.as_ref(), spec.mode, &session).map_err(
         |not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
@@ -184,10 +196,24 @@ async fn set_up(
     Ok((capabilities, session, choice))
 }
 
+fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities) -> TakoSetup {
+    let saved_context = match &spec.workplace {
+        Workplace::Restore { context, .. } => context.as_deref(),
+        Workplace::Create(_) | Workplace::Join(_) => None,
+    };
+    let setup_for = SetupFor {
+        arm: &spec.arm,
+        agent: &spec.agent,
+        saved_context,
+    };
+    mcp::entry::tako_setup(daemon, &setup_for, capabilities)
+}
+
 fn session_setup(
     spec: &ArmSpec,
     worktree: &Path,
     capabilities: &AgentCapabilities,
+    tako: &TakoSetup,
 ) -> SessionSetup {
     let additional_directories = if client::takes_additional_directories(capabilities) {
         spec.additional_directories.clone()
@@ -197,6 +223,8 @@ fn session_setup(
     SessionSetup {
         cwd: worktree.to_path_buf(),
         additional_directories,
+        mcp_servers: tako.mcp_servers.clone(),
+        system_prompt: tako.system_prompt.clone(),
     }
 }
 
@@ -511,7 +539,7 @@ impl Runner {
         if kind == StopKind::Arm {
             super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
         }
-        self.daemon.arms().remove(&self.spec.arm);
+        forget_arm(&self.daemon, &self.spec.arm);
         if kind == StopKind::Arm {
             workplace::forget_agent_session(&self.daemon, &self.spec.arm);
         }
@@ -559,7 +587,7 @@ impl Runner {
         let stderr = self.process.last_stderr_lines();
         notify_failed(&self.daemon, &self.spec.arm, failure, stderr);
         super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
-        self.daemon.arms().remove(&self.spec.arm);
+        forget_arm(&self.daemon, &self.spec.arm);
         workplace::forget_agent_session(&self.daemon, &self.spec.arm);
         temp::remove(&self.spec.temp);
     }

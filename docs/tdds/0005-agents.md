@@ -80,7 +80,7 @@ Facts this design starts from, checked on 2026-12-19:
 
 - **Bots.** Bots reuse the arm runner, but tako's sandbox, `sandbox-exec`, and bot modes come with #29 and the sandbox TDD (#79). The runner has one place to wrap the command.
 - **Rules.** Answering prompts from allow, ask, and deny rules is #27. This TDD gives it one hook. Until then, every prompt goes to you.
-- **MCP servers and tako's system prompt.** #25 and #30 fill these in. Until then, `session/new` gets no servers and no `systemPrompt`.
+- **MCP servers and tako's system prompt.** [TDD 0007](0007-mcp.md) plans both. #25 sends tako's MCP server and the `systemPrompt`. #30 adds your MCP servers.
 - **Loops, the planner, and handoffs.** [TDD 0001](0001-token-use.md) and the loops work (M4) start arms through this TDD's runner.
 - **ACP `fs` and `terminal` for sessions.** tako doesn't offer them, for sessions or bots. Agents use their own file and shell tools, so arms and bots act the same way.
 - **Agent login.** tako never signs an agent in ([ADR 0003](../adrs/0003-agents.md#consequences)). It only says the agent isn't signed in, and how to sign in with the agent's own CLI.
@@ -257,7 +257,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 
 **Start an agent session:**
 
-1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says, from when `session/new` sends MCP servers (#25). `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
+1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says, from when `session/new` sends your MCP servers (#30). `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
 2. `session/new` with the worktree as `cwd`, the session's folders that hold other repos as `additionalDirectories` when the agent takes them, the MCP servers, the `systemPrompt` append when the agent takes it, and the start plan's `_meta`.
 3. Read `configOptions` from the result. Set the mode (see [Modes](#modes)), then the model and effort from [ADR 0016](../adrs/0016-model-settings.md), each with `session/set_config_option`. An agent with no config options but `modes` gets `session/set_mode`.
 4. Only then send the first `session/prompt`.

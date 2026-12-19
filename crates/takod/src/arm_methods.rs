@@ -181,6 +181,7 @@ async fn restore_arm(
         workplace: Workplace::Restore {
             worktree: record.worktree(),
             agent_session,
+            context: record.context.clone(),
         },
         additional_directories: other_folders(identified, &record.repo),
     };

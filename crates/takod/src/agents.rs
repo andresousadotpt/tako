@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use serde_json::{Map, Value};
 use tako_protocol::agent::{Agent, AgentState};
 use tokio::sync::watch;
 
@@ -142,6 +143,13 @@ impl Agents {
         match &self.registry().profiles.get(name)? {
             Loaded::Usable(definition) => definition.profile.modes.clone(),
             Loaded::Broken { .. } => None,
+        }
+    }
+
+    pub fn search_tool_meta(&self, name: &str) -> Map<String, Value> {
+        match self.registry().profiles.get(name) {
+            Some(Loaded::Usable(definition)) => definition.profile.search_tool_meta.clone(),
+            _ => Map::new(),
         }
     }
 

@@ -15,6 +15,7 @@ pub enum Workplace {
     Restore {
         worktree: Worktree,
         agent_session: String,
+        context: Option<String>,
     },
 }
 
@@ -69,6 +70,10 @@ fn add_to_session(daemon: &Daemon, spec: &ArmSpec, worktree: &Worktree) {
 pub fn remember_agent_session(daemon: &Daemon, arm: &ArmId, session: &SessionId) {
     let id = session.0.to_string();
     daemon.change_arm_record(arm, |record| record.agent_session = Some(id));
+}
+
+pub fn remember_context(daemon: &Daemon, arm: &ArmId, context: String) {
+    daemon.change_arm_record(arm, |record| record.context = Some(context));
 }
 
 pub fn forget_agent_session(daemon: &Daemon, arm: &ArmId) {
