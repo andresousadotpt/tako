@@ -12,7 +12,7 @@ use tako_protocol::types::{ClientKind, SessionId, SessionOpenParams};
 use tako_protocol::{CallError, Client, Notification, Outcome, RpcError};
 use tako_testkit::fake_agent::FakeAgentProfile;
 
-use crate::{TestTakod, WAIT, next_request};
+use crate::{Connect, TestTakod, WAIT, next_request};
 
 pub struct FakeAgent<'a> {
     pub name: &'a str,
@@ -20,8 +20,8 @@ pub struct FakeAgent<'a> {
     pub extra: &'a str,
 }
 
-pub struct Arms {
-    pub takod: TestTakod,
+pub struct Arms<D = TestTakod> {
+    pub takod: D,
     pub app: Client,
     pub session: SessionId,
 }
@@ -49,16 +49,12 @@ fn agent_profile(home: &Path, program: &Path, agent: &FakeAgent) -> String {
     yaml.replace("name: fake", &format!("name: {}", agent.name)) + agent.extra
 }
 
-impl Arms {
-    pub fn open(takod: TestTakod, folders: &[&Path]) -> Arms {
+impl<D: Connect> Arms<D> {
+    pub fn open(takod: D, folders: &[&Path]) -> Arms<D> {
         Arms::open_with_model(takod, folders, None)
     }
 
-    pub fn open_with_model(
-        takod: TestTakod,
-        folders: &[&Path],
-        model: Option<ModelSetting>,
-    ) -> Arms {
+    pub fn open_with_model(takod: D, folders: &[&Path], model: Option<ModelSetting>) -> Arms<D> {
         let app = takod.connect_as(ClientKind::App);
         let test = takod.connect_as(ClientKind::Test);
         let params = SessionOpenParams {

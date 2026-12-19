@@ -13,7 +13,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                             |
 | [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                  |
 | [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, sample tokens built at run time, a program run with a time limit, and a small HTTP `post` |
-| [integration/](integration) | `tako-integration` | The socket tests, and the `fake-agent` program. Each socket test runs `takod` in the test process on a temp home, and connects with the real client                                   |
+| [integration/](integration) | `tako-integration` | The socket tests, the end-to-end test, and the `fake-agent` program. Socket tests run `takod` in the test process on a temp home. The end-to-end test runs the `takod` program        |
 
 ## takod
 
@@ -157,7 +157,7 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 | `write.rs`   | Add or remove one rule in a rule list, and in a repo's `.tako/permissions.yaml`, with comments kept                |
 
 - **Fail closed.** A command the splitter gives up on matches no allow rule. A deny rule that doesn't parse makes every action of its type ask.
-- **Tests.** Unit tests cover each rule type, the shell table in TDD 0006, scope merge, and the shipped rules. [integration/tests/rules.rs](integration/tests/rules.rs) runs the fake agent's `ask_permission` through a profile with `requests`, in each mode.
+- **Tests.** Unit tests cover each rule type, the shell table in TDD 0006, scope merge, and the shipped rules. [integration/tests/rules.rs](integration/tests/rules.rs) runs the fake agent's `ask_permission` through a profile with `requests`, in each mode. [integration/tests/e2e.rs](integration/tests/e2e.rs) answers prompts from a global and a repo rule in a whole session through the `takod` program.
 
 ## tako's MCP server
 

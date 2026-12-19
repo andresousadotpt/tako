@@ -1,5 +1,6 @@
 pub mod arms;
 pub mod git;
+pub mod program;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -128,6 +129,16 @@ fn join_within(thread: JoinHandle<Outcome>, limit: Duration) -> Outcome {
         thread::sleep(POLL);
     }
     thread.join().expect("takod panicked")
+}
+
+pub trait Connect {
+    fn connect_as(&self, kind: ClientKind) -> Client;
+}
+
+impl Connect for TestTakod {
+    fn connect_as(&self, kind: ClientKind) -> Client {
+        TestTakod::connect_as(self, kind)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
