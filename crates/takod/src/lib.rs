@@ -18,6 +18,7 @@ mod index_methods;
 mod layout;
 mod mcp;
 mod mode_methods;
+mod model_settings;
 mod params;
 mod peer;
 mod repo_id;

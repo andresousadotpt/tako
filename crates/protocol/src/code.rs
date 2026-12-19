@@ -18,3 +18,4 @@ pub const MODE_NOT_OFFERED: i32 = -32012;
 pub const BAD_RULE: i32 = -32013;
 pub const TRUST_CHANGED: i32 = -32014;
 pub const NOT_TRUSTED: i32 = -32015;
+pub const MODEL_NOT_OFFERED: i32 = -32019;

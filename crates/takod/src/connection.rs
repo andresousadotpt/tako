@@ -280,8 +280,10 @@ impl Connection {
     }
 
     fn open_session(&mut self, id: u64, params: Option<&Value>) {
-        let opened = field::<Vec<PathBuf>>(params, "folders")
-            .and_then(|folders| self.daemon.open_session(folders));
+        let opened = field::<Vec<PathBuf>>(params, "folders").and_then(|folders| {
+            let model = field(params, "model")?;
+            self.daemon.open_session(folders, model)
+        });
         match opened {
             Ok(session) => {
                 session_methods::opened(&self.daemon, session.clone());

@@ -1,6 +1,6 @@
 # 0016 Model settings: one default, and the first one set wins
 
-**Status:** Accepted · 2026-12-18
+**Status:** Accepted · 2026-12-18 · Changed 2026-12-19: no small-model warning
 
 ## Context
 
@@ -79,6 +79,7 @@ For each arm, tako uses the first level that sets `model`:
 | Session wins over the arm                                      | No: the arm's author knows what the arm needs. You still change any arm before it starts                                |
 | A model per bot                                                | No: the user decided against it. A bot's arms and loops already set what they need                                      |
 | A loop sets a model for one arm                                | No: an arm set one way stays that way. A loop that needs another model uses another arm                                 |
+| Warn when an arm that needs care gets a small model            | No: dropped on 2026-12-19. tako has no tiers, so it can't tell which model is small                                     |
 | Map a missing model to the closest one                         | No: you'd pay for, or get, a model you didn't pick. Same rule as for [permission modes](0013-permission-modes.md#modes) |
 
 ## Consequences
@@ -86,7 +87,7 @@ For each arm, tako uses the first level that sets `model`:
 - **Good:** cheap arms on cheap models, with one line in a file.
 - **Good:** an arm or loop you share runs on the same model for your team, as long as they use the same agent.
 - **Cost:** model names live in your files. When an agent renames or drops a model, those files need an edit. tako grays out the old name and says why.
-- **Risk:** a cheap model makes mistakes, like a Reviewer that misses a bug. tako warns when you pick a small model for an arm that needs care: an arm whose mistakes you might not see later. These are the Writer, the Tester, the Reviewer, the Skeptic, and the Scribe, whose wrong practice item would teach you a wrong fact. A custom arm needs care when its permission rules let it edit files.
+- **Risk:** a cheap model makes mistakes, like a Reviewer that misses a bug. Each arm shows its model before it starts, so you see the choice. tako doesn't warn about small models: with no tiers, it can't tell which model is small. The user decided this on 2026-12-19.
 - **Risk:** an agent may not list `model` or `thought_level` options. Then the arm runs on the agent's defaults, and its chip says "Model set by the agent".
 
 ## Sources

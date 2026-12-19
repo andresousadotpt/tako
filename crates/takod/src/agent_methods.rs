@@ -142,7 +142,7 @@ fn fetch_problem(npm: &NpmStart, error: FetchError) -> NotReady {
     }
 }
 
-async fn announce(daemon: &Arc<Daemon>, name: &str) {
+pub async fn announce(daemon: &Arc<Daemon>, name: &str) {
     let Some(snapshot) = daemon.agents().snapshot(name) else {
         return;
     };

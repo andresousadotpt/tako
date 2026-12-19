@@ -120,7 +120,7 @@ Tool definitions are part of every prompt. Five MCP servers with 58 tools took a
 
 ## Drawbacks
 
-- **Cheap models make mistakes.** A Reader on a small model can miss a file, and the Writer then works from a bad map. tako should say so when you pick a small model for an arm that needs care.
+- **Cheap models make mistakes.** A Reader on a small model can miss a file, and the Writer then works from a bad map.
 - **Summaries lose detail.** A short handoff can drop something the next arm needs. The path to the full output limits the harm.
 - **Token counts vary by agent.** Per-turn token counts in ACP are still a draft ([ACP token usage RFD][acp-rfd]). Until they're stable, some agents may show only the context window.
 - **Caching is a guess.** tako controls only its part of the prompt. The agent adds its own system prompt and tools in front.
@@ -135,6 +135,7 @@ From the user's review on 2026-12-18:
 - **Limits.** No token limits and no limit on how many arms run. When an agent hits a rate limit, tako pauses and queues its arms.
 - **Warm the cache.** Yes, only when you won't notice the delay.
 - **Model per repo.** Not now. Nobody has asked for it. Add it if someone does.
+- **Small-model warning.** None. Decided on 2026-12-19: with no tiers, tako can't tell which model is small.
 
 ## Outcome
 

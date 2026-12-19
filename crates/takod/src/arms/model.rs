@@ -1,0 +1,308 @@
+use agent_client_protocol::Error;
+use agent_client_protocol::v1::schema::{SessionConfigOption, SessionId};
+use tako_protocol::arm::ArmId;
+use tako_protocol::model::ArmModel;
+
+use crate::acp::client::AcpClient;
+use crate::acp::model::{current_value, effort_option, id, model_option, values};
+use crate::model_settings::Resolved;
+use crate::model_settings::offer;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelPlan {
+    pub resolved: Option<Resolved>,
+    pub profile_models: Vec<String>,
+}
+
+#[derive(Debug)]
+pub enum ModelFailure {
+    Agent(Error),
+    NotOffered(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    Set { option: String, value: String },
+    Keep,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub listed: Option<Vec<String>>,
+    reasons: Vec<String>,
+}
+
+impl ModelPlan {
+    fn name(&self) -> Option<&str> {
+        self.resolved.as_ref()?.setting.name.as_deref()
+    }
+
+    fn effort(&self) -> Option<&str> {
+        self.resolved.as_ref()?.setting.effort.as_deref()
+    }
+}
+
+impl Applied {
+    pub fn notice(&self, arm: &ArmId, agent: &str, plan: &ModelPlan) -> ArmModel {
+        let offer = offer::split(agent, &plan.profile_models, self.listed.as_deref());
+        ArmModel {
+            arm: arm.clone(),
+            agent: agent.to_string(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            from: plan.resolved.as_ref().map(|resolved| resolved.from),
+            reason: (!self.reasons.is_empty()).then(|| self.reasons.join(" ")),
+            grayed_out: offer.grayed_out,
+        }
+    }
+}
+
+pub async fn apply(
+    client: &AcpClient,
+    session: &SessionId,
+    agent: &str,
+    plan: &ModelPlan,
+    options: Vec<SessionConfigOption>,
+) -> Result<Applied, ModelFailure> {
+    let mut reasons = Vec::new();
+    let mut options = options;
+    if let Step::Set { option, value } =
+        model_step(agent, plan, &options).map_err(ModelFailure::NotOffered)?
+    {
+        options = set(client, session, &option, &value).await?;
+        if current(model_option(&options)).as_deref() != Some(value.as_str()) {
+            return Err(ModelFailure::NotOffered(not_taken(agent, &value)));
+        }
+    }
+    if plan.name().is_some() && model_option(&options).is_none() {
+        reasons.push(format!("{agent} lists no models, so it picks its own."));
+    }
+    let (step, reason) = effort_step(agent, plan.effort(), &options);
+    reasons.extend(reason);
+    if let Step::Set { option, value } = step {
+        options = set(client, session, &option, &value).await?;
+        if current(effort_option(&options)).as_deref() != Some(value.as_str()) {
+            reasons.push(effort_fallback(agent, &value));
+        }
+    }
+    Ok(Applied {
+        model: current(model_option(&options)),
+        effort: current(effort_option(&options)),
+        listed: model_option(&options).map(values),
+        reasons,
+    })
+}
+
+async fn set(
+    client: &AcpClient,
+    session: &SessionId,
+    option: &str,
+    value: &str,
+) -> Result<Vec<SessionConfigOption>, ModelFailure> {
+    client
+        .set_config_option(session, option, value)
+        .await
+        .map_err(ModelFailure::Agent)
+}
+
+fn current(option: Option<&SessionConfigOption>) -> Option<String> {
+    option.and_then(current_value)
+}
+
+fn model_step(
+    agent: &str,
+    plan: &ModelPlan,
+    options: &[SessionConfigOption],
+) -> Result<Step, String> {
+    let Some(name) = plan.name() else {
+        return Ok(Step::Keep);
+    };
+    if !plan.profile_models.is_empty() && !plan.profile_models.iter().any(|model| model == name) {
+        return Err(format!(
+            "The model `{name}` isn't in the models list of {agent}'s profile."
+        ));
+    }
+    let Some(option) = model_option(options) else {
+        return Ok(Step::Keep);
+    };
+    if !values(option).iter().any(|value| value == name) {
+        return Err(offer::not_listed(agent, name));
+    }
+    Ok(Step::Set {
+        option: id(option),
+        value: name.to_string(),
+    })
+}
+
+fn effort_step(
+    agent: &str,
+    effort: Option<&str>,
+    options: &[SessionConfigOption],
+) -> (Step, Option<String>) {
+    let Some(effort) = effort else {
+        return (Step::Keep, None);
+    };
+    let Some(option) = effort_option(options) else {
+        return (
+            Step::Keep,
+            Some(format!(
+                "{agent} lists no effort levels, so it picks its own."
+            )),
+        );
+    };
+    if !values(option).iter().any(|value| value == effort) {
+        return (Step::Keep, Some(effort_fallback(agent, effort)));
+    }
+    let set = Step::Set {
+        option: id(option),
+        value: effort.to_string(),
+    };
+    (set, None)
+}
+
+fn not_taken(agent: &str, model: &str) -> String {
+    format!("{agent} didn't switch to the model `{model}`.")
+}
+
+fn effort_fallback(agent: &str, effort: &str) -> String {
+    format!(
+        "{agent} doesn't offer the effort `{effort}` for this model, so it runs on its default effort."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use agent_client_protocol::v1::schema::{
+        SessionConfigKind, SessionConfigOptionCategory, SessionConfigSelect,
+        SessionConfigSelectOption,
+    };
+    use tako_protocol::model::{ModelSetting, ModelSource};
+
+    use super::*;
+
+    fn option(
+        id: &'static str,
+        category: SessionConfigOptionCategory,
+        values: &[&'static str],
+    ) -> SessionConfigOption {
+        let choices: Vec<SessionConfigSelectOption> = values
+            .iter()
+            .map(|value| SessionConfigSelectOption::new(*value, *value))
+            .collect();
+        let select = SessionConfigSelect::new(values[0], choices);
+        let mut option = SessionConfigOption::new(id, id, SessionConfigKind::Select(select));
+        option.category = Some(category);
+        option
+    }
+
+    fn options() -> Vec<SessionConfigOption> {
+        vec![
+            option(
+                "model",
+                SessionConfigOptionCategory::Model,
+                &["big", "small"],
+            ),
+            option(
+                "effort",
+                SessionConfigOptionCategory::ThoughtLevel,
+                &["medium", "low"],
+            ),
+        ]
+    }
+
+    fn plan(name: Option<&str>, effort: Option<&str>, profile: &[&str]) -> ModelPlan {
+        ModelPlan {
+            resolved: Some(Resolved {
+                setting: ModelSetting {
+                    agent: None,
+                    name: name.map(str::to_string),
+                    effort: effort.map(str::to_string),
+                },
+                from: ModelSource::Session,
+            }),
+            profile_models: profile.iter().map(|model| model.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn sets_a_model_the_agent_lists() {
+        let step = model_step("fake", &plan(Some("small"), None, &[]), &options());
+        assert_eq!(
+            step,
+            Ok(Step::Set {
+                option: "model".to_string(),
+                value: "small".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_model_the_agent_doesnt_list_names_the_model() {
+        let error = model_step("fake", &plan(Some("huge"), None, &[]), &options()).unwrap_err();
+        assert_eq!(error, "fake doesn't list the model `huge`.");
+    }
+
+    #[test]
+    fn a_model_outside_the_profile_list_names_the_model() {
+        let error =
+            model_step("fake", &plan(Some("big"), None, &["small"]), &options()).unwrap_err();
+        assert_eq!(
+            error,
+            "The model `big` isn't in the models list of fake's profile."
+        );
+    }
+
+    #[test]
+    fn no_name_keeps_the_agents_model() {
+        let step = model_step("fake", &plan(None, Some("low"), &[]), &options());
+        assert_eq!(step, Ok(Step::Keep));
+    }
+
+    #[test]
+    fn an_agent_with_no_model_option_keeps_its_own() {
+        let step = model_step("fake", &plan(Some("small"), None, &[]), &[]);
+        assert_eq!(step, Ok(Step::Keep));
+    }
+
+    #[test]
+    fn sets_an_effort_the_agent_lists() {
+        let (step, reason) = effort_step("fake", Some("low"), &options());
+        assert_eq!(
+            step,
+            Step::Set {
+                option: "effort".to_string(),
+                value: "low".to_string(),
+            }
+        );
+        assert_eq!(reason, None);
+    }
+
+    #[test]
+    fn an_effort_the_agent_doesnt_list_falls_back_and_says_so() {
+        let (step, reason) = effort_step("fake", Some("max"), &options());
+        assert_eq!(step, Step::Keep);
+        assert_eq!(
+            reason.as_deref(),
+            Some(
+                "fake doesn't offer the effort `max` for this model, so it runs on its default effort."
+            )
+        );
+    }
+
+    #[test]
+    fn the_notice_names_the_level_and_grays_out_unlisted_models() {
+        let applied = Applied {
+            model: Some("small".to_string()),
+            effort: Some("medium".to_string()),
+            listed: Some(vec!["small".to_string()]),
+            reasons: vec!["One.".to_string(), "Two.".to_string()],
+        };
+        let plan = plan(Some("small"), None, &["big", "small"]);
+        let notice = applied.notice(&ArmId("fake-1".to_string()), "fake", &plan);
+        assert_eq!(notice.from, Some(ModelSource::Session));
+        assert_eq!(notice.reason.as_deref(), Some("One. Two."));
+        assert_eq!(notice.grayed_out[0].model, "big");
+    }
+}

@@ -1,0 +1,281 @@
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use tako_integration::TestTakod;
+use tako_integration::arms::{Arms, FakeAgent, rpc_error, script_path, write_agents};
+use tako_integration::git::repo_with_readme;
+use tako_protocol::arm::{ArmFailed, ArmStartParams, ArmTurnEnded};
+use tako_protocol::model::{ArmModel, ModelNotOfferedData, ModelSetting, ModelSource};
+use tako_protocol::{code, method};
+use tako_testkit::TempHome;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+
+const PROFILE_MODELS: &str = "models: [big, small]\n";
+
+struct Running {
+    arms: Arms,
+    _repo: tempfile::TempDir,
+}
+
+impl std::ops::Deref for Running {
+    type Target = Arms;
+
+    fn deref(&self) -> &Arms {
+        &self.arms
+    }
+}
+
+fn options(model: &str, effort: &str) -> String {
+    format!(
+        "configOptions: [{{ id: model, name: Model, category: model, type: select, currentValue: {model}, options: [{{ value: big, name: Big }}, {{ value: small, name: Small }}] }}, {{ id: effort, name: Effort, category: thought_level, type: select, currentValue: {effort}, options: [{{ value: medium, name: Medium }}, {{ value: low, name: Low }}] }}]"
+    )
+}
+
+fn handshake() -> String {
+    format!(
+        "steps:\n    - expect: initialize\n    - expect:\n          method: session/new\n          reply: {{ {} }}\n",
+        options("big", "medium")
+    )
+}
+
+fn sets(option: &str, value: &str, model: &str, effort: &str) -> String {
+    format!(
+        "    - expect:\n          method: session/set_config_option\n          params: {{ configId: {option}, value: {value} }}\n          reply: {{ {} }}\n",
+        options(model, effort)
+    )
+}
+
+const ONE_TURN: &str = "    - expect: session/prompt\n    - end_turn\n";
+
+fn runs_on(model: &str) -> String {
+    format!(
+        "{}{}{ONE_TURN}",
+        handshake(),
+        sets("model", model, model, "medium")
+    )
+}
+
+fn named(name: &str) -> Option<ModelSetting> {
+    Some(ModelSetting {
+        agent: None,
+        name: Some(name.to_string()),
+        effort: None,
+    })
+}
+
+fn agent<'a>(name: &'a str, script: &'a str) -> FakeAgent<'a> {
+    FakeAgent {
+        name,
+        script,
+        extra: PROFILE_MODELS,
+    }
+}
+
+fn start(agents: &[FakeAgent], settings: &str, session: Option<ModelSetting>) -> Running {
+    let home = TempHome::new();
+    fs::write(home.path().join("settings.yaml"), settings).unwrap();
+    write_agents(home.path(), Path::new(FAKE_AGENT), agents);
+    let takod = TestTakod::start_in(home, |config| config.shipped_agents = Vec::new());
+    let repo = repo_with_readme("# api\n");
+    Running {
+        arms: Arms::open_with_model(takod, &[repo.path()], session),
+        _repo: repo,
+    }
+}
+
+fn start_arm(arms: &Arms, agent: &str, model: Option<ModelSetting>) -> tako_protocol::arm::ArmId {
+    let params = ArmStartParams {
+        model,
+        ..arms.params(None, agent, "Hi")
+    };
+    arms.app.start_arm(&params).expect("arm.start failed").arm
+}
+
+#[test]
+fn an_arm_runs_on_its_own_model_and_another_on_the_sessions() {
+    let own = runs_on("small");
+    let session = runs_on("big");
+    let arms = start(
+        &[agent("fake", &own), agent("tester", &session)],
+        "",
+        named("big"),
+    );
+    let writer = start_arm(&arms, "fake", named("small"));
+    let tester = start_arm(&arms, "tester", None);
+    let models: Vec<ArmModel> = arms.each_of(method::ARM_MODEL, &[&writer, &tester]);
+    let runs: Vec<(Option<&str>, Option<ModelSource>)> = models
+        .iter()
+        .map(|model| (model.model.as_deref(), model.from))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            (Some("small"), Some(ModelSource::Arm)),
+            (Some("big"), Some(ModelSource::Session))
+        ]
+    );
+}
+
+#[test]
+fn an_unknown_model_fails_the_arm_with_its_name() {
+    let script = handshake();
+    let arms = start(&[agent("fake", &script)], "", None);
+    let arm = start_arm(&arms, "fake", named("huge"));
+    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+    assert_eq!(failed.code, code::MODEL_NOT_OFFERED);
+    assert!(failed.message.contains("`huge`"), "{}", failed.message);
+}
+
+#[test]
+fn a_model_the_agent_lists_but_the_profile_doesnt_fails_the_arm() {
+    let script = handshake();
+    let only_big = FakeAgent {
+        name: "fake",
+        script: &script,
+        extra: "models: [big]\n",
+    };
+    let arms = start(&[only_big], "", None);
+    let arm = start_arm(&arms, "fake", named("small"));
+    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+    assert_eq!(failed.code, code::MODEL_NOT_OFFERED);
+    assert!(failed.message.contains("`small`"), "{}", failed.message);
+}
+
+#[test]
+fn an_effort_the_agent_doesnt_offer_falls_back_and_says_so() {
+    let script = format!(
+        "{}{}{ONE_TURN}",
+        handshake(),
+        sets("model", "small", "small", "medium")
+    );
+    let arms = start(&[agent("fake", &script)], "", None);
+    let wanted = Some(ModelSetting {
+        agent: None,
+        name: Some("small".to_string()),
+        effort: Some("max".to_string()),
+    });
+    let arm = start_arm(&arms, "fake", wanted);
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    assert_eq!(model.effort.as_deref(), Some("medium"));
+    let reason = model.reason.unwrap_or_default();
+    assert!(reason.contains("`max`"), "{reason}");
+}
+
+#[test]
+fn sets_the_effort_and_reads_it_back() {
+    let script = format!(
+        "{}{}{}{ONE_TURN}",
+        handshake(),
+        sets("model", "small", "small", "medium"),
+        sets("effort", "low", "small", "low")
+    );
+    let arms = start(&[agent("fake", &script)], "", None);
+    let wanted = Some(ModelSetting {
+        agent: None,
+        name: Some("small".to_string()),
+        effort: Some("low".to_string()),
+    });
+    let arm = start_arm(&arms, "fake", wanted);
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    assert_eq!(
+        (
+            model.model.as_deref(),
+            model.effort.as_deref(),
+            model.reason
+        ),
+        (Some("small"), Some("low"), None)
+    );
+}
+
+#[test]
+fn an_arm_with_no_other_level_runs_on_your_default() {
+    let script = runs_on("small");
+    let arms = start(&[agent("fake", &script)], "model:\n    name: small\n", None);
+    let arm = start_arm(&arms, "fake", None);
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    assert_eq!(model.from, Some(ModelSource::You));
+}
+
+#[test]
+fn an_arm_with_no_model_anywhere_runs_on_the_agents_own() {
+    let script = format!("{}{ONE_TURN}", handshake());
+    let arms = start(&[agent("fake", &script)], "", None);
+    let arm = start_arm(&arms, "fake", None);
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    assert_eq!(
+        (model.model.as_deref(), model.effort.as_deref(), model.from),
+        (Some("big"), Some("medium"), None)
+    );
+}
+
+#[test]
+fn a_setting_for_another_agent_is_refused() {
+    let script = handshake();
+    let arms = start(
+        &[agent("fake", &script)],
+        "model:\n    agent: codex\n",
+        None,
+    );
+    let error = rpc_error(arms.app.start_arm(&arms.params(None, "fake", "Hi")));
+    assert_eq!(error.code, code::MODEL_NOT_OFFERED);
+    let data: ModelNotOfferedData = error.data_as().unwrap();
+    assert_eq!(
+        (data.agent.as_str(), data.from),
+        ("codex", ModelSource::You)
+    );
+}
+
+#[test]
+fn the_agent_list_grays_out_models_the_last_agent_session_didnt_list() {
+    let script = runs_on("small");
+    let three = FakeAgent {
+        name: "fake",
+        script: &script,
+        extra: "models: [big, small, huge]\n",
+    };
+    let arms = start(&[three], "", None);
+    let before = arms.app.list_agents().unwrap().agents;
+    assert_eq!(before[0].models, ["big", "small", "huge"]);
+    assert!(before[0].grayed_out_models.is_empty());
+    let arm = start_arm(&arms, "fake", named("small"));
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    assert_eq!(model.grayed_out[0].model, "huge");
+    let after = arms.app.list_agents().unwrap().agents;
+    assert_eq!(after[0].models, ["big", "small"]);
+    assert_eq!(after[0].grayed_out_models[0].model, "huge");
+}
+
+#[test]
+fn a_restored_arm_sets_its_model_again() {
+    let home = Arc::new(TempHome::new());
+    let repo = repo_with_readme("# api\n");
+    let load = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true } }\n";
+    let first = format!(
+        "{load}    - expect:\n          method: session/new\n          reply: {{ {} }}\n{}{ONE_TURN}",
+        options("big", "medium"),
+        sets("model", "small", "small", "medium")
+    );
+    write_agents(home.path(), Path::new(FAKE_AGENT), &[agent("fake", &first)]);
+    let takod = TestTakod::start_shared(Arc::clone(&home), |config| {
+        config.shipped_agents = Vec::new()
+    });
+    let arms = Arms::open(takod, &[repo.path()]);
+    let arm = start_arm(&arms, "fake", named("small"));
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    drop(arms);
+    let restored = format!(
+        "{load}    - expect:\n          method: session/load\n          reply: {{ {} }}\n{}",
+        options("big", "medium"),
+        sets("model", "small", "small", "medium")
+    );
+    fs::write(script_path(home.path(), "fake"), restored).unwrap();
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    let arms = Arms::open(takod, &[repo.path()]);
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    assert_eq!(
+        (model.model.as_deref(), model.from),
+        (Some("small"), Some(ModelSource::Arm))
+    );
+}

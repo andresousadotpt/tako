@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"agent.changed","params":{"modes":["read_only","ask","accept_edits","auto_review","full_access"],"name":"claude-code","reason":null,"source":"shipped","state":"fetching","version":"0.118.1"}}
+{"jsonrpc":"2.0","method":"agent.changed","params":{"grayed_out_models":[{"model":"fable","reason":"claude-code doesn't list the model `fable`."}],"models":["sonnet","haiku"],"modes":["read_only","ask","accept_edits","auto_review","full_access"],"name":"claude-code","reason":null,"source":"shipped","state":"fetching","version":"0.118.1"}}

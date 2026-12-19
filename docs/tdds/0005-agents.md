@@ -266,7 +266,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 
 - `session/update` notifications go to the app as `arm.update` (see [Interfaces](#interfaces)). `takod` also keeps them in the arm's history in memory, so an app that connects later gets them with `arm.history`.
 - `usage_update` also goes to the usage meter ([TDD 0001](0001-token-use.md#usage-meter)).
-- `config_option_update` goes to Modes, which checks the mode.
+- `config_option_update` goes to Modes, which checks the mode. `takod` doesn't follow a model or effort the agent changes on its own yet.
 - `session/request_permission` goes to the permission gate.
 - A notification tako doesn't know, like `quota/status_update`, goes to the log only.
 - The turn ends when the `session/prompt` call returns: a stop reason, or an error. The result's `usage`, when there is one, goes to the usage meter.
@@ -317,6 +317,29 @@ A profile with no `modes` leaves the mode to the agent.
 `arm.mode` tells the app the arm's mode and the modes it grays out, each with its reason. `takod` sends it after `arm.started`, and again when the mode or the agent's list changes. `mode` is `null` when the agent sets its own mode.
 
 An agent with no config options and no `modes` in ACP shows "Mode set by the agent" in the header, like a PTY arm.
+
+### Models
+
+Each arm runs on one [model setting](../adrs/0016-model-settings.md): `agent`, `name`, and `effort`. `takod` takes the first level that sets one, and takes the whole setting from it:
+
+| Level   | Where `takod` reads it                      |
+| ------- | ------------------------------------------- |
+| Arm     | `model` on `arm.start`                      |
+| Session | `model` on `session.open`, kept in its file |
+| You     | `model` in `settings.yaml`                  |
+
+Loops and loop stages come between the arm and the session once loop files exist ([TDD 0001](0001-token-use.md#model-resolver)). Until arm files exist, `arm.start` stands in for the arm's file.
+
+1. **The agent.** `arm.start` names the arm's agent. A setting that names another `agent` is refused with `-32019`. A setting with no `agent` runs on the arm's agent.
+2. **After the mode,** `takod` finds the option with category `model` and the one with category `thought_level`, by category, not by ID. Claude Code names them `model` and `effort`, Codex `model` and `reasoning_effort` ([spike results](../adrs/0003-agents.md#spike-results)).
+3. **The model.** A `name` must be in the profile's `models`, when the profile has a list, and in the agent's `model` option. If it isn't, the arm fails with `arm.failed`, code `-32019`, and the model's name. Otherwise `takod` sets it with `session/set_config_option` and reads the value back from the answer. A value that didn't change fails the arm the same way.
+4. **The effort** comes next, from the options in the answer to the model, because efforts depend on the model. `takod` doesn't send an effort the agent doesn't list. The arm runs on the agent's default effort, and `reason` says so.
+5. **No option.** An agent that lists no `model` or `thought_level` option keeps its own. `model` or `effort` is then the agent's own value, or `null`.
+6. **After a restart,** the arm's record in the session file keeps the setting and its level. A restored arm sets them again after `session/load` or `session/resume`.
+
+`arm.model` tells the app what the arm runs on: `model`, `effort`, `from` (`arm`, `loop_stage`, `loop`, `session`, `you`, or `null` when no level set one), `reason`, and `grayed_out`. `takod` sends it after `arm.mode`.
+
+**Grayed-out models.** `takod` keeps the values of each agent's `model` option from its last agent session. `agent.list` puts the profile's `models` that the agent also listed in `models`, and the rest in `grayed_out_models`, each with its reason. Before an agent's first agent session, `models` is the profile's whole list.
 
 ### Pause queue
 
@@ -460,6 +483,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.resumed`        | Notification |                                                     | `arm`                                                                                     |
 | `arm.stopped`        | Notification |                                                     | `arm`                                                                                     |
 | `arm.mode`           | Notification |                                                     | `arm`, `mode`, `reason`, `deny_warning`, `grayed_out`: each with `mode` and `reason`      |
+| `arm.model`          | Notification |                                                     | `arm`, `agent`, `model`, `effort`, `from`, `reason`, `grayed_out`. See [Models](#models)  |
 | `permission.asked`   | Notification |                                                     | `permission`, `arm`, `tool_call`, `options`                                               |
 | `permission.answer`  | Request      | `permission`, `option`                              | `{}`, or `-32004` if it's already closed                                                  |
 | `permission.list`    | Request      | `session`                                           | `permissions`: the open ones                                                              |
@@ -468,19 +492,21 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
+- **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `agent.list` also lists `models` and `grayed_out_models`.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
 - **`arm.start` picks the repo.** `repo` is optional: with no `repo`, the arm edits the first folder's repo. With `worktree_of`, the arm joins that arm's worktree and repo. A repo that isn't in the session gets `-32602`.
 
 New error codes:
 
-| Code     | Name             | When                                                           | `data`                     |
-| -------- | ---------------- | -------------------------------------------------------------- | -------------------------- |
-| `-32009` | Agent not ready  | `arm.start` on an agent that isn't `ready`                     | `agent`, `state`, `reason` |
-| `-32010` | Arm busy         | `arm.attach` during a turn, or `arm.prompt` to an attached arm | `arm`, `attached`          |
-| `-32011` | No attach        | `arm.attach` on a profile with no `attach`                     | `agent`                    |
-| `-32012` | Mode not offered | `session.set_mode` that no arm in the session can take         | `mode`                     |
+| Code     | Name              | When                                                           | `data`                     |
+| -------- | ----------------- | -------------------------------------------------------------- | -------------------------- |
+| `-32009` | Agent not ready   | `arm.start` on an agent that isn't `ready`                     | `agent`, `state`, `reason` |
+| `-32010` | Arm busy          | `arm.attach` during a turn, or `arm.prompt` to an attached arm | `arm`, `attached`          |
+| `-32011` | No attach         | `arm.attach` on a profile with no `attach`                     | `agent`                    |
+| `-32012` | Mode not offered  | `session.set_mode` that no arm in the session can take         | `mode`                     |
+| `-32019` | Model not offered | `arm.start` with a model setting for another agent             | `agent`, `from`            |
 
-An arm that can't take the session's mode fails with `arm.failed` and code `-32012`.
+An arm that can't take the session's mode fails with `arm.failed` and code `-32012`. An arm whose model the agent doesn't offer fails with `arm.failed` and code `-32019`.
 
 ### Flow: one arm, start to end
 
@@ -578,7 +604,7 @@ Each step ships on its own and leaves tako working.
 2. **Sessions and worktrees.** Session IDs from the first folder, the session file, a repo ID per folder, `session.get`, `session.add_folder`, and worktree create and remove. No arms yet.
 3. **ACP client.** Spawn a command-form agent, `initialize`, `session/new`, prompts, `arm.update`, `arm.history`, `arm.cancel`, `arm.stop`, and `session.stop`. Tested on the fake agent only.
 4. **Permission prompts.** The gate, `permission.*`, the notifier when the app is closed, and `cancelled` on stop.
-5. **Modes.** Map, check, and set the mode before the first prompt. The header switch with `session.set_mode`. Model and effort go through the same call ([TDD 0001](0001-token-use.md#plan) step 1).
+5. **Modes.** Map, check, and set the mode before the first prompt. The header switch with `session.set_mode`. Model and effort go through the same call ([TDD 0001](0001-token-use.md#plan) step 1, see [Models](#models)).
 6. **Adapters and shipped profiles.** The npm fetch, the SHA-256, the lockfile install, the manifest check, and the Claude Code and Codex profiles with their lockfiles. Now real agents run (#21, #22).
 7. **Pause queue.** Rate-limit pauses, backoff, the queue, and `arm.paused` and `arm.resumed` (#22, #50).
 8. **Restore.** Load or resume each arm's agent session when a session opens again, and the queue after a restart.

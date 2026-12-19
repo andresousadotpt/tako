@@ -185,8 +185,18 @@ impl Client {
     }
 
     pub fn open_session(&self, folders: Vec<PathBuf>) -> Result<SessionOpenResult, CallError> {
-        let params = SessionOpenParams { folders };
-        self.call(method::SESSION_OPEN, Some(to_params(&params)?))
+        let params = SessionOpenParams {
+            folders,
+            model: None,
+        };
+        self.open_session_with(&params)
+    }
+
+    pub fn open_session_with(
+        &self,
+        params: &SessionOpenParams,
+    ) -> Result<SessionOpenResult, CallError> {
+        self.call(method::SESSION_OPEN, Some(to_params(params)?))
     }
 
     pub fn list_sessions(&self) -> Result<SessionListResult, CallError> {

@@ -1,0 +1,1 @@
+{"error":{"code":-32019,"data":{"agent":"codex","from":"session"},"message":"The model setting from the session is for codex, but this arm runs on claude-code."},"id":1,"jsonrpc":"2.0"}

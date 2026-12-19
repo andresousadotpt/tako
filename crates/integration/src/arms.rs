@@ -6,8 +6,9 @@ use std::time::Instant;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tako_protocol::arm::{ArmId, ArmStartParams};
+use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::{ClientKind, SessionId};
+use tako_protocol::types::{ClientKind, SessionId, SessionOpenParams};
 use tako_protocol::{CallError, Client, Notification, Outcome, RpcError};
 use tako_testkit::fake_agent::FakeAgentProfile;
 
@@ -50,10 +51,21 @@ fn agent_profile(home: &Path, program: &Path, agent: &FakeAgent) -> String {
 
 impl Arms {
     pub fn open(takod: TestTakod, folders: &[&Path]) -> Arms {
+        Arms::open_with_model(takod, folders, None)
+    }
+
+    pub fn open_with_model(
+        takod: TestTakod,
+        folders: &[&Path],
+        model: Option<ModelSetting>,
+    ) -> Arms {
         let app = takod.connect_as(ClientKind::App);
         let test = takod.connect_as(ClientKind::Test);
-        let folders: Vec<PathBuf> = folders.iter().map(|folder| folder.to_path_buf()).collect();
-        let opening = thread::spawn(move || test.open_session(folders).unwrap().session);
+        let params = SessionOpenParams {
+            folders: folders.iter().map(|folder| folder.to_path_buf()).collect(),
+            model,
+        };
+        let opening = thread::spawn(move || test.open_session_with(&params).unwrap().session);
         let show = next_request(&app);
         app.respond(show.id, Outcome::Success(Value::Object(Default::default())))
             .unwrap();
@@ -81,6 +93,7 @@ impl Arms {
             agent: agent.to_string(),
             prompt: prompt.to_string(),
             worktree_of: None,
+            model: None,
         }
     }
 

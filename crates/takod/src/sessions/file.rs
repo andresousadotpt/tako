@@ -6,11 +6,13 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionRepo;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use crate::atomic;
+use crate::model_settings::Resolved;
 use crate::worktrees::Worktree;
 use crate::yaml;
 
@@ -21,6 +23,8 @@ pub struct SessionFile {
     pub session: SessionId,
     pub mode: PermissionMode,
     pub folders: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelSetting>,
     #[serde(default)]
     pub repos: Vec<SessionRepo>,
     #[serde(default)]
@@ -41,6 +45,8 @@ pub struct ArmRecord {
     pub context: Option<String>,
     #[serde(default)]
     pub queue: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Resolved>,
 }
 
 impl SessionFile {
@@ -49,6 +55,7 @@ impl SessionFile {
             session,
             mode,
             folders,
+            model: None,
             repos: Vec::new(),
             arms: Vec::new(),
         }
@@ -143,6 +150,8 @@ fn read_one(path: &Path) -> Option<(SessionFile, SystemTime)> {
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::model::ModelSource;
+
     use super::*;
 
     fn sample() -> SessionFile {
@@ -165,6 +174,19 @@ mod tests {
             base: "9f2c1e0".to_string(),
             context: Some("Call tako's search tool first.".to_string()),
             queue: vec!["Go on".to_string()],
+            model: Some(Resolved {
+                setting: ModelSetting {
+                    agent: None,
+                    name: Some("sonnet".to_string()),
+                    effort: Some("low".to_string()),
+                },
+                from: ModelSource::Session,
+            }),
+        });
+        file.model = Some(ModelSetting {
+            agent: Some("claude-code".to_string()),
+            name: Some("sonnet".to_string()),
+            effort: None,
         });
         file
     }
@@ -193,6 +215,8 @@ mod tests {
         let file: SessionFile = yaml::parse(Path::new("api.yaml"), text).unwrap();
         assert_eq!(file.arms[0].context, None);
         assert!(file.arms[0].queue.is_empty());
+        assert_eq!(file.arms[0].model, None);
+        assert_eq!(file.model, None);
         assert!(file.repos.is_empty());
     }
 

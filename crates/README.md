@@ -46,7 +46,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `filevault`       | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                                                                                     |
 | `agents`          | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                  |
 | `agent_methods`   | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                  |
-| `acp`             | The ACP client: the agent process, the connection, modes, and the permission gate. See [Arms](#arms)                                                                                                                     |
+| `acp`             | The ACP client: the agent process, the connection, modes, models, and the permission gate. See [Arms](#arms)                                                                                                             |
 | `arms`            | Each running arm, its history, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                                          |
 | `arm_methods`     | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                   |
 | `attach_methods`  | Answer `arm.attach` and `arm.detach`. Unlock a connection's arms when it closes. Bring back an arm on its next prompt. See [Arms](#arms)                                                                                 |
@@ -56,6 +56,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `trust_methods`   | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`                                                                                      |
 | `rules`           | Permission rules: parse, merge the scopes, split shell commands, and match an action. See [Permission rules](#permission-rules)                                                                                          |
 | `rule_methods`    | Answer `permission_rule.list`, `permission_rule.add`, and `permission_rule.remove`. Run the gate again on open requests after a change                                                                                   |
+| `model_settings`  | Find each arm's model setting: the first level that sets `model`, then the agent check. Read `model` from `settings.yaml`. `offer.rs` splits a profile's `models` into offered and grayed out                            |
 
 ## Indexes
 
@@ -116,11 +117,13 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes             |
 | `acp/client.rs`       | `initialize`, the agent session calls, cancel, close, load or resume. Pass each update on as raw JSON    |
 | `acp/mode.rs`         | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes   |
+| `acp/model.rs`        | Find the agent's `model` and `thought_level` options by category, and read their values                  |
 | `acp/permission.rs`   | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest               |
 | `acp/request.rs`      | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`      |
 | `arms/runner.rs`      | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash     |
 | `arms/gate.rs`        | The arm's rules, cached until a rule file changes, and the deny rules it hands the agent at the start    |
 | `arms/modes.rs`       | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes         |
+| `arms/model.rs`       | Set the arm's model, then its effort, read both back, and build `arm.model`                              |
 | `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                              |
 | `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                       |
 | `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart |
@@ -132,7 +135,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 - **Worktrees.** An arm runs in its own worktree, `~/.tako/worktrees/<repo ID>/<session>/<arm>`, on the branch `tako/<session>/<arm>`. Arms that share a worktree take turns: one turn at a time.
 - **Attach.** `arm.attach` locks the arm to the CLI's connection, then the runner closes the agent session and stops the agent, but keeps `agent_session`. The profile's `attach` is split on spaces, and `{session}` becomes the agent session ID. The next `arm.prompt` starts the agent again with `session/load` or `session/resume`.
 - **Running arms.** `takod.status` counts an arm only while it's in a turn, so a restart waits for turns, not for idle arms.
-- **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart. [integration/tests/attach.rs](integration/tests/attach.rs) runs `tako attach` with a shell script as the agent's CLI, which records its args and folder. All use the harness in `integration/src/arms.rs`.
+- **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart. [integration/tests/models.rs](integration/tests/models.rs) checks which level's model each arm runs on, an unknown model, an effort fallback, and the restore. [integration/tests/attach.rs](integration/tests/attach.rs) runs `tako attach` with a shell script as the agent's CLI, which records its args and folder. All use the harness in `integration/src/arms.rs`.
 
 ## Permission rules
 

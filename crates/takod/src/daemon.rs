@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{
     ClientKind, MismatchData, SessionId, SessionListResult, ShowSessionParams, Status,
@@ -288,7 +289,19 @@ impl Daemon {
         self.shared().clients.deliver(connection, response);
     }
 
-    pub fn open_session(&self, folders: Vec<PathBuf>) -> Result<SessionId, RpcError> {
+    pub fn open_session(
+        &self,
+        folders: Vec<PathBuf>,
+        model: Option<ModelSetting>,
+    ) -> Result<SessionId, RpcError> {
+        let session = self.open_session_file(folders)?;
+        if let Some(model) = model {
+            self.change_session(&session, |file| file.model = Some(model));
+        }
+        Ok(session)
+    }
+
+    fn open_session_file(&self, folders: Vec<PathBuf>) -> Result<SessionId, RpcError> {
         sessions::check_folders(&folders)?;
         let mode = mode_methods::default_mode(self);
         let mut shared = self.shared();
@@ -389,7 +402,7 @@ mod tests {
         daemon.shared().draining = true;
         let folder = tempfile::tempdir().unwrap();
         let error = daemon
-            .open_session(vec![folder.path().to_path_buf()])
+            .open_session(vec![folder.path().to_path_buf()], None)
             .unwrap_err();
         assert_eq!(error.code, code::DRAINING);
     }

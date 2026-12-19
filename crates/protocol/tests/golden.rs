@@ -19,6 +19,7 @@ use tako_protocol::index::{
 use tako_protocol::mode::{
     ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
 };
+use tako_protocol::model::{ArmModel, GrayedOutModel, ModelSetting, ModelSource};
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
@@ -249,6 +250,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(mode_messages());
     all.extend(trust_messages());
     all.extend(rule_messages());
+    all.extend(model_messages());
     all
 }
 
@@ -480,6 +482,11 @@ fn claude_code() -> Agent {
             PermissionMode::AutoReview,
             PermissionMode::FullAccess,
         ],
+        models: vec!["sonnet".to_string(), "haiku".to_string()],
+        grayed_out_models: vec![GrayedOutModel {
+            model: "fable".to_string(),
+            reason: "claude-code doesn't list the model `fable`.".to_string(),
+        }],
     }
 }
 
@@ -491,6 +498,8 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         reason: Some("gemini isn't on your PATH.".to_string()),
         version: None,
         modes: Vec::new(),
+        models: Vec::new(),
+        grayed_out_models: Vec::new(),
     };
     vec![
         ("agent-list-request", request(method::AGENT_LIST, None)),
@@ -547,6 +556,11 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                     agent: "claude-code".to_string(),
                     prompt: "Fix the failing test".to_string(),
                     worktree_of: None,
+                    model: Some(ModelSetting {
+                        agent: None,
+                        name: Some("haiku".to_string()),
+                        effort: Some("low".to_string()),
+                    }),
                 })),
             ),
         ),
@@ -975,7 +989,14 @@ fn core_messages() -> Vec<(&'static str, String)> {
             "session-open-request",
             request(
                 method::SESSION_OPEN,
-                Some(value(SessionOpenParams { folders: folders() })),
+                Some(value(SessionOpenParams {
+                    folders: folders(),
+                    model: Some(ModelSetting {
+                        agent: Some("claude-code".to_string()),
+                        name: Some("sonnet".to_string()),
+                        effort: None,
+                    }),
+                })),
             ),
         ),
         (
@@ -1162,4 +1183,38 @@ fn hello_golden_matches_the_tdd_example() {
     let hello: Value =
         serde_json::from_str(&request(method::HELLO, Some(value(hello_params())))).unwrap();
     assert_eq!(hello, expected);
+}
+
+fn model_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "arm-model",
+            notification(
+                method::ARM_MODEL,
+                ArmModel {
+                    arm: arm(),
+                    agent: "claude-code".to_string(),
+                    model: Some("sonnet".to_string()),
+                    effort: Some("medium".to_string()),
+                    from: Some(ModelSource::Session),
+                    reason: Some(
+                        "claude-code doesn't offer the effort `max` for this model, so it runs on its default effort."
+                            .to_string(),
+                    ),
+                    grayed_out: vec![GrayedOutModel {
+                        model: "fable".to_string(),
+                        reason: "claude-code doesn't list the model `fable`.".to_string(),
+                    }],
+                },
+            ),
+        ),
+        (
+            "error-model-for-another-agent",
+            error(RpcError::model_for_another_agent(
+                "claude-code",
+                "codex",
+                ModelSource::Session,
+            )),
+        ),
+    ]
 }

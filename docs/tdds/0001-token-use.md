@@ -102,6 +102,8 @@ For each arm, take the first `model` set, in this order ([ADR 0016](../adrs/0016
 
 It returns the setting and its source, like `{agent: claude-code, name: sonnet, effort: low, from: loop}`. The chip turns `from` into "from the loop".
 
+`takod` reads the arm, session, and your default levels today ([TDD 0005](0005-agents.md#models)). The loop and loop stage levels come with loop files.
+
 Before the plan shows, tako grays out models that aren't in the profile's `models` list. It also grays out models and efforts the agent didn't list in its last agent session, when there was one: `takod` keeps the `model` and `thought_level` options from each agent's last `session/new` result. `session/options` would list them before any agent session, but it's unstable ACP, so tako doesn't call it.
 
 ### Prompt builder
@@ -176,12 +178,12 @@ Both shipped adapters report rate limits the same way, by their source ([ADR 000
 
 ### Data
 
-| What           | Where                                      | Format                                                      | Kind   |
-| -------------- | ------------------------------------------ | ----------------------------------------------------------- | ------ |
-| Model settings | Arm and loop files, and `settings.yaml`    | `model:` block ([ADR 0016](../adrs/0016-model-settings.md)) | Source |
-| Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only | One line per arm turn                                       | Source |
-| Usage totals   | SQLite in the cache folder                 | Built from the log: tokens per session, agent, and bot      | Cache  |
-| Handoff files  | `.tako/handoffs/` in the arm's worktree    | Markdown                                                    | Source |
+| What           | Where                                             | Format                                                      | Kind   |
+| -------------- | ------------------------------------------------- | ----------------------------------------------------------- | ------ |
+| Model settings | Arm, loop, and session files, and `settings.yaml` | `model:` block ([ADR 0016](../adrs/0016-model-settings.md)) | Source |
+| Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only        | One line per arm turn                                       | Source |
+| Usage totals   | SQLite in the cache folder                        | Built from the log: tokens per session, agent, and bot      | Cache  |
+| Handoff files  | `.tako/handoffs/` in the arm's worktree           | Markdown                                                    | Source |
 
 A usage log line holds no prompt text:
 

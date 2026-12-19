@@ -7,7 +7,7 @@ use std::time::Duration;
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, PermissionOptionId, PermissionOptionKind, PromptResponse,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    SelectedPermissionOutcome, SessionId,
+    SelectedPermissionOutcome, SessionConfigOption, SessionId,
 };
 use agent_client_protocol::{Error, is_connection_terminated, is_incoming_transport_closed};
 use serde_json::Value;
@@ -23,6 +23,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 
 use super::batch::{BATCH_GAP, Batch};
 use super::gate::ArmGate;
+use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, GO_ON, Waiting};
 use super::workplace::{self, Workplace};
@@ -33,6 +34,7 @@ use crate::acp::client::{
 use crate::acp::mode::ModeChoice;
 use crate::acp::permission::Decision;
 use crate::acp::process::{self, AgentProcess};
+use crate::agent_methods;
 use crate::agents::deny::{self, Delivery};
 use crate::agents::profile::{Deny, Modes};
 use crate::agents::requests::Requests;
@@ -57,6 +59,7 @@ pub struct ArmSpec {
     pub modes: Option<Modes>,
     pub requests: Option<Requests>,
     pub deny: Option<Deny>,
+    pub model: ModelPlan,
     pub plan: StartPlan,
     pub turn_lock: Arc<TurnLock<()>>,
     pub temp: PathBuf,
@@ -80,6 +83,13 @@ impl Turn {
     }
 }
 
+struct SetUp {
+    capabilities: AgentCapabilities,
+    session: SessionId,
+    modes: ArmModes,
+    model: Applied,
+}
+
 enum Flow {
     Go,
     Crashed,
@@ -96,6 +106,7 @@ struct Runner {
     worktree: PathBuf,
     modes: ArmModes,
     gate: ArmGate,
+    model: Applied,
     events: mpsc::UnboundedReceiver<AgentEvent>,
     batch: Batch,
     flush_at: Option<Instant>,
@@ -147,8 +158,14 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
         }
     };
     match set_up(&daemon, &client, &spec, &worktree).await {
-        Ok((capabilities, session, modes)) => {
+        Ok(SetUp {
+            capabilities,
+            session,
+            modes,
+            model,
+        }) => {
             workplace::remember_agent_session(&daemon, &spec.arm, &session);
+            remember_models(&daemon, &spec.agent, &model);
             let runner = Runner {
                 daemon,
                 spec,
@@ -160,6 +177,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 worktree,
                 modes,
                 gate,
+                model,
                 events,
                 batch: Batch::default(),
                 flush_at: None,
@@ -210,7 +228,7 @@ async fn set_up(
     client: &AcpClient,
     spec: &ArmSpec,
     worktree: &Path,
-) -> Result<(AgentCapabilities, SessionId, ArmModes), Failure> {
+) -> Result<SetUp, Failure> {
     let capabilities = client
         .initialize()
         .await
@@ -222,6 +240,7 @@ async fn set_up(
         workplace::remember_context(daemon, &spec.arm, context);
     }
     let id = session.id.clone();
+    let options = session.config_options.clone();
     let modes = ArmModes::start(&spec.agent, spec.modes.clone(), session, spec.mode).map_err(
         |not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
@@ -231,7 +250,39 @@ async fn set_up(
     set_mode(client, &id, modes.choice())
         .await
         .map_err(|error| agent_failure(&error))?;
-    Ok((capabilities, id, modes))
+    let model = set_model(client, spec, &id, options).await?;
+    Ok(SetUp {
+        capabilities,
+        session: id,
+        modes,
+        model,
+    })
+}
+
+async fn set_model(
+    client: &AcpClient,
+    spec: &ArmSpec,
+    session: &SessionId,
+    options: Vec<SessionConfigOption>,
+) -> Result<Applied, Failure> {
+    arm_model::apply(client, session, &spec.agent, &spec.model, options)
+        .await
+        .map_err(|failure| match failure {
+            ModelFailure::Agent(error) => agent_failure(&error),
+            ModelFailure::NotOffered(message) => Failure {
+                code: code::MODEL_NOT_OFFERED,
+                message,
+            },
+        })
+}
+
+fn remember_models(daemon: &Arc<Daemon>, agent: &str, model: &Applied) {
+    if !daemon.agents().remember_models(agent, model.listed.clone()) {
+        return;
+    }
+    let daemon = Arc::clone(daemon);
+    let agent = agent.to_string();
+    tokio::spawn(async move { agent_methods::announce(&daemon, &agent).await });
 }
 
 fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities) -> TakoSetup {
@@ -396,6 +447,10 @@ impl Runner {
         };
         self.daemon.notify_apps(method::ARM_STARTED, started);
         self.notify_mode(None);
+        let model = self
+            .model
+            .notice(&self.spec.arm, &self.spec.agent, &self.spec.model);
+        self.daemon.notify_apps(method::ARM_MODEL, model);
     }
 
     fn notify_mode(&self, reason: Option<String>) {

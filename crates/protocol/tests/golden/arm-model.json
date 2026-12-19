@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"arm.model","params":{"agent":"claude-code","arm":"claude-code-1","effort":"medium","from":"session","grayed_out":[{"model":"fable","reason":"claude-code doesn't list the model `fable`."}],"model":"sonnet","reason":"claude-code doesn't offer the effort `max` for this model, so it runs on its default effort."}}

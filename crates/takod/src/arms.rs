@@ -1,6 +1,7 @@
 pub mod attach;
 pub mod batch;
 pub mod gate;
+pub mod model;
 pub mod modes;
 pub mod pause;
 pub mod permissions;

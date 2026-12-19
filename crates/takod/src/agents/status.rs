@@ -36,6 +36,8 @@ pub fn describe(
             reason: Some(reason.clone()),
             version: None,
             modes: Vec::new(),
+            models: Vec::new(),
+            grayed_out_models: Vec::new(),
         },
         Loaded::Usable(definition) => {
             let mut agent = describe_usable(home, definition, env);
@@ -64,6 +66,8 @@ fn describe_usable(home: &Path, definition: &Definition, env: &AgentEnv) -> Agen
         reason,
         version,
         modes: profile.offered_modes(),
+        models: Vec::new(),
+        grayed_out_models: Vec::new(),
     }
 }
 

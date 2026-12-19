@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::agent::AgentState;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::model::ModelSetting;
 use crate::storage::RepoId;
 use crate::types::{Empty, SessionId};
 use crate::{code, method};
@@ -28,6 +29,7 @@ pub struct ArmStartParams {
     pub agent: String,
     pub prompt: String,
     pub worktree_of: Option<ArmId>,
+    pub model: Option<ModelSetting>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -26,6 +26,7 @@ use self::profile::{Delivery, Modes, Profile};
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
+use crate::model_settings::offer::{self, Offer};
 
 #[derive(Debug, Default)]
 struct Registry {
@@ -49,6 +50,7 @@ pub struct Agents {
     registry: Mutex<Registry>,
     hashes: Mutex<HashCache>,
     env: watch::Sender<Option<AgentEnv>>,
+    listed_models: Mutex<BTreeMap<String, Vec<String>>>,
 }
 
 impl Agents {
@@ -59,6 +61,7 @@ impl Agents {
             registry: Mutex::new(Registry::default()),
             hashes: Mutex::new(HashCache::default()),
             env: watch::Sender::new(None),
+            listed_models: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -148,6 +151,25 @@ impl Agents {
         }
     }
 
+    pub fn models(&self, name: &str) -> Vec<String> {
+        match self.registry().profiles.get(name) {
+            Some(Loaded::Usable(definition)) => definition.profile.models.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn remember_models(&self, name: &str, listed: Option<Vec<String>>) -> bool {
+        let Some(listed) = listed else {
+            return false;
+        };
+        let mut remembered = self.listed_models();
+        if remembered.get(name) == Some(&listed) {
+            return false;
+        }
+        remembered.insert(name.to_string(), listed);
+        true
+    }
+
     pub fn attach(&self, name: &str) -> Option<String> {
         match self.registry().profiles.get(name)? {
             Loaded::Usable(definition) => definition.profile.attach.clone(),
@@ -190,18 +212,36 @@ impl Agents {
     }
 
     pub fn describe(&self, snapshot: &Snapshot, env: &AgentEnv) -> Agent {
-        status::describe(
+        let mut agent = status::describe(
             &self.home,
             &snapshot.name,
             &snapshot.loaded,
             env,
             snapshot.activity,
             snapshot.problem.as_ref(),
-        )
+        );
+        let offer = self.offer(&snapshot.name, &snapshot.loaded);
+        agent.models = offer.models;
+        agent.grayed_out_models = offer.grayed_out;
+        agent
+    }
+
+    fn offer(&self, name: &str, loaded: &Loaded) -> Offer {
+        let Loaded::Usable(definition) = loaded else {
+            return Offer::default();
+        };
+        let listed = self.listed_models().get(name).cloned();
+        offer::split(name, &definition.profile.models, listed.as_deref())
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn listed_models(&self) -> MutexGuard<'_, BTreeMap<String, Vec<String>>> {
+        self.listed_models
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 

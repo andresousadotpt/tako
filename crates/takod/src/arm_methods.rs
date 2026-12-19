@@ -17,11 +17,13 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use crate::agents::start::StartPlan;
+use crate::arms::model::ModelPlan;
 use crate::arms::runner::{self, ArmSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, Commands, StopKind};
 use crate::attach_methods;
 use crate::daemon::Daemon;
+use crate::model_settings::{self, Resolved};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::{ArmRecord, SessionFile};
@@ -50,6 +52,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         agent: field(params.as_ref(), "agent")?,
         prompt: field(params.as_ref(), "prompt")?,
         worktree_of: field(params.as_ref(), "worktree_of")?,
+        model: field(params.as_ref(), "model")?,
     };
     daemon.refuse_new_work()?;
     let folders = daemon.session_folders(&params.session)?;
@@ -57,6 +60,12 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     daemon.add_repos(&params.session, &identified);
     let file = daemon.session_file(&params.session)?;
     let target = target(&file, &params, &identified)?;
+    let model = model_settings::for_arm(
+        &params.agent,
+        params.model.clone(),
+        file.model.clone(),
+        model_settings::your_default(&daemon),
+    )?;
     let plan = plan(&daemon, &params.agent).await?;
     let plan = trust_methods::fit_plan(&daemon, &file.folders, &params.agent, plan);
     let (arm, commands) = daemon.arms().add(&params.session, &params.agent);
@@ -75,7 +84,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         workplace,
         additional_directories: target.additional_directories,
     };
-    let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan);
+    let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan, model);
     tokio::spawn(runner::run(Arc::clone(&daemon), spec, commands));
     arms::submit(&daemon, &arm, params.prompt)?;
     Ok(ArmStartResult { arm })
@@ -134,6 +143,7 @@ fn arm_spec(
     agent: &str,
     placement: Placement,
     plan: StartPlan,
+    model: Option<Resolved>,
 ) -> ArmSpec {
     let profile = daemon.agents().profile(agent);
     ArmSpec {
@@ -150,6 +160,10 @@ fn arm_spec(
             .as_ref()
             .and_then(|profile| profile.requests.clone()),
         deny: profile.and_then(|profile| profile.deny),
+        model: ModelPlan {
+            resolved: model,
+            profile_models: daemon.agents().models(agent),
+        },
         plan,
         temp: daemon.config().arm_temp.join(&arm.0),
     }
@@ -198,7 +212,15 @@ pub async fn restore_arm(
         },
         additional_directories: other_folders(identified, &record.repo),
     };
-    let spec = arm_spec(daemon, file, &record.arm, &record.agent, placement, plan);
+    let spec = arm_spec(
+        daemon,
+        file,
+        &record.arm,
+        &record.agent,
+        placement,
+        plan,
+        record.model.clone(),
+    );
     run_restored(daemon, spec, commands, &record.queue);
 }
 

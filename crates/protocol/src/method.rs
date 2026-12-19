@@ -45,6 +45,7 @@ pub const ARM_PAUSED: &str = "arm.paused";
 pub const ARM_RESUMED: &str = "arm.resumed";
 pub const ARM_STOPPED: &str = "arm.stopped";
 pub const ARM_MODE: &str = "arm.mode";
+pub const ARM_MODEL: &str = "arm.model";
 pub const PERMISSION_ASKED: &str = "permission.asked";
 pub const PERMISSION_ANSWER: &str = "permission.answer";
 pub const PERMISSION_LIST: &str = "permission.list";
