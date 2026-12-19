@@ -15,6 +15,7 @@ use tokio::time::timeout;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::sessions::{self, Sessions};
+use crate::storage::Storage;
 
 pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -64,6 +65,7 @@ impl Shared {
 
 pub struct Daemon {
     config: Config,
+    storage: Storage,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -72,6 +74,7 @@ pub struct Daemon {
 impl Daemon {
     pub fn new(config: Config) -> Daemon {
         Daemon {
+            storage: Storage::new(&config.home),
             config,
             shared: Mutex::new(Shared::default()),
             stop: watch::Sender::new(None),
@@ -81,6 +84,14 @@ impl Daemon {
 
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    pub fn storage(&self) -> &Storage {
+        &self.storage
+    }
+
+    pub fn notify_apps(&self, method: &str, params: impl Serialize) {
+        self.shared().notify_apps(method, params);
     }
 
     pub fn next_connection_id(&self) -> ConnectionId {

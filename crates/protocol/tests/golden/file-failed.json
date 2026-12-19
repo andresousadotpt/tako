@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"file.failed","params":{"column":12,"line":3,"message":"did not find expected ',' or ']'","path":"/Users/example/.tako/settings.yaml"}}

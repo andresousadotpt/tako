@@ -1,0 +1,168 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::method;
+use tako_protocol::storage::{
+    FileVaultCheckResult, KeyPath, RepoIdentifyResult, SettingsChanged, SettingsGetResult,
+    SettingsSetParams,
+};
+use tako_protocol::types::Empty;
+use tokio::sync::{mpsc, watch};
+
+use crate::daemon::Daemon;
+use crate::filevault;
+use crate::layout;
+use crate::params::field;
+use crate::repo_id;
+use crate::settings::{self, Reload, SetError, SettingsStore};
+use crate::watcher::{self, HomeWatcher};
+
+pub struct Storage {
+    settings: Mutex<SettingsStore>,
+    filevault: watch::Sender<Option<FileVaultCheckResult>>,
+}
+
+impl Storage {
+    pub fn new(home: &Path) -> Storage {
+        Storage {
+            settings: Mutex::new(SettingsStore::new(layout::settings_path(home))),
+            filevault: watch::Sender::new(None),
+        }
+    }
+
+    fn settings(&self) -> MutexGuard<'_, SettingsStore> {
+        self.settings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> Option<HomeWatcher> {
+    start_filevault_check(daemon, is_new_home);
+    let watcher = start_watcher(daemon);
+    daemon.reload_settings();
+    watcher
+}
+
+fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
+    let daemon = Arc::clone(daemon);
+    tokio::task::spawn_blocking(move || {
+        let state = daemon.config().disk_encryption.filevault();
+        let result = filevault::check_result(state, is_new_home);
+        if result.warn {
+            eprintln!("takod: FileVault is off. Your notes and bot memory are stored unencrypted.");
+        }
+        daemon.storage().filevault.send_replace(Some(result));
+    });
+}
+
+fn start_watcher(daemon: &Arc<Daemon>) -> Option<HomeWatcher> {
+    let (settings_changed, mut changes) = mpsc::unbounded_channel();
+    let watcher = watcher::watch_settings(&daemon.config().home, settings_changed)
+        .inspect_err(|error| eprintln!("takod: can't watch the tako home: {error}"))
+        .ok()?;
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        while changes.recv().await.is_some() {
+            daemon.reload_settings();
+        }
+    });
+    Some(watcher)
+}
+
+impl Daemon {
+    pub fn reload_settings(&self) {
+        let reload = self.storage().settings().reload();
+        if let Some(keys) = self.announce(reload) {
+            self.notify_settings_changed(keys);
+        }
+    }
+
+    pub fn settings(&self) -> SettingsGetResult {
+        self.storage().settings().snapshot()
+    }
+
+    pub fn set_setting(&self, params: Option<&Value>) -> Result<Empty, RpcError> {
+        let change = SettingsSetParams {
+            key: field(params, "key")?,
+            value: field(params, "value")?,
+            shown: field(params, "shown")?,
+        };
+        if change.key.is_empty() {
+            return Err(RpcError::invalid_params("key"));
+        }
+        let mut store = self.storage().settings();
+        let reload = store.reload();
+        let written = store.write(&change);
+        drop(store);
+        let reloaded_keys = self.announce(reload).unwrap_or_default();
+        let written_keys = written.map_err(|error| set_error(change.key, error))?;
+        self.notify_settings_changed(settings::merge_keys(reloaded_keys, written_keys));
+        Ok(Empty {})
+    }
+
+    fn announce(&self, reload: Reload) -> Option<Vec<KeyPath>> {
+        match reload {
+            Reload::Unchanged => None,
+            Reload::Changed(keys) => Some(keys),
+            Reload::Failed(error) => {
+                self.notify_apps(method::FILE_FAILED, error);
+                None
+            }
+        }
+    }
+
+    fn notify_settings_changed(&self, keys: Vec<KeyPath>) {
+        self.notify_apps(method::SETTINGS_CHANGED, SettingsChanged { keys });
+    }
+}
+
+fn set_error(key: KeyPath, error: SetError) -> RpcError {
+    match error {
+        SetError::Broken(error) => RpcError::settings_broken(error),
+        SetError::Conflict { file_value } => RpcError::settings_conflict(key, file_value),
+        SetError::Edit(error) => RpcError::internal(format!("Can't edit settings.yaml: {error:?}")),
+        SetError::Write(error) => RpcError::internal(format!("Can't write settings.yaml: {error}")),
+    }
+}
+
+pub async fn identify_repo(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<RepoIdentifyResult, RpcError> {
+    let path: std::path::PathBuf = field(params.as_ref(), "path")?;
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(RpcError::bad_folder(&path));
+    }
+    let git = daemon.config().git.clone();
+    let identified = tokio::task::spawn_blocking(move || repo_id::identify(&git, &path)).await;
+    match identified {
+        Ok(Ok(repo)) => Ok(RepoIdentifyResult { repo }),
+        Ok(Err(error)) => Err(RpcError::internal(format!("Can't run git: {error}"))),
+        Err(error) => Err(RpcError::internal(error.to_string())),
+    }
+}
+
+pub async fn check_filevault(daemon: Arc<Daemon>) -> Result<FileVaultCheckResult, RpcError> {
+    let storage = daemon.storage();
+    let mut checked = storage.filevault.subscribe();
+    drop(
+        checked
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|error| RpcError::internal(error.to_string()))?,
+    );
+    let mut taken = None;
+    storage
+        .filevault
+        .send_modify(|stored| taken = take_warning(stored));
+    taken.ok_or_else(|| RpcError::internal("The FileVault check didn't run."))
+}
+
+fn take_warning(stored: &mut Option<FileVaultCheckResult>) -> Option<FileVaultCheckResult> {
+    let result = *stored;
+    if let Some(stored) = stored {
+        stored.warn = false;
+    }
+    result
+}

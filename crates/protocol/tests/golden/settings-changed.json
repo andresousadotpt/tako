@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"settings.changed","params":{"keys":[["notify","bot_stuck"]]}}

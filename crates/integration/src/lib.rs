@@ -1,15 +1,17 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tako_protocol::storage::FileVaultState;
 use tako_protocol::types::{ClientKind, StopReason};
 use tako_protocol::{Client, Notification, Request};
 use tako_testkit::TempHome;
-use takod::{Config, ServeError};
+use takod::{Config, DiskEncryption, ServeError};
 use tokio::sync::oneshot;
 
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -34,6 +36,7 @@ impl TestTakod {
 
     pub fn start_in(home: TempHome, change: impl FnOnce(&mut Config)) -> TestTakod {
         let mut config = Config::new(home.path().to_path_buf());
+        config.disk_encryption = Arc::new(FixedFileVault(FileVaultState::On));
         change(&mut config);
         let (shutdown, shutdown_received) = oneshot::channel::<()>();
         let thread = thread::spawn(move || {
@@ -116,6 +119,15 @@ fn join_within(thread: JoinHandle<Outcome>, limit: Duration) -> Outcome {
     thread.join().expect("takod panicked")
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct FixedFileVault(pub FileVaultState);
+
+impl DiskEncryption for FixedFileVault {
+    fn filevault(&self) -> FileVaultState {
+        self.0
+    }
+}
+
 pub struct RawConnection {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
@@ -139,6 +151,20 @@ impl RawConnection {
 
 pub fn next_notification(client: &Client) -> Notification {
     receive(client.notifications(), "notification")
+}
+
+pub fn next_notification_named(client: &Client, method: &str) -> Notification {
+    let started = Instant::now();
+    loop {
+        let left = WAIT.saturating_sub(started.elapsed());
+        let notification = client
+            .notifications()
+            .recv_timeout(left)
+            .unwrap_or_else(|error| panic!("no {method} notification in time: {error}"));
+        if notification.method == method {
+            return notification;
+        }
+    }
 }
 
 pub fn next_request(client: &Client) -> Request {

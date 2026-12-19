@@ -11,7 +11,7 @@ use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
 use crate::error::ServeError;
-use crate::start;
+use crate::{layout, start, storage};
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -35,10 +35,13 @@ pub async fn serve(
     shutdown: impl Future<Output = ()>,
 ) -> Result<StopReason, ServeError> {
     let home = config.home.clone();
+    let is_new_home = !home.exists();
     start::prepare_home(&home)?;
     let _lock = start::take_lock(&home)?;
+    layout::create(&home)?;
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
+    let _watcher = storage::start(&daemon, is_new_home);
     let mut connections = JoinSet::new();
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);

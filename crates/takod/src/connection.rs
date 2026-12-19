@@ -20,6 +20,7 @@ use crate::framing::read_frame;
 use crate::params::field;
 use crate::peer;
 use crate::secrets::SecretCall;
+use crate::storage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -145,6 +146,15 @@ impl Connection {
             method::SECRET_SET | method::SECRET_CHECK | method::SECRET_DELETE => {
                 self.answer_secret_call(id, &request.method, params);
             }
+            method::SETTINGS_GET => self.reply(id, Ok(self.daemon.settings())),
+            method::SETTINGS_SET => self.reply(id, self.daemon.set_setting(params)),
+            method::REPO_IDENTIFY => self.reply_later(
+                id,
+                storage::identify_repo(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::FILEVAULT_CHECK => {
+                self.reply_later(id, storage::check_filevault(Arc::clone(&self.daemon)))
+            }
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }
@@ -218,6 +228,15 @@ impl Connection {
 
     fn reply<T: Serialize>(&self, id: u64, result: Result<T, RpcError>) {
         send_reply(&self.outbox, id, result);
+    }
+
+    fn reply_later<T: Serialize>(
+        &self,
+        id: u64,
+        result: impl Future<Output = Result<T, RpcError>> + Send + 'static,
+    ) {
+        let outbox = self.outbox.clone();
+        tokio::spawn(async move { send_reply(&outbox, id, result.await) });
     }
 }
 

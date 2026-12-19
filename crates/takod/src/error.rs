@@ -12,6 +12,7 @@ pub enum ServeError {
     AlreadyRunning,
     SocketPathTooLong(PathBuf),
     Socket(PathBuf, io::Error),
+    Layout(PathBuf, io::Error),
 }
 
 impl fmt::Display for ServeError {
@@ -37,6 +38,9 @@ impl fmt::Display for ServeError {
             ),
             ServeError::Socket(path, error) => {
                 write!(formatter, "can't listen on {}: {error}", path.display())
+            }
+            ServeError::Layout(path, error) => {
+                write!(formatter, "can't create {}: {error}", path.display())
             }
         }
     }

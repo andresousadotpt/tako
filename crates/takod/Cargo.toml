@@ -21,6 +21,10 @@ libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+serde-saphyr.workspace = true
+yaml-edit.workspace = true
+gix-url.workspace = true
+notify-debouncer-full.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

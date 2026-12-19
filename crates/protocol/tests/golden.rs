@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tako_protocol::storage::{
+    FileError, FileVaultCheckResult, FileVaultState, RepoId, RepoIdentifyParams,
+    RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
+};
 use tako_protocol::types::{
     ClientKind, Empty, HelloParams, HelloResult, MismatchData, SecretCheckResult, SecretNameParams,
     SecretSetParams, SessionId, SessionListResult, SessionOpenParams, SessionOpenResult,
@@ -113,7 +117,101 @@ fn mismatch() -> RpcError {
     RpcError::protocol_mismatch(PROTOCOL + 1, data)
 }
 
+fn settings_key() -> Vec<String> {
+    vec!["notify".to_string(), "bot_stuck".to_string()]
+}
+
+fn file_error() -> FileError {
+    FileError {
+        path: PathBuf::from("/Users/example/.tako/settings.yaml"),
+        line: Some(3),
+        column: Some(12),
+        message: "did not find expected ',' or ']'".to_string(),
+    }
+}
+
+fn storage_messages() -> Vec<(&'static str, String)> {
+    vec![
+        ("settings-get-request", request(method::SETTINGS_GET, None)),
+        (
+            "settings-get-result",
+            result(SettingsGetResult {
+                values: json!({"appearance": "dark", "notify": {"bot_stuck": "notification"}}),
+                error: None,
+            }),
+        ),
+        (
+            "settings-set-request",
+            request(
+                method::SETTINGS_SET,
+                Some(value(SettingsSetParams {
+                    key: settings_key(),
+                    value: json!("in-tako"),
+                    shown: json!("notification"),
+                })),
+            ),
+        ),
+        ("settings-set-result", result(Empty {})),
+        (
+            "settings-changed",
+            notification(
+                method::SETTINGS_CHANGED,
+                SettingsChanged {
+                    keys: vec![settings_key()],
+                },
+            ),
+        ),
+        (
+            "file-failed",
+            notification(method::FILE_FAILED, file_error()),
+        ),
+        (
+            "repo-identify-request",
+            request(
+                method::REPO_IDENTIFY,
+                Some(value(RepoIdentifyParams {
+                    path: PathBuf::from("/Users/example/repos/api"),
+                })),
+            ),
+        ),
+        (
+            "repo-identify-result",
+            result(RepoIdentifyResult {
+                repo: Some(RepoId("github.com/acme/api".to_string())),
+            }),
+        ),
+        (
+            "filevault-check-request",
+            request(method::FILEVAULT_CHECK, None),
+        ),
+        (
+            "filevault-check-result",
+            result(FileVaultCheckResult {
+                state: FileVaultState::Off,
+                warn: true,
+            }),
+        ),
+        (
+            "error-settings-conflict",
+            error(RpcError::settings_conflict(
+                settings_key(),
+                json!("in-tako"),
+            )),
+        ),
+        (
+            "error-settings-broken",
+            error(RpcError::settings_broken(file_error())),
+        ),
+    ]
+}
+
 fn messages() -> Vec<(&'static str, String)> {
+    let mut all = core_messages();
+    all.extend(storage_messages());
+    all
+}
+
+fn core_messages() -> Vec<(&'static str, String)> {
     vec![
         (
             "hello-request",

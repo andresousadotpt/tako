@@ -5,11 +5,12 @@ pub mod frame;
 pub mod home;
 pub mod message;
 pub mod method;
+pub mod storage;
 pub mod types;
 
 pub use client::{CallError, Client};
 pub use error::RpcError;
 pub use message::{Message, Notification, Outcome, Request, Response};
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

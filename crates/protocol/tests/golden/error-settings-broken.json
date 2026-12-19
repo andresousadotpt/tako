@@ -1,0 +1,1 @@
+{"error":{"code":-32008,"data":{"column":12,"line":3,"message":"did not find expected ',' or ']'","path":"/Users/example/.tako/settings.yaml"},"message":"Fix settings.yaml first."},"id":1,"jsonrpc":"2.0"}

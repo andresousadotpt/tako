@@ -1,0 +1,109 @@
+use std::fmt;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::client::{CallError, Client};
+use crate::error::RpcError;
+use crate::types::Empty;
+use crate::{code, method};
+
+pub type KeyPath = Vec<String>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileError {
+    pub path: PathBuf,
+    pub line: Option<u64>,
+    pub column: Option<u64>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SettingsGetResult {
+    pub values: Value,
+    pub error: Option<FileError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SettingsSetParams {
+    pub key: KeyPath,
+    pub value: Value,
+    pub shown: Value,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsChanged {
+    pub keys: Vec<KeyPath>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SettingsConflictData {
+    pub key: KeyPath,
+    pub file_value: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RepoId(pub String);
+
+impl fmt::Display for RepoId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoIdentifyParams {
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoIdentifyResult {
+    pub repo: Option<RepoId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileVaultState {
+    On,
+    Off,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileVaultCheckResult {
+    pub state: FileVaultState,
+    pub warn: bool,
+}
+
+impl RpcError {
+    pub fn settings_conflict(key: KeyPath, file_value: Value) -> RpcError {
+        RpcError::new(code::SETTINGS_CONFLICT, "Changed in the file.")
+            .with_data(SettingsConflictData { key, file_value })
+    }
+
+    pub fn settings_broken(error: FileError) -> RpcError {
+        RpcError::new(code::SETTINGS_BROKEN, "Fix settings.yaml first.").with_data(error)
+    }
+}
+
+impl Client {
+    pub fn get_settings(&self) -> Result<SettingsGetResult, CallError> {
+        self.call(method::SETTINGS_GET, None)
+    }
+
+    pub fn set_setting(&self, params: &SettingsSetParams) -> Result<Empty, CallError> {
+        let params = serde_json::to_value(params).map_err(CallError::Json)?;
+        self.call(method::SETTINGS_SET, Some(params))
+    }
+
+    pub fn identify_repo(&self, path: PathBuf) -> Result<RepoIdentifyResult, CallError> {
+        let params = serde_json::to_value(RepoIdentifyParams { path }).map_err(CallError::Json)?;
+        self.call(method::REPO_IDENTIFY, Some(params))
+    }
+
+    pub fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError> {
+        self.call(method::FILEVAULT_CHECK, None)
+    }
+}

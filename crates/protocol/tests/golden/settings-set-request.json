@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"settings.set","params":{"key":["notify","bot_stuck"],"shown":"notification","value":"in-tako"}}

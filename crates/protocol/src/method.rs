@@ -11,6 +11,12 @@ pub const APP_SHOW_SESSION: &str = "app.show_session";
 pub const SECRET_SET: &str = "secret.set";
 pub const SECRET_CHECK: &str = "secret.check";
 pub const SECRET_DELETE: &str = "secret.delete";
+pub const SETTINGS_GET: &str = "settings.get";
+pub const SETTINGS_SET: &str = "settings.set";
+pub const SETTINGS_CHANGED: &str = "settings.changed";
+pub const FILE_FAILED: &str = "file.failed";
+pub const REPO_IDENTIFY: &str = "repo.identify";
+pub const FILEVAULT_CHECK: &str = "filevault.check";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

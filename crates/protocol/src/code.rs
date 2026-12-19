@@ -9,3 +9,5 @@ pub const DRAINING: i32 = -32003;
 pub const NOT_FOUND: i32 = -32004;
 pub const BAD_FOLDER: i32 = -32005;
 pub const SECRET_STORE: i32 = -32006;
+pub const SETTINGS_CONFLICT: i32 = -32007;
+pub const SETTINGS_BROKEN: i32 = -32008;
