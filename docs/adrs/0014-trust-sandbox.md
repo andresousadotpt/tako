@@ -261,6 +261,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 
 ## Changes
 
+- **2026-12-19:** You decided that bots can't change the agent's own program or the scripts its config runs. A bot could rewrite `~/.claude/local`, which can hold the `claude` program, or a status line script in `~/.claude`, and that code would run later outside the sandbox. Now tako denies writes to both: `~/.claude/local` through [`sandbox.bot.protect`](0003-agents.md#sandbox), and each script the settings name through its new `scripts` field ([TDD 0006](../tdds/0006-gates.md#agent-config)).
 - **2026-12-19:** Repo trust also covers each agent's own repo config, the files in each profile's [`repo_config`](0003-agents.md#repo-config), like `.claude/settings.json`. The prompt lists them under the agent's name, and a change asks again. A repo with no config at all, tako's or any agent's, needs no trust: tako doesn't ask, and the agent starts without `untrusted` ([TDD 0006](../tdds/0006-gates.md#the-agents-own-repo-config)).
 
 ## Sources

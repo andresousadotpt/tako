@@ -474,19 +474,31 @@ protect:
         - ~/.claude/skills
         - ~/.claude/plugins
         - ~/.claude/projects
+        - ~/.claude/local
     except: ["~/.claude/projects/{worktree_dashed}"]
     watch:
         ~/.claude.json: [/mcpServers]
+    scripts:
+        ~/.claude/settings.json: &scripts
+            - /statusLine/command
+            - "/hooks/*/*/hooks/*/command"
+            - /apiKeyHelper
+            - /awsAuthRefresh
+            - /awsCredentialExport
+            - /otelHeadersHelper
+        ~/.claude/settings.local.json: *scripts
 ```
 
-| Field    | What tako does                                                                                                                                        |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `paths`  | Denies writes to them, after `writes`. A path that ends in `*` covers every path that starts with it                                                  |
-| `except` | Allows writes again, after `paths`. `{worktree_dashed}` is the worktree's real path with every character that isn't a letter or digit turned into `-` |
-| `watch`  | `takod` reads these JSON Pointers in each file before and after each bot run                                                                          |
+| Field     | What tako does                                                                                                                                                                                                        |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paths`   | Denies writes to them, after `writes`. A path that ends in `*` covers every path that starts with it                                                                                                                  |
+| `except`  | Allows writes again, after `paths`. `{worktree_dashed}` is the worktree's real path with every character that isn't a letter or digit turned into `-`                                                                 |
+| `watch`   | `takod` reads these JSON Pointers in each file before and after each bot run                                                                                                                                          |
+| `scripts` | `takod` reads these JSON Pointers before each bot run. `*` matches every item. Each command that starts with a full path or a `~/` path is protected like `paths`, as its real path. Others are listed, not protected |
 
 - **Memory.** With `except`, a bot writes agent memory only in its own project folder. Claude Code names that folder from the worktree path. Checked on 2026-12-19 against the folder names in `~/.claude/projects`: `/` and `.` both turn into `-`.
 - **Agent folders stay in place.** `protect` also denies writes to each folder above a protected path, like `~/.claude`. Seatbelt checks only the two paths of a move, so without it a bot could move `~/.claude` away and put a new one, with its own hooks, in its place. Files in the folder stay writable.
+- **Scripts.** The settings files are already in `paths`, so a bot can't change which scripts they name. `bots::scripts` reads them before the run, with I/O, and passes the paths to the policy. A command like `bash ~/x.sh` doesn't start with a path, so tako lists it with the file and pointer, never with the command text: a command can hold a secret.
 - **After each run.** When a watched value changed, `takod` pauses the bot and shows you the diff. The bot doesn't run again until you've seen it. `takod` never writes the file back: tako doesn't write agent folders.
 
 #### Seatbelt backend
@@ -631,7 +643,7 @@ New error codes, after TDD 0005's:
     - **Trust is per byte.** Any change, even a space, asks again. The digest in `repo_trust.set` stops a change slipped in while the prompt is open.
     - **Sandbox files.** The profile and `deny` files sit where the bot can't write. Paths go in as parameters.
     - **What leaves your Mac:** nothing new.
-    - **Known gaps:** host rules in tako's sandbox hold only for the agent's web tool, until the proxy. Servers from Codex's own config run outside any sandbox. Agent files a profile doesn't list in `protect` or `watch` stay writable.
+    - **Known gaps:** host rules in tako's sandbox hold only for the agent's web tool, until the proxy. Servers from Codex's own config run outside any sandbox. Agent files a profile doesn't list in `protect` or `watch` stay writable, and so do scripts a command reaches only through another program, like `bash ~/x.sh`. A script inside an `except` folder stays writable too.
 - **Tests,** at the levels in [TDD 0004](0004-tests.md#levels):
     - **Unit, rules:** table tests for every rule type, bad rules, and the path bases. Scope merge: a repo allow can't lift a global deny. Every row of the [shell table](#shell-commands), plus wrappers, quotes, and each construct the splitter gives up on.
     - **Unit, requests:** JSON fixtures of real requests from both shipped adapters, read through their `requests`. A request with no match is unknown.
@@ -661,7 +673,7 @@ Each step ships on its own and leaves tako working.
 
 **What #29 built.** The bot runner doesn't exist yet, so steps 8 to 10 are a library with tests, and nothing calls it so far:
 
-- Built: the `Sandbox` trait and the Seatbelt backend with `check`, the policy with `protect` and `except`, the wrap of a start plan and of a stdio MCP server, the fallback table, the watched values and their changes, `protect` in the profile, and `sandbox.on` for every arm. `make test-mac` runs `sandbox-exec` on a fake home.
+- Built: the `Sandbox` trait and the Seatbelt backend with `check`, the policy with `protect` and `except`, the wrap of a start plan and of a stdio MCP server, the fallback table, the watched values and their changes, the scripts the agent's settings name, `protect` in the profile, and `sandbox.on` for every arm. `make test-mac` runs `sandbox-exec` on a fake home.
 - Left for the bots work: `check` when `takod` starts, `sandbox.check`, the wrap in the bot runner, the MCP server wrap in `mcp/deliver.rs` once it knows a bot, the second start after a fallback, the pause with the diff, the bot scope with `run(git commit *)`, and `takod`'s commit for bots.
 - The runner must pass real paths, made with `canonicalize`, and create the bot's `tmp/`. A path through a link, like a `TAKO_HOME` link, doesn't match, so a hidden folder would stay readable.
 - The runner must stop every process the bot started before it reads the watched values again. A process left running could change `~/.claude.json` after the check.

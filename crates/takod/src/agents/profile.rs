@@ -162,6 +162,8 @@ pub struct Protect {
     pub except: Vec<String>,
     #[serde(default)]
     pub watch: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub scripts: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -245,7 +247,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
     }
     check_repo_config(&file.repo_config).map_err(|message| yaml::file_error(path, message))?;
     if let Some(sandbox) = &file.sandbox {
-        check_watch(&sandbox.bot.protect).map_err(|message| yaml::file_error(path, message))?;
+        check_protect(&sandbox.bot.protect).map_err(|message| yaml::file_error(path, message))?;
     }
     Ok(Profile {
         name: file.name,
@@ -288,14 +290,19 @@ fn is_repo_path(path: &str) -> bool {
             .all(|component| matches!(component, Component::Normal(_)))
 }
 
-fn check_watch(protect: &Protect) -> Result<(), String> {
-    let pointers = protect.watch.values().flatten();
-    match pointers
-        .into_iter()
+fn check_protect(protect: &Protect) -> Result<(), String> {
+    check_pointers("watch", &protect.watch)?;
+    check_pointers("scripts", &protect.scripts)
+}
+
+fn check_pointers(field: &str, files: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
+    match files
+        .values()
+        .flatten()
         .find(|pointer| !pointer.starts_with('/'))
     {
         Some(pointer) => Err(format!(
-            "sandbox.bot.protect.watch holds {pointer:?}. A JSON Pointer starts with /, like /mcpServers."
+            "sandbox.bot.protect.{field} holds {pointer:?}. A JSON Pointer starts with /, like /mcpServers."
         )),
         None => Ok(()),
     }
@@ -542,6 +549,22 @@ mod tests {
     fn a_bad_watch_pointer_is_an_error() {
         let text = "name: a\nstart:\n    command: a\nsandbox:\n    bot:\n        protect:\n            watch:\n                ~/.a.json: [mcpServers]\n";
         assert!(error(text).message.contains("JSON Pointer"));
+    }
+
+    #[test]
+    fn reads_script_pointers() {
+        let text = "name: a\nstart:\n    command: a\nsandbox:\n    bot:\n        protect:\n            scripts:\n                ~/.a/settings.json: [/statusLine/command, \"/hooks/*/*/command\"]\n";
+        let protect = parsed(text).sandbox.unwrap().bot.protect;
+        assert_eq!(
+            protect.scripts["~/.a/settings.json"],
+            ["/statusLine/command", "/hooks/*/*/command"]
+        );
+    }
+
+    #[test]
+    fn a_bad_script_pointer_is_an_error() {
+        let text = "name: a\nstart:\n    command: a\nsandbox:\n    bot:\n        protect:\n            scripts:\n                ~/.a/settings.json: [statusLine]\n";
+        assert!(error(text).message.contains("protect.scripts"));
     }
 
     #[test]

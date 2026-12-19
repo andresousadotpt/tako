@@ -71,9 +71,19 @@ sandbox:
                 - ~/.claude/skills
                 - ~/.claude/plugins
                 - ~/.claude/projects
+                - ~/.claude/local
             except: ["~/.claude/projects/{worktree_dashed}"]
             watch:
                 ~/.claude.json: [/mcpServers]
+            scripts:
+                ~/.claude/settings.json: &scripts
+                    - /statusLine/command
+                    - "/hooks/*/*/hooks/*/command"
+                    - /apiKeyHelper
+                    - /awsAuthRefresh
+                    - /awsCredentialExport
+                    - /otelHeadersHelper
+                ~/.claude/settings.local.json: *scripts
 repo_config:
     - .claude/settings.json
     - .claude/settings.local.json

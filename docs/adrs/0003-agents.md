@@ -99,9 +99,19 @@ sandbox:
                 - ~/.claude/skills
                 - ~/.claude/plugins
                 - ~/.claude/projects
+                - ~/.claude/local
             except: ["~/.claude/projects/{worktree_dashed}"]
             watch:
                 ~/.claude.json: [/mcpServers]
+            scripts:
+                ~/.claude/settings.json: &scripts
+                    - /statusLine/command
+                    - "/hooks/*/*/hooks/*/command"
+                    - /apiKeyHelper
+                    - /awsAuthRefresh
+                    - /awsCredentialExport
+                    - /otelHeadersHelper
+                ~/.claude/settings.local.json: *scripts
 repo_config:
     - .claude/settings.json
     - .claude/settings.local.json
@@ -226,17 +236,18 @@ See [0020](0020-profile-delivery.md) for why, and for examples of each form.
 
 #### Sandbox
 
-| Field                | What it holds                                                                                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `on`                 | What turns the agent's own sandbox on: `args` for the start command, `env`, or `meta` for `session/new`. Sessions and bots use it                                                  |
-| `off`                | The same, to turn it off inside tako's sandbox. See [0014](0014-trust-sandbox.md#sandbox)                                                                                          |
-| `bot.writes`         | Paths the agent writes, on top of the bot's worktree, memory folder, and temp. Its own login file goes here too. A path that ends in `*` covers every path that starts with it     |
-| `bot.network`        | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                                                                         |
-| `bot.env`            | Environment variables tako sets for the agent in a bot. `{tmp}` is the bot's temp folder                                                                                           |
-| `bot.use_own`        | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional                                              |
-| `bot.protect.paths`  | Agent files a bot can't write, after `bot.writes`, like settings, hooks, and instructions. A bot can't move the folders above them either. Optional                                |
-| `bot.protect.except` | Paths under `bot.protect.paths` a bot may still write. `{worktree_dashed}` is the worktree's real path with every character that isn't a letter or digit turned into `-`. Optional |
-| `bot.protect.watch`  | Files, each with JSON Pointers that `takod` compares before and after each bot run. A change pauses the bot. Optional                                                              |
+| Field                 | What it holds                                                                                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on`                  | What turns the agent's own sandbox on: `args` for the start command, `env`, or `meta` for `session/new`. Sessions and bots use it                                                                                                           |
+| `off`                 | The same, to turn it off inside tako's sandbox. See [0014](0014-trust-sandbox.md#sandbox)                                                                                                                                                   |
+| `bot.writes`          | Paths the agent writes, on top of the bot's worktree, memory folder, and temp. Its own login file goes here too. A path that ends in `*` covers every path that starts with it                                                              |
+| `bot.network`         | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                                                                                                                                  |
+| `bot.env`             | Environment variables tako sets for the agent in a bot. `{tmp}` is the bot's temp folder                                                                                                                                                    |
+| `bot.use_own`         | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional                                                                                                       |
+| `bot.protect.paths`   | Agent files a bot can't write, after `bot.writes`, like settings, hooks, and instructions. A bot can't move the folders above them either. Optional                                                                                         |
+| `bot.protect.except`  | Paths under `bot.protect.paths` a bot may still write. `{worktree_dashed}` is the worktree's real path with every character that isn't a letter or digit turned into `-`. Optional                                                          |
+| `bot.protect.watch`   | Files, each with JSON Pointers that `takod` compares before and after each bot run. A change pauses the bot. Optional                                                                                                                       |
+| `bot.protect.scripts` | Files, each with JSON Pointers to commands the agent runs, like a status line or a hook. `*` matches every item. A command that starts with a full path or a `~/` path protects that program, like `paths`. tako lists the others. Optional |
 
 With no `sandbox` field, tako sends nothing to turn the agent's sandbox on or off. Its bots run in tako's sandbox, with no extra paths, hosts, or variables. A profile with no `sandbox.on` has no agent sandbox to fall back to. So when tako's sandbox is missing, its bots don't start, unless they use `use_own` ([TDD 0006](../tdds/0006-gates.md#fallback)).
 
@@ -337,6 +348,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-19:** You decided that bots can't change the agent's own program or the scripts its config runs. Claude Code's profile adds `~/.claude/local` to `bot.protect.paths`, and the new `bot.protect.scripts` names the commands in its settings files ([TDD 0006](../tdds/0006-gates.md#agent-config)).
 - **2026-12-19:** Added the [`repo_config`](#repo-config) profile field. Repo trust only covered tako's own files, so a repo with only `.claude/settings.json` was never asked about, yet always got `untrusted`. Now trust covers each profile's own repo config too, and a repo with no config at all needs no trust ([#28](https://github.com/andresousadotpt/tako/issues/28)).
 
 ## Build first

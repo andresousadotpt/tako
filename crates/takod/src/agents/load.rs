@@ -242,6 +242,10 @@ mod tests {
         let protect = &claude.sandbox.as_ref().unwrap().bot.protect;
         assert!(protect.paths.contains(&"~/.claude/hooks".to_string()));
         assert_eq!(protect.watch["~/.claude.json"], ["/mcpServers"]);
+        assert!(protect.paths.contains(&"~/.claude/local".to_string()));
+        let scripts = &protect.scripts["~/.claude/settings.json"];
+        assert!(scripts.contains(&"/statusLine/command".to_string()));
+        assert_eq!(&protect.scripts["~/.claude/settings.local.json"], scripts);
     }
 
     #[test]

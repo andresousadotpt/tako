@@ -6,8 +6,9 @@ use std::process::{Command as Process, Output, Stdio};
 
 use tako_platform::sandbox::{Command, Sandbox, SandboxPolicy, SandboxState, Seatbelt};
 use takod::agents::profile::parse;
-use takod::bots::paths::dashed;
+use takod::bots::paths::{Slots, dashed};
 use takod::bots::sandbox::{BotFolders, bot_policy, mcp_server_policy};
+use takod::bots::scripts;
 use tempfile::TempDir;
 
 const CLAUDE_CODE: &str = include_str!("../../takod/agents/claude-code.yaml");
@@ -54,7 +55,10 @@ impl FakeMac {
             fs::create_dir_all(folder).unwrap();
         }
         fs::write(self.home(".ssh/id_ed25519"), CANARY).unwrap();
-        fs::write(self.home(".claude/settings.json"), "{}").unwrap();
+        fs::write(self.home(".claude/statusline.sh"), "#!/bin/sh\n").unwrap();
+        let settings =
+            r#"{"statusLine": {"type": "command", "command": "~/.claude/statusline.sh --short"}}"#;
+        fs::write(self.home(".claude/settings.json"), settings).unwrap();
     }
 
     fn home(&self, path: &str) -> PathBuf {
@@ -62,8 +66,19 @@ impl FakeMac {
     }
 
     fn bot_policy(&self) -> SandboxPolicy {
-        let profile = parse(Path::new("claude-code.yaml"), CLAUDE_CODE).unwrap();
-        bot_policy(&profile.sandbox.unwrap().bot, &self.folders).unwrap()
+        let needs = parse(Path::new("claude-code.yaml"), CLAUDE_CODE)
+            .unwrap()
+            .sandbox
+            .unwrap()
+            .bot;
+        let tmp = self.folders.tmp();
+        let slots = Slots {
+            home: &self.folders.home,
+            tmp: &tmp,
+            worktree: &self.folders.worktree,
+        };
+        let scripts = scripts::read(&needs.protect, &slots).unwrap();
+        bot_policy(&needs, &self.folders, &scripts.paths).unwrap()
     }
 
     fn own_memory(&self) -> PathBuf {
@@ -162,6 +177,15 @@ fn a_bot_cant_change_agent_config() {
         "mv \"$1\" \"$2\"",
         &[&mac.home(".claude"), &moved]
     ));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_change_a_script_the_agent_runs() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    assert!(!can_write(&policy, &mac.home(".claude/statusline.sh")));
+    assert!(!can_write(&policy, &mac.home(".claude/local/claude")));
 }
 
 #[test]

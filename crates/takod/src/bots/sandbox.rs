@@ -28,7 +28,11 @@ impl BotFolders {
     }
 }
 
-pub fn bot_policy(needs: &BotNeeds, folders: &BotFolders) -> Result<SandboxPolicy, String> {
+pub fn bot_policy(
+    needs: &BotNeeds,
+    folders: &BotFolders,
+    scripts: &[PathBuf],
+) -> Result<SandboxPolicy, String> {
     let tmp = folders.tmp();
     let slots = Slots {
         home: &folders.home,
@@ -37,7 +41,8 @@ pub fn bot_policy(needs: &BotNeeds, folders: &BotFolders) -> Result<SandboxPolic
     };
     let mut writes = own_writes(folders);
     writes.extend(paths::rules(&needs.writes, &slots)?);
-    let protected = paths::rules(&needs.protect.paths, &slots)?;
+    let mut protected = paths::rules(&needs.protect.paths, &slots)?;
+    protected.extend(scripts.iter().cloned().map(PathRule::File));
     let readable = readable(folders);
     Ok(SandboxPolicy {
         profile_file: folders.arm_temp.join(PROFILE_FILE),
@@ -169,7 +174,7 @@ pub mod tests {
             protect: Protect {
                 paths: strings(&["~/.claude/hooks", "~/.claude/projects"]),
                 except: strings(&["~/.claude/projects/{worktree_dashed}"]),
-                watch: BTreeMap::new(),
+                ..Protect::default()
             },
             ..BotNeeds::default()
         }
@@ -181,7 +186,7 @@ pub mod tests {
 
     #[test]
     fn writes_go_to_the_bots_folders_then_the_agents() {
-        let policy = bot_policy(&claude_code(), &folders()).unwrap();
+        let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         let mut expected = vec![
             folder(WORKTREE),
             folder("/Users/a/.tako/memory/bot"),
@@ -195,7 +200,7 @@ pub mod tests {
 
     #[test]
     fn protect_also_keeps_each_agent_folder_in_place() {
-        let policy = bot_policy(&claude_code(), &folders()).unwrap();
+        let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.protect,
             [
@@ -207,8 +212,25 @@ pub mod tests {
     }
 
     #[test]
+    fn protects_each_script_and_the_folders_above_it() {
+        let script = PathBuf::from("/Users/a/bin/status/line.sh");
+        let policy = bot_policy(&claude_code(), &folders(), std::slice::from_ref(&script)).unwrap();
+        assert!(policy.protect.contains(&PathRule::File(script)));
+        assert!(
+            policy
+                .protect
+                .contains(&PathRule::File(PathBuf::from("/Users/a/bin/status")))
+        );
+        assert!(
+            policy
+                .protect
+                .contains(&PathRule::File(PathBuf::from("/Users/a/bin")))
+        );
+    }
+
+    #[test]
     fn except_lets_the_bot_write_only_its_own_memory_folder() {
-        let policy = bot_policy(&claude_code(), &folders()).unwrap();
+        let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.except,
             [folder(
@@ -219,7 +241,7 @@ pub mod tests {
 
     #[test]
     fn hides_your_keys_and_tako_but_not_the_bots_own_folders() {
-        let policy = bot_policy(&claude_code(), &folders()).unwrap();
+        let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.hidden,
             [
@@ -244,7 +266,7 @@ pub mod tests {
 
     #[test]
     fn lists_every_folder_between_tako_and_each_readable_path() {
-        let policy = bot_policy(&claude_code(), &folders()).unwrap();
+        let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.folders,
             [
@@ -261,7 +283,7 @@ pub mod tests {
 
     #[test]
     fn sets_the_temp_folder_then_the_agents_env() {
-        let policy = bot_policy(&claude_code(), &folders()).unwrap();
+        let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.env,
             [
@@ -275,7 +297,7 @@ pub mod tests {
 
     #[test]
     fn the_profile_file_sits_next_to_the_bots_temp_folder() {
-        let policy = bot_policy(&claude_code(), &folders()).unwrap();
+        let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.profile_file,
             PathBuf::from("/private/var/t/tako/arms/bot-1/sandbox.sb")
@@ -287,7 +309,7 @@ pub mod tests {
     fn a_bad_agent_path_is_an_error() {
         let mut needs = claude_code();
         needs.writes.push(".codex".to_string());
-        assert!(bot_policy(&needs, &folders()).is_err());
+        assert!(bot_policy(&needs, &folders(), &[]).is_err());
     }
 
     #[test]
@@ -318,7 +340,7 @@ mod golden {
     #[test]
     fn a_claude_code_bot_renders_its_golden_profile() {
         let profile = parse(Path::new("claude-code.yaml"), PROFILE).unwrap();
-        let policy = bot_policy(&profile.sandbox.unwrap().bot, &folders()).unwrap();
+        let policy = bot_policy(&profile.sandbox.unwrap().bot, &folders(), &[]).unwrap();
         let rendered = render(&policy).unwrap();
         let params: Vec<String> = rendered
             .params
