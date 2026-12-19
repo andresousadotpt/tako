@@ -1,0 +1,81 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use tako_protocol::types::StopReason;
+use tokio::net::UnixListener;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tokio::time::timeout;
+
+use crate::config::Config;
+use crate::connection::serve_connection;
+use crate::daemon::Daemon;
+use crate::error::ServeError;
+use crate::start;
+
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+
+pub fn run(config: Config) -> Result<StopReason, ServeError> {
+    run_until(config, std::future::pending())
+}
+
+pub fn run_until(
+    config: Config,
+    shutdown: impl Future<Output = ()>,
+) -> Result<StopReason, ServeError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(ServeError::Runtime)?
+        .block_on(serve(config, shutdown))
+}
+
+pub async fn serve(
+    config: Config,
+    shutdown: impl Future<Output = ()>,
+) -> Result<StopReason, ServeError> {
+    let home = config.home.clone();
+    start::prepare_home(&home)?;
+    let _lock = start::take_lock(&home)?;
+    let listener = start::bind_socket(&home)?;
+    let daemon = Arc::new(Daemon::new(config));
+    let mut connections = JoinSet::new();
+    let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
+    drop(listener);
+    start::remove_socket(&home);
+    let _ = timeout(FLUSH_TIMEOUT, connections.join_all()).await;
+    Ok(reason)
+}
+
+async fn accept_until_stopped(
+    daemon: &Arc<Daemon>,
+    listener: &UnixListener,
+    connections: &mut JoinSet<()>,
+    shutdown: impl Future<Output = ()>,
+) -> StopReason {
+    let mut stop = daemon.subscribe_stop();
+    let mut shutdown = std::pin::pin!(shutdown);
+    let mut shutdown_asked = false;
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    connections.spawn(serve_connection(Arc::clone(daemon), stream));
+                }
+                Err(error) => eprintln!("takod: can't accept a connection: {error}"),
+            },
+            () = &mut shutdown, if !shutdown_asked => {
+                shutdown_asked = true;
+                daemon.stop(StopReason::StopAll);
+            }
+            reason = wait_for_stop(&mut stop) => return reason,
+        }
+    }
+}
+
+async fn wait_for_stop(stop: &mut watch::Receiver<Option<StopReason>>) -> StopReason {
+    match stop.wait_for(Option::is_some).await {
+        Ok(reason) => reason.unwrap_or(StopReason::StopAll),
+        Err(_) => StopReason::StopAll,
+    }
+}

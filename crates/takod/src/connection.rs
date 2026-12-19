@@ -1,0 +1,236 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::Value;
+use tako_protocol::frame::{Frame, FrameError, MAX_LINE_BYTES};
+use tako_protocol::types::{
+    ClientKind, Empty, HelloParams, HelloResult, SessionId, SessionOpenResult, StopReason,
+};
+use tako_protocol::{Message, PROTOCOL, Request, Response, RpcError, VERSION, method};
+use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep_until};
+
+use crate::clients::{self, ConnectionId, Outbox};
+use crate::daemon::Daemon;
+use crate::framing::read_frame;
+use crate::params::field;
+use crate::peer;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    AwaitingHello,
+    Mismatched,
+    Ready,
+}
+
+pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
+    if !is_allowed(&daemon, &stream) {
+        return;
+    }
+    let (read_half, write_half) = stream.into_split();
+    let (outbox, lines) = mpsc::unbounded_channel();
+    let writer = tokio::spawn(write_lines(write_half, lines));
+    let mut connection = Connection {
+        id: daemon.next_connection_id(),
+        daemon: Arc::clone(&daemon),
+        outbox,
+        phase: Phase::AwaitingHello,
+    };
+    connection.run(BufReader::new(read_half)).await;
+    daemon.forget(connection.id);
+    drop(connection);
+    let _ = writer.await;
+}
+
+fn is_allowed(daemon: &Daemon, stream: &UnixStream) -> bool {
+    match stream.peer_cred() {
+        Ok(peer) if peer::is_same_user(peer.uid(), daemon.config().user_id) => true,
+        Ok(peer) => {
+            eprintln!(
+                "takod: refused a connection from user {}, process {:?}",
+                peer.uid(),
+                peer.pid()
+            );
+            false
+        }
+        Err(error) => {
+            eprintln!("takod: refused a connection with no peer user: {error}");
+            false
+        }
+    }
+}
+
+async fn write_lines(mut writer: OwnedWriteHalf, mut lines: mpsc::UnboundedReceiver<Vec<u8>>) {
+    while let Some(line) = lines.recv().await {
+        if writer.write_all(&line).await.is_err() {
+            return;
+        }
+    }
+    let _ = writer.shutdown().await;
+}
+
+async fn stopped(stop: &mut watch::Receiver<Option<StopReason>>) {
+    let _ = stop.wait_for(Option::is_some).await;
+}
+
+struct Connection {
+    id: ConnectionId,
+    daemon: Arc<Daemon>,
+    outbox: Outbox,
+    phase: Phase,
+}
+
+impl Connection {
+    async fn run(&mut self, mut reader: BufReader<OwnedReadHalf>) {
+        let mut stop = self.daemon.subscribe_stop();
+        let hello_deadline = Instant::now() + self.daemon.config().hello_timeout;
+        loop {
+            let frame = tokio::select! {
+                frame = read_frame(&mut reader, MAX_LINE_BYTES) => frame,
+                () = stopped(&mut stop) => return,
+                () = sleep_until(hello_deadline), if self.phase == Phase::AwaitingHello => {
+                    eprintln!("takod: closed a connection that sent no hello");
+                    return;
+                }
+            };
+            match frame {
+                Ok(Frame::Line(line)) => self.handle_line(&line),
+                Ok(Frame::Closed) | Err(FrameError::Io(_)) => return,
+                Err(FrameError::TooLong) => {
+                    let error = RpcError::invalid_request(format!(
+                        "A line is over {MAX_LINE_BYTES} bytes."
+                    ));
+                    clients::send(&self.outbox, &Response::failure(None, error));
+                    return;
+                }
+            }
+        }
+    }
+
+    fn handle_line(&mut self, line: &[u8]) {
+        match Message::parse(line) {
+            Ok(Message::Request(request)) => self.handle_request(request),
+            Ok(Message::Response(response)) => self.daemon.deliver_reply(self.id, response),
+            Ok(Message::Notification(_)) => {}
+            Err(error) => clients::send(&self.outbox, &Response::failure(None, error)),
+        }
+    }
+
+    fn handle_request(&mut self, request: Request) {
+        let id = request.id;
+        if let Err(error) = self.check_phase(&request.method) {
+            self.reply::<Empty>(id, Err(error));
+            return;
+        }
+        let params = request.params.as_ref();
+        match request.method.as_str() {
+            method::HELLO => self.hello(id, params),
+            method::PING => self.reply(id, Ok(Empty {})),
+            method::STATUS => self.reply(id, Ok(self.daemon.status())),
+            method::QUIT_WHEN_IDLE => {
+                self.reply(id, Ok(Empty {}));
+                self.daemon.quit_when_idle();
+            }
+            method::STOP_ALL => {
+                self.reply(id, Ok(self.daemon.stop_all_work()));
+                self.daemon.stop(StopReason::StopAll);
+            }
+            method::SESSION_OPEN => self.open_session(id, params),
+            method::SESSION_LIST => self.reply(id, Ok(self.daemon.list_sessions())),
+            other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
+        }
+    }
+
+    fn check_phase(&self, method: &str) -> Result<(), RpcError> {
+        let allowed = match self.phase {
+            Phase::AwaitingHello => method == method::HELLO,
+            Phase::Mismatched => method::is_stable_core(method),
+            Phase::Ready => true,
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(RpcError::hello_first())
+        }
+    }
+
+    fn hello(&mut self, id: u64, params: Option<&Value>) {
+        let hello = match read_hello(params) {
+            Ok(hello) => hello,
+            Err(error) => return self.reply::<Empty>(id, Err(error)),
+        };
+        let protocol_matches = hello.protocol == PROTOCOL;
+        self.phase = if protocol_matches {
+            Phase::Ready
+        } else {
+            Phase::Mismatched
+        };
+        let session_to_show =
+            self.daemon
+                .register(self.id, hello.client, protocol_matches, self.outbox.clone());
+        if protocol_matches {
+            self.reply(id, Ok(hello_result()));
+        } else {
+            let error = RpcError::protocol_mismatch(hello.protocol, self.daemon.mismatch_data());
+            self.reply::<Empty>(id, Err(error));
+        }
+        if let Some(session) = session_to_show {
+            let daemon = Arc::clone(&self.daemon);
+            tokio::spawn(async move { daemon.show_in_app(session).await });
+        }
+    }
+
+    fn open_session(&mut self, id: u64, params: Option<&Value>) {
+        let opened = field::<Vec<PathBuf>>(params, "folders")
+            .and_then(|folders| self.daemon.open_session(folders));
+        match opened {
+            Ok(session) => self.show_then_reply(id, session),
+            Err(error) => self.reply::<Empty>(id, Err(error)),
+        }
+    }
+
+    fn show_then_reply(&self, id: u64, session: SessionId) {
+        let daemon = Arc::clone(&self.daemon);
+        let outbox = self.outbox.clone();
+        tokio::spawn(async move {
+            let shown = daemon.show_in_app(session.clone()).await;
+            send_reply(&outbox, id, Ok(SessionOpenResult { session, shown }));
+        });
+    }
+
+    fn reply<T: Serialize>(&self, id: u64, result: Result<T, RpcError>) {
+        send_reply(&self.outbox, id, result);
+    }
+}
+
+fn read_hello(params: Option<&Value>) -> Result<HelloParams, RpcError> {
+    Ok(HelloParams {
+        protocol: field(params, "protocol")?,
+        client: field::<ClientKind>(params, "client")?,
+        version: field(params, "version")?,
+    })
+}
+
+fn hello_result() -> HelloResult {
+    HelloResult {
+        protocol: PROTOCOL,
+        version: VERSION.to_string(),
+        pid: std::process::id(),
+    }
+}
+
+fn send_reply<T: Serialize>(outbox: &Outbox, id: u64, result: Result<T, RpcError>) {
+    let response = match result.and_then(to_result) {
+        Ok(value) => Response::success(id, value),
+        Err(error) => Response::failure(Some(id), error),
+    };
+    clients::send(outbox, &response);
+}
+
+fn to_result<T: Serialize>(result: T) -> Result<Value, RpcError> {
+    serde_json::to_value(result).map_err(|error| RpcError::internal(error.to_string()))
+}

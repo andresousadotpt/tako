@@ -1,0 +1,317 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tako_protocol::types::{
+    ClientKind, Empty, HelloParams, HelloResult, MismatchData, SessionId, SessionListResult,
+    SessionOpenParams, SessionOpenResult, SessionSummary, ShowSessionParams, Status, StopAllResult,
+    StopReason, Stopping, Terminal, TerminalId,
+};
+use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method};
+
+const UPDATE_VARIABLE: &str = "UPDATE_GOLDEN";
+const SNAPSHOT_FILE: &str = "snapshot.txt";
+
+fn golden_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
+}
+
+fn value(message: impl Serialize) -> Value {
+    serde_json::to_value(message).unwrap()
+}
+
+fn session() -> SessionId {
+    SessionId("1".to_string())
+}
+
+fn folders() -> Vec<PathBuf> {
+    vec![PathBuf::from("/Users/example/repos/api")]
+}
+
+fn status() -> Status {
+    Status {
+        sessions: 1,
+        arms: 0,
+        bots: 0,
+        shells: 1,
+        terminals: vec![Terminal {
+            terminal: TerminalId("1".to_string()),
+            session: session(),
+            title: "npm run dev".to_string(),
+        }],
+        draining: false,
+    }
+}
+
+fn sorted(json: Value) -> Value {
+    match json {
+        Value::Object(fields) => {
+            let mut fields: Vec<(String, Value)> = fields.into_iter().collect();
+            fields.sort_by(|left, right| left.0.cmp(&right.0));
+            Value::Object(
+                fields
+                    .into_iter()
+                    .map(|(key, field)| (key, sorted(field)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
+fn line(message: impl Serialize) -> String {
+    let wire = serde_json::to_string(&message).unwrap();
+    let parsed: Value = serde_json::from_str(&wire).unwrap();
+    serde_json::to_string(&sorted(parsed)).unwrap()
+}
+
+fn request(method: &str, params: Option<Value>) -> String {
+    line(Request::new(1, method, params))
+}
+
+fn result(result: impl Serialize) -> String {
+    line(Response::success(1, value(result)))
+}
+
+fn error(error: RpcError) -> String {
+    line(Response::failure(Some(1), error))
+}
+
+fn error_with_no_id(error: RpcError) -> String {
+    line(Response::failure(None, error))
+}
+
+fn notification(method: &str, params: impl Serialize) -> String {
+    line(Notification::new(method, Some(value(params))))
+}
+
+fn hello_params() -> HelloParams {
+    HelloParams {
+        protocol: PROTOCOL,
+        client: ClientKind::Cli,
+        version: "0.1.0".to_string(),
+    }
+}
+
+fn mismatch() -> RpcError {
+    let data = MismatchData {
+        takod_protocol: PROTOCOL,
+        takod_version: "0.1.0".to_string(),
+        arms: 3,
+        bots: 1,
+        shells: 2,
+    };
+    RpcError::protocol_mismatch(PROTOCOL + 1, data)
+}
+
+fn messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "hello-request",
+            request(method::HELLO, Some(value(hello_params()))),
+        ),
+        (
+            "hello-result",
+            result(HelloResult {
+                protocol: PROTOCOL,
+                version: "0.1.0".to_string(),
+                pid: 4120,
+            }),
+        ),
+        ("ping-request", request(method::PING, None)),
+        ("ping-result", result(Empty {})),
+        ("status-request", request(method::STATUS, None)),
+        ("status-result", result(status())),
+        (
+            "quit-when-idle-request",
+            request(method::QUIT_WHEN_IDLE, None),
+        ),
+        ("quit-when-idle-result", result(Empty {})),
+        (
+            "status-changed",
+            notification(method::STATUS_CHANGED, status()),
+        ),
+        (
+            "stopping",
+            notification(
+                method::STOPPING,
+                Stopping {
+                    reason: StopReason::Idle,
+                },
+            ),
+        ),
+        ("stop-all-request", request(method::STOP_ALL, None)),
+        (
+            "stop-all-result",
+            result(StopAllResult {
+                arms: 2,
+                bots: 1,
+                shells: 1,
+            }),
+        ),
+        (
+            "session-open-request",
+            request(
+                method::SESSION_OPEN,
+                Some(value(SessionOpenParams { folders: folders() })),
+            ),
+        ),
+        (
+            "session-open-result",
+            result(SessionOpenResult {
+                session: session(),
+                shown: true,
+            }),
+        ),
+        ("session-list-request", request(method::SESSION_LIST, None)),
+        (
+            "session-list-result",
+            result(SessionListResult {
+                sessions: vec![SessionSummary {
+                    session: session(),
+                    folders: folders(),
+                }],
+            }),
+        ),
+        (
+            "show-session-request",
+            request(
+                method::APP_SHOW_SESSION,
+                Some(value(ShowSessionParams { session: session() })),
+            ),
+        ),
+        ("show-session-result", result(Empty {})),
+        ("error-parse", error_with_no_id(RpcError::parse_error())),
+        (
+            "error-invalid-request",
+            error_with_no_id(RpcError::invalid_request("takod doesn't take batches.")),
+        ),
+        (
+            "error-method-not-found",
+            error(RpcError::method_not_found("session.close")),
+        ),
+        (
+            "error-invalid-params",
+            error(RpcError::invalid_params("folders")),
+        ),
+        ("error-hello-first", error(RpcError::hello_first())),
+        ("error-protocol-mismatch", error(mismatch())),
+        (
+            "error-draining",
+            error(RpcError::draining(StopReason::Idle)),
+        ),
+        (
+            "error-not-found",
+            error(RpcError::not_found("session", "9")),
+        ),
+        (
+            "error-bad-folder",
+            error(RpcError::bad_folder(Path::new("/Users/example/repos/apii"))),
+        ),
+    ]
+}
+
+fn golden_text(message: &str) -> String {
+    format!("{message}\n")
+}
+
+fn should_update() -> bool {
+    std::env::var_os(UPDATE_VARIABLE).is_some()
+}
+
+#[test]
+fn every_message_matches_its_golden_file() {
+    for (name, message) in messages() {
+        let path = golden_folder().join(format!("{name}.json"));
+        let expected = golden_text(&message);
+        if should_update() {
+            fs::write(&path, &expected).unwrap();
+        }
+        let golden = fs::read_to_string(&path).unwrap_or_default();
+        assert_eq!(
+            golden,
+            expected,
+            "{} doesn't match. Run with {UPDATE_VARIABLE}=1 to rewrite it.",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn golden_files_parse_back_to_the_same_message() {
+    for (name, message) in messages() {
+        let parsed = tako_protocol::Message::parse(message.as_bytes());
+        assert!(parsed.is_ok(), "{name} doesn't parse: {parsed:?}");
+    }
+}
+
+#[test]
+fn every_golden_file_has_a_message() {
+    let names: Vec<String> = messages()
+        .into_iter()
+        .map(|(name, _)| format!("{name}.json"))
+        .collect();
+    for entry in fs::read_dir(golden_folder()).unwrap() {
+        let file = entry.unwrap().file_name().into_string().unwrap();
+        if file.ends_with(".json") {
+            assert!(names.contains(&file), "{file} has no message in this test");
+        }
+    }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn snapshot_text() -> String {
+    let mut all = Vec::new();
+    for (name, message) in messages() {
+        all.extend_from_slice(name.as_bytes());
+        all.extend_from_slice(golden_text(&message).as_bytes());
+    }
+    format!("protocol {PROTOCOL}\nmessages {:016x}\n", fnv1a(&all))
+}
+
+fn recorded_protocol(snapshot: &str) -> Option<u32> {
+    snapshot
+        .lines()
+        .next()?
+        .strip_prefix("protocol ")?
+        .parse()
+        .ok()
+}
+
+#[test]
+fn a_changed_message_needs_a_new_protocol() {
+    let path = golden_folder().join(SNAPSHOT_FILE);
+    let expected = snapshot_text();
+    let recorded = fs::read_to_string(&path).unwrap_or_default();
+    if recorded == expected {
+        return;
+    }
+    if recorded_protocol(&recorded) == Some(PROTOCOL) {
+        panic!(
+            "A message changed, but PROTOCOL is still {PROTOCOL}. Bump PROTOCOL in crates/protocol/src/lib.rs, then run with {UPDATE_VARIABLE}=1."
+        );
+    }
+    if should_update() {
+        fs::write(&path, &expected).unwrap();
+        return;
+    }
+    panic!(
+        "PROTOCOL is now {PROTOCOL}. Run with {UPDATE_VARIABLE}=1 to record {}.",
+        path.display()
+    );
+}
+
+#[test]
+fn hello_golden_matches_the_tdd_example() {
+    let expected = json!({"jsonrpc":"2.0","id":1,"method":"takod.hello","params":{"protocol":1,"client":"cli","version":"0.1.0"}});
+    let hello: Value =
+        serde_json::from_str(&request(method::HELLO, Some(value(hello_params())))).unwrap();
+    assert_eq!(hello, expected);
+}

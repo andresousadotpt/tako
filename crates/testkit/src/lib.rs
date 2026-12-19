@@ -1,0 +1,63 @@
+use std::path::{Path, PathBuf};
+
+use tako_protocol::home::{self, MAX_SOCKET_PATH_BYTES};
+use tempfile::TempDir;
+
+pub struct TempHome {
+    folder: TempDir,
+}
+
+impl TempHome {
+    pub fn new() -> TempHome {
+        let folder = tempfile::Builder::new()
+            .prefix("tako-")
+            .tempdir()
+            .expect("can't make a temp tako home");
+        let temp_home = TempHome { folder };
+        temp_home.assert_socket_path_fits();
+        temp_home
+    }
+
+    pub fn path(&self) -> &Path {
+        self.folder.path()
+    }
+
+    pub fn socket_path(&self) -> PathBuf {
+        home::socket_path(self.path())
+    }
+
+    fn assert_socket_path_fits(&self) {
+        let socket = self.socket_path();
+        assert!(
+            home::socket_path_fits(&socket),
+            "The temp socket path {} is {} bytes, over the limit of {MAX_SOCKET_PATH_BYTES}. Set TMPDIR to a shorter folder.",
+            socket.display(),
+            socket.as_os_str().len()
+        );
+    }
+}
+
+impl Default for TempHome {
+    fn default() -> TempHome {
+        TempHome::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn makes_a_folder_and_deletes_it_when_dropped() {
+        let temp_home = TempHome::new();
+        let path = temp_home.path().to_path_buf();
+        assert!(path.is_dir());
+        drop(temp_home);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn its_socket_path_fits() {
+        assert!(home::socket_path_fits(&TempHome::new().socket_path()));
+    }
+}

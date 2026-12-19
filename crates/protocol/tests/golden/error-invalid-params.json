@@ -1,0 +1,1 @@
+{"error":{"code":-32602,"data":{"field":"folders"},"message":"The folders param is missing or has the wrong type."},"id":1,"jsonrpc":"2.0"}

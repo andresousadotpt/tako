@@ -1,14 +1,41 @@
 # Crates
 
-tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), and two libraries.
+tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), two libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
 
-| Folder                | Crate           | What it is                                                                                             |
-| --------------------- | --------------- | ------------------------------------------------------------------------------------------------------ |
-| [takod/](takod)       | `takod`         | The background daemon                                                                                  |
-| [app/](app)           | `tako-app`      | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                          |
-| [cli/](cli)           | `tako`          | The `tako` CLI                                                                                         |
-| [protocol/](protocol) | `tako-protocol` | What `takod`, the app, and the CLI send each other                                                     |
-| [platform/](platform) | `tako-platform` | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md)) |
+| Folder                      | Crate              | What it is                                                                                                  |
+| --------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))      |
+| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                               |
+| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                              |
+| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client |
+| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))      |
+| [testkit/](testkit)         | `tako-testkit`     | Test helpers. For now, `TempHome`: a temp tako home that's gone when the test ends                          |
+| [integration/](integration) | `tako-integration` | The socket tests. Each runs `takod` in the test process on a temp home, and connects with the real client   |
+
+## takod
+
+`takod::run(config)` runs the daemon until a client calls `takod.stop_all` or `takod.quit_when_idle`. The `main` reads the tako home from `TAKO_HOME`, or uses `~/.tako`.
+
+| Module       | Job                                                                           |
+| ------------ | ----------------------------------------------------------------------------- |
+| `serve`      | Set up the home, take the lock, bind the socket, and accept connections       |
+| `start`      | The home folder `0700`, the lock `takod.lock`, the socket `takod.sock` `0600` |
+| `peer`       | The peer check: refuse a connection from another user ID                      |
+| `connection` | One connection: read lines, check the hello, answer each method               |
+| `daemon`     | What all connections share: sessions, clients, the drain, and the stop        |
+| `clients`    | Each client that said hello. Notifications and `app.*` requests go to apps    |
+| `sessions`   | Open sessions, newest first, and the folder check for `session.open`          |
+| `framing`    | Read one line, with the 8 MiB limit                                           |
+| `params`     | Read one param, and name it in the `-32602` error                             |
+
+## Golden files
+
+[protocol/tests/golden/](protocol/tests/golden) holds one JSON file per protocol message, with its keys sorted. `snapshot.txt` records `PROTOCOL` and a hash of every message. When you change a message:
+
+1. Bump `PROTOCOL` in `protocol/src/lib.rs`.
+2. Run `UPDATE_GOLDEN=1 cargo test -p tako-protocol --test golden` to rewrite the files.
+
+If a message changes and `PROTOCOL` doesn't, the test fails.
 
 ## Build
 

@@ -1,0 +1,283 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde::Serialize;
+use tako_protocol::types::{
+    ClientKind, MismatchData, SessionId, SessionListResult, ShowSessionParams, Status,
+    StopAllResult, StopReason, Stopping,
+};
+use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION, method};
+use tokio::sync::{oneshot, watch};
+use tokio::time::timeout;
+
+use crate::clients::{Clients, ConnectionId, Outbox};
+use crate::config::Config;
+use crate::sessions::{self, Sessions};
+
+pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Work {
+    arms: u32,
+    bots: u32,
+    shells: u32,
+}
+
+impl Work {
+    fn is_idle(&self) -> bool {
+        self.arms == 0 && self.bots == 0
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    sessions: Sessions,
+    clients: Clients,
+    work: Work,
+    draining: bool,
+    session_to_show: Option<SessionId>,
+}
+
+impl Shared {
+    fn status(&self) -> Status {
+        Status {
+            sessions: self.sessions.count(),
+            arms: self.work.arms,
+            bots: self.work.bots,
+            shells: self.work.shells,
+            terminals: Vec::new(),
+            draining: self.draining,
+        }
+    }
+
+    fn notify_apps(&self, method: &str, params: impl Serialize) {
+        let params = serde_json::to_value(params).ok();
+        self.clients.notify_apps(&Notification::new(method, params));
+    }
+
+    fn notify_status_changed(&self) {
+        self.notify_apps(method::STATUS_CHANGED, self.status());
+    }
+}
+
+pub struct Daemon {
+    config: Config,
+    shared: Mutex<Shared>,
+    stop: watch::Sender<Option<StopReason>>,
+    next_connection: AtomicU64,
+}
+
+impl Daemon {
+    pub fn new(config: Config) -> Daemon {
+        Daemon {
+            config,
+            shared: Mutex::new(Shared::default()),
+            stop: watch::Sender::new(None),
+            next_connection: AtomicU64::new(1),
+        }
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn next_connection_id(&self) -> ConnectionId {
+        self.next_connection.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub fn subscribe_stop(&self) -> watch::Receiver<Option<StopReason>> {
+        self.stop.subscribe()
+    }
+
+    pub fn status(&self) -> Status {
+        self.shared().status()
+    }
+
+    pub fn mismatch_data(&self) -> MismatchData {
+        let work = self.shared().work;
+        MismatchData {
+            takod_protocol: PROTOCOL,
+            takod_version: VERSION.to_string(),
+            arms: work.arms,
+            bots: work.bots,
+            shells: work.shells,
+        }
+    }
+
+    pub fn register(
+        &self,
+        connection: ConnectionId,
+        kind: ClientKind,
+        protocol_matches: bool,
+        outbox: Outbox,
+    ) -> Option<SessionId> {
+        let mut shared = self.shared();
+        shared
+            .clients
+            .add(connection, kind, protocol_matches, outbox);
+        if kind == ClientKind::App && protocol_matches {
+            shared.session_to_show.take()
+        } else {
+            None
+        }
+    }
+
+    pub fn forget(&self, connection: ConnectionId) {
+        self.shared().clients.remove(connection);
+    }
+
+    pub fn deliver_reply(&self, connection: ConnectionId, response: Response) {
+        self.shared().clients.deliver(connection, response);
+    }
+
+    pub fn open_session(&self, folders: Vec<PathBuf>) -> Result<SessionId, RpcError> {
+        sessions::check_folders(&folders)?;
+        let mut shared = self.shared();
+        if shared.draining {
+            return Err(RpcError::draining(StopReason::Idle));
+        }
+        let opened = shared.sessions.open(folders);
+        if opened.is_new {
+            shared.notify_status_changed();
+        }
+        Ok(opened.session)
+    }
+
+    pub fn list_sessions(&self) -> SessionListResult {
+        SessionListResult {
+            sessions: self.shared().sessions.list(),
+        }
+    }
+
+    pub async fn show_in_app(&self, session: SessionId) -> bool {
+        let Some(reply) = self.ask_app_to_show(session) else {
+            return false;
+        };
+        matches!(
+            timeout(APP_REPLY_TIMEOUT, reply).await,
+            Ok(Ok(Outcome::Success(_)))
+        )
+    }
+
+    fn ask_app_to_show(&self, session: SessionId) -> Option<oneshot::Receiver<Outcome>> {
+        let mut shared = self.shared();
+        if !shared.clients.has_ready_app() {
+            shared.session_to_show = Some(session);
+            return None;
+        }
+        let params = serde_json::to_value(ShowSessionParams { session }).ok()?;
+        shared
+            .clients
+            .ask_newest_app(method::APP_SHOW_SESSION, params)
+    }
+
+    pub fn quit_when_idle(&self) {
+        let is_idle = {
+            let mut shared = self.shared();
+            if !shared.draining {
+                shared.draining = true;
+                shared.notify_status_changed();
+            }
+            shared.work.is_idle()
+        };
+        if is_idle {
+            self.stop(StopReason::Idle);
+        }
+    }
+
+    pub fn stop_all_work(&self) -> StopAllResult {
+        let mut shared = self.shared();
+        let stopped = shared.work;
+        shared.work = Work::default();
+        shared.draining = true;
+        StopAllResult {
+            arms: stopped.arms,
+            bots: stopped.bots,
+            shells: stopped.shells,
+        }
+    }
+
+    pub fn stop(&self, reason: StopReason) {
+        let mut shared = self.shared();
+        if self.stop.borrow().is_some() {
+            return;
+        }
+        shared.notify_apps(method::STOPPING, Stopping { reason });
+        shared.clients.clear();
+        self.stop.send_replace(Some(reason));
+    }
+
+    fn shared(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tako_protocol::code;
+
+    use super::*;
+
+    fn daemon() -> Daemon {
+        Daemon::new(Config::new(PathBuf::from("/unused")))
+    }
+
+    #[test]
+    fn a_draining_takod_refuses_new_sessions() {
+        let daemon = daemon();
+        daemon.shared().draining = true;
+        let folder = tempfile::tempdir().unwrap();
+        let error = daemon
+            .open_session(vec![folder.path().to_path_buf()])
+            .unwrap_err();
+        assert_eq!(error.code, code::DRAINING);
+    }
+
+    #[test]
+    fn quit_when_idle_waits_while_an_arm_runs() {
+        let daemon = daemon();
+        daemon.shared().work.arms = 1;
+        daemon.quit_when_idle();
+        assert!(daemon.status().draining);
+        assert_eq!(*daemon.subscribe_stop().borrow(), None);
+    }
+
+    #[test]
+    fn quit_when_idle_stops_at_once_when_idle() {
+        let daemon = daemon();
+        daemon.quit_when_idle();
+        assert_eq!(*daemon.subscribe_stop().borrow(), Some(StopReason::Idle));
+    }
+
+    #[test]
+    fn stop_all_reports_what_it_stopped() {
+        let daemon = daemon();
+        daemon.shared().work = Work {
+            arms: 2,
+            bots: 1,
+            shells: 3,
+        };
+        let stopped = daemon.stop_all_work();
+        assert_eq!(
+            stopped,
+            StopAllResult {
+                arms: 2,
+                bots: 1,
+                shells: 3
+            }
+        );
+        assert_eq!(daemon.status().arms, 0);
+    }
+
+    #[test]
+    fn a_session_opened_with_no_app_waits_for_the_app() {
+        let daemon = daemon();
+        let session = SessionId("1".to_string());
+        assert!(daemon.ask_app_to_show(session.clone()).is_none());
+        let (outbox, _lines) = tokio::sync::mpsc::unbounded_channel();
+        let to_show = daemon.register(1, ClientKind::App, true, outbox);
+        assert_eq!(to_show, Some(session));
+    }
+}

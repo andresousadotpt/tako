@@ -82,7 +82,7 @@ Why two crates: Cargo gives an integration test the path to a program (`CARGO_BI
 
 For the fakes to work, the programs take their outside world as input, not from globals:
 
-- **`takod` is a library with a thin `main`.** Tests call `takod::serve(config)` on a tokio task. Its config holds the home folder, the cache folder, the secret store, and the paths to `gh`, `glab`, and `git`.
+- **`takod` is a library with a thin `main`.** Tests call `takod::run_until(config, shutdown)` on a thread, and stop it with the `shutdown` future. Its config holds the home folder, the cache folder, the secret store, and the paths to `gh`, `glab`, and `git`.
 - **The home folder comes from config.** The real `main` reads `TAKO_HOME` ([TDD 0003](0003-storage.md#first-run)), else `~/.tako`. No other code reads `$HOME`.
 - **Secrets go through a `SecretStore` trait** in `tako-platform`. The Keychain store is the real one. Tests pass the memory store.
 - **The app talks to `takod` through a client trait.** The real client uses the socket. UI tests use the fake `takod`.

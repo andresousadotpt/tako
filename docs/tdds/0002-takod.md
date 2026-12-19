@@ -128,12 +128,12 @@ M1 is the first milestone, M1 Foundation.
 
 **M1 methods.**
 
-| Name               | Kind                   | Params                    | Result                                                         |
-| ------------------ | ---------------------- | ------------------------- | -------------------------------------------------------------- |
-| `takod.stop_all`   | Request                | none                      | `arms`, `bots`, `shells` stopped. Then `takod` quits           |
-| `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it          |
-| `session.list`     | Request                | none                      | Open sessions, newest first, each with `session` and `folders` |
-| `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                  |
+| Name               | Kind                   | Params                    | Result                                                                     |
+| ------------------ | ---------------------- | ------------------------- | -------------------------------------------------------------------------- |
+| `takod.stop_all`   | Request                | none                      | `arms`, `bots`, `shells` stopped. Then `takod` quits                       |
+| `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it                      |
+| `session.list`     | Request                | none                      | `sessions`: open sessions, newest first, each with `session` and `folders` |
+| `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                              |
 
 `shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, and `title`, so a client can show which shells a restart ends.
 
@@ -246,7 +246,7 @@ The socket mode and the `0700` folder stop other users from reaching the socket 
 
 1. Find the home folder: `TAKO_HOME`, or `~/.tako`. Create it, or set its mode to `0700`.
 2. Take the lock on `takod.lock`. If another `takod` holds it, log that and quit with code 0.
-3. Remove a stale `takod.sock`. Bind the socket with umask `0177`, so it's `0600` from the start. Listen.
+3. Remove a stale `takod.sock`. Bind the socket and set it to `0600`. The `0700` folder keeps other users out until the mode is set. A umask would change the mode of files every thread makes, tests included.
 
 **From the CLI** (#6). The client's `connect_or_start()` does this, and the app uses it too:
 

@@ -5180,18 +5180,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "tako-integration"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tako-protocol",
+ "tako-testkit",
+ "takod",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "tako-platform"
 version = "0.1.0"
 
 [[package]]
 name = "tako-protocol"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "tako-testkit"
+version = "0.1.0"
+dependencies = [
+ "tako-protocol",
+ "tempfile",
+]
 
 [[package]]
 name = "takod"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
  "tako-protocol",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -5352,8 +5381,20 @@ dependencies = [
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
+ "tokio-macros",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tokio-macros"
+version = "2.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

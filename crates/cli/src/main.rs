@@ -1,8 +1,5 @@
-use tako_protocol::PROTOCOL_VERSION;
+use tako_protocol::PROTOCOL;
 
 fn main() {
-    println!(
-        "tako {} (protocol {PROTOCOL_VERSION})",
-        env!("CARGO_PKG_VERSION")
-    );
+    println!("tako {} (protocol {PROTOCOL})", env!("CARGO_PKG_VERSION"));
 }
