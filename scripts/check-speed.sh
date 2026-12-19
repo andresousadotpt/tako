@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-shopt -s inherit_errexit
 
 readonly BIN=${1:?Give the folder with the release build of tako-app, takod, and tako.}
 readonly START_FLAG=${2:---measure-start}
@@ -87,9 +86,9 @@ measure_start() {
 }
 
 start_times() {
-    measure_start >/dev/null
+    measure_start >/dev/null || exit 1
     for _ in $(seq "$RUNS"); do
-        measure_start
+        measure_start || exit 1
     done
 }
 
@@ -108,7 +107,7 @@ start_app() {
 
 cli_times() {
     for _ in $(seq "$RUNS"); do
-        time_ms "$BIN/tako" "$SAMPLE_FOLDER"
+        time_ms "$BIN/tako" "$SAMPLE_FOLDER" || exit 1
     done
 }
 
@@ -118,8 +117,8 @@ footprint_bytes() {
 
 memory_mb() {
     local app takod
-    app=$(footprint_bytes "$app_pid")
-    takod=$(footprint_bytes "$takod_pid")
+    app=$(footprint_bytes "$app_pid") || exit 1
+    takod=$(footprint_bytes "$takod_pid") || exit 1
     awk -v app="$app" -v takod="$takod" 'BEGIN { printf "%.1f\n", (app + takod) / 1048576 }'
 }
 
