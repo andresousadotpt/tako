@@ -28,6 +28,11 @@ struct Shell {
 impl Global for Shell {}
 
 pub fn start(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
+    set_up(connector, quit, cx);
+    show_window(cx);
+}
+
+pub fn set_up(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
     gpui_component::init(cx);
     appearance::init(cx);
     actions::register(cx);
@@ -42,7 +47,6 @@ pub fn start(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
         window: None,
         quit,
     });
-    show_window(cx);
 }
 
 pub fn connection(cx: &App) -> Entity<Connection> {
@@ -89,8 +93,22 @@ pub fn install_cli(cx: &mut App) {
 }
 
 pub fn open_window(cx: &mut App) -> Task<Option<WindowHandle<Workspace>>> {
+    let options = window_options(cx);
+    open_window_with(options, cx)
+}
+
+pub fn open_hidden_window(cx: &mut App) -> Task<Option<WindowHandle<Workspace>>> {
+    let options = WindowOptions {
+        show: false,
+        focus: false,
+        ..window_options(cx)
+    };
+    open_window_with(options, cx)
+}
+
+fn open_window_with(options: WindowOptions, cx: &mut App) -> Task<Option<WindowHandle<Workspace>>> {
     let connection = connection(cx);
-    let opening = cx.open_window(window_options(cx), move |window, cx| {
+    let opening = cx.open_window(options, move |window, cx| {
         cx.new(|cx| Workspace::new(connection, window, cx))
     });
     cx.spawn(async move |cx| {
@@ -199,7 +217,7 @@ async fn ask(
     answer.await.ok()
 }
 
-fn activate(window: WindowHandle<Workspace>, cx: &mut AsyncApp) {
+pub fn activate(window: WindowHandle<Workspace>, cx: &mut AsyncApp) {
     window
         .update(cx, |_, window, _| window.activate_window())
         .ok();

@@ -3,8 +3,10 @@ ZIZMOR ?= $(if $(shell command -v zizmor),zizmor,pipx run zizmor==1.33.1)
 MD := "**/*.md"
 LINUX_TARGET := x86_64-unknown-linux-gnu
 LINUX_CRATES := -p takod -p tako -p tako-protocol -p tako-platform -p tako-redact -p tako-crash -p tako-trace
+RELEASE_FOLDER := target/aarch64-apple-darwin/release
+MEASURE_START ?= --measure-start
 
-.PHONY: fmt check check-md check-rust check-linux check-workflows
+.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -27,6 +29,10 @@ check-rust:
 check-linux:
 	rustup target add $(LINUX_TARGET)
 	LIBSQLITE3_SYS_USE_PKG_CONFIG=1 cargo check --locked --target $(LINUX_TARGET) $(LINUX_CRATES)
+
+check-speed:
+	cargo build --release --locked -p tako-app -p takod -p tako
+	scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START)
 
 check-workflows:
 	@test -n "$$GH_TOKEN" || { echo "Set GH_TOKEN so zizmor runs its online audits." >&2; exit 1; }

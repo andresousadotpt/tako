@@ -2,10 +2,19 @@ use std::fmt;
 use std::time::Duration;
 
 const QUIT_AFTER: &str = "--quit-after";
+const MEASURE_START: &str = "--measure-start";
+const MEASURE_START_WINDOW: &str = "--measure-start-window";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartMeasure {
+    NoDraw,
+    Window,
+}
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub quit_after: Option<Duration>,
+    pub measure_start: Option<StartMeasure>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,8 +48,11 @@ impl Launch {
         let mut launch = Launch::default();
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
-            if arg == QUIT_AFTER {
-                launch.quit_after = Some(read_seconds(args.next(), dev_build)?);
+            match arg.as_str() {
+                QUIT_AFTER => launch.quit_after = Some(read_seconds(args.next(), dev_build)?),
+                MEASURE_START => launch.measure_start = Some(StartMeasure::NoDraw),
+                MEASURE_START_WINDOW => launch.measure_start = Some(StartMeasure::Window),
+                _ => {}
             }
         }
         Ok(launch)
@@ -95,6 +107,14 @@ mod tests {
             parse(&["--quit-after", "5"], false),
             Err(LaunchError::DevBuildOnly)
         );
+    }
+
+    #[test]
+    fn measure_start_works_in_a_release_build() {
+        let launch = parse(&["--measure-start"], false).unwrap();
+        assert_eq!(launch.measure_start, Some(StartMeasure::NoDraw));
+        let launch = parse(&["--measure-start-window"], false).unwrap();
+        assert_eq!(launch.measure_start, Some(StartMeasure::Window));
     }
 
     #[test]

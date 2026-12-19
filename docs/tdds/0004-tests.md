@@ -49,7 +49,7 @@ Five levels, from fast and many to slow and few. CI runs the first four on every
 | Unit     | One function or module: parsing, the redaction rules, the model resolver, JSON-RPC messages | `#[test]` in the crate. Table tests                                                                    | CI, every PR          |
 | Socket   | `takod` as the app and the CLI see it: methods, notifications, errors, versions             | `takod` in the test process on a temp `~/.tako`. The real protocol client connects over the socket     | CI, every PR          |
 | UI       | App views: what shows for a state, keys, actions, empty states                              | `#[gpui::test]` with `TestAppContext` and a fake `takod`                                               | CI, every PR          |
-| Speed    | The [speed budget](../adrs/README.md#speed-budget) targets CI can measure                   | `--measure-start` and the checks from #11, on a release build                                          | CI, every PR          |
+| Speed    | The [speed budget](../adrs/README.md#speed-budget) targets CI can measure                   | `make check-speed` on a release build                                                                  | CI, every PR          |
 | Real Mac | What only a signed build, a real agent, or a real git host shows                            | [Release checks](../adrs/0008-release.md#release-checks), plus ignored tests the owner runs by command | Owner, before release |
 
 ### What each M1 issue gets
@@ -208,9 +208,10 @@ Two jobs in the PR workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/
 
 - **`macos-15`, not `macos-latest`.** macOS 15 is the oldest macOS tako runs on ([ADR 0008](../adrs/0008-release.md)). `macos-latest` points at macOS 26 today and moves without a change in the repo. It's an arm64 M1 with 3 CPUs and 7 GB.
 - **The other-user test.** GitHub's macOS runners have passwordless sudo. The step runs the protocol client as `nobody` with `sudo -u nobody` and checks that the connection fails (#4). The `0700` folder refuses it before the peer check can, so a unit test covers the peer check itself. It's an ignored test that only this step runs.
-- **The speed step** comes last, as its own step, so a failed test and a missed target show apart. It builds with `--release --locked` and runs the checks from #11: `--measure-start` 10 times, with the median against < 300 ms, the CLI to a session against < 100 ms, and memory against < 200 MB. A miss fails the PR, with no retry. Key to screen and scrolling stay release checks.
+- **The speed step** comes last, as its own step, so a failed test and a missed target show apart. It runs `make check-speed MEASURE_START=--measure-start-window`: `scripts/check-speed.sh` on a `--release --locked` build. It starts `takod` on a temp home, opens one session, and checks the median of 10 starts against < 300 ms, after one warm-up run. Then it opens the app as usual, and checks memory against < 200 MB and the median of 10 `tako <folder>` runs against < 100 ms. A miss fails the PR, with no retry. Key to screen and scrolling stay release checks.
+- **A real window in CI.** The `macos-15` image logs its user in to a desktop at boot (`configure-autologin.sh`), so the runner has a display. GPUI also needs Metal in the runner's VM `[AI INFERRED: Apple's virtual GPU runs Metal]`. The first CI run with the `run-ci` label confirms it. CI times a real window with `--measure-start-window`. On your Mac, `make check-speed` uses `--measure-start`: a hidden window, laid out but not drawn, so 11 windows don't flash on your screen.
 - **No margin for the runner.** The runner is a 3-CPU M1 in a VM, slower than most Macs, but the start target stays 300 ms. If the check proves flaky there, #11 looks at it again.
-- **Memory** counts the app and `takod` together, with one idle session and no dictation model loaded.
+- **Memory** counts the app and `takod` together, with one idle session and no dictation model loaded. It's the sum of each process's `phys_footprint` from `footprint`, after 5 seconds idle: the number Activity Monitor shows, as in [ADR 0001](../adrs/0001-app-shell.md).
 - **Caches.** The PR job may cache `target/`. The sign job restores none ([ADR 0011](../adrs/0011-ci-security.md#release-job), rule 16).
 
 ### Errors
@@ -263,7 +264,7 @@ Each step ships on its own and leaves tako working.
 3. **CLI tests.** `tako <folder>` and `--version` against `takod` on a temp home (#6).
 4. **Secrets.** `SecretStore`, `MemorySecretStore`, redaction table tests, and `make test-mac` for the real Keychain (#9).
 5. **UI tests.** The app's client trait, `FakeTakod`, and the #5 tests.
-6. **Speed step.** The #11 checks as the last step of the macOS job. While you build it, check whether the macOS runner can open a window. If it can, `--measure-start` times a real one.
+6. **Speed step.** The #11 checks as the last step of the macOS job. The macOS runner can open a window, so CI times a real one with `--measure-start-window`.
 7. **Fake agent.** `fake-agent`, its scripts, and `make test-agents` (M2).
 8. **Recorded git hosts.** `fake-cli`, the fixtures, `make record-fixtures`, and `make test-hosts` (M3). Pick the sample repos then: public repos that tako's owner controls, or well-known public repos. Fixtures hold no personal data.
 
@@ -279,3 +280,5 @@ Read on 2026-12-18 and 2026-12-19.
 - `CARGO_BIN_EXE_<name>`, set only for integration tests and benchmarks: https://doc.rust-lang.org/cargo/reference/environment-variables.html
 - GitHub-hosted runners, labels, sizes, and passwordless sudo: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
 - `sun_path` is 104 bytes: `sys/un.h` in the macOS 26.5.1 SDK
+- The `macos-15` arm64 image runs `configure-autologin.sh`, which turns on automatic login to the desktop: https://github.com/actions/runner-images/blob/main/images/macos/scripts/build/configure-autologin.sh and `images/macos/templates/macOS-15.arm64.anka.pkr.hcl`
+- `footprint` and `phys_footprint`: `footprint --help` on macOS 26.5.1

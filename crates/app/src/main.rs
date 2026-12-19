@@ -7,6 +7,7 @@ mod install_cli;
 mod launch;
 mod link_state;
 mod main_area;
+mod measure;
 mod menus;
 mod pages;
 mod retry;
@@ -32,7 +33,7 @@ use tako_protocol::home;
 use tako_trace::Output;
 
 use crate::connector::{SocketConnector, start_policy};
-use crate::launch::Launch;
+use crate::launch::{Launch, StartMeasure};
 
 fn main() -> ExitCode {
     let _trace = tako_trace::init("tako-app", Output::Stderr);
@@ -57,14 +58,19 @@ fn main() -> ExitCode {
     let app = application();
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
-        shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx);
+        match launch.measure_start {
+            Some(measure) => measure::start(measure, connector, cx),
+            None => shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx),
+        }
         if let Err(error) = tray::add(cx) {
             eprintln!("tako-app: can't add the menu bar item: {error}");
         }
         if let Some(delay) = launch.quit_after {
             quit_after(delay, cx);
         }
-        cx.activate(true);
+        if launch.measure_start != Some(StartMeasure::NoDraw) {
+            cx.activate(true);
+        }
     });
     ExitCode::SUCCESS
 }

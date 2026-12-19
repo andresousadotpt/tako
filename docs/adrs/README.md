@@ -39,9 +39,15 @@ Every decision serves three goals, in this order:
 
 Targets from the first build. A change that misses one is a bug.
 
-CI checks start time and memory on every change. CI runners have no display, so CI can't time a window. Instead, it runs the app with `--measure-start`: the app starts, connects to `takod`, loads the last session, and lays out the first frame without drawing it. Then it prints the time and quits. CI runs it 10 times and checks the median against the start target.
+`make check-speed` checks start time, the CLI, and memory on every PR ([TDD 0004 › CI](../tdds/0004-tests.md#ci)). It builds release and fails the PR when a measure misses its target:
 
-The owner checks the real window, key to screen, and scrolling on a real Mac before each release ([release checks](0008-release.md#release-checks)).
+- **Start:** the app starts, connects to `takod`, loads the last session, and lays out its first frame. Then it prints the time since the process started, and quits. The check runs it once first, because macOS checks a new binary on its first launch ([0001](0001-app-shell.md)). Then it takes the median of 10 runs.
+    - `tako-app --measure-start` lays out the frame in a hidden window without drawing it. `make check-speed` uses it, so it opens no window on your Mac.
+    - `tako-app --measure-start-window` draws the frame in a real window. CI uses it: the macOS runner logs in to a desktop, so it has a display.
+- **CLI:** the time `tako <folder>` takes until the open app shows the session. The median of 10 runs. The app runs as usual here, so this step opens one window.
+- **Memory:** the app and `takod` together, after 5 seconds idle with one session. It's `phys_footprint` from `footprint`, the number Activity Monitor shows.
+
+The owner checks key to screen and scrolling on a real Mac before each release ([release checks](0008-release.md#release-checks)).
 
 | What                                                                                            | Target   |
 | ----------------------------------------------------------------------------------------------- | -------- |

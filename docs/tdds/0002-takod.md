@@ -316,7 +316,7 @@ takod 0.1.0 (protocol 3)
 
 **`takod` crashes:** launchd starts it again. Clients see the socket close and connect again, 50 ms first, then up to 1 second apart. After 1 second, the app shows "Reconnecting to takod". launchd waits at least 10 seconds between quick restarts (`ThrottleInterval`).
 
-**`--measure-start`** (#11): CI starts `takod` itself with `TAKO_HOME` set to a temp folder, and waits for `takod.ping`. The timed app run connects with no kickstart, says hello, calls `session.list`, and lays out the last session. If `takod` isn't there, the run fails at once. To time `tako <folder>`, CI uses a test client that says hello as `app` and answers `app.show_session`, because CI has no display.
+**`--measure-start`** (#11): `make check-speed` starts `takod` itself with `TAKO_HOME` set to a temp folder, and waits for its socket. The timed app run connects with no kickstart, says hello, calls `session.list`, and lays out the last session. If `takod` isn't there, the run fails within 3 seconds, when the first connect gives up. To time `tako <folder>`, the check opens the real app, which answers `app.show_session`. The macOS runner has a display ([TDD 0004 › CI](0004-tests.md#ci)).
 
 ### What the user sees
 

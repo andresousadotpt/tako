@@ -48,6 +48,9 @@ jobs:
             - name: Build
               run: cargo build --workspace --locked
 
+            - name: Check the speed budget
+              run: make check-speed MEASURE_START=--measure-start-window
+
     linux:
         if: contains(github.event.pull_request.labels.*.name, 'run-ci')
         runs-on: ubuntu-24.04

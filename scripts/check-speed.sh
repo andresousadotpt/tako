@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+
+readonly BIN=${1:?Give the folder with the release build of tako-app, takod, and tako.}
+readonly START_FLAG=${2:---measure-start}
+readonly RUNS=10
+readonly START_LIMIT_MS=300
+readonly CLI_LIMIT_MS=100
+readonly MEMORY_LIMIT_MB=200
+readonly IDLE_SECONDS=5
+readonly RUN_TIMEOUT=20
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/tako-speed.XXXXXX")
+export TAKO_HOME="$work/home"
+readonly SAMPLE_FOLDER="$work/sample"
+takod_pid=""
+app_pid=""
+missed=0
+
+stop_all() {
+    for pid in "$app_pid" "$takod_pid"; do
+        if [ -n "$pid" ]; then
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    rm -rf "$work"
+}
+trap stop_all EXIT
+
+with_timeout() {
+    perl -e 'alarm shift; exec @ARGV' "$RUN_TIMEOUT" "$@"
+}
+
+time_ms() {
+    perl -MTime::HiRes=time -e '
+        my $limit = shift;
+        my $started = time;
+        my $pid = fork() // die "fork: $!";
+        if ($pid == 0) {
+            open(STDOUT, ">", "/dev/null");
+            alarm $limit;
+            exec(@ARGV) or exit 127;
+        }
+        waitpid($pid, 0);
+        exit 1 if $? != 0;
+        printf "%.1f\n", (time - $started) * 1000;
+    ' "$RUN_TIMEOUT" "$@"
+}
+
+median() {
+    sort -n | awk '{ values[NR] = $1 } END { middle = int((NR + 1) / 2); if (NR % 2) print values[middle]; else print (values[middle] + values[middle + 1]) / 2 }'
+}
+
+check() {
+    local name=$1 unit=$2 limit=$3 values=$4
+    local middle
+    middle=$(echo "$values" | median)
+    echo "$name: $(echo "$values" | paste -sd ' ' -) $unit"
+    if awk -v middle="$middle" -v limit="$limit" 'BEGIN { exit !(middle < limit) }'; then
+        echo "    pass: median $middle $unit, target < $limit $unit"
+    else
+        echo "    FAIL: median $middle $unit, target < $limit $unit"
+        missed=1
+    fi
+}
+
+start_takod() {
+    mkdir -p "$TAKO_HOME" "$SAMPLE_FOLDER"
+    "$BIN/takod" &
+    takod_pid=$!
+    for _ in $(seq 100); do
+        [ -S "$TAKO_HOME/takod.sock" ] && return
+        sleep 0.05
+    done
+    echo "takod didn't open its socket in 5 seconds." >&2
+    exit 1
+}
+
+open_session() {
+    with_timeout "$BIN/tako" "$SAMPLE_FOLDER"
+}
+
+measure_start() {
+    with_timeout "$BIN/tako-app" "$START_FLAG" | awk '{ print $1 }'
+}
+
+start_times() {
+    measure_start >/dev/null
+    for _ in $(seq "$RUNS"); do
+        measure_start
+    done
+}
+
+start_app() {
+    "$BIN/tako-app" &
+    app_pid=$!
+    for _ in $(seq 50); do
+        if ! open_session | grep -q "No tako app is open"; then
+            return
+        fi
+        sleep 0.1
+    done
+    echo "The app didn't show the session in 5 seconds." >&2
+    exit 1
+}
+
+cli_times() {
+    for _ in $(seq "$RUNS"); do
+        time_ms "$BIN/tako" "$SAMPLE_FOLDER"
+    done
+}
+
+footprint_bytes() {
+    footprint -f bytes --noCategories -p "$1" | awk '/phys_footprint:/ { print $2 }'
+}
+
+memory_mb() {
+    local app takod
+    app=$(footprint_bytes "$app_pid")
+    takod=$(footprint_bytes "$takod_pid")
+    awk -v app="$app" -v takod="$takod" 'BEGIN { printf "%.1f\n", (app + takod) / 1048576 }'
+}
+
+start_takod
+open_session >/dev/null
+start=$(start_times)
+check "Start ($START_FLAG)" ms "$START_LIMIT_MS" "$start"
+start_app
+sleep "$IDLE_SECONDS"
+memory=$(memory_mb)
+check "Memory of the app and takod, one idle session" MB "$MEMORY_LIMIT_MB" "$memory"
+cli=$(cli_times)
+check "tako CLI to a session in the open app" ms "$CLI_LIMIT_MS" "$cli"
+exit "$missed"

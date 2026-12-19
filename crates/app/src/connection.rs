@@ -39,6 +39,7 @@ pub struct Connection {
     generation: u64,
     state: LinkState,
     sessions: Vec<SessionSummary>,
+    sessions_loaded: bool,
     status: Status,
     mismatch: Option<MismatchData>,
     stop_reason: Option<StopReason>,
@@ -58,6 +59,7 @@ impl Connection {
             generation: 0,
             state: LinkState::Connecting,
             sessions: Vec::new(),
+            sessions_loaded: false,
             status: Status::default(),
             mismatch: None,
             stop_reason: None,
@@ -76,6 +78,10 @@ impl Connection {
 
     pub fn sessions(&self) -> &[SessionSummary] {
         &self.sessions
+    }
+
+    pub fn sessions_loaded(&self) -> bool {
+        self.sessions_loaded
     }
 
     pub fn status(&self) -> &Status {
@@ -128,6 +134,7 @@ impl Connection {
             this.update(cx, |connection, cx| {
                 if let Ok(listed) = sessions {
                     connection.sessions = listed.sessions;
+                    connection.sessions_loaded = true;
                 }
                 if let Ok(status) = status {
                     connection.status = status;
