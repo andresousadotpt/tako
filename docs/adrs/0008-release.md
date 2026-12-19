@@ -102,13 +102,16 @@ tako has no domain of its own. A bundle ID is reverse DNS, and it must never cha
 
 ### Release checks
 
-Some things only work on a signed build on a real Mac, so CI can't test them. Before each release, the owner installs the signed `.dmg` in `/Applications` and checks:
+Some things need a signed build, a real agent, or a real `gh` or `glab` login, so CI can't test them. Before each release, the owner installs the signed `.dmg` in `/Applications` and checks:
 
 1. With the app closed, `takod` opens `tako Notifier.app` and a notification shows ([0002](0002-process-model.md)).
 2. System Settings › Notifications lists the notifier as "tako", with tako's icon.
 3. Key to screen and scrolling meet the [speed budget](README.md#speed-budget).
 4. Every shipped agent profile runs as a bot, in tako's sandbox or its own. A profile that fails keeps its last working version ([0014](0014-trust-sandbox.md#release-check)).
 5. Dictation on a set of clips full of technical words. Note how many words it gets wrong ([0007](0007-dictation.md)).
+6. A signed build stores a token through `takod`, and no Keychain access prompt shows ([0006](0006-system.md)).
+7. `make test-agents` passes with real agents, signed in. It checks that `tako attach` finds the session for each shipped agent profile ([0003](0003-agents.md#consequences)).
+8. `make test-hosts` passes with real `gh` and `glab`, signed in ([0009](0009-git-hosts.md#consequences)).
 
 If check 1, 2, or 3 fails, the release waits. Check 5 records how often dictation misses, and blocks nothing.
 

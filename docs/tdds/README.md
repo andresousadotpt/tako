@@ -11,4 +11,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0001](0001-token-use.md) | Use fewer tokens: model settings, the plan preview, handoffs, the prompt order, cache warm, and token use on screen | Draft    |
 | [0002](0002-takod.md)     | `takod` and its socket protocol: messages, method names, errors, the binary channel, start and stop                 | Accepted |
 | [0003](0003-storage.md)   | The files and folders in `~/.tako`, repo IDs, `settings.yaml`, and the SQLite and tantivy indexes                   | Accepted |
-| [0004](0004-tests.md)     | The test strategy: unit, socket, and UI tests, the fakes, CI, and what runs only on a real Mac                      | Draft    |
+| [0004](0004-tests.md)     | The test strategy: unit, socket, and UI tests, the fakes, CI, and what runs only on a real Mac                      | Accepted |

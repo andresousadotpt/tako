@@ -1,6 +1,6 @@
 # 0004 Test strategy
 
-**Status:** Draft · 2026-12-19
+**Status:** Accepted · 2026-12-19
 
 ## Context
 
@@ -83,7 +83,7 @@ Why two crates: Cargo gives an integration test the path to a program (`CARGO_BI
 For the fakes to work, the programs take their outside world as input, not from globals:
 
 - **`takod` is a library with a thin `main`.** Tests call `takod::serve(config)` on a tokio task. Its config holds the home folder, the cache folder, the secret store, and the paths to `gh`, `glab`, and `git`.
-- **The home folder comes from config.** The real `main` reads `TAKO_HOME`, else `~/.tako`. No other code reads `$HOME`. TDD 0003 names the variable.
+- **The home folder comes from config.** The real `main` reads `TAKO_HOME` ([TDD 0003](0003-storage.md#first-run)), else `~/.tako`. No other code reads `$HOME`.
 - **Secrets go through a `SecretStore` trait** in `tako-platform`. The Keychain store is the real one. Tests pass the memory store.
 - **The app talks to `takod` through a client trait.** The real client uses the socket. UI tests use the fake `takod`.
 
@@ -135,7 +135,7 @@ steps:
 
 The step names are a sketch. The build of M2 fixes them.
 
-- **It runs through an agent profile,** like every agent ([ADR 0003](../adrs/0003-agents.md)). The temp home writes `agents/fake.yaml` with the path and SHA-256 of the `fake-agent` program. So the profile, checksum, and start path all get tested too.
+- **It runs through an agent profile,** like every agent ([ADR 0003](../adrs/0003-agents.md)). The temp home writes `agents/fake.yaml` with the path and SHA-256 of the `fake-agent` program. So the profile, checksum, and start path all get tested too. This needs the agent profile TDD (M2) to allow a plain command in `start`, not only an adapter, a version, and a checksum.
 - **Steps cover the hard cases:** a rate-limit error with and without a reset time, a turn that never ends (for stop), a crash, a reply out of order, and an unknown message.
 - **It fails loudly.** A message that doesn't match the script ends the agent with the step number and what it got.
 - **The script runner is a library function,** so `takod` unit tests can run it over an in-memory pipe, with no process.
@@ -185,14 +185,15 @@ The repo is public. Redaction tests need text that looks like a token, but the r
 
 Some things only a signed build, a real agent, or a real login shows. They never run in CI.
 
-| What                                                              | How it runs                                        | Needs                                                       |
-| ----------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
-| The five [release checks](../adrs/0008-release.md#release-checks) | By hand, from the signed `.dmg` in `/Applications` | A signed build. Agents signed in                            |
-| Real Keychain                                                     | `make test-mac`                                    | Your Mac. It writes and deletes a test item                 |
-| Real agents                                                       | `make test-agents`                                 | Two agents from different vendors, signed in. Spends tokens |
-| Real `gh` and `glab`                                              | `make test-hosts`                                  | Both CLIs signed in. Sample repos                           |
+| What                                                         | How it runs                                        | Needs                                                       |
+| ------------------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------- |
+| The [release checks](../adrs/0008-release.md#release-checks) | By hand, from the signed `.dmg` in `/Applications` | A signed build. Agents signed in                            |
+| Real Keychain                                                | `make test-mac`                                    | Your Mac. It writes and deletes a test item                 |
+| Real agents                                                  | `make test-agents`                                 | Two agents from different vendors, signed in. Spends tokens |
+| Real `gh` and `glab`                                         | `make test-hosts`                                  | Both CLIs signed in. Sample repos                           |
 
 - **`make test-mac`, `make test-agents`, and `make test-hosts`** run tests marked `#[ignore = "reason"]`, one file each in `crates/integration/tests/`. `cargo test` skips them unless asked.
+- **`make test-agents` and `make test-hosts` are also release checks** 7 and 8, so the owner runs them before each release.
 - **Real agents** run the same scripts as the fake agent where they can: one arm, a permission prompt, stop, `tako attach` and its session ID ([ADR 0003](../adrs/0003-agents.md#consequences)), and the cache check from [TDD 0001](0001-token-use.md#checks). Every step runs on two agents from different vendors ([ADR 0003 › Build first](../adrs/0003-agents.md#build-first)).
 - **Real `gh` and `glab`** run the same calls as the fixtures and compare the shape of the output. A change in shape means you re-record the fixtures.
 
@@ -207,7 +208,9 @@ Two jobs in the PR workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/
 
 - **`macos-15`, not `macos-latest`.** macOS 15 is the oldest macOS tako runs on ([ADR 0008](../adrs/0008-release.md)). `macos-latest` points at macOS 26 today and moves without a change in the repo. It's an arm64 M1 with 3 CPUs and 7 GB.
 - **The other-user test.** GitHub's macOS runners have passwordless sudo. The step runs the protocol client as `nobody` with `sudo -u nobody` and checks that the connection fails (#4). The `0700` folder refuses it before the peer check can, so a unit test covers the peer check itself. It's an ignored test that only this step runs.
-- **The speed step** comes last, as its own step, so a failed test and a missed target show apart. It builds with `--release --locked` and runs the checks from #11: `--measure-start` 10 times against < 300 ms, the CLI to a session against < 100 ms, and idle memory against < 200 MB. A miss fails the PR, with no retry. Key to screen and scrolling stay release checks.
+- **The speed step** comes last, as its own step, so a failed test and a missed target show apart. It builds with `--release --locked` and runs the checks from #11: `--measure-start` 10 times, with the median against < 300 ms, the CLI to a session against < 100 ms, and memory against < 200 MB. A miss fails the PR, with no retry. Key to screen and scrolling stay release checks.
+- **No margin for the runner.** The runner is a 3-CPU M1 in a VM, slower than most Macs, but the start target stays 300 ms. If the check proves flaky there, #11 looks at it again.
+- **Memory** counts the app and `takod` together, with one idle session and no dictation model loaded.
 - **Caches.** The PR job may cache `target/`. The sign job restores none ([ADR 0011](../adrs/0011-ci-security.md#release-job), rule 16).
 
 ### Errors
@@ -260,21 +263,9 @@ Each step ships on its own and leaves tako working.
 3. **CLI tests.** `tako <folder>` and `--version` against `takod` on a temp home (#6).
 4. **Secrets.** `SecretStore`, `MemorySecretStore`, redaction table tests, and `make test-mac` for the real Keychain (#9).
 5. **UI tests.** The app's client trait, `FakeTakod`, and the #5 tests.
-6. **Speed step.** The #11 checks as the last step of the macOS job.
+6. **Speed step.** The #11 checks as the last step of the macOS job. While you build it, check whether the macOS runner can open a window. If it can, `--measure-start` times a real one.
 7. **Fake agent.** `fake-agent`, its scripts, and `make test-agents` (M2).
-8. **Recorded git hosts.** `fake-cli`, the fixtures, `make record-fixtures`, and `make test-hosts` (M3).
-
-## Open
-
-- **What is S6?** Issue #89 says "the release checks and S6", but no doc, issue, or commit defines S6. This TDD reads it as the tests that need real agents. Say what it means.
-- **Keychain prompt.** #9 is done when "no Keychain access prompt shows". Only a signed build shows that `[AI INFERRED: an unsigned dev build has a new code signature on each build]`. It isn't in the [release checks](../adrs/0008-release.md#release-checks) list. Add it there?
-- **Real-agent and git host checks before a release.** [ADR 0009](../adrs/0009-git-hosts.md#consequences) says to test both CLIs on every release, and [ADR 0003](../adrs/0003-agents.md#consequences) says to test session IDs for each shipped profile. Neither is in the release checks list. Should `make test-agents` and `make test-hosts` become release checks?
-- **Which memory counts.** The budget says "< 200 MB with one idle session". The app alone, or the app and `takod` together? #11 needs the answer.
-- **Speed on the runner.** The runner is a 3-CPU M1 in a VM, slower than most of your Macs. If the start check fails there but passes on a real Mac, do we keep the target, or add a runner-only margin?
-- **No display.** The [speed budget](../adrs/README.md#speed-budget) says CI runners have no display. GitHub's runner docs don't say either way. If the macOS runner can open a window, `--measure-start` could time a real one.
-- **`TAKO_HOME`.** TDD 0003 owns the name of the variable that moves `~/.tako`. This TDD needs one to exist.
-- **Fake agent profile.** The profile's `start` field names an adapter, a version, and a checksum. The fake agent is a plain program. The agent profile TDD (M2) must allow a plain command.
-- **Sample repos for fixtures.** Which public repos on GitHub and GitLab hold the sample data that `make record-fixtures` reads?
+8. **Recorded git hosts.** `fake-cli`, the fixtures, `make record-fixtures`, and `make test-hosts` (M3). Pick the sample repos then: public repos that tako's owner controls, or well-known public repos. Fixtures hold no personal data.
 
 ## Sources
 
