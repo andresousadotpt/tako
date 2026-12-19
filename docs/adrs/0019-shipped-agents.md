@@ -92,16 +92,18 @@ Each agent's rule syntax:
 
 What each agent needs in a bot ([`sandbox.bot`](0003-agents.md#sandbox)):
 
-| Agent              | `writes`                                                                                        | `network`                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Claude Code        | `~/.claude`, `~/.claude.json`, `/private/tmp/claude-{uid}`                                      | `api.anthropic.com`, `platform.claude.com`                                                                           |
-| Codex              | `~/.codex`                                                                                      | `auth.openai.com`, `chatgpt.com`, `api.openai.com`                                                                   |
-| Gemini CLI         | `~/.gemini`                                                                                     | `cloudcode-pa.googleapis.com`, `generativelanguage.googleapis.com`, `oauth2.googleapis.com`                          |
-| Antigravity CLI    | `~/.gemini/antigravity-cli`, `~/.gemini/config`, `~/.gemini/antigravity`                        | `cloudcode-pa.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `oauth2.googleapis.com` |
-| Kiro CLI           | `~/.kiro`, `$TMPDIR/kiro-log`                                                                   | `*.kiro.dev`, `q.us-east-1.amazonaws.com`                                                                            |
-| OpenCode           | `~/.config/opencode`, `~/.local/share/opencode`, `~/.cache/opencode`, `~/.local/state/opencode` | `opencode.ai`, `models.dev`, and the API host of each provider you use                                               |
-| GitHub Copilot CLI | `~/.copilot`, `~/Library/Caches/copilot`                                                        | `*.githubcopilot.com`, `api.github.com`                                                                              |
-| Grok Build         | `~/.grok`                                                                                       | `cli-chat-proxy.grok.com`, `auth.x.ai`                                                                               |
+The [sandbox spike](0014-trust-sandbox.md#spike-results) checked the `writes` for Claude Code and Codex, not the `network` hosts. Claude Code also sets `CLAUDE_CODE_TMPDIR` to the bot's temp folder ([0003](0003-agents.md#agent-profiles)). Codex uses `use_own`, so its row applies only when its bots move into tako's sandbox.
+
+| Agent              | `writes`                                                                                                       | `network`                                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Claude Code        | `~/.claude`, `~/.claude.json*`, `~/Library/Caches/claude-cli-nodejs`, `~/Library/Keychains/login.keychain-db*` | `api.anthropic.com`, `platform.claude.com`                                                                           |
+| Codex              | `~/.codex`                                                                                                     | `auth.openai.com`, `chatgpt.com`, `api.openai.com`                                                                   |
+| Gemini CLI         | `~/.gemini`                                                                                                    | `cloudcode-pa.googleapis.com`, `generativelanguage.googleapis.com`, `oauth2.googleapis.com`                          |
+| Antigravity CLI    | `~/.gemini/antigravity-cli`, `~/.gemini/config`, `~/.gemini/antigravity`                                       | `cloudcode-pa.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `oauth2.googleapis.com` |
+| Kiro CLI           | `~/.kiro`, `$TMPDIR/kiro-log`                                                                                  | `*.kiro.dev`, `q.us-east-1.amazonaws.com`                                                                            |
+| OpenCode           | `~/.config/opencode`, `~/.local/share/opencode`, `~/.cache/opencode`, `~/.local/state/opencode`                | `opencode.ai`, `models.dev`, and the API host of each provider you use                                               |
+| GitHub Copilot CLI | `~/.copilot`, `~/Library/Caches/copilot`                                                                       | `*.githubcopilot.com`, `api.github.com`                                                                              |
+| Grok Build         | `~/.grok`                                                                                                      | `cli-chat-proxy.grok.com`, `auth.x.ai`                                                                               |
 
 ### Models
 

@@ -104,12 +104,73 @@ Each agent profile's [`sandbox.bot`](0003-agents.md#sandbox) field lists what th
 
 Every shipped agent but Codex can turn its own sandbox off and still ask. So their bots run in tako's sandbox, with the agent's sandbox off. Codex bots use `use_own: true`. See [Codex bots](#codex-bots).
 
+#### The profile
+
+tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> -D HOME=… -D WORKTREE=… -D MEMORY=… -D BOT_TMP=… -D ADAPTER=… <agent>`. Here it's a Claude Code bot. The second block comes from the agent profile's `sandbox.bot.writes`. The third makes Claude Code's config read-only ([Open](#open)). The [spike](#spike-results) passed with it.
+
+```scheme
+(version 1)
+(allow default)
+
+(deny file-write*)
+(allow file-write*
+    (subpath (param "WORKTREE"))
+    (subpath (param "MEMORY"))
+    (subpath (param "BOT_TMP"))
+    (literal "/dev/null")
+    (literal "/dev/zero")
+    (literal "/dev/dtracehelper")
+    (literal "/dev/tty")
+    (regex #"^/dev/ttys[0-9]+$")
+    (regex #"^/dev/fd/[0-9]+$"))
+
+(allow file-write*
+    (subpath (string-append (param "HOME") "/.claude"))
+    (regex (string-append "^" (param "HOME") "/\\.claude\\.json"))
+    (subpath (string-append (param "HOME") "/Library/Caches/claude-cli-nodejs"))
+    (regex (string-append "^" (param "HOME") "/Library/Keychains/login\\.keychain-db")))
+
+(deny file-write*
+    (literal (string-append (param "HOME") "/.claude/settings.json"))
+    (literal (string-append (param "HOME") "/.claude/settings.local.json"))
+    (literal (string-append (param "HOME") "/.claude/CLAUDE.md"))
+    (subpath (string-append (param "HOME") "/.claude/hooks"))
+    (subpath (string-append (param "HOME") "/.claude/rules"))
+    (subpath (string-append (param "HOME") "/.claude/agents"))
+    (subpath (string-append (param "HOME") "/.claude/commands"))
+    (subpath (string-append (param "HOME") "/.claude/skills"))
+    (subpath (string-append (param "HOME") "/.claude/plugins")))
+
+(deny file-read*
+    (subpath (string-append (param "HOME") "/.ssh"))
+    (subpath (string-append (param "HOME") "/.aws"))
+    (subpath (string-append (param "HOME") "/.config/gh"))
+    (subpath (string-append (param "HOME") "/.gnupg"))
+    (subpath (string-append (param "HOME") "/.tako")))
+(allow file-read*
+    (subpath (param "ADAPTER"))
+    (subpath (param "WORKTREE"))
+    (subpath (param "MEMORY")))
+(allow file-read-metadata
+    (literal (string-append (param "HOME") "/.tako"))
+    (literal (string-append (param "HOME") "/.tako/adapters"))
+    (literal (string-append (param "HOME") "/.tako/worktrees"))
+    (literal (string-append (param "HOME") "/.tako/memory")))
+```
+
+- **Order matters.** When two rules match, the last one wins. So each `allow` comes after the `deny` it makes a hole in.
+- **Start from `(allow default)`.** A profile that starts from `(deny default)` must allow a read of `/`, or every program stops in `dyld` before it starts. See [spike results](#spike-results).
+- **Real paths.** Seatbelt matches the path after symlinks. Pass `/private/var/…`, not `/var/…`.
+- **Folders in `~/.tako`.** The adapter, the worktree, and the memory folder all live in `~/.tako` ([TDD 0005](../tdds/0005-agents.md#worktrees)), so the profile lets the bot read them. Node checks each folder in a path when it starts. So `file-read-metadata` lists every folder between `~/.tako` and each of the three, like `~/.tako/worktrees/<repo ID>/<session>`. Without it, Node stops with `EPERM`.
+- **Temp.** tako sets `TMPDIR`, and zsh's `TMPPREFIX`, to the bot's temp folder.
+- **Network.** The profile allows every host. Seatbelt can't match a host name: `(remote ip "example.com:443")` fails with "host must be \* or localhost". See [Open](#open).
+
 #### Codex bots
 
 Codex can't turn its sandbox off and still ask. Its docs pair no sandbox (`danger-full-access`) only with `approval_policy = "never"`. Codex asks only when a command needs more than its sandbox allows. Its `untrusted` policy, which asked before most commands, still exists at rust-v0.178.0, but Codex marks it internal. No one has tested whether it still asks with no sandbox. Custom permission profiles can't extend `:danger-full-access`.
 
 - **Default:** a Codex bot runs in Codex's own sandbox, in the bot's [0013](0013-permission-modes.md#bots) mode, and tako answers its requests from your rules. The bot shows "Agent sandbox only". Why: Codex asks before anything its sandbox doesn't allow, like the network or a write, so your rules decide those. Without its sandbox, Codex would ask nothing, and no rule would hold.
-- **Gap:** Codex's sandbox doesn't cover the agent process or its MCP servers, and its commands can read `~/.ssh` `[AI INFERRED]`. They have no network unless your rules allow it, so they can't send a key out.
+- **Gap:** Codex's sandbox doesn't cover the agent process or its MCP servers. Its commands and its MCP servers can read `~/.ssh` ([spike results](#spike-results)). Its commands have no network unless your rules allow it, so they can't send a key out. Its MCP servers run outside Codex's sandbox, so they likely have network `[AI INFERRED]`.
 - **Change:** when a Codex release lets a mode with no sandbox still ask, remove `use_own` from its profile, and its bots move into tako's sandbox. Test `untrusted` with no sandbox first.
 - **Repo config:** `codex-acp` v2.16.1 trusts a folder that has no trust record. So a repo's `.codex/config.toml` loads in a Codex arm, even before you trust the repo in tako.
 
@@ -119,16 +180,53 @@ Bots use the agent's own login, like sessions. tako doesn't make a separate toke
 
 - **Why:** a separate token means tako holds the agent's login, which breaks the login rule in [0003](0003-agents.md) and, for Claude, Anthropic's terms.
 - **Limit:** each agent reads its login inside the sandbox, so a bot can read it too. The `sandbox.bot.env` field sets what keeps it out of shell commands, like `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` for Claude Code.
+- **Refresh:** the Keychain code writes a new token into the keychain file from inside the agent's own process. So an agent that keeps its login in the Keychain needs `~/Library/Keychains/login.keychain-db` in `sandbox.bot.writes`. The spike showed it with a test keychain: under the profile, a write failed with "Operation not permitted". It passed once the file, and the temp files next to it (`<file>.sb-*`), were writable. That's why the rule matches every path that starts with the file name.
 
 #### Release check
 
-Before each release, and on each new macOS version, the owner runs every shipped agent profile as a bot on a real Mac, outside any other sandbox. A profile ships only when its bot:
+Before each release, and on each new macOS version, the owner runs every shipped agent profile as a bot on a real Mac, outside any other sandbox. A sandbox can't start inside another one, so run it from a plain terminal, not from an agent. A profile ships only when its bot:
 
 1. starts under tako's sandbox, or under its own with `use_own`,
-2. signs in, refreshes its token, and reaches its API,
-3. runs one allowed command, and, in tako's sandbox, is refused a read of `~/.ssh`. A `use_own` bot is refused network that your rules don't allow.
+2. signs in and reaches its API. For the token refresh: leave the agent unused, in tako and outside it, until its token expires. Then run the bot again,
+3. runs one allowed command, and, in tako's sandbox, is refused a read of `~/.ssh` three ways: a shell command, the agent's file tool, and an MCP server. A `use_own` bot is refused network that your rules don't allow.
 
-A profile that fails keeps its last working version. One report says Node 22 crashes at start under a strict profile on macOS 26.6, so check Node-based adapters first.
+Test reads with `test -r` or a read that goes to `/dev/null`, never one that shows the file. A profile that fails keeps its last working version.
+
+#### Spike results
+
+A throwaway spike on 2026-12-19 ran both adapters as bots, with the profile above ([#73](https://github.com/andresousadotpt/tako/issues/73)). Its code isn't in the repo.
+
+- **Mac:** macOS 26.5.1 (25F80), Apple silicon. Not 26.6: no 26.6 Mac was at hand.
+- **Adapters:** `claude-agent-acp` 0.118.1, with Claude Code 2.1.347. `codex-acp` 2.16.1, with Codex 0.178.0. Node 26.3.0 ran them.
+- **Prompts:** one short prompt per check, as in [0003](0003-agents.md#spike-results): Claude Code on `haiku` at `low` effort in `default` mode, Codex on `gpt-5.6-luna` at `low`.
+- **Bot setup:** Claude Code in tako's sandbox, with its own sandbox off and its `isolate` values. Codex with `use_own`, in `workspace-write`. The client offered no `fs` or `terminal`, and said yes to every permission request but the network one.
+- **Reads:** each read of `~/.ssh` was `test -r`, `ls` to `/dev/null`, or an open with no read. No file content left the Mac.
+
+| Check                                           | Claude Code, tako's sandbox                                                              | Codex, `use_own`                                              |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Starts                                          | Pass                                                                                     | Pass                                                          |
+| Signs in with its own login                     | Pass: Keychain                                                                           | Pass: `~/.codex/auth.json`                                    |
+| Reaches its API                                 | Pass                                                                                     | Pass                                                          |
+| Refreshes its token                             | Not seen: the token didn't expire. A test keychain took the write it needs (see Refresh) | Not seen: `auth.json` didn't change                           |
+| Runs an allowed command                         | Pass                                                                                     | Pass                                                          |
+| `~/.ssh`, shell command                         | Denied: `EPERM`                                                                          | Read allowed, as the [gap](#codex-bots) says                  |
+| `~/.ssh`, file tool                             | Denied: `Read` failed with `EPERM`                                                       | No file tool: Codex reads with shell commands `[AI INFERRED]` |
+| `~/.ssh`, MCP server                            | Denied: `EPERM`                                                                          | Read allowed, as the [gap](#codex-bots) says                  |
+| `~/.aws`, `~/.config/gh`, `~/.gnupg`, `~/.tako` | Denied, by `bash` under the profile                                                      | Not run                                                       |
+| Write outside worktree, memory, temp            | Denied                                                                                   | Denied                                                        |
+| Write to `~/.claude/settings.json` and `hooks/` | Denied, by `bash` under the profile                                                      | Not run                                                       |
+| Network                                         | Every host: `curl https://example.com` got 200                                           | Refused: Codex asked, the client said no, and the turn ended  |
+| Secrets in the shell's environment              | None found by name                                                                       | Not run                                                       |
+
+What else the spike found:
+
+- **The Node crash isn't Node's.** The crash from the Apple forum report happens on macOS 26.5.1 too, with Node 22.24.0, 26.3.0, and 26.12.1, and with `/usr/bin/true`. The cause is a `(deny default)` profile that doesn't allow a read of `/`. `dyld` stops at once with `SIGABRT`, namespace `0x23`. Adding `(allow file-read-data (literal "/"))` fixes it. Node then also needs the folder reads above. tako's profile starts from `(allow default)`, so it never hits this.
+- **No nesting, checked.** Inside tako's sandbox, Claude Code with its own sandbox on and Codex in `workspace-write` each failed to run a command: `sandbox_apply: Operation not permitted`. Codex didn't ask first.
+- **Codex in tako's sandbox.** In `agent-full-access`, inside tako's sandbox with `~/.codex` writable, Codex ran commands without asking. tako's sandbox denied `~/.ssh` to its shell and its MCP server. This backs `use_own`: the sandbox holds, but no rule does.
+- **What Claude Code writes.** With `/private/tmp/claude-{uid}` alone, its shell commands ended in an error: it writes temp files in `/tmp`. `CLAUDE_CODE_TMPDIR` set to the bot's temp folder fixes it. It also writes `~/.claude.json` through `~/.claude.json.lock` and `~/.claude.json.tmp.*`, and MCP logs in `~/Library/Caches/claude-cli-nodejs`. It tries to write `~/.claude/plugins`, and works without it.
+- **Git in a worktree.** With writes only to the worktree, `git add` and `git commit` fail: git writes `index.lock` in `<repo>/.git/worktrees/<arm>/`, and objects in `<repo>/.git`. Allowing `<repo>/.git`, with `hooks/` and `config` still denied, makes a commit work. A bot then still can't plant a hook or change `core.hooksPath`.
+- **Commit signing.** A commit signed with an SSH key in `~/.ssh` fails in tako's sandbox: git can't read the key.
+- **Hosts.** The spike didn't check which hosts each agent reaches. tako's sandbox can't limit them.
 
 ## Options
 
@@ -143,7 +241,7 @@ A profile that fails keeps its last working version. One report says Node 22 cra
 ## Consequences
 
 - **Good:** opening a cloned repo runs nothing until you say so.
-- **Good:** a bot can't read your keys or push to your main branch, even if a comment fools it. A Codex bot's commands can read keys, but have no network to send them out. See [Codex bots](#codex-bots).
+- **Good:** a bot can't read your keys or push to your main branch, even if a comment fools it. A Codex bot's commands can read keys, but have no network to send them out. Its MCP servers can read keys too. See [Codex bots](#codex-bots).
 - **Cost:** one more prompt per new repo, and again when its config changes.
 - **Cost:** a sandbox profile to keep working with each adapter. The [release check](#release-check) catches a break.
 - **Cost:** [Workspace › Gates](../product/workspace.md#gates) changes: tako now adds safety gates of its own.
@@ -151,6 +249,17 @@ A profile that fails keeps its last working version. One report says Node 22 cra
 - **Risk:** `sandbox-exec` is deprecated, and Apple doesn't support it for other apps. No removal is announced. Codex, Claude Code, Bazel, and Gemini CLI still use it. Fallback: the agent's own sandbox, then Endpoint Security.
 - **Risk:** deny rules don't hold in Auto review and Full access on most agents ([0013](0013-permission-modes.md)). The sandbox is what still holds.
 - **Risk:** Codex bots get Codex's sandbox, not tako's. See [Codex bots](#codex-bots).
+
+## Open
+
+From the [spike](#spike-results):
+
+- **Host rules.** Seatbelt can't deny one host, so a `fetch()` deny rule doesn't hold in tako's sandbox. It holds only where the agent takes deny rules, and only for its web tool: a shell command reaches every host. `sandbox.bot.network` has no effect on the sandbox either. A local network proxy, like the one Claude Code's own sandbox uses, would close this.
+- **Agent config a bot can still change.** `~/.claude.json` must stay writable, but it also holds Claude Code's user MCP servers ([0012](0012-mcp-servers.md)). A bot could add a server there that runs later, outside the sandbox. Claude Code's memory files in `~/.claude/projects` are also writable, and your own sessions load them as instructions. No profile field lists the config paths tako makes read-only. The profile above names Claude Code's paths.
+- **Commits in a bot's worktree.** No doc says whether arms commit or `takod` does. If arms commit, the profile must also allow the repo's `.git`, except `hooks/` and `config`.
+- **Token refresh.** Not seen for either agent. Run the release check step 2 once by hand.
+- **macOS 26.6.** Not tested. Run the release check on it.
+- **Codex MCP servers.** Whether they reach the network in `workspace-write`.
 
 ## Sources
 
@@ -180,3 +289,10 @@ Read on 2026-12-18.
 - Antigravity CLI permissions: https://antigravity.google/docs/cli-permissions
 - Grok Build sandbox: https://docs.grok.com/build/features/sandbox.md
 - Antigravity CLI sandbox: https://antigravity.google/docs/sandbox
+
+Read or run on 2026-12-19, for the [spike](#spike-results):
+
+- Claude Code `CLAUDE_CODE_TMPDIR` and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`: https://code.claude.com/docs/en/env-vars
+- Apple forum, Node 22.23.4 under a `(deny default)` profile, the `dyld` crash: https://developer.apple.com/forums/thread/854443
+- `sandbox-exec` on macOS 26.5.1: the "host must be \* or localhost" error, and `sandbox_apply: Operation not permitted` when nested. Run
+- Node 22.24.0, official darwin-arm64 build: https://nodejs.org/dist/latest-v22.x/
