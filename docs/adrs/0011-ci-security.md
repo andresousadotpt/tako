@@ -35,7 +35,7 @@ Untrusted code never runs where a secret or a write token is. Every action is lo
 
 1. Default `GITHUB_TOKEN` is read-only. Actions can't create or approve pull requests.
 2. PRs from all outside contributors wait for approval before their workflows run.
-3. Only GitHub's own actions and a short list of others are allowed. SHA pinning is required.
+3. Only GitHub's own actions are allowed. Any other action must go on the allowed list first. SHA pinning is required. The lockfile counts as a pin, so workflows can use tags like `@v7.0.1`.
 4. Immutable releases are on. Nobody can swap a `.dmg` after it ships.
 5. Rulesets protect `main` and `v*` tags. Only the owner can push to `main` or create a `v*` tag.
 6. CODEOWNERS covers `.github/workflows/` and `.github/workflows/actions.lock`.
@@ -44,7 +44,7 @@ Untrusted code never runs where a secret or a write token is. Every action is lo
 
 7. PR checks run on `pull_request` only, with `permissions: contents: read` and no secrets. They run only when a PR has the `run-ci` label. See [Run CI only when you ask](#run-ci-only-when-you-ask).
 8. No workflow uses `pull_request_target`, `issue_comment`, or `workflow_run` to run PR code.
-9. Every action that a workflow uses is in `.github/workflows/actions.lock`, made with `gh actions-lock`. Dependabot updates it.
+9. Every action that a workflow uses is in `.github/workflows/actions.lock`, made with `gh actions-lock`. Dependabot updates it. The `require lockfile` Actions policy blocks any workflow that isn't in it.
 10. Event data reaches scripts through `env:`, never as `${{ github.event.* }}` inside `run:`.
 11. zizmor checks every workflow in CI, with its online audits on, so `impostor-commit` runs.
 12. No Docker actions that build their image at run time. Use JavaScript or composite actions, or an image pinned by digest.
@@ -119,6 +119,8 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 - Read-only cache for untrusted triggers (June 26, 2026): https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/
 - Action policy with SHA pinning (Aug 15, 2025): https://github.blog/changelog/2025-08-15-github-actions-policy-now-supports-blocking-and-sha-pinning-actions/
 - Actions workflow lockfiles GA (Oct 28, 2026): https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/
+- A lockfile satisfies SHA pinning: https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles
+- Require lockfile policy: https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution
 - cargo-deny: https://embarkstudios.github.io/cargo-deny/
 - `cargo build --locked`: https://doc.rust-lang.org/cargo/commands/cargo-build.html
 - Approve runs from forks: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks
