@@ -12,3 +12,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0002](0002-takod.md)     | `takod` and its socket protocol: messages, method names, errors, the binary channel, start and stop                 | Accepted |
 | [0003](0003-storage.md)   | The files and folders in `~/.tako`, repo IDs, `settings.yaml`, and the SQLite and tantivy indexes                   | Accepted |
 | [0004](0004-tests.md)     | The test strategy: unit, socket, and UI tests, the fakes, CI, and what runs only on a real Mac                      | Accepted |
+| [0005](0005-agents.md)    | Run arms over ACP: agent profiles, adapter fetch and checks, the ACP client, modes, rate limits, sessions, attach   | Draft    |
