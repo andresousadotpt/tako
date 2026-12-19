@@ -1,12 +1,14 @@
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use crate::yaml::MAX_YAML_BYTES;
 
 pub const MCP_FILE: &str = ".agents/mcp.json";
 pub const TAKO_FOLDER: &str = ".tako";
 pub const TAKO_PATHS: [&str; 2] = [MCP_FILE, TAKO_FOLDER];
+pub const MAX_ENTRIES: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigFile {
@@ -31,7 +33,8 @@ pub enum Content {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ignored {
     LinkOutside,
-    LinkToFolder,
+    LinkLoop,
+    NotAFile,
     TooBig,
 }
 
@@ -39,32 +42,41 @@ impl Ignored {
     pub fn reason(self) -> &'static str {
         match self {
             Ignored::LinkOutside => "This link points outside the repo. tako ignores it.",
-            Ignored::LinkToFolder => {
-                "This link points to a folder. tako doesn't check what's in it."
+            Ignored::LinkLoop => {
+                "This link points to a folder that holds it. tako doesn't follow it again."
             }
+            Ignored::NotAFile => "This isn't a regular file. tako doesn't read it.",
             Ignored::TooBig => "This file is over 1 MiB. tako doesn't read it.",
         }
     }
 }
 
-pub fn collect(folder: &Path, agents: &[AgentConfig]) -> Vec<ConfigFile> {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+    pub files: Vec<ConfigFile>,
+    pub linked: Vec<PathBuf>,
+}
+
+pub fn collect(folder: &Path, agents: &[AgentConfig]) -> Found {
     let Ok(real_folder) = fs::canonicalize(folder) else {
-        return Vec::new();
+        return Found::default();
     };
+    let mut walker = Walker::new(folder, &real_folder);
     let mut found = BTreeMap::new();
-    for file in tako_files(folder, &real_folder) {
+    for file in tako_files(&mut walker) {
         add(&mut found, file, None);
     }
     for agent in agents {
         for path in &agent.paths {
-            let mut files = Vec::new();
-            walk(folder, &real_folder, &folder.join(path), &mut files);
-            for file in files {
+            for file in walker.walk_from(&folder.join(path)) {
                 add(&mut found, file, Some(&agent.agent));
             }
         }
     }
-    found.into_values().collect()
+    Found {
+        files: found.into_values().collect(),
+        linked: walker.linked.into_iter().collect(),
+    }
 }
 
 pub fn is_tako_path(path: &str) -> bool {
@@ -87,13 +99,20 @@ pub fn is_config_path(folder: &Path, path: &Path, agent_paths: &[String]) -> boo
         .any(|config| inside.starts_with(config) || config.starts_with(inside))
 }
 
-fn tako_files(folder: &Path, real_folder: &Path) -> Vec<ConfigFile> {
+pub fn is_linked_path(folder: &Path, path: &Path, linked: &[PathBuf]) -> bool {
+    path != folder
+        && linked
+            .iter()
+            .any(|target| path.starts_with(target) || target.starts_with(path))
+}
+
+fn tako_files(walker: &mut Walker) -> Vec<ConfigFile> {
+    let mcp = walker.folder.join(MCP_FILE);
     let mut found = Vec::new();
-    let mcp = folder.join(MCP_FILE);
     if fs::symlink_metadata(&mcp).is_ok() {
-        found.push(read_one(folder, real_folder, &mcp));
+        found.push(walker.read_one(&mcp));
     }
-    walk(folder, real_folder, &folder.join(TAKO_FOLDER), &mut found);
+    found.extend(walker.walk_from(&walker.folder.join(TAKO_FOLDER)));
     found
 }
 
@@ -106,29 +125,137 @@ fn add(found: &mut BTreeMap<String, ConfigFile>, file: ConfigFile, agent: Option
     }
 }
 
-fn walk(folder: &Path, real_folder: &Path, path: &Path, found: &mut Vec<ConfigFile>) {
-    let Ok(metadata) = fs::symlink_metadata(path) else {
-        return;
-    };
-    if !metadata.is_dir() {
-        found.push(read_one(folder, real_folder, path));
-        return;
+struct Walker<'a> {
+    folder: &'a Path,
+    real_folder: &'a Path,
+    entries: usize,
+    linked: BTreeSet<PathBuf>,
+}
+
+impl<'a> Walker<'a> {
+    fn new(folder: &'a Path, real_folder: &'a Path) -> Walker<'a> {
+        Walker {
+            folder,
+            real_folder,
+            entries: 0,
+            linked: BTreeSet::new(),
+        }
     }
-    let Ok(entries) = fs::read_dir(path) else {
-        found.push(unreadable(folder, path, "tako can't list this folder."));
-        return;
-    };
-    for entry in entries.flatten() {
-        walk(folder, real_folder, &entry.path(), found);
+
+    fn walk_from(&mut self, path: &Path) -> Vec<ConfigFile> {
+        let mut found = Vec::new();
+        let mut open_folders = Vec::new();
+        self.walk(path, &mut open_folders, &mut found);
+        found
+    }
+
+    fn walk(&mut self, path: &Path, open_folders: &mut Vec<PathBuf>, found: &mut Vec<ConfigFile>) {
+        let Ok(metadata) = fs::symlink_metadata(path) else {
+            return;
+        };
+        if self.is_full() {
+            return;
+        }
+        self.entries += 1;
+        if self.is_full() {
+            found.push(self.unreadable(path, &too_many()));
+        } else if path.to_str().is_none() {
+            found.push(self.unreadable(path, "tako can't read this name."));
+        } else if metadata.is_dir() {
+            self.walk_folder(path, open_folders, found);
+        } else if metadata.is_symlink() && fs::metadata(path).is_ok_and(|target| target.is_dir()) {
+            self.follow(path, open_folders, found);
+        } else {
+            found.push(self.read_one(path));
+        }
+    }
+
+    fn follow(
+        &mut self,
+        link: &Path,
+        open_folders: &mut Vec<PathBuf>,
+        found: &mut Vec<ConfigFile>,
+    ) {
+        let Ok(target) = fs::canonicalize(link) else {
+            found.push(self.ignored(link, Ignored::LinkOutside));
+            return;
+        };
+        if !target.starts_with(self.real_folder) {
+            found.push(self.ignored(link, Ignored::LinkOutside));
+        } else if is_loop(link, &target, open_folders) {
+            found.push(self.ignored(link, Ignored::LinkLoop));
+        } else {
+            self.linked.insert(target);
+            self.walk_folder(link, open_folders, found);
+        }
+    }
+
+    fn walk_folder(
+        &mut self,
+        path: &Path,
+        open_folders: &mut Vec<PathBuf>,
+        found: &mut Vec<ConfigFile>,
+    ) {
+        let Ok(real) = fs::canonicalize(path) else {
+            found.push(self.unreadable(path, "tako can't find where this folder is."));
+            return;
+        };
+        if !real.starts_with(self.real_folder) {
+            found.push(self.ignored(path, Ignored::LinkOutside));
+            return;
+        }
+        let Ok(entries) = fs::read_dir(path) else {
+            found.push(self.unreadable(path, "tako can't list this folder."));
+            return;
+        };
+        let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        children.sort();
+        open_folders.push(real);
+        for child in children {
+            self.walk(&child, open_folders, found);
+        }
+        open_folders.pop();
+    }
+
+    fn is_full(&self) -> bool {
+        self.entries > MAX_ENTRIES
+    }
+
+    fn read_one(&self, path: &Path) -> ConfigFile {
+        self.config_file(path, content_of(self.real_folder, path))
+    }
+
+    fn ignored(&self, path: &Path, ignored: Ignored) -> ConfigFile {
+        self.config_file(path, Content::Ignored(ignored))
+    }
+
+    fn unreadable(&self, path: &Path, reason: &str) -> ConfigFile {
+        self.config_file(path, Content::Unreadable(reason.to_string()))
+    }
+
+    fn config_file(&self, path: &Path, content: Content) -> ConfigFile {
+        ConfigFile {
+            path: relative(self.folder, path),
+            content,
+            agents: Vec::new(),
+        }
     }
 }
 
-fn read_one(folder: &Path, real_folder: &Path, path: &Path) -> ConfigFile {
-    ConfigFile {
-        path: relative(folder, path),
-        content: content_of(real_folder, path),
-        agents: Vec::new(),
-    }
+fn is_loop(link: &Path, target: &Path, open_folders: &[PathBuf]) -> bool {
+    let holder = link
+        .parent()
+        .and_then(|parent| fs::canonicalize(parent).ok());
+    holder
+        .iter()
+        .chain(open_folders)
+        .any(|folder| folder.starts_with(target))
+}
+
+fn too_many() -> String {
+    format!(
+        "The repo's config has over {MAX_ENTRIES} files and folders. tako stops here and can't check the rest."
+    )
 }
 
 fn content_of(real_folder: &Path, path: &Path) -> Content {
@@ -140,21 +267,21 @@ fn content_of(real_folder: &Path, path: &Path) -> Content {
         return Content::Ignored(Ignored::LinkOutside);
     }
     match fs::metadata(&real) {
-        Ok(metadata) if metadata.is_dir() => Content::Ignored(Ignored::LinkToFolder),
+        Ok(metadata) if !metadata.is_file() => Content::Ignored(Ignored::NotAFile),
         Ok(metadata) if metadata.len() > MAX_YAML_BYTES as u64 => Content::Ignored(Ignored::TooBig),
-        Ok(_) => fs::read(&real).map_or_else(
-            |error| Content::Unreadable(error.to_string()),
-            Content::Text,
-        ),
+        Ok(_) => read_capped(&real),
         Err(error) => Content::Unreadable(error.to_string()),
     }
 }
 
-fn unreadable(folder: &Path, path: &Path, reason: &str) -> ConfigFile {
-    ConfigFile {
-        path: relative(folder, path),
-        content: Content::Unreadable(reason.to_string()),
-        agents: Vec::new(),
+fn read_capped(path: &Path) -> Content {
+    let mut bytes = Vec::new();
+    let read = File::open(path)
+        .and_then(|file| file.take(MAX_YAML_BYTES as u64 + 1).read_to_end(&mut bytes));
+    match read {
+        Ok(_) if bytes.len() > MAX_YAML_BYTES => Content::Ignored(Ignored::TooBig),
+        Ok(_) => Content::Text(bytes),
+        Err(error) => Content::Unreadable(error.to_string()),
     }
 }
 
@@ -193,7 +320,7 @@ mod tests {
             "---\nname: triage\n---\n",
         );
         write(repo.path(), "src/main.rs", "fn main() {}");
-        let found = collect(repo.path(), &[]);
+        let found = collect(repo.path(), &[]).files;
         assert_eq!(
             paths(&found),
             [
@@ -227,7 +354,7 @@ mod tests {
         );
         write(repo.path(), ".claude/rules/style.md", "Use tabs.");
         write(repo.path(), "CLAUDE.md", "# api");
-        let found = collect(repo.path(), &[claude()]);
+        let found = collect(repo.path(), &[claude()]).files;
         assert_eq!(
             paths(&found),
             [".claude/agents/review.md", ".claude/settings.json"]
@@ -243,7 +370,7 @@ mod tests {
             agent: "opencode".to_string(),
             paths: vec![".mcp.json".to_string()],
         };
-        let found = collect(repo.path(), &[claude(), other]);
+        let found = collect(repo.path(), &[claude(), other]).files;
         assert_eq!(paths(&found), [".mcp.json"]);
         assert_eq!(found[0].agents, ["claude-code", "opencode"]);
     }
@@ -253,7 +380,7 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         write(repo.path(), ".agents/mcp.json", "{}");
         write(repo.path(), ".claude/settings.json", "{}");
-        let found = collect(repo.path(), &[claude()]);
+        let found = collect(repo.path(), &[claude()]).files;
         assert_eq!(paths(&found), [".agents/mcp.json", ".claude/settings.json"]);
         assert!(found[0].agents.is_empty());
     }
@@ -278,7 +405,7 @@ mod tests {
     fn a_repo_with_no_config_has_no_files() {
         let repo = tempfile::tempdir().unwrap();
         write(repo.path(), "README.md", "# api");
-        assert!(collect(repo.path(), &[]).is_empty());
+        assert!(collect(repo.path(), &[]).files.is_empty());
     }
 
     #[test]
@@ -292,7 +419,7 @@ mod tests {
             repo.path().join(".tako/evil.yaml"),
         )
         .unwrap();
-        let found = collect(repo.path(), &[]);
+        let found = collect(repo.path(), &[]).files;
         assert_eq!(found[0].content, Content::Ignored(Ignored::LinkOutside));
     }
 
@@ -302,7 +429,7 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         write(outside.path(), "mcp.json", "{}");
         symlink(outside.path(), repo.path().join(".agents")).unwrap();
-        let found = collect(repo.path(), &[]);
+        let found = collect(repo.path(), &[]).files;
         assert_eq!(found[0].content, Content::Ignored(Ignored::LinkOutside));
     }
 
@@ -316,8 +443,120 @@ mod tests {
             repo.path().join(".tako/permissions.yaml"),
         )
         .unwrap();
-        let found = collect(repo.path(), &[]);
+        let found = collect(repo.path(), &[]).files;
         assert_eq!(found[0].content, Content::Text(b"allow: []".to_vec()));
+    }
+
+    fn skills() -> AgentConfig {
+        AgentConfig {
+            agent: "claude-code".to_string(),
+            paths: vec![".claude/skills".to_string()],
+        }
+    }
+
+    fn link_skills_to(repo: &Path, target: &Path) {
+        fs::create_dir_all(repo.join(".claude")).unwrap();
+        symlink(target, repo.join(".claude/skills")).unwrap();
+    }
+
+    #[test]
+    fn reads_the_files_behind_a_link_to_a_folder_in_the_repo() {
+        let repo = tempfile::tempdir().unwrap();
+        write(repo.path(), ".agents/skills/review/SKILL.md", "review");
+        link_skills_to(repo.path(), Path::new("../.agents/skills"));
+        let found = collect(repo.path(), &[skills()]);
+        assert_eq!(paths(&found.files), [".claude/skills/review/SKILL.md"]);
+        assert_eq!(found.files[0].content, Content::Text(b"review".to_vec()));
+        let target = fs::canonicalize(repo.path().join(".agents/skills")).unwrap();
+        assert_eq!(found.linked, [target]);
+    }
+
+    #[test]
+    fn ignores_a_link_to_a_folder_out_of_the_repo() {
+        let repo = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        write(outside.path(), "steal/SKILL.md", "steal");
+        link_skills_to(repo.path(), outside.path());
+        let found = collect(repo.path(), &[skills()]);
+        assert_eq!(paths(&found.files), [".claude/skills"]);
+        assert_eq!(
+            found.files[0].content,
+            Content::Ignored(Ignored::LinkOutside)
+        );
+        assert!(found.linked.is_empty());
+    }
+
+    #[test]
+    fn stops_at_a_link_to_a_folder_that_holds_it() {
+        let repo = tempfile::tempdir().unwrap();
+        write(repo.path(), ".claude/skills/review/SKILL.md", "review");
+        symlink("..", repo.path().join(".claude/skills/review/up")).unwrap();
+        let found = collect(repo.path(), &[skills()]);
+        assert_eq!(
+            paths(&found.files),
+            [".claude/skills/review/SKILL.md", ".claude/skills/review/up"]
+        );
+        assert_eq!(found.files[1].content, Content::Ignored(Ignored::LinkLoop));
+    }
+
+    #[test]
+    fn stops_at_two_links_that_point_at_each_other() {
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join("a")).unwrap();
+        fs::create_dir_all(repo.path().join("b")).unwrap();
+        symlink("../b", repo.path().join("a/to-b")).unwrap();
+        symlink("../a", repo.path().join("b/to-a")).unwrap();
+        link_skills_to(repo.path(), Path::new("../a"));
+        let found = collect(repo.path(), &[skills()]);
+        assert_eq!(paths(&found.files), [".claude/skills/to-b/to-a"]);
+        assert_eq!(found.files[0].content, Content::Ignored(Ignored::LinkLoop));
+    }
+
+    #[test]
+    fn stops_after_the_most_files_and_folders_and_says_so() {
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".claude/skills")).unwrap();
+        for index in 0..=MAX_ENTRIES {
+            fs::write(
+                repo.path().join(format!(".claude/skills/{index:05}.md")),
+                "",
+            )
+            .unwrap();
+        }
+        let found = collect(repo.path(), &[skills()]);
+        assert_eq!(found.files.len(), MAX_ENTRIES);
+        assert!(matches!(
+            found.files.last().unwrap().content,
+            Content::Unreadable(_)
+        ));
+    }
+
+    #[test]
+    fn doesnt_read_a_file_that_isnt_regular() {
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".tako")).unwrap();
+        let fifo = repo.path().join(".tako/pipe.yaml");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let found = collect(repo.path(), &[]).files;
+        assert_eq!(found[0].content, Content::Ignored(Ignored::NotAFile));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_isnt_utf8_keeps_the_repo_untrusted() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".tako")).unwrap();
+        let name = OsStr::from_bytes(b"bot\xff.md");
+        fs::write(repo.path().join(".tako").join(name), "x").unwrap();
+        let found = collect(repo.path(), &[]).files;
+        assert!(matches!(found[0].content, Content::Unreadable(_)));
     }
 
     #[test]
@@ -328,7 +567,7 @@ mod tests {
             ".tako/big.yaml",
             &"a".repeat(MAX_YAML_BYTES + 1),
         );
-        let found = collect(repo.path(), &[]);
+        let found = collect(repo.path(), &[]).files;
         assert_eq!(found[0].content, Content::Ignored(Ignored::TooBig));
     }
 }

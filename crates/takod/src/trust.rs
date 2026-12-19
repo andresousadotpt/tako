@@ -57,6 +57,12 @@ impl Trust {
             .collect()
     }
 
+    pub fn follow_links(&self, folder: &Path, linked: &[PathBuf]) {
+        if let Some(watcher) = locked(&self.watcher).as_ref() {
+            watcher.follow_links(folder, linked);
+        }
+    }
+
     pub fn watch(
         &self,
         folder: &Path,

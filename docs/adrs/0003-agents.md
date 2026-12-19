@@ -288,7 +288,7 @@ A profile with no `untrusted` shows a warning in such a repo: the agent may load
 
 #### Repo config
 
-`repo_config` lists the paths, relative to the repo, of the files and folders the agent loads as its own config. [Repo trust](0014-trust-sandbox.md#repo-trust) hashes them with tako's own files, shows them in the prompt under the agent's name, and asks again when one changes. A folder covers every file in it. A path that leaves the repo, like `../x` or `/etc/hosts`, breaks the profile.
+`repo_config` lists the paths, relative to the repo, of the files and folders the agent loads as its own config. [Repo trust](0014-trust-sandbox.md#repo-trust) hashes them with tako's own files, shows them in the prompt under the agent's name, and asks again when one changes. A folder covers every file in it, and a link to a folder in the repo covers the files behind it. A path that leaves the repo, like `../x` or `/etc/hosts`, breaks the profile.
 
 List only files that run or allow something: settings, hooks, MCP lists, rules, skills, commands, and subagents. Leave out instruction files, like `CLAUDE.md` and `AGENTS.md`: the agent reads them as guidance, and they don't run code. A repo with none of these files and no tako files needs no trust, so the agent loads them without `untrusted`.
 

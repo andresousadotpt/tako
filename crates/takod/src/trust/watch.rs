@@ -6,7 +6,7 @@ use notify_debouncer_full::notify::{self, RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::files::is_config_path;
+use super::files::{is_config_path, is_linked_path};
 use crate::watcher::DEBOUNCE;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,12 +14,14 @@ struct Watched {
     folder: PathBuf,
     real: PathBuf,
     agent_paths: Vec<String>,
+    linked: Vec<PathBuf>,
 }
 
 impl Watched {
     fn is_touched_by(&self, path: &Path) -> bool {
         is_config_path(&self.real, path, &self.agent_paths)
             || is_config_path(&self.folder, path, &self.agent_paths)
+            || is_linked_path(&self.real, path, &self.linked)
     }
 }
 
@@ -59,7 +61,20 @@ impl FolderWatcher {
             folder: folder.to_path_buf(),
             real,
             agent_paths: agent_paths.to_vec(),
+            linked: Vec::new(),
         });
+    }
+
+    pub fn follow_links(&self, folder: &Path, linked: &[PathBuf]) {
+        let Ok(real) = fs::canonicalize(folder) else {
+            return;
+        };
+        if let Some(watched) = locked(&self.watched)
+            .iter_mut()
+            .find(|watched| watched.real == real)
+        {
+            watched.linked = linked.to_vec();
+        }
     }
 }
 
@@ -98,6 +113,7 @@ mod tests {
             folder: PathBuf::from("/var/repos/api"),
             real: PathBuf::from("/private/var/repos/api"),
             agent_paths: vec![".claude/settings.json".to_string()],
+            linked: vec![PathBuf::from("/private/var/repos/api/.agents/skills")],
         }
     }
 
@@ -117,11 +133,19 @@ mod tests {
     }
 
     #[test]
+    fn a_change_behind_a_followed_link_touches_the_folder() {
+        let watched = watched();
+        assert!(watched.is_touched_by(Path::new(
+            "/private/var/repos/api/.agents/skills/a/SKILL.md"
+        )));
+        assert!(watched.is_touched_by(Path::new("/private/var/repos/api/.agents")));
+        assert!(!watched.is_touched_by(Path::new("/private/var/repos/api")));
+    }
+
+    #[test]
     fn a_change_in_the_code_doesnt_touch_the_folder() {
         let watched = watched();
         assert!(!watched.is_touched_by(Path::new("/private/var/repos/api/src/main.rs")));
-        assert!(!watched.is_touched_by(Path::new(
-            "/private/var/repos/api/.agents/skills/a/SKILL.md"
-        )));
+        assert!(!watched.is_touched_by(Path::new("/private/var/repos/api/.agents/rules/a.md")));
     }
 }

@@ -15,16 +15,18 @@ pub struct Snapshot {
     pub files: Vec<ConfigFile>,
     pub hashes: Hashes,
     pub digest: String,
+    pub linked: Vec<PathBuf>,
 }
 
 impl Snapshot {
     pub fn take(folder: &Path, agents: &[AgentConfig]) -> Snapshot {
-        let files = files::collect(folder, agents);
-        let hashes = digest::hashes(&files);
+        let found = files::collect(folder, agents);
+        let hashes = digest::hashes(&found.files);
         Snapshot {
             digest: digest::digest(&hashes),
-            files,
+            files: found.files,
             hashes,
+            linked: found.linked,
         }
     }
 

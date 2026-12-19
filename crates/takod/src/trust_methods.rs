@@ -86,6 +86,7 @@ fn note(daemon: &Daemon, folder: &Path, repo: Option<RepoId>, looked: &Look, rea
         state: looked.state,
         digest: looked.snapshot.digest.clone(),
     };
+    daemon.trust().follow_links(folder, &looked.snapshot.linked);
     let previous = daemon.trust().remember(folder, known.clone());
     let notice = RepoTrustNotice {
         folder: folder.to_path_buf(),

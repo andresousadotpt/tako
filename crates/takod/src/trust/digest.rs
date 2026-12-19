@@ -37,7 +37,8 @@ pub fn digest(hashes: &Hashes) -> String {
 fn ignored_marker(ignored: Ignored) -> &'static str {
     match ignored {
         Ignored::LinkOutside => "ignored: link outside",
-        Ignored::LinkToFolder => "ignored: link to a folder",
+        Ignored::LinkLoop => "ignored: link loop",
+        Ignored::NotAFile => "ignored: not a file",
         Ignored::TooBig => "ignored: too big",
     }
 }
