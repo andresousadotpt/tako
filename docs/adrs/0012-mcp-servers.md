@@ -16,7 +16,9 @@ What limits the choice:
     | Claude Code     | `~/.claude.json`                   | `.mcp.json`               | `claude mcp add` |
     | Codex           | `~/.codex/config.toml`             | `.codex/config.toml`      | `codex mcp add`  |
     | Antigravity CLI | `~/.gemini/config/mcp_config.json` | `.agents/mcp_config.json` | `agy mcp add`    |
-    | Cursor          | `~/.cursor/mcp.json`               | `.cursor/mcp.json`        | none documented  |
+    | Grok Build      | `~/.grok/config.toml`              | `.grok/config.toml`       | `grok mcp add`   |
+
+    [0019](0019-shipped-agents.md#start-attach-and-add-a-server) lists the add command for every shipped agent.
 
 - **ACP already carries MCP servers.** The client sends a list in `session/new`, and must send it again in `session/load` and `session/resume`. Every agent must support stdio. An agent says in `initialize` whether it also takes http or sse (`mcpCapabilities`).
 - **Both adapters use the list.** `claude-agent-acp` v0.118.1 takes stdio, http, sse, and acp servers, and still loads Claude Code's own config. `codex-acp` v2.16.1 takes stdio and http. It rejects the whole session if it gets an sse server, and needs an absolute path for a stdio command.
@@ -75,7 +77,7 @@ To sign in again later, **Sign in** sends the profile's `mcp_reconnect` command 
 | Claude Code | Yes, `claude-agent-acp` v0.118.1 | macOS Keychain                                |
 | Codex       | Yes, `codex-acp` v2.16.1         | macOS Keychain, "Codex MCP Credentials"       |
 | Antigravity | Not documented                   | `~/.gemini/antigravity/mcp_oauth_tokens.json` |
-| Cursor      | Not documented                   | `~/.grok/mcp_credentials.json`                |
+| Grok Build  | Not documented                   | `~/.grok/mcp_credentials.json`                |
 
 ### Add with an agent
 
@@ -117,7 +119,6 @@ Read on 2026-12-18. The doc pages show no version, so the date is the only marke
 - Claude Code MCP: https://code.claude.com/docs/en/mcp
 - Codex MCP: https://learn.chatgpt.com/docs/extend/mcp?surface=cli
 - Antigravity MCP: https://antigravity.google/docs/mcp?tab=cli
-- Cursor MCP: https://docs.grok.com/build/agents-window/mcp
 - Zed external agents: https://zed.dev/docs/ai/external-agents
 - Goose ACP providers: https://goose-docs.ai/docs/guides/acp-providers
 - ACP elicitation RFD and schema changelog, URL mode stable in v1.21.0: https://github.com/agentclientprotocol/agent-client-protocol

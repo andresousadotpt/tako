@@ -30,7 +30,7 @@ tako is **agent-agnostic**. It reads skills and rules from open standards, not f
 
 ### Agent profiles
 
-Each agent gets a small profile: how tako starts it, and how to open a session in its own CLI. tako ships profiles for common agents. To add another agent, add a profile in `~/.tako/agents/`. No tako update needed. See [ADR 0003](../adrs/0003-agents.md) for the format.
+Each agent gets a small profile: how tako starts it, and how to open a session in its own CLI. tako ships profiles for eight agents ([ADR 0019](../adrs/0019-shipped-agents.md)). To add another agent, add a profile in `~/.tako/agents/`. No tako update needed. See [ADR 0003](../adrs/0003-agents.md) for the format.
 
 tako never handles an agent's login. Each agent signs in with its own CLI.
 

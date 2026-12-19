@@ -78,10 +78,10 @@ Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox 
 | ----------- | ----------------------------- | ------------------------------------------------------------------------------- |
 | Claude Code | Shell commands                | `sandbox` in `_meta.claudeCode.options`, with `allowUnsandboxedCommands: false` |
 | Codex       | Shell commands and file edits | The 0013 mode (`read-only` or `workspace-write`), plus `additionalDirectories`  |
-| Antigravity | Shell commands                | `--mode proceed-in-sandbox`                                                     |
-| Cursor      | Shell commands                | `--sandbox enabled` `[AI INFERRED]` from a forum post                           |
+| Antigravity | Shell commands                | `--sandbox`                                                                     |
+| Grok Build  | The whole agent process       | `GROK_SANDBOX=workspace`                                                        |
 
-An agent's own sandbox leaves out the agent process, its MCP servers, and, except on Codex, its file tools. Claude Code's docs say its sandbox "isn't a security boundary".
+[0019](0019-shipped-agents.md#sandbox) lists every shipped agent. Most agents' sandboxes leave out the agent process, its MCP servers, and its file tools. Gemini CLI and Grok Build wrap the whole process. Codex and GitHub Copilot CLI also cover file tools. Claude Code's docs say its sandbox "isn't a security boundary".
 
 **2. tako's sandbox (bots only).** tako starts each bot's agent with `/usr/bin/sandbox-exec`, which comes with macOS. It covers the agent process, its MCP servers, and every tool.
 
@@ -100,21 +100,18 @@ An agent's own sandbox leaves out the agent process, its MCP servers, and, excep
 
 #### What each agent adds
 
-Each agent profile's [`sandbox.bot`](0003-agents.md#sandbox) field lists what the agent needs inside tako's sandbox. tako adds it to the bot's profile. The shipped profiles hold:
+Each agent profile's [`sandbox.bot`](0003-agents.md#sandbox) field lists what the agent needs inside tako's sandbox. tako adds it to the bot's profile. [0019](0019-shipped-agents.md#sandbox) holds the values for every shipped profile.
 
-| Agent       | Also writes                                   | Login                        | Its own sandbox in a bot                                                      |
-| ----------- | --------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
-| Claude Code | `~/.claude`, `~/.claude.json`, `/private/tmp` | Keychain                     | Off: tako sends `sandbox: {enabled: false}`                                   |
-| Codex       | `~/.codex`                                    | `~/.codex/auth.json`         | On, and tako's sandbox is off: `use_own: true`. See [Codex bots](#codex-bots) |
-| Gemini CLI  | `~/.gemini`                                   | `~/.gemini/oauth_creds.json` | Off: tako sets `GEMINI_SANDBOX=false`                                         |
+Every shipped agent but Codex can turn its own sandbox off and still ask. So their bots run in tako's sandbox, with the agent's sandbox off. Codex bots use `use_own: true`. See [Codex bots](#codex-bots).
 
 #### Codex bots
 
-Codex can't turn its sandbox off and still ask. Its docs pair no sandbox (`danger-full-access`) only with `approval_policy = "never"`. Codex asks only when a command needs more than its sandbox allows, and it dropped `untrusted`, its policy that asked before most commands. Custom permission profiles can't extend `:danger-full-access`.
+Codex can't turn its sandbox off and still ask. Its docs pair no sandbox (`danger-full-access`) only with `approval_policy = "never"`. Codex asks only when a command needs more than its sandbox allows. Its `untrusted` policy, which asked before most commands, still exists at rust-v0.178.0, but Codex marks it internal. No one has tested whether it still asks with no sandbox. Custom permission profiles can't extend `:danger-full-access`.
 
 - **Default:** a Codex bot runs in Codex's own sandbox, in the bot's [0013](0013-permission-modes.md#bots) mode, and tako answers its requests from your rules. The bot shows "Agent sandbox only". Why: Codex asks before anything its sandbox doesn't allow, like the network or a write, so your rules decide those. Without its sandbox, Codex would ask nothing, and no rule would hold.
 - **Gap:** Codex's sandbox doesn't cover the agent process or its MCP servers, and its commands can read `~/.ssh` `[AI INFERRED]`. They have no network unless your rules allow it, so they can't send a key out.
-- **Change:** when a Codex release lets a mode with no sandbox still ask, remove `use_own` from its profile, and its bots move into tako's sandbox.
+- **Change:** when a Codex release lets a mode with no sandbox still ask, remove `use_own` from its profile, and its bots move into tako's sandbox. Test `untrusted` with no sandbox first.
+- **Repo config:** `codex-acp` v2.16.1 trusts a folder that has no trust record. So a repo's `.codex/config.toml` loads in a Codex arm, even before you trust the repo in tako.
 
 #### Bot logins
 
@@ -161,7 +158,7 @@ Read on 2026-12-18.
 
 - Claude Code sandboxing: https://code.claude.com/docs/en/sandboxing
 - Codex sandboxing: https://learn.chatgpt.com/docs/sandboxing
-- Codex approvals, `untrusted` dropped: https://learn.chatgpt.com/docs/agent-approvals-security
+- Codex approvals: https://learn.chatgpt.com/docs/agent-approvals-security
 - Codex permission profiles, `:danger-full-access`: https://learn.chatgpt.com/docs/permissions
 - VS Code Workspace Trust: https://code.visualstudio.com/docs/editing/workspaces/workspace-trust
 - MCPoison, CVE-2025-54136 (Check Point): https://research.checkpoint.com/2025/cursor-vulnerability-mcpoison/
@@ -181,4 +178,5 @@ Read on 2026-12-18.
 - claude-agent-acp v0.118.1 passes `_meta.claudeCode.options` through: https://github.com/agentclientprotocol/claude-agent-acp
 - Codex Seatbelt, `codex-rs/sandboxing/src/seatbelt.rs`: https://github.com/openai/codex
 - Antigravity CLI permissions: https://antigravity.google/docs/cli-permissions
-- Cursor sandbox reference: https://cursor.com/docs/reference/sandbox.md
+- Grok Build sandbox: https://docs.grok.com/build/features/sandbox.md
+- Antigravity CLI sandbox: https://antigravity.google/docs/sandbox

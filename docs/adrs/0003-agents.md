@@ -24,7 +24,7 @@ Use **ACP** ([Agent Client Protocol](https://agentclientprotocol.com)) as tako's
 
 ### Agent profiles
 
-An agent profile is a small file that tells tako how to run one agent. This ADR holds its one schema; other docs link here. tako ships profiles for common agents. You add your own in `~/.tako/agents/`.
+An agent profile is a small file that tells tako how to run one agent. This ADR holds its one schema; other docs link here. tako ships profiles for eight agents ([0019](0019-shipped-agents.md)). You add your own in `~/.tako/agents/`.
 
 ```yaml
 name: claude-code
@@ -33,18 +33,20 @@ start:
     version: 0.118.1
     sha256: "..."
 attach: claude --resume {session}
-mcp_add: claude mcp add {name} -- {command}
+mcp_add: claude mcp add --scope user {name} -- {command}
 models: [opus, sonnet, haiku]
 isolate:
-    strictMcpConfig: true
-    settingSources: []
+    meta:
+        claudeCode.options.strictMcpConfig: true
+        claudeCode.options.settingSources: []
 search_tool_meta:
     anthropic/alwaysLoad: true
 deny:
-    meta: claudeCode.options.disallowedTools
+    pass:
+        meta: claudeCode.options.disallowedTools
     run: "Bash({cmd})"
-    edit: "Edit({path})"
-    read: "Read({path})"
+    edit: "Edit(/{path})"
+    read: "Read(/{path})"
     fetch: "WebFetch(domain:{host})"
     mcp: "mcp__{srv}__{tool}"
 sandbox:
@@ -58,13 +60,13 @@ sandbox:
             claudeCode.options.sandbox:
                 enabled: false
     bot:
-        writes: [~/.claude, ~/.claude.json, /private/tmp]
-        network: [api.anthropic.com]
+        writes: [~/.claude, ~/.claude.json, /private/tmp/claude-{uid}]
+        network: [api.anthropic.com, platform.claude.com]
         env:
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
 ```
 
-The package name, commands, model names, and hosts above are examples. Check them against each agent before tako ships its profile. `[AI INFERRED]`
+The values above are Claude Code's, checked against `claude-agent-acp` v0.118.1. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
 
 | Field              | What it holds                                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -74,21 +76,33 @@ The package name, commands, model names, and hosts above are examples. Check the
 | `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)             |
 | `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                          |
 | `models`           | The models you can pick for this agent. See [RFC 0001](../rfcs/0001-token-use.md)                                    |
-| `isolate`          | The settings that make the agent ignore its own MCP config and settings. Bots always use them. Optional              |
+| `isolate`          | What makes the agent ignore its own MCP config and settings: `meta`, `args`, or `env`. Bots always use it. Optional  |
 | `search_tool_meta` | Extra `_meta` keys tako puts on its search tool for this agent. See [0010](0010-agent-context.md). Optional          |
 | `deny`             | How tako's deny rules reach the agent in Auto review and Full access. See [Deny](#deny). Optional                    |
 | `sandbox`          | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional |
 
 - **Pinned adapters.** A profile names an exact adapter version and its checksum. tako checks the checksum before it runs the adapter. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter.
-- **Isolate.** For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
+- **Isolate.** `isolate` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). `{servers}` stands for the names of the MCP servers tako sends. For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
 
 #### Deny
 
 In Auto review and Full access, the agent doesn't ask, so tako passes its deny rules to the agent at the start ([0013](0013-permission-modes.md#how-tako-applies-rules)).
 
-- `meta` is the `_meta` path on `session/new` that takes the list.
-- `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule.
+- `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule. `{path}` is absolute.
+- `pass` says how the rules reach the agent:
+
+    | `pass` | What tako does                                                           |
+    | ------ | ------------------------------------------------------------------------ |
+    | `meta` | Puts the list of rules at this `_meta` path on `session/new`             |
+    | `arg`  | Adds this start flag once per rule. `{rule}` is the rule                 |
+    | `env`  | Sets these variables. `{rules}` is every rule, joined with `join`        |
+    | `file` | Writes `text` to a file tako owns, then adds `arg`. `{file}` is its path |
+
+- `join` goes between rules in `{rules}`. The default is a new line.
+- `escape` is `json` or `toml`. tako escapes each value from a rule before it fills the template. With no `escape`, tako refuses a value with a new line.
 - A rule type with no template doesn't reach the agent. A profile with no `deny` gets none. tako warns on the mode picker in both cases.
+
+See [0020](0020-profile-delivery.md) for why, and for examples of each form.
 
 #### Sandbox
 

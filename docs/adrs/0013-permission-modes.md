@@ -10,15 +10,15 @@ What limits the choice:
 
 - **Each agent has its own modes.** They don't line up, and "Auto" means something different in each one.
 
-    | Level                         | Claude Code         | Codex                   | Antigravity      | Cursor         |
-    | ----------------------------- | ------------------- | ----------------------- | ---------------- | -------------- |
-    | Read and plan only            | `plan`              | none                    | `strict`, close  | none           |
-    | Ask before acting             | `default` (Manual)  | `read-only`             | `default`        | Allowlist      |
-    | Edit files without asking     | `acceptEdits`       | `workspace-write`       | `accept-edits`   | none           |
-    | Auto: an AI reviewer approves | `auto`              | `agent` ("Auto review") | `auto`           | Auto-review    |
-    | Full access                   | `bypassPermissions` | `agent-full-access`     | `always-proceed` | Run Everything |
+    | Level                         | Claude Code         | Codex                   | Antigravity      | Grok Build       |
+    | ----------------------------- | ------------------- | ----------------------- | ---------------- | ---------------- |
+    | Read and plan only            | `plan`              | none                    | `strict`, close  | none             |
+    | Ask before acting             | `default` (Manual)  | `read-only`             | `default`        | `ask`            |
+    | Edit files without asking     | `acceptEdits`       | `workspace-write`       | `accept-edits`   | `acceptEdits`    |
+    | Auto: an AI reviewer approves | `auto`              | `agent` ("Auto review") | `auto`           | `auto`           |
+    | Full access                   | `bypassPermissions` | `agent-full-access`     | `always-proceed` | `always-approve` |
 
-- **Each agent has its own rule syntax.** Claude Code: `Bash(npm run *)`, `Edit(src/**)`, `mcp__server__tool`, checked deny, then ask, then allow. Codex: `prefix_rule(...)` in Starlark, for commands only. Antigravity: `command(...)`, `write_file(...)`, `mcp(server/tool)`. Cursor: allow lists only, with no deny.
+- **Each agent has its own rule syntax.** Claude Code: `Bash(npm run *)`, `Edit(src/**)`, `mcp__server__tool`, checked deny, then ask, then allow. Codex: `prefix_rule(...)` in Starlark, for commands only. Antigravity: `command(...)`, `write_file(...)`, `mcp(server/tool)`. Grok Build: `Bash(rm -rf *)`, `Edit(**/*.rs)`, `MCPTool(server__tool)`, with deny. [0019](0019-shipped-agents.md#deny-rules-and-isolation) lists every shipped agent's syntax.
 - **What every tool agrees on.** Three to five modes. Rules at global and project scope. Deny beats allow.
 - **ACP.** A client sets the mode with `session/set_config_option` (category `mode`). `session/set_mode` is the older call. Before the agent acts, it sends `session/request_permission`, and the client answers `allow_once`, `allow_always`, `reject_once`, or `reject_always`. The agent keeps "always" answers.
 - **Adapters.** `claude-agent-acp` v0.118.1 offers `default`, `acceptEdits`, `plan`, `auto` (only on models that support it), and `bypassPermissions`. `codex-acp` v2.16.1 offers `read-only`, `workspace-write`, `agent` (Auto review), and `agent-full-access`, plus your own Codex permission profiles. It starts in Auto review unless the client picks a mode.
@@ -31,13 +31,13 @@ Sessions and bots use the same five modes, plus one list of allow, ask, and deny
 
 ### Modes
 
-| Mode         | What it does                                     | Claude Code         | Codex                                       | Antigravity      | Cursor         |
-| ------------ | ------------------------------------------------ | ------------------- | ------------------------------------------- | ---------------- | -------------- |
-| Read only    | Reads and plans. Changes nothing                 | `plan`              | `read-only`, and tako refuses every request | `strict`         | none           |
-| Ask          | Asks before every action your rules don't cover  | `default`           | `read-only`                                 | `default`        | Allowlist      |
-| Accept edits | Edits files in the worktree. Asks for the rest   | `acceptEdits`       | `workspace-write`                           | `accept-edits`   | none           |
-| Auto review  | The agent's own AI reviewer approves each action | `auto`              | `agent`                                     | `auto`           | Auto-review    |
-| Full access  | Does anything without asking                     | `bypassPermissions` | `agent-full-access`                         | `always-proceed` | Run Everything |
+| Mode         | What it does                                     | Claude Code         | Codex                                       | Antigravity      | Grok Build                            |
+| ------------ | ------------------------------------------------ | ------------------- | ------------------------------------------- | ---------------- | ------------------------------------- |
+| Read only    | Reads and plans. Changes nothing                 | `plan`              | `read-only`, and tako refuses every request | `strict`         | `ask`, and tako refuses every request |
+| Ask          | Asks before every action your rules don't cover  | `default`           | `read-only`                                 | `default`        | `ask`                                 |
+| Accept edits | Edits files in the worktree. Asks for the rest   | `acceptEdits`       | `workspace-write`                           | `accept-edits`   | `acceptEdits`                         |
+| Auto review  | The agent's own AI reviewer approves each action | `auto`              | `agent`                                     | `auto`           | `auto`                                |
+| Full access  | Does anything without asking                     | `bypassPermissions` | `agent-full-access`                         | `always-proceed` | `always-approve`                      |
 
 - **Names.** "Full access" is the mode that trusts everything. "Auto review" is the mode where an AI reviewer approves, like Cursor's Auto-review. It isn't called "Auto", because in tako [Auto](../loops/README.md#pick-a-loop) is the loop choice.
 - **Only real modes.** tako shows the modes the agent lists in its config options. A mode the agent doesn't offer is grayed out, with the reason. tako never maps it to a different mode.
@@ -83,7 +83,7 @@ permissions:
 ### How tako applies rules
 
 1. **In Ask and Accept edits,** every request passes through tako. tako answers `allow_once` or `reject_once` from your rules. It shows you the rest. This works on every ACP agent, with no agent-specific code.
-2. **In Auto review and Full access,** the agent doesn't ask, so tako never sees the request. tako passes deny rules to the agent at the start, through the agent profile's [`deny`](0003-agents.md#deny) field. Today only Claude Code's profile has one. For an agent without it, tako warns that deny rules don't hold in these modes.
+2. **In Auto review and Full access,** the agent doesn't ask, so tako never sees the request. tako passes deny rules to the agent at the start, through the agent profile's [`deny`](0003-agents.md#deny) field. The shipped profiles for Claude Code, Gemini CLI, OpenCode, and GitHub Copilot CLI have one ([0019](0019-shipped-agents.md#deny-rules-and-isolation)). For an agent without it, tako warns that deny rules don't hold in these modes.
 3. **"Always allow"** on a prompt adds a rule to tako's list. tako asks: global or repo, like for skills. It answers the agent `allow_once`, so the rule lives in tako, not in the agent.
 
 ### Bots
@@ -97,7 +97,7 @@ permissions:
 | Option                                                   | Verdict                                                                                                  |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **Five modes and tako's own rules, answered by tako**    | **Chosen.** One list of rules works on every ACP agent. The modes match what agents offer                |
-| Call full trust "Auto"                                   | No: Claude Code, Antigravity, and Cursor use Auto for an AI reviewer. Codex uses it for its default      |
+| Call full trust "Auto"                                   | No: Claude Code, Antigravity, and Grok Build use Auto for an AI reviewer. Codex uses it for its default  |
 | Call the AI reviewer mode "Auto"                         | No: Auto is already tako's loop choice. One name, one meaning                                            |
 | Show each agent's own modes and rules                    | No: a bot or arm moved to another agent would change behavior. You'd learn four syntaxes                 |
 | Write tako's rules into each agent's config              | No: tako would write into agent folders on its own                                                       |
@@ -125,6 +125,6 @@ Read on 2026-12-18.
 - Codex rules: https://learn.chatgpt.com/docs/agent-configuration/rules
 - Antigravity CLI permissions: https://antigravity.google/docs/cli-permissions
 - Antigravity headless mode: https://antigravity.google/docs/cli/headless/
-- Grok Build permissions, Cursor's docs: https://docs.grok.com/build/agents-window/reference/permissions
+- Grok Build permissions: https://docs.grok.com/build/features/permissions.md
 - Zed tool permissions: https://zed.dev/docs/ai/tool-permissions
 - Copilot coding agent firewall: https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/customize-the-agent-firewall
