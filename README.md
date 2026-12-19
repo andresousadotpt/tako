@@ -32,6 +32,28 @@ tako does both. It runs several agents in parallel, so you deliver **faster and 
 
 Everything is in the [docs](docs/README.md), including the [learning science](docs/learning/science.md) behind the design. The [glossary](GLOSSARY.md) explains every tako term.
 
+## Preview
+
+These are design mockups. The app isn't built yet. See all screens in [design/](design/README.md).
+
+<p align="center">
+  <img src="design/previews/ship-a-feature/1-workspace.png" alt="The workspace: a session with two repos, the plan, the arms, and a quick guess while the diff stays hidden">
+  <br><em>Arms work across two repos. The diff stays hidden until you guess.</em>
+</p>
+
+<table>
+  <tr>
+    <td width="33%"><a href="design/previews/ship-a-feature/2-compare.png"><img src="design/previews/ship-a-feature/2-compare.png" alt="Compare: your guess next to what the arm did"></a></td>
+    <td width="33%"><a href="design/previews/learn-a-new-codebase/3-graph.png"><img src="design/previews/learn-a-new-codebase/3-graph.png" alt="Brain map: a graph of what you know across repos"></a></td>
+    <td width="33%"><a href="design/previews/practice-and-learning/17-practice.png"><img src="design/previews/practice-and-learning/17-practice.png" alt="Practice: flashcards, code tracing, and other formats from your own code"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><em>Compare: your guess next to the result</em></td>
+    <td align="center"><em>Brain map: what you know, and what you don't</em></td>
+    <td align="center"><em>Practice, made from your own code</em></td>
+  </tr>
+</table>
+
 ## Status
 
 tako is in early development. There is nothing to install yet.
