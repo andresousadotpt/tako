@@ -44,6 +44,7 @@ The shell in tako's terminal runs in `takod`, not in the app.
 - **Reopen the app:** `takod` keeps the last output of each terminal, up to its scrollback, and sends it when the app connects. You see the screen you left.
 - **Speed:** a key takes one extra hop on a local Unix socket, well under 1 ms `[AI INFERRED]`. The key-to-screen target of 16 ms ([speed budget](README.md#speed-budget)) still applies, and the release check measures it.
 - **Stop:** closing a terminal pane ends its shell. **Stop all and quit** ends every shell too.
+- **Restart `takod`:** a restart, as after an update, ends every shell. Quitting the app doesn't. If shells run, the app asks you first and lists them ([TDD 0002](../tdds/0002-takod.md#protocol-version)).
 
 ### Updates
 

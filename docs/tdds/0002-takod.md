@@ -1,6 +1,6 @@
 # 0002 takod and its socket protocol
 
-**Status:** Draft · 2026-12-19
+**Status:** Accepted · 2026-12-19
 
 ## Context
 
@@ -8,12 +8,12 @@
 
 It covers what these issues build or call:
 
-| Issue | What it needs from this TDD                                                    |
-| ----- | ------------------------------------------------------------------------------ |
-| #4    | `takod`, the socket, the M1 methods, and the client in the protocol crate      |
-| #5    | The app's connect, `session.list`, `app.show_session`, and `takod.stop_all`    |
-| #6    | The CLI's connect, `launchctl kickstart`, `session.open`, and `tako --version` |
-| #11   | How `--measure-start` and the CLI timing connect to `takod`                    |
+| Issue | What it needs from this TDD                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------- |
+| #4    | `takod`, the socket, the M1 methods, and the client in the protocol crate                      |
+| #5    | The app's connect, `session.list`, `app.show_session`, and `takod.stop_all`                    |
+| #6    | The CLI's connect, `launchctl kickstart`, `session.open`, `tako --version`, and `tako restart` |
+| #11   | How `--measure-start` and the CLI timing connect to `takod`                                    |
 
 It follows these ADRs:
 
@@ -117,14 +117,14 @@ M1 is the first milestone, M1 Foundation.
 
 **Stable core.** These never change, in any protocol version. A client with the wrong version can still call them, so the app can restart an old `takod`.
 
-| Name                   | Kind         | Params                          | Result or payload                                     |
-| ---------------------- | ------------ | ------------------------------- | ----------------------------------------------------- |
-| `takod.hello`          | Request      | `protocol`, `client`, `version` | `protocol`, `version`, `pid`                          |
-| `takod.ping`           | Request      | none                            | `{}`                                                  |
-| `takod.status`         | Request      | none                            | `sessions`, `arms`, `bots`, `shells`, `draining`      |
-| `takod.quit_when_idle` | Request      | none                            | `{}` at once. `takod` quits when no arm or bot runs   |
-| `takod.status_changed` | Notification |                                 | Same as `takod.status`. Sent when a count changes     |
-| `takod.stopping`       | Notification |                                 | `reason`: `stop_all` or `idle`. Sent just before quit |
+| Name                   | Kind         | Params                          | Result or payload                                             |
+| ---------------------- | ------------ | ------------------------------- | ------------------------------------------------------------- |
+| `takod.hello`          | Request      | `protocol`, `client`, `version` | `protocol`, `version`, `pid`                                  |
+| `takod.ping`           | Request      | none                            | `{}`                                                          |
+| `takod.status`         | Request      | none                            | `sessions`, `arms`, `bots`, `shells`, `terminals`, `draining` |
+| `takod.quit_when_idle` | Request      | none                            | `{}` at once. `takod` quits when no arm or bot runs           |
+| `takod.status_changed` | Notification |                                 | Same as `takod.status`. Sent when a count changes             |
+| `takod.stopping`       | Notification |                                 | `reason`: `stop_all` or `idle`. Sent just before quit         |
 
 **M1 methods.**
 
@@ -135,6 +135,8 @@ M1 is the first milestone, M1 Foundation.
 | `session.list`     | Request                | none                      | Open sessions, newest first, each with `session` and `folders` |
 | `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                  |
 
+`shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, and `title`, so a client can show which shells a restart ends.
+
 `client` in `takod.hello` is `app`, `cli`, or `test`. Only an `app` client gets notifications and `app.*` requests. `takod.hello` also answers the "version" method from #4: its result holds the `takod` version and the protocol version.
 
 **Later methods follow the rule.** Examples, so the issues that add them don't pick new names:
@@ -144,24 +146,24 @@ M1 is the first milestone, M1 Foundation.
 | #9, secrets                   | `secret.set`, `secret.check`, `secret.delete`. No method returns a value                   |
 | #8, indexes                   | `index.rebuild` returns at once. `index.progress` reports it                               |
 | #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited` |
-| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.totals`                       |
+| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                          |
 
 ### Errors
 
 JSON-RPC reserves `-32768` to `-32000`. Codes `-32000` to `-32099` are for the server's own errors. tako uses these:
 
-| Code     | Name              | When                                                      | `data`                                            |
-| -------- | ----------------- | --------------------------------------------------------- | ------------------------------------------------- |
-| `-32700` | Parse error       | A line isn't JSON                                         |                                                   |
-| `-32600` | Invalid request   | Not a JSON-RPC request, a batch, or a line over the limit |                                                   |
-| `-32601` | Method not found  | No such method                                            |                                                   |
-| `-32602` | Invalid params    | Params are missing or the wrong type                      | `field`                                           |
-| `-32603` | Internal error    | A bug in `takod`                                          |                                                   |
-| `-32001` | Hello first       | Any method but `takod.hello` before a hello succeeds      |                                                   |
-| `-32002` | Protocol mismatch | `takod.hello` with another `protocol`                     | `takod_protocol`, `takod_version`, `arms`, `bots` |
-| `-32003` | Draining          | New work while `takod` waits to quit                      | `reason`                                          |
-| `-32004` | Not found         | A session, terminal, or secret that doesn't exist         | `kind`, `id`                                      |
-| `-32005` | Bad folder        | A folder in `session.open` is missing or not a folder     | `path`                                            |
+| Code     | Name              | When                                                      | `data`                                                      |
+| -------- | ----------------- | --------------------------------------------------------- | ----------------------------------------------------------- |
+| `-32700` | Parse error       | A line isn't JSON                                         |                                                             |
+| `-32600` | Invalid request   | Not a JSON-RPC request, a batch, or a line over the limit |                                                             |
+| `-32601` | Method not found  | No such method                                            |                                                             |
+| `-32602` | Invalid params    | Params are missing or the wrong type                      | `field`                                                     |
+| `-32603` | Internal error    | A bug in `takod`                                          |                                                             |
+| `-32001` | Hello first       | Any method but `takod.hello` before a hello succeeds      |                                                             |
+| `-32002` | Protocol mismatch | `takod.hello` with another `protocol`                     | `takod_protocol`, `takod_version`, `arms`, `bots`, `shells` |
+| `-32003` | Draining          | New work while `takod` waits to quit                      | `reason`                                                    |
+| `-32004` | Not found         | A session, terminal, or secret that doesn't exist         | `kind`, `id`                                                |
+| `-32005` | Bad folder        | A folder in `session.open` is missing or not a folder     | `path`                                                      |
 
 `message` is plain text a person can read. The CLI prints it, and the app shows it. Code reads `code` and `data`, never `message`.
 
@@ -177,17 +179,22 @@ After a protocol mismatch, the connection stays open, but only the stable core w
 
 A mismatch happens when the app updated while bots ran, so the old `takod` still runs ([ADR 0002 › Updates](../adrs/0002-process-model.md#updates)).
 
-| Client | On a mismatch                                                                                            |
-| ------ | -------------------------------------------------------------------------------------------------------- |
-| CLI    | Prints "takod runs protocol 3, but this tako needs 4. Open tako to restart takod." Exits with code 2     |
-| App    | Calls `takod.quit_when_idle`. Shows "Restarting takod when 3 arms finish", with **Stop all and restart** |
+| Client | On a mismatch                                                                                                                             |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI    | Prints "takod runs protocol 3, but this tako needs 4. Run `tako restart`, or open tako." Exits with code 2                                |
+| App    | Asks about terminal shells, then calls `takod.quit_when_idle`. Shows "Restarting takod when 3 arms finish", with **Stop all and restart** |
+
+**Terminal shells.** A restart ends every terminal shell, like a dev server. So before the app calls `takod.quit_when_idle`, it checks `terminals` in `takod.status`:
+
+- **No shells run:** the app restarts `takod` with no prompt.
+- **Shells run:** the app asks "Restart takod? These shells will end", and lists each shell by session and title. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**.
 
 When `takod.quit_when_idle` arrives:
 
-1. `takod` stops starting new work. New sessions and arms get `-32003`. Bot triggers and schedules that come due wait.
-2. When no arm or bot runs, it sends `takod.stopping` with `reason: idle`, closes the socket, and quits with code 0.
+1. `takod` stops starting new work. New sessions, arms, and terminals get `-32003`. Bot triggers and schedules that come due wait until the restart is done.
+2. When no arm or bot runs, it ends every terminal shell, sends `takod.stopping` with `reason: idle`, closes the socket, and quits with code 0.
 3. The app sees the socket close. It runs `launchctl kickstart gui/<uid>/io.github.andresousadotpt.tako.takod`, then connects again.
-4. The new `takod` starts. Schedules it missed run, as after sleep ([ADR 0002](../adrs/0002-process-model.md#sleep-schedules-and-webhooks)).
+4. The new `takod` starts. Bot triggers that waited and schedules it missed run, as after sleep ([ADR 0002](../adrs/0002-process-model.md#sleep-schedules-and-webhooks)).
 
 **Stop all and restart** calls `takod.stop_all`, then kickstarts `takod`, and the app stays open.
 
@@ -261,6 +268,13 @@ The CLI never runs `takod` itself. Then launchd wouldn't own it, and two could r
 
 **App closed:** `takod` replies `shown: false` at once and keeps the session to show. The CLI opens the app with `open -b`. When the app says hello, `takod` sends it `app.show_session`.
 
+**`tako restart`** (#6): restarts `takod`, for a mismatch when the app is closed.
+
+1. The CLI connects and says hello. A mismatch doesn't block it: `takod.status` and `takod.quit_when_idle` are in the stable core.
+2. If terminal shells run, it lists them and asks "End these shells? [y/N]". If you answer no, it quits and stops nothing.
+3. It calls `takod.quit_when_idle` and prints "Restarting takod when 3 arms finish".
+4. When the socket closes, it calls `connect_or_start()`, which kickstarts `takod`, and says hello again.
+
 **`tako --version`:** prints the CLI's version and `PROTOCOL`. If `takod` runs, it adds `takod`'s versions from the hello result, or from the mismatch error's `data`. It never starts `takod`.
 
 **Stop all and quit** (#5):
@@ -310,14 +324,15 @@ Where `takod` writes its log is part of tracing (#10).
 - **Speed:** `tako <folder>` with the app open is a connect, two small JSON round trips, and the app's reply. Each hop is well under 1 ms `[AI INFERRED]`, so the 100 ms budget goes to the app showing the session. `--measure-start` includes the connect and the hello, so the start target covers them. The cold start through kickstart isn't in the budget.
 - **Security and privacy:**
     - Folder `0700`, socket `0600`, and the peer check on every connection.
-    - Any program that runs as you can connect, including an arm's shell commands. See Open.
+    - **Same-user clients are accepted.** Any program that runs as you can connect, including an arm's shell command, and it can call `takod.stop_all` or `secret.set`. `takod` doesn't check the client's code signature (`LOCAL_PEERTOKEN`). An arm can already write `~/.tako`, and an arm that runs the signed `tako` CLI would pass the check anyway.
+    - **Bots can't reach the socket.** [ADR 0014](../adrs/0014-trust-sandbox.md#sandbox) blocks reads of `~/.tako` in a bot's sandbox. But connecting to a Unix socket is a network rule in a sandbox profile, not a file read `[AI INFERRED]`. So the sandbox TDD (#79) must deny a bot's connection to `takod.sock`, and test it.
     - No method returns a secret's value ([ADR 0006](../adrs/0006-system.md), #9). Nothing in this TDD leaves your Mac.
 - **Tests:**
     - Framing: a split line, two messages in one read, a line at and over the limit, a batch, bad JSON.
     - Peer check: a connection from another user ID is closed with no reply. Run it as a second user in CI, or fake the peer check behind one function `[AI INFERRED]`.
     - Two clients at once: both call `takod.ping`, and both get `takod.status_changed`.
     - Hello: a method before hello gets `-32001`. A mismatch gets `-32002`, and the stable core still works.
-    - Drain: with a fake arm running, `takod.quit_when_idle` refuses new sessions, and `takod` quits when the arm ends.
+    - Drain: with a fake arm running, `takod.quit_when_idle` refuses new sessions, holds a bot trigger, and `takod` quits when the arm ends.
     - Start: a stale socket file, a held lock, a socket path over 103 bytes.
     - Snapshot: changing a method without bumping `PROTOCOL` fails.
     - Binary channel: bytes after the attach result reach the terminal, including bytes read with the result.
@@ -331,19 +346,8 @@ Each step ships on its own and leaves tako working.
 3. **Client and CLI.** The client with `connect_or_start()`, and `tako --version`.
 4. **Sessions.** `session.open`, `session.list`, and `app.show_session`. The app connects and shows sessions (#5). `tako <folder>` works (#6).
 5. **Stop all.** `takod.stop_all`, `takod.stopping`, and the LaunchAgent plist with `KeepAlive`.
-6. **Restart on mismatch.** `takod.quit_when_idle`, the drain, and the app's restart flow.
+6. **Restart on mismatch.** `takod.quit_when_idle`, the drain, the app's restart flow with the shell prompt, and `tako restart`.
 7. **Binary channel.** `terminal.attach` and the raw byte connection, with the terminal work (#32).
-
-## Open
-
-- **Same-user clients.** Any program that runs as you can connect, and an arm's shell command can call `takod.stop_all` or `secret.set`. Options: accept it, since an arm can already write `~/.tako`; or check the client's code signature with `LOCAL_PEERTOKEN`. A signature check doesn't stop an arm that runs the signed `tako` CLI.
-- **Bots and the socket.** [ADR 0014](../adrs/0014-trust-sandbox.md#sandbox) blocks reads of `~/.tako` in a bot's sandbox, but connecting to a Unix socket is a network rule in a sandbox profile, not a file read `[AI INFERRED]`. The sandbox TDD (#79) must deny it, and test it.
-- **Restart and terminal shells.** "Idle" means no arm or bot runs, as ADR 0002 says. A restart still ends every terminal shell, like a dev server. Should the restart also wait for shells, ask you, or close them?
-- **Work during a drain.** This TDD holds bot triggers and schedules until the restart. Is that right, or should bots still start?
-- **CLI on a mismatch with the app closed.** The CLI only prints a message. Should it offer `tako restart`, which calls `takod.quit_when_idle`?
-- **Files in `~/.tako`.** `takod.sock`, `takod.lock`, `TAKO_HOME`, and the `0700` mode on `~/.tako` must match TDD 0003 (#77).
-- **`usage.totals` in TDD 0001.** It's a request, but its name isn't `noun.verb`. Rename it, for example to `usage.sum`, or allow `noun.value` for requests that only read.
-- **Crate name.** This TDD says `tako-protocol`. Match whatever name #2 picks.
 
 ## Sources
 

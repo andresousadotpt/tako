@@ -184,13 +184,13 @@ A usage log line holds no prompt text:
 
 `takod` adds these JSON-RPC methods and notifications ([ADR 0002](../adrs/0002-process-model.md)):
 
-| Name           | Kind         | What                                                           |
-| -------------- | ------------ | -------------------------------------------------------------- |
-| `task.plan`    | Request      | Returns the arms, each with its model setting and source       |
-| `task.start`   | Request      | Starts the plan, with your changes to arms and models          |
-| `arm.usage`    | Notification | An arm's `used`, `size`, and `total`, at most 4 times a second |
-| `arm.paused`   | Notification | An arm paused for a rate limit, with the time it goes on       |
-| `usage.totals` | Request      | Tokens per agent and per bot, for a date range                 |
+| Name         | Kind         | What                                                           |
+| ------------ | ------------ | -------------------------------------------------------------- |
+| `task.plan`  | Request      | Returns the arms, each with its model setting and source       |
+| `task.start` | Request      | Starts the plan, with your changes to arms and models          |
+| `arm.usage`  | Notification | An arm's `used`, `size`, and `total`, at most 4 times a second |
+| `arm.paused` | Notification | An arm paused for a rate limit, with the time it goes on       |
+| `usage.sum`  | Request      | Tokens per agent and per bot, for a date range                 |
 
 ### UI
 
