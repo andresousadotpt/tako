@@ -27,12 +27,17 @@ use std::time::Duration;
 
 use gpui::App;
 use gpui_platform::application;
+use tako_crash::Program;
 use tako_protocol::home;
+use tako_trace::Output;
 
 use crate::connector::{SocketConnector, start_policy};
 use crate::launch::Launch;
 
 fn main() -> ExitCode {
+    let _trace = tako_trace::init("tako-app", Output::Stderr);
+    tako_crash::install(Program::App);
+    tako_crash::panic_if_asked();
     let launch = match Launch::from_args(env::args().skip(1), cfg!(debug_assertions)) {
         Ok(launch) => launch,
         Err(error) => {

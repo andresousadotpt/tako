@@ -317,7 +317,7 @@ The app registers and kickstarts only when it runs from `tako.app` and `TAKO_HOM
 | Another client calls `takod.stop_all`     | App: "takod stopped", with **Try again**. The app doesn't start `takod` on its own |
 | The socket path is too long               | `takod` logs it and quits. The CLI says where to read the log                      |
 
-Where `takod` writes its log is part of tracing (#10).
+`takod` writes its log to `~/Library/Logs/tako/` ([TDD 0003](0003-storage.md#logs)).
 
 ## Options
 

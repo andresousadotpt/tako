@@ -14,7 +14,7 @@ pub fn send(outbox: &Outbox, message: &impl serde::Serialize) {
         Ok(line) => {
             let _ = outbox.send(line);
         }
-        Err(error) => eprintln!("takod: can't encode a message: {error}"),
+        Err(error) => tracing::error!(%error, "can't encode a message"),
     }
 }
 

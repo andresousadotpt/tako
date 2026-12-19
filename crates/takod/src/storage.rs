@@ -50,7 +50,7 @@ fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
         let state = daemon.config().disk_encryption.filevault();
         let result = filevault::check_result(state, is_new_home);
         if result.warn {
-            eprintln!("takod: FileVault is off. Your notes and bot memory are stored unencrypted.");
+            tracing::warn!("FileVault is off. Your notes and bot memory are stored unencrypted.");
         }
         daemon.storage().filevault.send_replace(Some(result));
     });
@@ -59,7 +59,7 @@ fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
 fn start_watcher(daemon: &Arc<Daemon>) -> Option<HomeWatcher> {
     let (settings_changed, mut changes) = mpsc::unbounded_channel();
     let watcher = watcher::watch_settings(&daemon.config().home, settings_changed)
-        .inspect_err(|error| eprintln!("takod: can't watch the tako home: {error}"))
+        .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
         .ok()?;
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {

@@ -14,9 +14,14 @@ path = "src/lib.rs"
 name = "takod"
 path = "src/main.rs"
 
+[features]
+tracy = ["tako-trace/tracy"]
+
 [dependencies]
+tako-crash.workspace = true
 tako-platform.workspace = true
 tako-protocol.workspace = true
+tako-trace.workspace = true
 libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -25,6 +30,9 @@ serde-saphyr.workspace = true
 yaml-edit.workspace = true
 gix-url.workspace = true
 notify-debouncer-full.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
+tako-redact.workspace = true
+tako-testkit.workspace = true
 tempfile.workspace = true

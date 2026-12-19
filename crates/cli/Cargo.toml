@@ -13,3 +13,12 @@ path = "src/main.rs"
 
 [dependencies]
 tako-protocol.workspace = true
+tako-crash.workspace = true
+tako-trace.workspace = true
+
+[features]
+tracy = ["tako-trace/tracy"]
+
+[dev-dependencies]
+tako-redact.workspace = true
+tako-testkit.workspace = true

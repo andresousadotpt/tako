@@ -52,15 +52,15 @@ fn is_allowed(daemon: &Daemon, stream: &UnixStream) -> bool {
     match stream.peer_cred() {
         Ok(peer) if peer::is_same_user(peer.uid(), daemon.config().user_id) => true,
         Ok(peer) => {
-            eprintln!(
-                "takod: refused a connection from user {}, process {:?}",
-                peer.uid(),
-                peer.pid()
+            tracing::warn!(
+                user = peer.uid(),
+                process = ?peer.pid(),
+                "refused a connection from another user"
             );
             false
         }
         Err(error) => {
-            eprintln!("takod: refused a connection with no peer user: {error}");
+            tracing::warn!(%error, "refused a connection with no peer user");
             false
         }
     }
@@ -95,7 +95,7 @@ impl Connection {
                 frame = read_frame(&mut reader, MAX_LINE_BYTES) => frame,
                 () = stopped(&mut stop) => return,
                 () = sleep_until(hello_deadline), if self.phase == Phase::AwaitingHello => {
-                    eprintln!("takod: closed a connection that sent no hello");
+                    tracing::info!("closed a connection that sent no hello");
                     return;
                 }
             };

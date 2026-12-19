@@ -1,17 +1,19 @@
 # Crates
 
-tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), three libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
+tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), five libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
 
-| Folder                      | Crate              | What it is                                                                                                  |
-| --------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))      |
-| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                               |
-| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                              |
-| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client |
-| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))      |
-| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                             |
-| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, and sample tokens built at run time             |
-| [integration/](integration) | `tako-integration` | The socket tests. Each runs `takod` in the test process on a temp home, and connects with the real client   |
+| Folder                      | Crate              | What it is                                                                                                                       |
+| --------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                           |
+| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                    |
+| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                   |
+| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                      |
+| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))                           |
+| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                  |
+| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                        |
+| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                             |
+| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, sample tokens built at run time, and a program run with a time limit |
+| [integration/](integration) | `tako-integration` | The socket tests. Each runs `takod` in the test process on a temp home, and connects with the real client                        |
 
 ## takod
 
@@ -94,6 +96,52 @@ cargo run -p tako-app -- --quit-after 10
 kill %1
 ```
 
+## Crash reports
+
+Each program installs the panic hook first thing in `main` ([ADR 0006](../docs/adrs/0006-system.md)):
+
+```rust
+let _trace = tako_trace::init("takod", Output::LogsFolder);
+tako_crash::install(Program::Takod);
+tako_crash::panic_if_asked();
+```
+
+On a panic, the hook writes a stack trace, no memory dump, to `<tako home>/crashes/<time>-<program>.txt`, as `0600`. Then the default hook prints the panic to stderr as before.
+
+```text
+Program: takod
+tako version: 0.1.0
+macOS version: 15.2
+Time: 2026-12-19T00:53:53Z
+
+Thread 'main' panicked at crates/takod/src/main.rs:12:5:
+the panic message
+
+Stack trace:
+   0: ...
+```
+
+- **Scrubbed.** `tako_redact::redact` runs on every field. In `takod`, `redact_values_from` adds the values in the secret store. Then your home folder becomes `~`.
+- **File name.** The time in UTC with `-` for `:`, then `takod`, `app`, or `cli`: `2026-12-19T00-53-53Z-takod.txt`. A second crash in the same second gets `-2`.
+- **Forced panic.** `TAKO_FORCE_PANIC=<message>` makes the program panic right after the hook is in, before `takod` reads the Keychain and before the app opens a window. Tests use it.
+- **Send.** `send_url(report)` builds the link to a new issue with the [crash form](../.github/ISSUE_TEMPLATE/crash.yml): `template=crash.yml`, `title`, `program`, `tako-version`, `macos-version`, and `stack-trace`. It runs the redaction rules again. `send(report)` opens the link in the browser. The app calls it. Tests check only the link text.
+- **Link length.** GitHub answered 500 when signed out from about 6,900 bytes, and 414 from 8,192 bytes (tested on 2026-12-19). So the link stays under 6,000 bytes. A longer stack trace is cut at a line end, with a note that the full report is in `~/.tako/crashes`.
+- **The setting.** `CrashReports::from_settings(values)` reads `crash_reports` from `settings.get`: `ask` (the default), `always`, or `never`. A missing or unknown value means `ask`. The app asks before **Send** with `ask`, opens the draft with `always`, and does nothing with `never`. The report stays in `~/.tako/crashes` in all three.
+
+## Tracing
+
+`tako_trace::init(program, output)` sets up `tracing` and returns a guard. Keep the guard until `main` ends, so the last lines reach the file.
+
+| Program | Output       | Where                                                                            |
+| ------- | ------------ | -------------------------------------------------------------------------------- |
+| `takod` | `LogsFolder` | `~/Library/Logs/tako/takod.YYYY-MM-DD.log`, a new file each day, the last 7 kept |
+| App     | `Stderr`     | stderr                                                                           |
+| CLI     | `Stderr`     | stderr                                                                           |
+
+- **`TAKO_HOME`.** With it set, logs go to `$TAKO_HOME/logs/`, so a test never touches your real logs.
+- **Filter.** `TAKO_LOG` takes an `EnvFilter`, like `TAKO_LOG=takod=debug`. The default is `info`.
+- **Tracy.** Build with `--features tracy`, like `cargo run -p takod --features tracy`, and connect the Tracy profiler. The feature is off by default, and a release build with it fails to compile.
+
 ## Golden files
 
 [protocol/tests/golden/](protocol/tests/golden) holds one JSON file per protocol message, with its keys sorted. `snapshot.txt` records `PROTOCOL` and a hash of every message. When you change a message:
@@ -116,6 +164,6 @@ make check
 - **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.0.0`, and yaml-edit `=0.3.6`, in the root `Cargo.toml`.
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
-- **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, and `tako-redact` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time.
+- **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
 - **CI** runs the same checks on each PR with the `run-ci` label. See [.github/](../.github/README.md#pr-checks).

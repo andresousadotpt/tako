@@ -1,0 +1,21 @@
+[package]
+name = "tako-trace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+tracy = ["dep:tracing-tracy"]
+
+[dependencies]
+tako-protocol.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+tracing-tracy = { workspace = true, optional = true }
+
+[dev-dependencies]
+tako-testkit.workspace = true

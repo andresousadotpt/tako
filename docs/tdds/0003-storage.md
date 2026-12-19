@@ -122,7 +122,7 @@ Each file, its format, and who writes it:
 | `practice/reviews.jsonl`       | JSONL, append only: the FSRS review log for practice items with no repo, like one about OAuth ([ADR 0005](../adrs/0005-storage-search.md)) | `takod`                                  | Learning           |
 | `repos/<repo ID>/`             | See below                                                                                                                                  | You and `takod`                          | See below          |
 | `usage/`                       | JSONL, append only ([TDD 0001](0001-token-use.md#data))                                                                                    | `takod`                                  | Usage totals       |
-| `crashes/<time>-<program>.txt` | Plain text: a stack trace with secrets removed ([ADR 0006](../adrs/0006-system.md))                                                        | The crash handler                        | Settings › Privacy |
+| `crashes/<time>-<program>.txt` | Plain text: a stack trace with secrets removed ([ADR 0006](../adrs/0006-system.md)). See [crates/](../../crates/README.md#crash-reports)   | The crash handler                        | Settings › Privacy |
 
 A repo's folder, `~/.tako/repos/github.com/acme/api/`:
 
@@ -250,7 +250,7 @@ On Linux the folder is `$XDG_CACHE_HOME/tako` ([ADR 0005](../adrs/0005-storage-s
 
 ### Logs
 
-`takod` writes its `tracing` logs to `~/Library/Logs/tako/`, the macOS folder for logs. Like the cache, they aren't source, and the cask's `zap` removes them ([ADR 0008](../adrs/0008-release.md#the-cask)).
+`takod` writes its `tracing` logs to `~/Library/Logs/tako/`, the macOS folder for logs. Like the cache, they aren't source, and the cask's `zap` removes them ([ADR 0008](../adrs/0008-release.md#the-cask)). With `TAKO_HOME` set, the logs go in `$TAKO_HOME/logs/`, so a test never touches your real logs.
 
 ### SQLite
 

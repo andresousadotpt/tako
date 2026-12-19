@@ -65,7 +65,7 @@ async fn accept_until_stopped(
                 Ok((stream, _)) => {
                     connections.spawn(serve_connection(Arc::clone(daemon), stream));
                 }
-                Err(error) => eprintln!("takod: can't accept a connection: {error}"),
+                Err(error) => tracing::warn!(%error, "can't accept a connection"),
             },
             () = &mut shutdown, if !shutdown_asked => {
                 shutdown_asked = true;

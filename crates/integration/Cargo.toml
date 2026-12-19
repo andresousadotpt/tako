@@ -16,5 +16,6 @@ tempfile.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+tako-crash.workspace = true
 tako-platform.workspace = true
 tako-redact.workspace = true
