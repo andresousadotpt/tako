@@ -21,6 +21,20 @@ make fmt
 - `make check` runs the Markdown check, `cargo fmt --check`, `cargo clippy`, `cargo test`, and `cargo deny check`. Run it before you push.
 - `make fmt` formats the Markdown and the Rust code.
 
+## Run
+
+Run `takod` and the app from the build, with their own tako home:
+
+```sh
+export TAKO_HOME=~/.tako-dev
+cargo run -p takod &
+cargo run -p tako-app
+cargo run -p tako -- ~/repos/api
+```
+
+- `TAKO_HOME` keeps your real `~/.tako` out of it. With it set, the app doesn't start `takod`, so you start it first.
+- The last line opens a folder in the app through the `tako` CLI.
+
 ## Before you build
 
 Research first, write it down, then build. A change that isn't small and clear needs an ADR, RFC, or TDD first. See [Before you plan or build](AGENTS.md#before-you-plan-or-build).
@@ -37,6 +51,6 @@ To run the same checks on your Mac, see [PR checks](.github/about.md#pr-checks).
 
 ## Issues
 
-Open an issue with one of the [issue forms](https://github.com/andresousadotpt/tako/issues/new/choose): Bug, Feature, Task, Spike, Docs, or Test.
+Open an issue with one of the [issue forms](https://github.com/andresousadotpt/tako/issues/new/choose): Bug, Crash, Feature, Task, Spike, Docs, or Test.
 
 Never report a security problem in a public issue. [SECURITY.md](SECURITY.md) says how to report it in private.
