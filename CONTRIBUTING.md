@@ -1,0 +1,42 @@
+# Contributing
+
+How to build tako and get a PR merged. The rules for the repo are in [AGENTS.md](AGENTS.md). They apply to people and agents alike.
+
+## What you need
+
+- A Mac with Apple Silicon, macOS 15 or later, and the Xcode Command Line Tools.
+- [rustup](https://rustup.rs). It installs the pinned Rust from `rust-toolchain.toml` the first time you run `cargo`.
+- [Node](https://nodejs.org), for Prettier. `make` installs the pinned version with `npm ci`.
+- cargo-deny: `cargo install --locked cargo-deny`.
+
+## Build and check
+
+```sh
+cargo build --locked
+make check
+make fmt
+```
+
+- `cargo build --locked` builds all crates. See [crates/](crates/README.md).
+- `make check` runs the Markdown check, `cargo fmt --check`, `cargo clippy`, `cargo test`, and `cargo deny check`. Run it before you push.
+- `make fmt` formats the Markdown and the Rust code.
+
+## Before you build
+
+Research first, write it down, then build. A change that isn't small and clear needs an ADR, RFC, or TDD first. See [Before you plan or build](AGENTS.md#before-you-plan-or-build).
+
+## Commits
+
+Every commit follows [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). The [`commit` skill](.agents/skills/commit/SKILL.md) lists the types and has examples.
+
+## Pull requests
+
+CI doesn't run on every push. A PR's checks run only when it has the `run-ci` label, and only a maintainer can add it. They add it when the PR is ready. If you're an outside contributor, a maintainer also approves each run.
+
+To run the same checks on your Mac, see [PR checks](.github/README.md#pr-checks). Why CI works this way is in [ADR 0011](docs/adrs/0011-ci-security.md#run-ci-only-when-you-ask).
+
+## Issues
+
+Open an issue with one of the [issue forms](https://github.com/andresousadotpt/tako/issues/new/choose): Bug, Feature, Task, Spike, Docs, or Test.
+
+Never report a security problem in a public issue. [SECURITY.md](SECURITY.md) says how to report it in private.
