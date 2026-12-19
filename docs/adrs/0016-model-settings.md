@@ -15,7 +15,7 @@ ADR 0003 already holds the `models` field of an [agent profile](0003-agents.md#a
 
 What limits the choice:
 
-- **ACP sets the model and the effort as config options.** ACP schema v1.39.0 has the categories `model` and `thought_level`. A client sets them with `session/set_config_option`, or sends them in `configOptions` on `session/new`. The agent ignores a value it doesn't offer, without an error. `session/options` lists the options before a session starts. In schema crate 1.25.0, which tako pins, `configOptions` on `session/new` and `session/options` are unstable. tako uses only stable ACP ([0003](0003-agents.md#consequences)).
+- **ACP sets the model and the effort as config options.** ACP schema v1.39.0 has the categories `model` and `thought_level`. A client sets them with `session/set_config_option`, or sends them in `configOptions` on `session/new`. The agent ignores a value it doesn't offer, without an error. `session/options` lists the options before a session starts. In schema crate 1.25.0, which tako pins, `configOptions` on `session/new` and `session/options` are unstable, so tako doesn't use them ([0003](0003-agents.md#consequences)).
 - **Effort names differ per agent and per model.** `claude-agent-acp` v0.118.1 lists Claude Code's levels, from `low` to `max`, and only for models that support effort. `codex-acp` v2.16.1 lists the reasoning efforts Codex reports for each model.
 - **Others use the same pattern.** Claude Code subagents take a `model` and an `effort` field, and use the first source that sets one: the call, the subagent file, an environment variable, then the main conversation.
 

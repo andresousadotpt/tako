@@ -44,7 +44,7 @@ What we take:
 - **Per arm, not per chat.** Each arm is its own agent session with its own context, so the meter goes on the arm chip. The session total ("412k tokens used") sits in the top bar, like Cline's task header.
 - **Amber near the limit.** At 80% the ring and the card turn amber, and the card says the agent may compact soon. The agent compacts, not tako. The 80% comes from Cline's 70–80% advice `[AI INFERRED]`.
 - **No money, no estimate.** tako shows only what the agent reports, and never `cost`.
-- **Tokens used needs the draft.** Until ACP's token usage is stable, an agent may report only the context. Then the card shows the context only `[AI INFERRED]`.
+- **Tokens used come from one unstable feature.** tako turns on ACP's `unstable_end_turn_token_usage` and adds up each turn's `usage` ([TDD 0001](../docs/tdds/0001-token-use.md)). An agent that doesn't send it shows the context only.
 
 ### Learning apps
 

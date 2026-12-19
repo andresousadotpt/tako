@@ -55,7 +55,10 @@ Profile fields it adds. The full schema is in [0003](0003-agents.md#agent-profil
 
 ```yaml
 name: codex
-start: codex-acp
+start:
+    adapter: "@agentclientprotocol/codex-acp"
+    version: 2.16.1
+    sha256: 47decb2b1871bac53a3605c386e38a056850c010656f56a19e7668ee87f0eb81
 attach: codex resume {session}
 mcp_add: codex mcp add {name} -- {command}
 mcp_reconnect: /mcp reconnect

@@ -157,7 +157,7 @@ steps:
 - **It fails loudly.** A request that doesn't match the next step, a wrong permission answer, or a script that ends inside a turn gets an error that names the step and what the fake agent got, like `Step 1 is expect session/new, but the fake agent got initialize`. Every later request gets the same error. When the client closes, `fake-agent` prints the error to stderr and exits with code 1.
 - **The rate-limit fixtures** use `-32003` with `data.resetsAt`, as both shipped adapters do when a plan runs out ([TDD 0001 › Rate-limit queue](0001-token-use.md#rate-limit-queue)). A script can use any code and data.
 - **The script runner is a library function,** `tako_testkit::fake_agent::serve(script, transport)`, so `takod` unit tests can run it over an in-memory pipe (`Channel::duplex()`), with no process. `one_turn(transport, answer)` is the client side for tests: it sends `initialize`, `session/new`, and one prompt, answers every permission prompt with `answer`, and returns the updates, the permission requests, and the turn's result.
-- **It runs through an agent profile,** like every agent ([ADR 0003](../adrs/0003-agents.md)). `FakeAgentProfile::write(home, program, script)` writes `agents/fake.yaml` with the path and SHA-256 of the `fake-agent` program. So the profile, checksum, and start path all get tested too. The agent profile TDD (M2) must allow a plain command in `start`, not only an adapter, a version, and a checksum. Until it does, the test profile uses this shape:
+- **It runs through an agent profile,** like every agent ([ADR 0003](../adrs/0003-agents.md)). `FakeAgentProfile::write(home, program, script)` writes `agents/fake.yaml` with the path and SHA-256 of the `fake-agent` program. So the profile, checksum, and start path all get tested too. It uses the command form of [`start`](../adrs/0003-agents.md#start):
 
     ```yaml
     name: fake
@@ -167,7 +167,7 @@ steps:
         sha256: "..."
     ```
 
-- **Not built yet:** a turn that never ends (for stop), a crash, and an agent reply sent out of order. Add a step for each when a test needs it.
+- **Not built yet:** a turn that never ends (for stop), a crash, an agent reply sent out of order, and an `end_turn` with a per-turn `usage`. That last one needs `unstable_end_turn_token_usage`, the one unstable feature `takod` turns on ([TDD 0005](0005-agents.md#acp-client)). Add a step for each when a test needs it.
 
 Zed does the same split: `StubAgentConnection` for its tests, and an `e2e` feature for tests with real agents.
 

@@ -26,6 +26,7 @@ It follows these ADRs:
 - No handoff is longer than 8,000 characters ([ADR 0017](../adrs/0017-handoffs.md)).
 - In one session, arms with the same agent, model, effort, and permission rules get a byte-for-byte equal start of tako's part of the prompt.
 - Each arm shows its context ("84k / 200k").
+- Each arm, session, agent, and bot shows the tokens it used, when its agent reports them.
 - When an agent hits a rate limit, its arms pause and say when they go on ([ADR 0003](../adrs/0003-agents.md)).
 
 ## Non-goals
@@ -36,7 +37,6 @@ It follows these ADRs:
 - **Model per repo.** Not now ([RFC 0001](../rfcs/0001-token-use.md#decisions-so-far)).
 - **Model API calls.** tako never calls a model API itself, so it doesn't set prompt caching or thinking budgets ([ADR 0003](../adrs/0003-agents.md)).
 - **A tokenizer.** tako counts characters, not tokens, where it needs a size. Token counts come only from the agent.
-- **Tokens used, for now.** No session total, and no tokens per arm, agent, or bot. Stable ACP doesn't report them. See [Usage meter](#usage-meter).
 
 ## Design
 
@@ -68,7 +68,7 @@ It follows these ADRs:
 | Prompt builder   | Writes tako's part of each arm's prompt in a fixed order                                                  |
 | Launcher         | Starts the arms. Staggers arms that share a cache                                                         |
 | Handoffs         | Reads each arm's last message, applies the limit, and passes it on ([ADR 0017](../adrs/0017-handoffs.md)) |
-| Usage meter      | Reads `usage_update` and sends each arm's context to the app                                              |
+| Usage meter      | Reads each arm's context and tokens used, sends them to the app, and writes the usage log                 |
 | Rate-limit queue | Pauses an agent's arms on a rate limit, and starts them again ([ADR 0003](../adrs/0003-agents.md))        |
 
 ### Planner
@@ -139,15 +139,25 @@ The launcher staggers only while you predict, when the result is hidden anyway. 
 
 ### Usage meter
 
-The usage meter reads stable ACP only. There, `usage_update` sends `used` (tokens in context), `size` (the context window), and an optional `cost` (schema crate 1.25.0).
+The usage meter reads two things from ACP (schema crate 1.25.0):
 
-| Shows                     | Comes from                                            |
-| ------------------------- | ----------------------------------------------------- |
-| Arm context, "84k / 200k" | The last `used` and `size` of the arm's agent session |
+| ACP part                               | Stable                              | What tako reads                                                        |
+| -------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
+| `usage_update`                         | Yes                                 | `used` (tokens in context) and `size` (the context window). Not `cost` |
+| `usage` on the `session/prompt` result | No: `unstable_end_turn_token_usage` | `totalTokens`: the tokens of one turn                                  |
 
-- **No tokens used, for now.** Stable ACP has no count of tokens used. Per-turn `usage` on the `session/prompt` result is unstable (`unstable_end_turn_token_usage`). `cumulativeUsage` is in the draft schema only ([ACP schema][acp-schema]), not in schema crate 1.25.0. So tako shows no tokens the arm used, no session total, and no tokens per agent or per bot.
-- Checked on 2026-12-19 ([ADR 0003](../adrs/0003-agents.md#spike-results)): neither shipped adapter sends `cumulativeUsage`. Both put the unstable `usage` with `totalTokens` for one turn on the `session/prompt` result.
-- tako ignores `cost`.
+tako turns on that one unstable feature for the token totals ([ADR 0003](../adrs/0003-agents.md#consequences)).
+
+| Shows                             | Where                        | Comes from                                            |
+| --------------------------------- | ---------------------------- | ----------------------------------------------------- |
+| Arm context, "84k / 200k"         | The arm chip                 | The last `used` and `size` of the arm's agent session |
+| "Used in this task"               | The arm chip's hover card    | The sum of `totalTokens` over the arm's turns         |
+| Session total, "412k tokens used" | The top bar                  | The sum over the session's arms                       |
+| Tokens per agent and per bot      | Settings › Agents and models | The usage totals for this week                        |
+
+- **Per turn, so tako adds them up.** Checked on 2026-12-19 ([ADR 0003](../adrs/0003-agents.md#spike-results)): both shipped adapters put `usage` with `totalTokens` for one turn on the `session/prompt` result. Neither sends `cumulativeUsage`, which is in the draft schema only ([ACP schema][acp-schema]).
+- **No per-turn `usage`:** an agent that doesn't send it shows the context only. The hover card shows "Context 84k / 200k" and no "Used in this task". The session total and the totals in Settings leave that agent's turns out.
+- **A turn that fails** returns an error, not a result, so it adds no tokens.
 
 ### Rate-limit queue
 
@@ -170,7 +180,7 @@ Both shipped adapters report rate limits the same way, by their source ([ADR 000
 | -------------- | ------------------------------------------ | ----------------------------------------------------------- | ------ |
 | Model settings | Arm and loop files, and `settings.yaml`    | `model:` block ([ADR 0016](../adrs/0016-model-settings.md)) | Source |
 | Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only | One line per arm turn                                       | Source |
-| Usage totals   | SQLite in the cache folder                 | Built from the log                                          | Cache  |
+| Usage totals   | SQLite in the cache folder                 | Built from the log: tokens per session, agent, and bot      | Cache  |
 | Handoff files  | `.tako/handoffs/` in the arm's worktree    | Markdown                                                    | Source |
 
 A usage log line holds no prompt text:
@@ -184,27 +194,32 @@ A usage log line holds no prompt text:
     "model": "sonnet",
     "effort": "low",
     "bot": null,
+    "tokens": 31200,
     "used": 84210,
     "size": 200000
 }
 ```
 
+`tokens` is the turn's `totalTokens`, or `null` when the agent sent no `usage`. `used` and `size` are the context when the turn ended.
+
 ### Interfaces
 
 `takod` adds these JSON-RPC methods and notifications ([ADR 0002](../adrs/0002-process-model.md)):
 
-| Name         | Kind         | What                                                     |
-| ------------ | ------------ | -------------------------------------------------------- |
-| `task.plan`  | Request      | Returns the arms, each with its model setting and source |
-| `task.start` | Request      | Starts the plan, with your changes to arms and models    |
-| `arm.usage`  | Notification | An arm's `used` and `size`, at most 4 times a second     |
-| `arm.paused` | Notification | An arm paused for a rate limit, with the time it goes on |
+| Name            | Kind         | What                                                                                                                       |
+| --------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `task.plan`     | Request      | Returns the arms, each with its model setting and source                                                                   |
+| `task.start`    | Request      | Starts the plan, with your changes to arms and models                                                                      |
+| `arm.usage`     | Notification | An arm's `used`, `size`, and `tokens` so far, at most 4 times a second. `tokens` is `null` when the agent sends no `usage` |
+| `usage_log.sum` | Request      | `since`: a date. Returns `agents` and `bots`, each with its `tokens` since then                                            |
+| `arm.paused`    | Notification | An arm paused for a rate limit, with the time it goes on                                                                   |
 
 ### UI
 
 - **Plan preview:** each arm with "Sonnet 5.5 · low · from the loop". Click to change.
-- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k".
-- **No token totals for now:** no "Used in this task", no session total in the top bar, and no tokens per agent and per bot in Settings. See [Usage meter](#usage-meter).
+- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k" and "Used in this task 31k".
+- **Top bar:** the session total, "412k tokens used".
+- **Settings › Agents and models:** tokens per agent and per bot this week, from `usage_log.sum`.
 - **Paused arm:** "Paused: Claude limit. Resumes at 14:00".
 
 ### Errors
@@ -215,6 +230,7 @@ A usage log line holds no prompt text:
 | The model doesn't offer the arm's effort | The arm runs on the agent's default effort. The chip says so  |
 | The agent lists no `model` option        | "Model set by the agent" on the chip                          |
 | No `usage_update` from the agent         | No ring. The hover card says the agent doesn't report usage   |
+| No per-turn `usage` from the agent       | The hover card shows the context only. Totals leave it out    |
 | A handoff has no Decisions               | The chip marks it, so you can check the handoff               |
 | A rate limit                             | The arm pauses and shows when it goes on                      |
 
@@ -242,7 +258,7 @@ A usage log line holds no prompt text:
     - Prompt builder: for each shipped agent profile, two arms with the same group key get the same bytes in parts 1 and 2.
     - Cache: run two arms on each shipped profile and check the second arm's cache reads, where the agent reports them.
     - Handoffs: messages under, at, and over the limit. Decisions never cut. Handoff files never show in `git status`.
-    - Usage: a fake agent that sends `usage_update`, and one that sends none.
+    - Usage: a fake agent that sends `usage_update`, and one that sends none. One that ends turns with `usage`, and one that ends them without it. The totals add up per arm, session, agent, and bot.
     - Rate limits: a fake agent that returns a rate-limit error, with and without a reset time.
 
 ## Plan
@@ -251,7 +267,7 @@ Each step ships on its own and leaves tako working.
 
 1. **Model settings.** Parse the `model` block in arm, loop, and settings files. Resolve it, set it with `session/set_config_option` after `session/new` and before the first prompt, and show it on the chip.
 2. **Plan preview.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
-3. **Usage meter.** Read `usage_update`, write the usage log, and show the ring.
+3. **Usage meter.** Turn on `unstable_end_turn_token_usage`. Read `usage_update` and the per-turn `usage`, write the usage log, and show the ring and the totals.
 4. **Rate-limit queue.** Pause and start again an agent's arms.
 5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files.
 6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile.
@@ -261,7 +277,6 @@ Each step ships on its own and leaves tako working.
 
 ## Open
 
-- **Token totals that RFC 0001 and ADR 0003 promise.** [RFC 0001](../rfcs/0001-token-use.md) and [ADR 0003](../adrs/0003-agents.md#consequences) say tako shows tokens per agent, per bot, and per session. Stable ACP has no source for them, so this TDD shows the context only. The user decides whether those docs change, or the totals wait for a stable token count.
 - **Rate limits, live.** The spike got the error shapes from the adapters' source, not from a real limit ([ADR 0003](../adrs/0003-agents.md#spike-results)). Step 4 of the plan checks them on the first real limit. Until then, a fake agent tests both errors.
 
 ## Sources
@@ -272,6 +287,7 @@ Read on 2026-12-18.
 - ACP schema v1.39.0 and the unstable schema, `usage_update` and `cumulativeUsage`: https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.39.0
 - ACP session config options: https://agentclientprotocol.com/protocol/session-config-options
 - `agent-client-protocol-schema` 1.25.0, read 2026-12-19: `UsageUpdate`, and the unstable `PromptResponse.usage`, `session/options`, and quota types: https://docs.rs/agent-client-protocol-schema/1.25.0
+- `agent-client-protocol-schema` 1.25.0 features, read 2026-12-19: `unstable_end_turn_token_usage`: https://docs.rs/crate/agent-client-protocol-schema/1.25.0/features
 - ACP token usage RFD (draft): https://agentclientprotocol.com/rfds/end-turn-token-usage
 - claude-agent-acp v0.118.1 and codex-acp v2.16.1, run and read on 2026-12-19: [ADR 0003 spike results](../adrs/0003-agents.md#spike-results)
 - Anthropic prompt caching: https://platform.claude.com/docs/en/build-with-claude/prompt-caching

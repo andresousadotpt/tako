@@ -35,6 +35,13 @@ start:
 attach: claude --resume {session}
 mcp_add: claude mcp add --scope user {name} -- {command}
 models: [opus, fable, sonnet, haiku]
+modes:
+    option: mode
+    read_only: { value: plan }
+    ask: { value: default }
+    accept_edits: { value: acceptEdits }
+    auto_review: { value: auto }
+    full_access: { value: bypassPermissions }
 isolate:
     meta:
         claudeCode.options.strictMcpConfig: true
@@ -60,23 +67,30 @@ sandbox:
             claudeCode.options.sandbox:
                 enabled: false
     bot:
-        writes: [~/.claude, ~/.claude.json, /private/tmp/claude-{uid}]
+        writes:
+            - ~/.claude
+            - ~/.claude.json*
+            - ~/Library/Caches/claude-cli-nodejs
+            - ~/Library/Keychains/login.keychain-db*
         network: [api.anthropic.com, platform.claude.com]
         env:
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+            CLAUDE_CODE_TMPDIR: "{tmp}"
 ```
 
-The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.1 on 2026-12-19 ([spike results](#spike-results)). `sha256` is the npm tarball's. `models` are the short names the `model` config option listed for the account in the spike. Another plan can list others. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
+The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.1 on 2026-12-19 ([spike results](#spike-results)). The `sandbox.bot` values come from the [sandbox spike](0014-trust-sandbox.md#spike-results). `sha256` is the npm tarball's. `models` are the short names the `model` config option listed for the account in the spike. Another plan can list others. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
 
 | Field              | What it holds                                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | `name`             | The name arms use to pick this agent                                                                                 |
-| `start`            | The command or adapter that starts the agent in ACP mode, with an exact version and its SHA-256 checksum             |
+| `start`            | How tako starts the agent in ACP mode: an npm adapter, or a command. See [Start](#start)                             |
 | `lock`             | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours  |
+| `version_args`     | For a command: the arguments that print its version. The default is `["--version"]`                                  |
 | `attach`           | The command that opens an agent session in the agent's own CLI. Optional                                             |
 | `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)             |
 | `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                          |
 | `models`           | The models you can pick for this agent. See [RFC 0001](../rfcs/0001-token-use.md)                                    |
+| `modes`            | How tako's five permission modes map to the agent's own. See [Modes](#modes)                                         |
 | `isolate`          | What makes the agent ignore its own MCP config and settings: `meta`, `args`, or `env`. Bots always use it. Optional  |
 | `search_tool_meta` | Extra `_meta` keys tako puts on its search tool for this agent. See [0010](0010-agent-context.md). Optional          |
 | `deny`             | How tako's deny rules reach the agent in Auto review and Full access. See [Deny](#deny). Optional                    |
@@ -84,6 +98,49 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 
 - **Pinned adapters.** A profile names an exact adapter version, its checksum, and a lockfile. tako checks the checksum, then installs the adapter's dependencies from the lockfile, into `~/.tako/adapters/`. It records a hash of every installed file, and checks them all before each start. The checksum alone pins only the adapter's own files: its dependencies would float. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter. See [TDD 0005](../tdds/0005-agents.md#adapters).
 - **Isolate.** `isolate` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). `{servers}` stands for the names of the MCP servers tako sends. For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
+
+#### Start
+
+`start` takes one of two forms. The npm form names an adapter that tako fetches, checks, and installs. The command form runs a program: an agent with ACP built in, your own build, or the fake agent.
+
+```yaml
+start:
+    adapter: "@agentclientprotocol/claude-agent-acp"
+    version: 0.118.1
+    sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
+---
+start:
+    command: gemini
+    args: ["--acp"]
+    version: 0.74.1
+```
+
+| Field     | Form    | What it holds                                                                                                                      |
+| --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `adapter` | npm     | The npm package                                                                                                                    |
+| `version` | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                     |
+| `sha256`  | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start |
+| `command` | command | A program name, found on `PATH`, or an absolute path                                                                               |
+| `args`    | command | Its arguments                                                                                                                      |
+| `pty`     | command | `true` for an agent with no ACP. tako runs its terminal UI in a PTY. See [TDD 0005](../tdds/0005-agents.md#pty-arms)               |
+
+#### Modes
+
+`modes` maps tako's five [permission modes](0013-permission-modes.md#modes) to the agent's own. tako's code never names an agent, so the values live in the profile. Codex's, for example:
+
+```yaml
+modes:
+    option: mode
+    read_only: { value: read-only, refuse_all: true }
+    ask: { value: read-only }
+    accept_edits: { value: workspace-write }
+    auto_review: { value: agent }
+    full_access: { value: agent-full-access }
+```
+
+- `option` is the ID of the agent's config option for the mode.
+- A mode with no row is grayed out.
+- `refuse_all` makes tako refuse every permission request in that mode.
 
 #### Deny
 
@@ -107,14 +164,14 @@ See [0020](0020-profile-delivery.md) for why, and for examples of each form.
 
 #### Sandbox
 
-| Field         | What it holds                                                                                                                         |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `on`          | What turns the agent's own sandbox on: `args` for the start command, `env`, or `meta` for `session/new`. Sessions and bots use it     |
-| `off`         | The same, to turn it off inside tako's sandbox. See [0014](0014-trust-sandbox.md#sandbox)                                             |
-| `bot.writes`  | Paths the agent writes, on top of the bot's worktree, memory folder, and temp. Its own login file goes here too                       |
-| `bot.network` | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                            |
-| `bot.env`     | Environment variables tako sets for the agent in a bot                                                                                |
-| `bot.use_own` | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional |
+| Field         | What it holds                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `on`          | What turns the agent's own sandbox on: `args` for the start command, `env`, or `meta` for `session/new`. Sessions and bots use it                                              |
+| `off`         | The same, to turn it off inside tako's sandbox. See [0014](0014-trust-sandbox.md#sandbox)                                                                                      |
+| `bot.writes`  | Paths the agent writes, on top of the bot's worktree, memory folder, and temp. Its own login file goes here too. A path that ends in `*` covers every path that starts with it |
+| `bot.network` | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                                                                     |
+| `bot.env`     | Environment variables tako sets for the agent in a bot. `{tmp}` is the bot's temp folder                                                                                       |
+| `bot.use_own` | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional                                          |
 
 With no `sandbox` field, tako sends nothing to turn the agent's sandbox on or off. Its bots run in tako's sandbox, with no extra paths, hosts, or variables.
 
@@ -140,9 +197,9 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 
 - **Login rule.** tako never offers a login for an agent and never reads its tokens. Each agent signs in on its own, with its own CLI. Claude Code is no exception: it runs over ACP like every other agent.
 - **Risk: Anthropic's terms.** The Agent SDK overview says: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods described in the Quickstart instead." `claude-agent-acp` is built on the Agent SDK. tako still treats Claude Code like any other agent: ACP, with Claude Code's own login. If Anthropic enforces the rule, you set an API key in Claude Code itself, not in tako.
-- **Usage.** Arms and bots draw from each agent's own plan or API key. tako shows tokens per agent, per bot, and per session. It shows no "% of plan". Both shipped adapters do report plan use, through ACP's unstable `quota/status` ([spike results](#spike-results)). tako doesn't use it: see Stable features only.
+- **Usage.** Arms and bots draw from each agent's own plan or API key. tako shows tokens per arm, per session, per agent, and per bot. It adds them up from the per-turn `usage` on the `session/prompt` result. An agent that sends no per-turn `usage` shows its context only ([TDD 0001](../tdds/0001-token-use.md#usage-meter)). tako shows no "% of plan". Both shipped adapters do report plan use, through ACP's unstable `quota/status` ([spike results](#spike-results)). tako doesn't use it: see Stable features only.
 - **Fast changes.** ACP has a new release every few days, and v2 is in beta. Pin the schema. Check what each agent supports in `initialize`.
-- **Stable features only.** tako turns on no `unstable_*` feature of `agent-client-protocol`, and uses no unstable method, field, or notification. It reads the `-32003` rate-limit error's `code` and `data` as raw JSON, which needs no unstable feature. So tako doesn't use `session/options`, `configOptions` on `session/new`, `quota/status`, or the per-turn `usage` on the `session/prompt` result. [TDD 0005](../tdds/0005-agents.md#acp-client) says what it does instead.
+- **Stable features only, with one exception.** tako turns on one `unstable_*` feature of `agent-client-protocol`: `unstable_end_turn_token_usage`, for the per-turn `usage` that the token totals need. It uses no other unstable method, field, or notification. It reads the `-32003` rate-limit error's `code` and `data` as raw JSON, which needs no unstable feature. So tako doesn't use `session/options`, `configOptions` on `session/new`, or `quota/status`. [TDD 0005](../tdds/0005-agents.md#acp-client) says what it does instead.
 - **Adapters fall behind.** An adapter can miss features from a new agent release. You can point your own profile at a newer adapter. tako's shipped profiles move in tako releases.
 - **Session IDs.** `tako attach` needs the agent session ID to match the one the agent's CLI knows. It does for Claude Code and Codex ([spike results](#spike-results)). Test it for each other shipped profile.
 
@@ -150,7 +207,7 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 
 A throwaway spike on 2026-12-19 ran both shipped adapters over ACP ([#72](https://github.com/andresousadotpt/tako/issues/72)). Its code isn't in the repo.
 
-- **Client:** `agent-client-protocol` 5.9.0, with schema crate 1.25.0 and the `unstable` feature. ACP protocol version 1. Some rows below use unstable ACP: `session/options`, `configOptions` on `session/new`, the `usage` on the result, plan use, and the `-32003` type. tako itself turns on no unstable feature (see [Consequences](#consequences)).
+- **Client:** `agent-client-protocol` 5.9.0, with schema crate 1.25.0 and the `unstable` feature. ACP protocol version 1. Some rows below use unstable ACP: `session/options`, `configOptions` on `session/new`, the `usage` on the result, plan use, and the `-32003` type. tako itself turns on only `unstable_end_turn_token_usage`, for the `usage` on the result (see [Consequences](#consequences)).
 - **Adapters, from npm:** `@agentclientprotocol/claude-agent-acp` 0.118.1. It runs the Claude Code that comes with it, 2.1.347. `@agentclientprotocol/codex-acp` 2.16.1. It runs the Codex that comes with it, 0.178.0.
 - **Prompts:** one short prompt per check, on the cheapest model each agent listed: Claude Code on `haiku` at `low` effort, Codex on `gpt-5.6-luna` at `low`.
 - **How:** "Ran" means the spike saw it over ACP. File paths point to the adapter's source at its release tag.
@@ -159,6 +216,7 @@ A throwaway spike on 2026-12-19 ran both shipped adapters over ACP ([#72](https:
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `mcpCapabilities`                  | `http`, `sse`, and `acp`. Ran                                                                                                                          | `http` and `acp`. No `sse`. Ran                                                                                  |
 | `systemPrompt`                     | `append` and `override`. An `append` reached the model. Ran                                                                                            | `append` only. An `append` reached the model. Ran                                                                |
+| `additionalDirectories`            | Listed in `sessionCapabilities` in `initialize`. `src/v1/acp-agent.ts:1956`                                                                            | The same. `src/CodexAcpServer.ts:998`                                                                            |
 | Config options                     | `session/options`, and `configOptions` on `session/new`, both worked. Ran                                                                              | The same. Ran                                                                                                    |
 | `model`                            | `default`, `opus`, `fable`, `sonnet`, `haiku`, and full model IDs. Ran                                                                                 | `gpt-6-luna` and `gpt-5.6-luna`, for the account in the spike. Ran                                               |
 | Effort, category `thought_level`   | ID `effort`: `default`, `low`, `medium`, `high`, `xhigh`, `max`. Ran                                                                                   | ID `reasoning_effort`: `low`, `medium`, `high`, `xhigh`, `max`. Ran                                              |

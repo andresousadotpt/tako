@@ -100,7 +100,7 @@ Tool definitions are part of every prompt. Five MCP servers with 58 tools took a
 - It shows the context window size and how much is in use, like "84k / 200k".
 - No money, no estimate before a task, and no limit.
 - No "% of plan". No agent reports its plan limits over ACP, so tako shows tokens only, per agent, per bot, and per session.
-- The data comes from ACP's `usage_update`. It reports tokens in context and the context size ([ACP schema][acp-schema]).
+- The context comes from ACP's `usage_update`. It reports tokens in context and the context size ([ACP schema][acp-schema]). Tokens used come from the per-turn `usage` on the `session/prompt` result ([TDD 0001](../tdds/0001-token-use.md#usage-meter)).
 - Bots already show their usage ([Settings](../product/settings.md#agents-and-models)).
 - **Each arm** has a small ring on its chip that fills as its context fills. Hover shows the numbers: "Context 84k / 200k" and "Used in this task". Each arm has its own context, so each gets its own ring.
 - **The session** shows its total in the top bar: "412k tokens used".

@@ -1,6 +1,6 @@
 # 0005 Run arms over ACP: agent profiles, the ACP client, and sessions
 
-**Status:** Draft · 2026-12-19
+**Status:** Accepted · 2026-12-19
 
 ## Context
 
@@ -52,6 +52,8 @@ Facts this design starts from, checked on 2026-12-19:
     | `session/options`, and `configOptions` on `session/new`, `session/load`, `session/resume`        | No     | `unstable_session_options`      |
     | `quota/status`, `quota/status_update`, the `-32003` error type and its `data`                    | No     | `unstable_quota`                |
     | `usage` on the `session/prompt` result                                                           | No     | `unstable_end_turn_token_usage` |
+
+- **What `unstable_end_turn_token_usage` adds.** In the schema crate, it adds `usage` to the `session/prompt` result, and to an `idle` state in a `subagent_update`. Its `Usage` type holds `totalTokens`, `inputTokens`, and `outputTokens`, and optional `thoughtTokens`, `cachedReadTokens`, and `cachedWriteTokens`. A `usage` that doesn't parse reads as none, so it can't fail a turn. In `agent-client-protocol`, the feature only turns on the same schema feature. It pulls in no other feature and no other crate.
 
 - **The `-32003` error without `unstable_quota`.** The crate turns the code into `ErrorCode::Other(-32003)` and keeps `data` as raw JSON. So tako reads both with no unstable feature.
 - **Config options without the unstable feature.** The `session/new` result carries the agent's `configOptions` and their current values. `session/set_config_option` answers with the full list. The agent sends `config_option_update` when it changes an option itself.
@@ -128,7 +130,7 @@ Facts this design starts from, checked on 2026-12-19:
 
 `takod` loads profiles from two places. A file in `~/.tako/agents/<name>.yaml` wins over a shipped profile with the same `name`. Shipped profiles live in `tako.app`, read only ([TDD 0003](0003-storage.md#tako)). The watcher reloads a changed profile. An arm that already runs keeps the profile it started with.
 
-The schema is ADR 0003's, with three additions this TDD needs. ADR 0003 already has `lock`. It must get the other edits (see [Open](#open)).
+The schema is [ADR 0003's](../adrs/0003-agents.md#agent-profiles). This TDD added three parts to it, and ADR 0003 now holds them too.
 
 **1. Two `start` forms.** The npm form names an adapter that tako fetches, checks, and installs. The command form runs a program: an agent with ACP built in, your own build, or the fake agent.
 
@@ -240,16 +242,16 @@ Bots wrap the program in `sandbox-exec` at this one point (#29).
 
 One agent process per arm ([ADR 0020](../adrs/0020-profile-delivery.md#context)). `takod` spawns it with `tokio::process`, in its own process group, with stdin and stdout as the ACP transport. It keeps the last 64 KiB of stderr for errors and the log. The crate's `ByteStreams` transport carries the messages. `takod` doesn't use the crate's `AcpAgent`, because the stop must send SIGINT first ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)).
 
-**Stable features only.** `takod` turns on no `unstable_*` feature of `agent-client-protocol`, and it sends and reads no unstable method, field, or notification. This is a fixed rule, not a default. So tako doesn't use:
+**Stable features only, with one exception.** `takod` turns on one `unstable_*` feature of `agent-client-protocol`: `unstable_end_turn_token_usage`. It reads the `usage` on the `session/prompt` result, and nothing else that feature adds. It sends and reads no other unstable method, field, or notification. This is a fixed rule, not a default. Each new exception needs the user's decision.
 
-| Unstable                               | What tako does instead                                                                               |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `session/options`                      | Reads `configOptions` from the `session/new` result                                                  |
-| `configOptions` on setup               | Sets each option with `session/set_config_option` before the first prompt                            |
-| `quota/status`, `quota/status_update`  | Nothing. tako shows no plan use, and ignores the notification                                        |
-| `usage` on the `session/prompt` result | Nothing. tako shows the context from `usage_update` only ([TDD 0001](0001-token-use.md#usage-meter)) |
+| Unstable                               | What tako does                                                                                      |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `usage` on the `session/prompt` result | Uses it. The usage meter adds up `totalTokens` per turn ([TDD 0001](0001-token-use.md#usage-meter)) |
+| `session/options`                      | Doesn't use it. Reads `configOptions` from the `session/new` result                                 |
+| `configOptions` on setup               | Doesn't use it. Sets each option with `session/set_config_option` before the first prompt           |
+| `quota/status`, `quota/status_update`  | Doesn't use them. tako shows no plan use, and ignores the notification                              |
 
-The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue) reads it with no unstable feature.
+The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue) reads it with no unstable feature. The build step that first reads `usage` adds the feature to `Cargo.toml` ([TDD 0001](0001-token-use.md#plan) step 3).
 
 **Start an agent session:**
 
@@ -265,7 +267,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 - `config_option_update` goes to Modes, which checks the mode.
 - `session/request_permission` goes to the permission gate.
 - A notification tako doesn't know, like `quota/status_update`, goes to the log only.
-- The turn ends when the `session/prompt` call returns: a stop reason, or an error.
+- The turn ends when the `session/prompt` call returns: a stop reason, or an error. The result's `usage`, when there is one, goes to the usage meter.
 
 **Restore after a restart.** The session file keeps each arm's agent session ID. When you open the session again, `takod` starts the agent and calls `session/load` when the agent has `loadSession`, so the app gets the whole history again. With only `resume`, it calls `session/resume`, and the app shows "History is in the agent's CLI" above the new turns. With neither, the arm can't come back: it shows **Start again**, with the old transcript kept read only. Both calls send the MCP servers, the `systemPrompt`, and the full `additionalDirectories` list again, as ACP requires.
 
@@ -298,7 +300,10 @@ The session holds one mode. The default comes from `permission_mode` in `setting
 2. **After `session/new`,** `takod` finds the config option named by `modes.option`. It checks that the mapped value is in its list. If it isn't, the mode is grayed out for that arm, with "Claude Code 0.118.1 doesn't list `acceptEdits`", and the arm doesn't start.
 3. **Set it** with `session/set_config_option`, before the first prompt. The agent's own start mode is never kept: `codex-acp` starts in `agent` ([spike results](../adrs/0003-agents.md#spike-results)).
 4. **Header switch:** `session.set_mode` sets the new mode on every arm of the session, between turns. An arm in a turn gets it when the turn ends. An arm that can't take it keeps its mode, and its chip says why.
-5. **The agent changes its own mode** with `config_option_update`. See [Open](#open).
+5. **The agent changes its own mode** with `config_option_update`. The five modes go from strictest to most open: Read only, Ask, Accept edits, Auto review, Full access. `takod` maps the new value back to a mode with the profile's `modes`:
+    - **The same or stricter:** `takod` follows it, and the arm's chip shows the new mode.
+    - **More open, after your answer:** `takod` follows it, like Claude Code leaving `plan` after you approve the plan.
+    - **More open, and no answer from you caused it:** `takod` sets tako's mode back with `session/set_config_option`, and logs it.
 
 An agent with no config options and no `modes` in ACP shows "Mode set by the agent" in the header, like a PTY arm.
 
@@ -319,7 +324,7 @@ A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 
 - **Backoff:** 1 minute, then double, up to 30 minutes `[AI INFERRED]`.
 - **While paused:** arms in a turn keep running. A prompt to any arm of that agent waits in the queue, in order. A new arm on that agent starts its process and agent session, then waits before its first prompt.
-- **The failed turn** goes back to the front of the queue. See [Open](#open) for what tako sends again.
+- **The failed turn** goes back to the front of the queue. It may or may not be in the agent's history. When the turn sent no update, tako sends the same prompt again. When it sent one, tako sends "Go on". The first real limit checks this.
 - **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. If it fails again with a rate limit, the agent pauses again.
 - **On screen:** `arm.paused` for each arm, with `until` and the agent's name: "Paused: Claude Code limit. Resumes at 14:00". `arm.resumed` when it goes on.
 - **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` picks it up.
@@ -441,7 +446,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `permission.list`    | Request      | `session`                                           | `permissions`: the open ones                                                              |
 | `permission.closed`  | Notification |                                                     | `permission`, `outcome`                                                                   |
 
-- **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. The app reads it with the schema types of the pinned crate. See [Open](#open).
+- **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
@@ -481,39 +486,42 @@ New error codes:
 
 ## Options
 
-| Option                                                                     | Verdict                                                                                                                  |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Two `start` forms: npm adapter, or command**                             | **Chosen.** Six shipped agents have ACP built in, two need an npm adapter, and tests need a plain program                |
-| Only the npm form                                                          | No: Gemini CLI, Kiro, and the others aren't npm adapters. The fake agent isn't either                                    |
-| Only the command form, you install adapters                                | No: nothing pins or checks what runs. Breaks ADR 0003's pinned adapters                                                  |
-| **npm form: tarball SHA-256, a lockfile, and a file manifest**             | **Chosen.** Pins every dependency, and catches a changed file at each start                                              |
-| npm form: tarball SHA-256 only                                             | No: dependencies float. `codex-acp` takes any `@openai/codex` 0.178.x                                                    |
-| `npx <adapter>@<version>` at each start                                    | No: no checksum, and a network call on each start                                                                        |
-| **Spawn with `tokio::process`, `ByteStreams` transport**                   | **Chosen.** Own process group, SIGINT first, stderr kept, a working folder                                               |
-| The crate's `AcpAgent`                                                     | No: no SIGINT step, no working folder. It also brings `async-process`, a second I/O reactor beside tokio `[AI INFERRED]` |
-| **Config options from the `session/new` result, then `set_config_option`** | **Chosen.** Stable ACP. One round trip per option before the first prompt                                                |
-| `configOptions` on `session/new`, `session/options` first                  | No: both are unstable in schema 1.25.0, and tako uses only stable ACP                                                    |
-| **Stable ACP only. Read the `-32003` error as raw JSON**                   | **Chosen.** No crate release can change an unstable type under tako. Costs the per-turn token count                      |
-| Turn on single unstable features, like `unstable_quota`                    | No: their types can change in any crate release                                                                          |
-| Turn on `unstable`, as the spike did                                       | No: the same, for every unstable feature                                                                                 |
-| **Adapters in `~/.tako/adapters/`**                                        | **Chosen.** Deleting the cache never breaks an agent while you're offline                                                |
-| Adapters in `~/Library/Caches/tako/adapters/`                              | No: a cleared cache means a fetch before the next arm can start                                                          |
-| **Worktrees in `~/.tako/worktrees/<repo ID>/<session>/<arm>`**             | **Chosen.** One tako folder, out of your repo                                                                            |
-| Worktrees in the repo, `.tako/worktrees/`, like Claude Code                | No: needs a `.git/info/exclude` entry. Your editor, `ripgrep`, and test runners pick up the copies                       |
-| Worktrees in `~/Library/Application Support/tako/worktrees/`               | No: the space in the path breaks some build tools `[AI INFERRED]`                                                        |
-| **An arm's temp files in `$TMPDIR/tako/arms/<arm>/`**                      | **Chosen.** macOS empties it, and a bot's sandbox already allows temp                                                    |
-| An arm's temp files in `~/.tako/run/<arm>/`                                | No: a crash leaves files that only `takod` cleans up                                                                     |
-| **Session ID from the first folder, unique, never changed**                | **Chosen.** Short to type in `tako attach`, and stable in paths and branch names                                         |
-| A name from the first task                                                 | No: it changes after the session opens, but paths and branches already use it                                            |
-| A counter, like `1`, as today                                              | No: says nothing about the session in `tako attach` and the usage log                                                    |
-| **One agent process per arm**                                              | **Chosen** in [ADR 0020](../adrs/0020-profile-delivery.md). Start flags and env apply to one arm                         |
-| One agent process per agent, many agent sessions in it                     | No: flags and env would apply to every arm, and one crash ends them all                                                  |
-| **A worktree per arm, shared on request**                                  | **Chosen.** Parallel arms never clash. A Tester can join a Writer's worktree                                             |
-| One worktree per repo per session                                          | No: two arms on one repo would write the same files at once                                                              |
-| **Permission requests as notifications, answered by request**              | **Chosen.** A prompt waits while the app is closed. An app that connects later lists them                                |
-| An `app.ask_permission` request from `takod` to the app                    | No: tied to one connection. A closed app would lose it                                                                   |
-| **Login shell `PATH`**                                                     | **Chosen.** Finds `node`, `npm`, and agents where you installed them                                                     |
-| A fixed list of folders                                                    | Only as the fallback. Misses version managers like `nvm` and `fnm`                                                       |
+| Option                                                                          | Verdict                                                                                                                  |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Two `start` forms: npm adapter, or command**                                  | **Chosen.** Six shipped agents have ACP built in, two need an npm adapter, and tests need a plain program                |
+| Only the npm form                                                               | No: Gemini CLI, Kiro, and the others aren't npm adapters. The fake agent isn't either                                    |
+| Only the command form, you install adapters                                     | No: nothing pins or checks what runs. Breaks ADR 0003's pinned adapters                                                  |
+| **npm form: tarball SHA-256, a lockfile, and a file manifest**                  | **Chosen.** Pins every dependency, and catches a changed file at each start                                              |
+| npm form: tarball SHA-256 only                                                  | No: dependencies float. `codex-acp` takes any `@openai/codex` 0.178.x                                                    |
+| `npx <adapter>@<version>` at each start                                         | No: no checksum, and a network call on each start                                                                        |
+| **Spawn with `tokio::process`, `ByteStreams` transport**                        | **Chosen.** Own process group, SIGINT first, stderr kept, a working folder                                               |
+| The crate's `AcpAgent`                                                          | No: no SIGINT step, no working folder. It also brings `async-process`, a second I/O reactor beside tokio `[AI INFERRED]` |
+| **Config options from the `session/new` result, then `set_config_option`**      | **Chosen.** Stable ACP. One round trip per option before the first prompt                                                |
+| `configOptions` on `session/new`, `session/options` first                       | No: both are unstable in schema 1.25.0                                                                                   |
+| **Stable ACP, plus `unstable_end_turn_token_usage`. Read `-32003` as raw JSON** | **Chosen.** Only one unstable type can change under tako, and it gives the token totals                                  |
+| Stable ACP only                                                                 | No: no token totals. tako would show the context only                                                                    |
+| Turn on more single unstable features, like `unstable_quota`                    | No: their types can change in any crate release                                                                          |
+| Turn on `unstable`, as the spike did                                            | No: the same, for every unstable feature                                                                                 |
+| **`arm.update` carries ACP's JSON as is**                                       | **Chosen.** A new ACP update type reaches the app with no `takod` change                                                 |
+| Turn every update into tako's own `snake_case` types                            | No: every new ACP update type needs `takod` code first                                                                   |
+| **Adapters in `~/.tako/adapters/`**                                             | **Chosen.** Deleting the cache never breaks an agent while you're offline                                                |
+| Adapters in `~/Library/Caches/tako/adapters/`                                   | No: a cleared cache means a fetch before the next arm can start                                                          |
+| **Worktrees in `~/.tako/worktrees/<repo ID>/<session>/<arm>`**                  | **Chosen.** One tako folder, out of your repo                                                                            |
+| Worktrees in the repo, `.tako/worktrees/`, like Claude Code                     | No: needs a `.git/info/exclude` entry. Your editor, `ripgrep`, and test runners pick up the copies                       |
+| Worktrees in `~/Library/Application Support/tako/worktrees/`                    | No: the space in the path breaks some build tools `[AI INFERRED]`                                                        |
+| **An arm's temp files in `$TMPDIR/tako/arms/<arm>/`**                           | **Chosen.** macOS empties it, and a bot's sandbox already allows temp                                                    |
+| An arm's temp files in `~/.tako/run/<arm>/`                                     | No: a crash leaves files that only `takod` cleans up                                                                     |
+| **Session ID from the first folder, unique, never changed**                     | **Chosen.** Short to type in `tako attach`, and stable in paths and branch names                                         |
+| A name from the first task                                                      | No: it changes after the session opens, but paths and branches already use it                                            |
+| A counter, like `1`, as today                                                   | No: says nothing about the session in `tako attach` and the usage log                                                    |
+| **One agent process per arm**                                                   | **Chosen** in [ADR 0020](../adrs/0020-profile-delivery.md). Start flags and env apply to one arm                         |
+| One agent process per agent, many agent sessions in it                          | No: flags and env would apply to every arm, and one crash ends them all                                                  |
+| **A worktree per arm, shared on request**                                       | **Chosen.** Parallel arms never clash. A Tester can join a Writer's worktree                                             |
+| One worktree per repo per session                                               | No: two arms on one repo would write the same files at once                                                              |
+| **Permission requests as notifications, answered by request**                   | **Chosen.** A prompt waits while the app is closed. An app that connects later lists them                                |
+| An `app.ask_permission` request from `takod` to the app                         | No: tied to one connection. A closed app would lose it                                                                   |
+| **Login shell `PATH`**                                                          | **Chosen.** Finds `node`, `npm`, and agents where you installed them                                                     |
+| A fixed list of folders                                                         | Only as the fallback. Misses version managers like `nvm` and `fnm`                                                       |
 
 ## Checks
 
@@ -537,8 +545,8 @@ New error codes:
     - **Unit, session IDs:** `~/repos/api` gives `api`, and a second session on it gives `api-2`. `My App!` gives `my-app`. Adding a folder keeps the name.
     - **Unit, pause queue:** a fake clock. Prompts wait in order. The resume sends one, then the rest. A second rate limit pauses again.
     - **Socket:** the `fake-agent` program through `agents/fake.yaml`, with the command form and its `sha256`. Start, stream, answer, stop. Two arms on two fake profiles in two temp repos, each editing only its worktree. Stopping one leaves the other running. `arm.attach` locks, and a closed CLI connection unlocks.
-    - **The fake agent needs more steps** for this: a reply with `configOptions` and `modes`, `expect` for `session/set_config_option`, `session/cancel`, `session/close`, and `session/load`, a turn that waits for cancel, and a crash. [TDD 0004](0004-tests.md#fake-agent) already lists the last two as not built. Add each when its test comes. The tests here name what they check, not the step's YAML.
-    - **Real Mac:** both shipped profiles, by command, as ignored tests the owner runs before a release: one arm streams, a prompt shows and gets answered, the mode is set, `tako attach` finds the same agent session. Real rate limits can't be forced, so the fake agent covers them ([TDD 0001](0001-token-use.md#open)).
+    - **The fake agent needs more steps** for this: a reply with `configOptions` and `modes`, an `end_turn` with `usage`, `expect` for `session/set_config_option`, `session/cancel`, `session/close`, and `session/load`, a turn that waits for cancel, and a crash. [TDD 0004](0004-tests.md#fake-agent) already lists the last two as not built. Add each when its test comes. The tests here name what they check, not the step's YAML.
+    - **Real Mac:** both shipped profiles, by command, as ignored tests the owner runs before a release: one arm streams, a prompt shows and gets answered, the mode is set, `tako attach` finds the same agent session. From the sessions work (#23): an arm reads a file in a second folder of its session, through `additionalDirectories`. Both adapters list it in `initialize` ([spike results](../adrs/0003-agents.md#spike-results)). Real rate limits can't be forced, so the fake agent covers them ([TDD 0001](0001-token-use.md#open)).
 
 ## Plan
 
@@ -555,20 +563,13 @@ Each step ships on its own and leaves tako working.
 9. **Attach.** `arm.attach`, `arm.detach`, the lock, `tako attach`, and **Open in terminal** (#24).
 10. **PTY arms,** after the terminal work (#32, #81).
 
-## Open
-
-- **ADR 0003 needs edits** for this design. It's Accepted, so the user decides. The profile schema lacks the command form of `start` (`command`, `args`, optional `sha256`), `pty`, `modes`, and `version_args`. ADR 0012's example also shows `start: codex-acp` as a bare string. Recommendation: edit ADR 0003's schema and table, and fix the ADR 0012 example, before step 1.
-- **What a paused turn sends again.** A turn that failed with a rate limit may or may not be in the agent's history. Options: send the same prompt again, or send "Go on". Recommendation: send the same prompt when the turn sent no update, and "Go on" when it did. Check on the first real limit.
-- **The agent changes its own mode,** like Claude Code leaving `plan` after you approve the plan. Options: follow the agent and show the new mode, or set tako's mode back. Recommendation: follow it when it's the same or stricter. Set it back, and log it, when it's more open and no answer from you caused it.
-- **ACP JSON inside tako messages.** `arm.update` carries ACP's `camelCase` JSON, against TDD 0002's `snake_case` rule. Options: carry it as is, or turn every update into tako's own types. Recommendation: as is, so a new ACP update type reaches the app with no `takod` change. The app depends on the schema crate. The protocol golden files hold one sample.
-- **`additionalDirectories`** isn't in the spike results. Check it on both adapters. Without it, an arm sees only its own worktree, and the Reader can't look across repos.
-
 ## Sources
 
 Read on 2026-12-19.
 
 - `agent-client-protocol` 5.9.0 and `agent-client-protocol-schema` 1.25.0, the crate source: features, stable and unstable methods, `PromptResponse.usage`, `QuotaExceededErrorData`, `ErrorCode::Other`, `AcpAgent`, `ByteStreams`: https://crates.io/crates/agent-client-protocol/5.9.0
 - `agent-client-protocol-schema` 1.25.0 on docs.rs, `unstable_*` items: https://docs.rs/agent-client-protocol-schema/1.25.0
+- `agent-client-protocol-schema` 1.25.0 features, and the `Usage` type behind `unstable_end_turn_token_usage`: https://docs.rs/crate/agent-client-protocol-schema/1.25.0/features
 - ACP session modes, "will be removed in a future version": https://agentclientprotocol.com/protocol/session-modes
 - ACP prompt turn, `session/cancel`: https://agentclientprotocol.com/protocol/prompt-turn
 - ACP session setup, `session/load`, `session/resume`, `session/close`, `additionalDirectories`: https://agentclientprotocol.com/protocol/session-setup

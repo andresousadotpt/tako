@@ -87,7 +87,7 @@ A socket path can hold at most 103 bytes on macOS (`sun_path[104]` in `sys/un.h`
 - **Size limit.** 8 MiB per line `[AI INFERRED]`. A longer line gets error `-32600` and the connection closes. File content doesn't go over the socket: methods pass paths.
 - **IDs.** Integers, picked by the sender, unique per connection. Never `null`, never a fraction.
 - **Both ways.** A client sends requests to `takod`. `takod` sends notifications to clients, and requests to the app, like `app.show_session`. A client that gets a request it doesn't know answers `-32601`.
-- **Fields.** `snake_case`, the same as the Rust field names, with no rename.
+- **Fields.** `snake_case`, the same as the Rust field names, with no rename. One exception: each ACP update in `arm.update` and `arm.history` is ACP's own JSON, with ACP's `camelCase` fields, passed on as is ([TDD 0005](0005-agents.md#interfaces)).
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"takod.hello","params":{"protocol":1,"client":"cli","version":"0.1.0"}}
