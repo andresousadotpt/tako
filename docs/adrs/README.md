@@ -43,13 +43,13 @@ CI checks start time and memory on every change. CI runners have no display, so 
 
 The owner checks the real window, key to screen, and scrolling on a real Mac before each release ([release checks](0008-release.md#release-checks)).
 
-| What                                                           | Target   |
-| -------------------------------------------------------------- | -------- |
-| Start to a usable window                                       | < 300 ms |
-| Key press to screen                                            | < 16 ms  |
-| `tako` CLI to a session in the open app                        | < 100 ms |
-| Scroll a 10,000-line diff                                      | 120 fps  |
-| Memory with one idle session, without a loaded dictation model | < 200 MB |
+| What                                                                                            | Target   |
+| ----------------------------------------------------------------------------------------------- | -------- |
+| Start to a usable window                                                                        | < 300 ms |
+| Key press to screen                                                                             | < 16 ms  |
+| `tako` CLI to a session in the open app                                                         | < 100 ms |
+| Scroll a 10,000-line diff                                                                       | 120 fps  |
+| Memory of the app and `takod` together, with one idle session, without a loaded dictation model | < 200 MB |
 
 ## Write a new ADR
 
