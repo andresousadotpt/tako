@@ -34,6 +34,7 @@ Every decision serves three goals, in this order:
 | [0018](0018-bot-files.md)        | A bot is a Markdown file: its goal in the body, the rest in frontmatter. A schedule is a YAML file that runs a script, not a bot             | Accepted |
 | [0019](0019-shipped-agents.md)   | tako ships profiles for eight agents: Claude Code, Codex, Gemini CLI, Antigravity CLI, Kiro CLI, OpenCode, GitHub Copilot CLI, Grok Build    | Accepted |
 | [0020](0020-profile-delivery.md) | An agent profile passes deny rules and isolation through `_meta`, start flags, env, or a file tako writes                                    | Accepted |
+| [0021](0021-self-signed.md)      | Sign releases with one self-signed certificate until the Apple account. Then switch to Developer ID in one Sparkle update                    | Accepted |
 
 ## Speed budget
 

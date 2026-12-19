@@ -2,6 +2,8 @@
 
 **Status:** Accepted · 2026-12-18
 
+Until the owner joins the Apple Developer Program, releases are self-signed and not notarized. See [0021](0021-self-signed.md).
+
 ## Context
 
 You install tako one of two ways:
