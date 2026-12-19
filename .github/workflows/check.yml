@@ -1,0 +1,63 @@
+name: check
+
+on:
+    pull_request:
+        types: [opened, synchronize, reopened, labeled]
+
+permissions:
+    contents: read
+
+jobs:
+    rust:
+        if: contains(github.event.pull_request.labels.*.name, 'run-ci')
+        runs-on: macos-15
+        timeout-minutes: 60
+        env:
+            CARGO_DENY_VERSION: 0.22.3
+            CARGO_INCREMENTAL: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/.cargo/bin/cargo-deny
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      ~/.cargo/git/db/
+                      target/
+                  key: cargo-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  restore-keys: |
+                      cargo-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-
+
+            - name: Install cargo-deny
+              run: |
+                  if [ "$(cargo deny --version 2>/dev/null)" != "cargo-deny ${CARGO_DENY_VERSION}" ]; then
+                    cargo install --locked cargo-deny --version "${CARGO_DENY_VERSION}"
+                  fi
+
+            - name: Run checks
+              run: make check
+
+            - name: Build
+              run: cargo build --workspace --locked
+
+    workflows:
+        if: contains(github.event.pull_request.labels.*.name, 'run-ci')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Run zizmor
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: make check-workflows

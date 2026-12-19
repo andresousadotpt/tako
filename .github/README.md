@@ -2,8 +2,38 @@
 
 GitHub settings for this repo.
 
-| Path                               | What's in it                                                                                                                                                    |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/) | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label |
+| Path                                             | What's in it                                                                                                                                                    |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label |
+| [workflows/check.yml](workflows/check.yml)       | PR checks: `make check` and `cargo build --locked` on macOS, and zizmor on every workflow                                                                       |
+| [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                       |
+| [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, and Prettier, 7 days after each release                                                                                     |
+| [CODEOWNERS](CODEOWNERS)                         | The owner reviews every change to `workflows/` and to `CODEOWNERS`                                                                                              |
 
 Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKILL.md). CI rules are in [ADR 0011](../docs/adrs/0011-ci-security.md).
+
+## PR checks
+
+The checks run only when a PR has the `run-ci` label. Without it, they show as skipped.
+
+| Job         | Runner         | What it runs                                          |
+| ----------- | -------------- | ----------------------------------------------------- |
+| `rust`      | `macos-15`     | `make check`, then `cargo build --workspace --locked` |
+| `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits     |
+
+Run the same checks on your Mac:
+
+```sh
+make check
+GH_TOKEN=$(gh auth token) make check-workflows
+```
+
+## Change an action
+
+Workflows name each action by its full version tag, like `actions/checkout@v7.0.1`. `actions.lock` holds the commit for that tag. GitHub runs the locked commit and checks that it lives in the action's own repo.
+
+1. Install the extension once: `gh extension install github/gh-actions-lock`.
+2. Edit the `uses:` line.
+3. Run `gh actions-lock` and commit `actions.lock` with the workflow.
+
+Dependabot updates the tag and the lockfile entry in the same PR.

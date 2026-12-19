@@ -13,3 +13,4 @@
 *.mobileprovision
 
 /target
+/node_modules
