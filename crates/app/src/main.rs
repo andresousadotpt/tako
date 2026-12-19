@@ -36,6 +36,7 @@ use crate::connector::{SocketConnector, start_policy};
 use crate::launch::{Launch, StartMeasure};
 
 fn main() -> ExitCode {
+    std::thread::sleep(std::time::Duration::from_millis(500));
     let _trace = tako_trace::init("tako-app", Output::Stderr);
     tako_crash::install(Program::App);
     tako_crash::panic_if_asked();
