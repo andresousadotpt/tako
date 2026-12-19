@@ -1,0 +1,61 @@
+mod allowlist;
+mod detector;
+mod entropy;
+mod pattern;
+mod rule;
+mod rule_file;
+mod spans;
+
+use std::ops::Range;
+use std::sync::LazyLock;
+
+use detector::Detector;
+
+pub const REDACTED: &str = "[REDACTED]";
+
+static GITLEAKS: LazyLock<Detector> = LazyLock::new(Detector::from_gitleaks_rules);
+
+pub fn redact(text: &str, known_values: &[impl AsRef<str>]) -> String {
+    let mut found = GITLEAKS.find(text);
+    found.extend(known_value_ranges(text, known_values));
+    spans::replace(text, found, REDACTED)
+}
+
+fn known_value_ranges(text: &str, known_values: &[impl AsRef<str>]) -> Vec<Range<usize>> {
+    known_values
+        .iter()
+        .map(AsRef::as_ref)
+        .filter(|value| !value.is_empty())
+        .flat_map(|value| {
+            text.match_indices(value)
+                .map(|(start, found)| start..start + found.len())
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NO_VALUES: [&str; 0] = [];
+
+    #[test]
+    fn replaces_every_known_value() {
+        let text = "first one, then two, then one again";
+        assert_eq!(
+            redact(text, &["one", "two"]),
+            "first [REDACTED], then [REDACTED], then [REDACTED] again"
+        );
+    }
+
+    #[test]
+    fn skips_an_empty_known_value() {
+        assert_eq!(redact("plain text", &[""]), "plain text");
+    }
+
+    #[test]
+    fn leaves_text_with_no_keyword_as_it_is() {
+        let text = "Nothing to see here.";
+        assert_eq!(redact(text, &NO_VALUES), text);
+    }
+}

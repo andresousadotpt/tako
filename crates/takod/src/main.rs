@@ -7,7 +7,8 @@ fn main() -> ExitCode {
         eprintln!("takod: can't find your home folder. Set HOME or TAKO_HOME.");
         return ExitCode::FAILURE;
     };
-    match takod::run(Config::new(home)) {
+    let config = Config::new(home).with_secrets(tako_platform::secrets::platform_store());
+    match takod::run(config) {
         Ok(reason) => {
             eprintln!("takod: stopped ({reason:?})");
             ExitCode::SUCCESS

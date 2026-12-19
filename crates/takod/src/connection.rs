@@ -19,6 +19,7 @@ use crate::daemon::Daemon;
 use crate::framing::read_frame;
 use crate::params::field;
 use crate::peer;
+use crate::secrets::SecretCall;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -141,6 +142,9 @@ impl Connection {
             }
             method::SESSION_OPEN => self.open_session(id, params),
             method::SESSION_LIST => self.reply(id, Ok(self.daemon.list_sessions())),
+            method::SECRET_SET | method::SECRET_CHECK | method::SECRET_DELETE => {
+                self.answer_secret_call(id, &request.method, params);
+            }
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }
@@ -200,6 +204,16 @@ impl Connection {
             let shown = daemon.show_in_app(session.clone()).await;
             send_reply(&outbox, id, Ok(SessionOpenResult { session, shown }));
         });
+    }
+
+    fn answer_secret_call(&self, id: u64, method: &str, params: Option<&Value>) {
+        let call = match SecretCall::read(method, params) {
+            Ok(call) => call,
+            Err(error) => return self.reply::<Empty>(id, Err(error)),
+        };
+        let store = Arc::clone(&self.daemon.config().secrets);
+        let outbox = self.outbox.clone();
+        tokio::spawn(async move { send_reply(&outbox, id, call.run(store).await) });
     }
 
     fn reply<T: Serialize>(&self, id: u64, result: Result<T, RpcError>) {

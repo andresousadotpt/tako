@@ -1,5 +1,8 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
+
+use tako_platform::secrets::{NoStore, SecretStore};
 
 use crate::peer;
 
@@ -10,6 +13,7 @@ pub struct Config {
     pub home: PathBuf,
     pub user_id: u32,
     pub hello_timeout: Duration,
+    pub secrets: Arc<dyn SecretStore>,
 }
 
 impl Config {
@@ -18,6 +22,12 @@ impl Config {
             home,
             user_id: peer::own_user_id(),
             hello_timeout: HELLO_TIMEOUT,
+            secrets: Arc::new(NoStore),
         }
+    }
+
+    pub fn with_secrets(mut self, secrets: Arc<dyn SecretStore>) -> Config {
+        self.secrets = secrets;
+        self
     }
 }

@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tako_protocol::types::{
-    ClientKind, Empty, HelloParams, HelloResult, MismatchData, SessionId, SessionListResult,
-    SessionOpenParams, SessionOpenResult, SessionSummary, ShowSessionParams, Status, StopAllResult,
-    StopReason, Stopping, Terminal, TerminalId,
+    ClientKind, Empty, HelloParams, HelloResult, MismatchData, SecretCheckResult, SecretNameParams,
+    SecretSetParams, SessionId, SessionListResult, SessionOpenParams, SessionOpenResult,
+    SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason, Stopping, Terminal,
+    TerminalId,
 };
 use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method};
 
@@ -41,6 +42,12 @@ fn status() -> Status {
             title: "npm run dev".to_string(),
         }],
         draining: false,
+    }
+}
+
+fn secret_name() -> SecretNameParams {
+    SecretNameParams {
+        name: "linear-token".to_string(),
     }
 }
 
@@ -183,6 +190,30 @@ fn messages() -> Vec<(&'static str, String)> {
             ),
         ),
         ("show-session-result", result(Empty {})),
+        (
+            "secret-set-request",
+            request(
+                method::SECRET_SET,
+                Some(value(SecretSetParams {
+                    name: "linear-token".to_string(),
+                    value: "example-value".to_string(),
+                })),
+            ),
+        ),
+        ("secret-set-result", result(Empty {})),
+        (
+            "secret-check-request",
+            request(method::SECRET_CHECK, Some(value(secret_name()))),
+        ),
+        (
+            "secret-check-result",
+            result(SecretCheckResult { exists: true }),
+        ),
+        (
+            "secret-delete-request",
+            request(method::SECRET_DELETE, Some(value(secret_name()))),
+        ),
+        ("secret-delete-result", result(Empty {})),
         ("error-parse", error_with_no_id(RpcError::parse_error())),
         (
             "error-invalid-request",
@@ -205,6 +236,10 @@ fn messages() -> Vec<(&'static str, String)> {
         (
             "error-not-found",
             error(RpcError::not_found("session", "9")),
+        ),
+        (
+            "error-secret-store",
+            error(RpcError::secret_store("User interaction is not allowed")),
         ),
         (
             "error-bad-folder",
@@ -310,7 +345,7 @@ fn a_changed_message_needs_a_new_protocol() {
 
 #[test]
 fn hello_golden_matches_the_tdd_example() {
-    let expected = json!({"jsonrpc":"2.0","id":1,"method":"takod.hello","params":{"protocol":1,"client":"cli","version":"0.1.0"}});
+    let expected = json!({"jsonrpc":"2.0","id":1,"method":"takod.hello","params":{"protocol":PROTOCOL,"client":"cli","version":"0.1.0"}});
     let hello: Value =
         serde_json::from_str(&request(method::HELLO, Some(value(hello_params())))).unwrap();
     assert_eq!(hello, expected);

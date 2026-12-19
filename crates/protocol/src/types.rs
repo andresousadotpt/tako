@@ -134,3 +134,44 @@ pub struct NotFoundData {
 pub struct BadFolderData {
     pub path: PathBuf,
 }
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretSetParams {
+    pub name: String,
+    pub value: String,
+}
+
+impl fmt::Debug for SecretSetParams {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SecretSetParams")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretNameParams {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretCheckResult {
+    pub exists: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_never_shows_a_secret_value() {
+        let params = SecretSetParams {
+            name: "linear-token".to_string(),
+            value: "sample-value".to_string(),
+        };
+        let shown = format!("{params:?}");
+        assert!(shown.contains("linear-token"));
+        assert!(!shown.contains("sample-value"));
+    }
+}

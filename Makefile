@@ -2,7 +2,7 @@ PRETTIER := node_modules/.bin/prettier
 ZIZMOR ?= $(if $(shell command -v zizmor),zizmor,pipx run zizmor==1.33.1)
 MD := "**/*.md"
 LINUX_TARGET := x86_64-unknown-linux-gnu
-LINUX_CRATES := -p takod -p tako -p tako-protocol
+LINUX_CRATES := -p takod -p tako -p tako-protocol -p tako-platform -p tako-redact
 
 .PHONY: fmt check check-md check-rust check-linux check-workflows
 

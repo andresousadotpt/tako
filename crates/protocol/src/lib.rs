@@ -11,5 +11,5 @@ pub use client::{CallError, Client};
 pub use error::RpcError;
 pub use message::{Message, Notification, Outcome, Request, Response};
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

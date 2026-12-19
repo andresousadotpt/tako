@@ -15,6 +15,7 @@ name = "takod"
 path = "src/main.rs"
 
 [dependencies]
+tako-platform.workspace = true
 tako-protocol.workspace = true
 libc.workspace = true
 serde.workspace = true

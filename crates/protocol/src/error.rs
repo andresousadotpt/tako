@@ -96,6 +96,13 @@ impl RpcError {
         })
     }
 
+    pub fn secret_store(reason: impl fmt::Display) -> RpcError {
+        RpcError::new(
+            code::SECRET_STORE,
+            format!("The secret store failed: {reason}."),
+        )
+    }
+
     pub fn bad_folder(path: &Path) -> RpcError {
         RpcError::new(
             code::BAD_FOLDER,

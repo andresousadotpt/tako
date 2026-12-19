@@ -8,6 +8,9 @@ pub const STOP_ALL: &str = "takod.stop_all";
 pub const SESSION_OPEN: &str = "session.open";
 pub const SESSION_LIST: &str = "session.list";
 pub const APP_SHOW_SESSION: &str = "app.show_session";
+pub const SECRET_SET: &str = "secret.set";
+pub const SECRET_CHECK: &str = "secret.check";
+pub const SECRET_DELETE: &str = "secret.delete";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,
@@ -40,5 +43,6 @@ mod tests {
         assert!(!is_stable_core(SESSION_OPEN));
         assert!(!is_stable_core(SESSION_LIST));
         assert!(!is_stable_core(APP_SHOW_SESSION));
+        assert!(!is_stable_core(SECRET_SET));
     }
 }

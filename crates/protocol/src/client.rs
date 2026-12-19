@@ -19,8 +19,9 @@ use crate::frame::{self, Frame, MAX_LINE_BYTES};
 use crate::message::{Message, Notification, Outcome, Request, Response};
 use crate::method;
 use crate::types::{
-    ClientKind, Empty, HelloParams, HelloResult, SessionListResult, SessionOpenParams,
-    SessionOpenResult, Status, StopAllResult,
+    ClientKind, Empty, HelloParams, HelloResult, SecretCheckResult, SecretNameParams,
+    SecretSetParams, SessionListResult, SessionOpenParams, SessionOpenResult, Status,
+    StopAllResult,
 };
 use crate::{PROTOCOL, VERSION};
 
@@ -166,6 +167,22 @@ impl Client {
         self.call(method::SESSION_LIST, None)
     }
 
+    pub fn set_secret(&self, name: &str, value: &str) -> Result<Empty, CallError> {
+        let params = SecretSetParams {
+            name: name.to_string(),
+            value: value.to_string(),
+        };
+        self.call(method::SECRET_SET, Some(to_params(&params)?))
+    }
+
+    pub fn check_secret(&self, name: &str) -> Result<SecretCheckResult, CallError> {
+        self.call(method::SECRET_CHECK, Some(secret_name(name)?))
+    }
+
+    pub fn delete_secret(&self, name: &str) -> Result<Empty, CallError> {
+        self.call(method::SECRET_DELETE, Some(secret_name(name)?))
+    }
+
     fn send(&self, message: &impl Serialize) -> Result<(), CallError> {
         let line = frame::encode_line(message).map_err(CallError::Json)?;
         let mut writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
@@ -192,6 +209,12 @@ impl Drop for Client {
         let writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = writer.shutdown(Shutdown::Both);
     }
+}
+
+fn secret_name(name: &str) -> Result<Value, CallError> {
+    to_params(&SecretNameParams {
+        name: name.to_string(),
+    })
 }
 
 fn to_params(params: &impl Serialize) -> Result<Value, CallError> {

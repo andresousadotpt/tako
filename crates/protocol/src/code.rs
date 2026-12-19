@@ -8,3 +8,4 @@ pub const PROTOCOL_MISMATCH: i32 = -32002;
 pub const DRAINING: i32 = -32003;
 pub const NOT_FOUND: i32 = -32004;
 pub const BAD_FOLDER: i32 = -32005;
+pub const SECRET_STORE: i32 = -32006;

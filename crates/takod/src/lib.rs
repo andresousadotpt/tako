@@ -6,6 +6,7 @@ mod error;
 mod framing;
 mod params;
 mod peer;
+mod secrets;
 mod serve;
 mod sessions;
 mod start;

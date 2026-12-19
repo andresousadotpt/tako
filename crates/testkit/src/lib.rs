@@ -1,7 +1,12 @@
+mod memory_secret_store;
+pub mod sample;
+
 use std::path::{Path, PathBuf};
 
 use tako_protocol::home::{self, MAX_SOCKET_PATH_BYTES};
 use tempfile::TempDir;
+
+pub use memory_secret_store::MemorySecretStore;
 
 pub struct TempHome {
     folder: TempDir,

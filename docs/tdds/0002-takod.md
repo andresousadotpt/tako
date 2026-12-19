@@ -134,8 +134,13 @@ M1 is the first milestone, M1 Foundation.
 | `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it                      |
 | `session.list`     | Request                | none                      | `sessions`: open sessions, newest first, each with `session` and `folders` |
 | `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                              |
+| `secret.set`       | Request                | `name`, `value`           | `{}`. Saves the value in the Keychain under `name`                         |
+| `secret.check`     | Request                | `name`                    | `exists`: whether the Keychain holds a secret with that name               |
+| `secret.delete`    | Request                | `name`                    | `{}`, or `-32004` if no secret has that name                               |
 
 `shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, and `title`, so a client can show which shells a restart ends.
+
+No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name` is 1 to 64 letters, digits, `-`, `_`, or `.`, like `linear-token` in `${keychain:linear-token}`. A `value` can't be empty. On Linux, `takod` has no secret store yet, so the `secret.*` methods get `-32006`.
 
 `client` in `takod.hello` is `app`, `cli`, or `test`. Only an `app` client gets notifications and `app.*` requests. `takod.hello` also answers the "version" method from #4: its result holds the `takod` version and the protocol version.
 
@@ -143,7 +148,6 @@ M1 is the first milestone, M1 Foundation.
 
 | Issue or doc                  | Names                                                                                      |
 | ----------------------------- | ------------------------------------------------------------------------------------------ |
-| #9, secrets                   | `secret.set`, `secret.check`, `secret.delete`. No method returns a value                   |
 | #8, indexes                   | `index.rebuild` returns at once. `index.progress` reports it                               |
 | #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited` |
 | [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                          |
@@ -164,6 +168,7 @@ JSON-RPC reserves `-32768` to `-32000`. Codes `-32000` to `-32099` are for the s
 | `-32003` | Draining          | New work while `takod` waits to quit                      | `reason`                                                    |
 | `-32004` | Not found         | A session, terminal, or secret that doesn't exist         | `kind`, `id`                                                |
 | `-32005` | Bad folder        | A folder in `session.open` is missing or not a folder     | `path`                                                      |
+| `-32006` | Secret store      | The Keychain refused a `secret.*` call, or there is none  |                                                             |
 
 `message` is plain text a person can read. The CLI prints it, and the app shows it. Code reads `code` and `data`, never `message`.
 
