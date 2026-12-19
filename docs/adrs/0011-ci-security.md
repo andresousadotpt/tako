@@ -19,8 +19,6 @@ Two pipelines are planned:
 | Sparkle private key                 | Push an update to every installed copy of tako |
 | Private key of the tap's GitHub App | Point the cask at a different `.dmg`           |
 
-Until the Apple account, the job holds four: a self-signed certificate takes the Developer ID's place, and there's no App Store Connect API key ([0021](0021-self-signed.md)).
-
 How attacks on GitHub Actions work today:
 
 - **Pwn requests.** A workflow runs a fork's code with secrets or a token that can write. GitHub set December 2, 2026 as the day it starts to block `pull_request_target` by default in public repos. tako never uses it (rule 8), so the date doesn't matter here. Also, `actions/checkout` v7 refuses fork code in it. `issue_comment`, `workflow_run`, and checkouts done with `git` or `gh` are still open.

@@ -145,12 +145,15 @@ A repo's folder, `~/.tako/repos/github.com/acme/api/`:
 
 On every start, `takod`:
 
-1. Runs TDD 0002's start steps: creates the home or sets it to `0700`, takes `takod.lock`, and binds `takod.sock`.
-2. Creates each folder in the tree above that's missing.
-3. Creates `mcp.json` as `{"mcpServers": {}}` and `settings.yaml` with only a link to the docs, if they're missing. It never overwrites a file. A setting that isn't in the file uses tako's default, so new defaults reach you. [Settings](../product/settings.md#one-file) shows a full file only as an example.
-4. Checks FileVault with `fdesetup status`. When `~/.tako` didn't exist before step 1, and FileVault is off, the app shows a banner once: "FileVault is off. Your notes and bot memory are stored unencrypted." **Privacy and data** always shows the state.
+1. Runs TDD 0002's first start steps: creates the home or sets it to `0700`, and takes `takod.lock`.
+2. Creates each folder in the tree above that's missing, as `0700`.
+3. Creates `mcp.json` as `{"mcpServers": {}}` and `settings.yaml` with only a link to the docs, if they're missing, as `0600`. It never overwrites a file: it writes a temp file and hard-links it to the name, which fails if the name exists. A setting that isn't in the file uses tako's default, so new defaults reach you. [Settings](../product/settings.md#one-file) shows a full file only as an example.
+4. Binds `takod.sock`. Steps 2 and 3 come first, so a client that connects finds the full layout.
+5. Checks FileVault with `fdesetup status`, on a blocking thread. When `~/.tako` didn't exist before step 1, and FileVault is off, the app shows a banner once: "FileVault is off. Your notes and bot memory are stored unencrypted." **Privacy and data** always shows the state.
 
-`fdesetup status` runs without admin rights `[AI INFERRED]` from its man page, which asks for root only for other verbs. If it fails, the row shows "Unknown", and there's no banner.
+The app reads the state with `filevault.check`. It returns `state` (`on`, `off`, or `unknown`) and `warn`. `warn` is true for the first call only, so the banner shows once. If `takod` restarts before the app asks, the banner doesn't show.
+
+`fdesetup status` runs without admin rights: it printed "FileVault is On." for a normal user on macOS 26.5.1. If it fails, as on Linux or in a sandbox, the state is `unknown`, and there's no banner. A `DiskEncryption` trait wraps the call, so tests pass a fixed state.
 
 ### Repo ID
 
@@ -164,15 +167,17 @@ tako knows a repo by its remote, not its folder. The repo ID is the remote URL, 
 | `https://user@gitlab.com/group/sub/api` | `gitlab.com/group/sub/api` |
 | No remote, first commit `9f2c…`         | `local/9f2c…`              |
 
-1. **Pick the remote.** `origin`. With no `origin`, the first remote by name. Never `upstream`: see Forks below.
-2. **Read its URL** the way `git remote get-url` does, so `url.<base>.insteadOf` rewrites apply.
+1. **Pick the remote.** `origin`. With no `origin`, the first remote by name, other than `upstream`: see Forks below.
+2. **Read its URL** with `git remote get-url`, so `url.<base>.insteadOf` rewrites apply. `takod` runs `/usr/bin/git`, with `core.fsmonitor` off, on a blocking thread.
 3. **Parse it** with `gix-url`. It reads URLs, SCP-like SSH (`git@host:path`), and local paths.
 4. **Cut it down.** Drop the scheme, user, password, and port (see Ports below). Lowercase the host and the path. Drop a trailing `/` and `.git`.
 5. **No remote, or a local-path remote:** `local/` plus the hash of the repo's first commit. With several root commits, the smallest hash. With no commit yet, the folder isn't a repo for tako until the first commit.
-6. **Check it's a safe path.** Each `/` part must be non-empty, not `.` or `..`, and use only letters, digits, `.`, `-`, `_`, and `~`. Any other byte becomes `%XX`.
+6. **Check it's a safe path.** Each `/` part uses only letters, digits, `.`, `-`, `_`, and `~`. Any other byte becomes `%XX`. Empty parts are dropped, and a `.` or `..` part becomes `%2E` or `%2E%2E`.
 
-- **Folders.** SQLite keeps a table of folder → repo ID. `takod` works out the ID again when it opens a folder, since you can change a remote.
-- **The ID changes** when you add a remote to a `local/` repo, or change `origin`. If `repos/<new ID>/` doesn't exist, `takod` moves `repos/<old ID>/` and `memory/<old ID>/` there. If it does, the app asks which one to keep.
+`repo.identify` returns the ID for a folder, or `null` when it isn't a repo yet.
+
+- **Folders.** SQLite keeps a table of folder → repo ID. `takod` works out the ID again when it opens a folder, since you can change a remote. The table needs the SQLite cache, so it comes with plan step 5.
+- **The ID changes** when you add a remote to a `local/` repo, or change `origin`. If `repos/<new ID>/` doesn't exist, `takod` moves `repos/<old ID>/` and `memory/<old ID>/` there. If it does, the app asks which one to keep. `takod` finds the old ID in the folders table, so the move also comes with plan step 5.
 - **Forks.** tako uses `origin` even when an `upstream` remote exists. A fork is your own repo, and one rule with no special cases is easy to predict. The cost: a fork and its source are two repos, with two brain maps.
 - **Ports.** Dropping the port merges a self-hosted server's SSH and HTTPS remotes, which is the aim. It also merges two servers on one host that differ only by port. That's rare, so tako accepts it.
 - **A bot can't be named `local`.** A global bot's memory is in `memory/<name>/`, and a repo bot's in `memory/<repo ID>/<name>/` ([ADR 0018](../adrs/0018-bot-files.md#where-they-live)). A global bot named `local` would clash with `memory/local/…`, so `tako check` refuses that name. A bot name can't hold a `.`, so hosts like `github.com` can't clash.
@@ -183,33 +188,33 @@ tako knows a repo by its remote, not its folder. The repo ID is the remote URL, 
 One loader reads every YAML file and every Markdown file with frontmatter.
 
 - **Frontmatter.** The file starts with a line that is exactly `---`. The YAML runs to the next line that is exactly `---`. The rest is the body. A file with no first `---` has no frontmatter. A first `---` with no second one is an error. The loader takes `\n` and `\r\n`, and drops a BOM.
-- **Parse.** `serde-saphyr` into the file's Rust type. Fields have defaults, so a missing key means the default. Unknown keys are a warning, not an error, so a newer file still loads.
-- **Budgets.** `serde-saphyr`'s `Budget` limits depth and size, so a broken file can't use all the memory.
+- **Parse.** `serde-saphyr` into the file's Rust type. Fields have defaults, so a missing key means the default. Unknown keys are a warning, not an error, so a newer file still loads. `settings.yaml` has no Rust type yet: the store keeps it as a tree of values, and each feature that adds a setting adds its key and default.
+- **Budgets.** `serde-saphyr`'s `Budget` limits nesting to 64 levels, and the loader refuses a file over 1 MiB, so a broken file can't use all the memory.
 - **Errors** carry the path, line, and column, with `serde-saphyr`'s snippet. `tako check` prints the same text.
 
 ### settings.yaml
 
-The settings store keeps the parsed settings in memory and the file's bytes and `blake3` hash.
+The settings store keeps the parsed settings and the file's bytes in memory.
 
 **Read.** On start, and when the watcher reports a change:
 
-1. Read the bytes. If the hash matches the last one, stop. This drops the echo of `takod`'s own writes.
-2. Parse. If it fails, keep the last good settings, and send the error to the app. The app shows a banner with the line, the column, and **Ask an agent**. Nothing overwrites your file.
-3. If it parses, swap in the new settings, and send `settings.changed` with the keys that changed.
+1. Read the bytes. If they match the last ones, stop. This drops the echo of `takod`'s own writes. A file this small needs no hash.
+2. Parse. If it fails, keep the last good settings, and send `file.failed` with the path, line, and column. The app shows a banner with the line, the column, and **Ask an agent**. Nothing overwrites your file.
+3. If it parses, swap in the new settings, and send `settings.changed` with the keys that changed. A key is a path, like `["notify", "bot_stuck"]`. A list changes as one key. When a broken file parses again, `settings.changed` goes out even with no changed keys.
 
-**Write.** The app calls `settings.set` with the key path, the new value, and the value it showed you:
+**Write.** The app calls `settings.set` with the key path, the new value, and the value it showed you. `shown` is the value from `settings.get`, or `null` when the key isn't in the file:
 
 1. Read the file again, and parse it.
 2. If the key's value on disk isn't the value the app showed, refuse with a conflict. The app shows the value from the file, with "Changed in the file".
-3. If the key exists, find its value's byte range with `serde-saphyr`'s `Spanned`, and replace only those bytes.
-4. If it doesn't, add `key: value` at the end of its parent block, or the parent block at the end of the file.
-5. Write the file atomically, store its hash, and send `settings.changed`.
+3. Edit the key with `yaml-edit`: it replaces the value, adds a missing key at the end of its parent block, or adds the parent block at the end of the file. A `null` value removes the key, so tako's default applies again.
+4. Parse the result, and check that the key holds the new value.
+5. Write the file atomically, keep its mode, and send `settings.changed`. A symlinked `settings.yaml` is written through the link.
 
-This keeps your comments, your order, and every other line. While the file doesn't parse, writes are refused with "Fix settings.yaml first".
+This keeps your comments, your order, and every other line. A new list or block uses 2-space indents. While the file doesn't parse, writes are refused with "Fix settings.yaml first".
 
 **Watch.** The watcher covers `~/.tako`. Most editors save by writing a new file and renaming it, so the router matches on the path, not the inode.
 
-`repos/<repo ID>/settings.yaml` works the same way.
+`repos/<repo ID>/settings.yaml` will work the same way, when the Repos page needs it.
 
 ### Watcher
 
@@ -217,6 +222,7 @@ This keeps your comments, your order, and every other line. While the file doesn
 - **Roots.** `~/.tako`, each [knowledge library](../product/workspace.md#knowledge-library) root, and the `.tako/` and `.agents/` folders of each repo in an open session, for repo trust.
 - **Root limit.** `notify` allows at most a twelfth of the soft open-file limit in FSEvents roots per process: 21 at the macOS default of 256. `takod` raises its soft limit to the hard limit on start. When roots share a parent, it watches the parent once.
 - **Missed events.** On a `Rescan` flag, or an error from the watcher, `takod` walks that root again. It also walks every root on start, since nothing watched while it was off.
+- **What #7 built.** One watcher on `~/.tako`, recursive, that routes only `settings.yaml`. An error or a `Rescan` flag reads the file again. The other roots and routes come with #8.
 - **Router.**
 
     | Path                                                            | Goes to                                        |
@@ -418,20 +424,21 @@ A rebuild after a lost cache has no old cache, so search returns nothing until s
 
 ### Interfaces
 
-`takod` adds these methods and notifications. `index.rebuild` and `index.progress` are already in [TDD 0002](0002-takod.md). The other names follow its `noun.verb` rules, and are proposals until TDD 0002 lists them.
+`takod` adds these methods and notifications. They follow [TDD 0002](0002-takod.md)'s `noun.verb` rules, and TDD 0002 lists them. #7 built the first six.
 
 | Name               | Kind         | Holds                                                                          |
 | ------------------ | ------------ | ------------------------------------------------------------------------------ |
 | `settings.get`     | Request      | The settings, and the parse error if the file is broken                        |
 | `settings.set`     | Request      | Key path, new value, the value the app showed. Returns ok or a conflict        |
 | `settings.changed` | Notification | The keys that changed                                                          |
-| `repo.identify`    | Request      | A path. Returns the repo ID, or "not a repo"                                   |
+| `file.failed`      | Notification | A file in `~/.tako` that doesn't parse: path, line, column, message            |
+| `repo.identify`    | Request      | A path. Returns the repo ID, or `null` when it isn't a repo                    |
+| `filevault.check`  | Request      | The FileVault state, and whether to show the first-run banner                  |
 | `docs.search`      | Request      | Query, and filters: kind, bot, repo, author, dates. Returns hits with snippets |
 | `code.search`      | Request      | Query, and filters: repo, language. Returns path, lines, symbol                |
 | `index.status`     | Request      | Each root: state, files indexed, total, error                                  |
 | `index.rebuild`    | Request      | Starts a full rebuild. Returns at once                                         |
 | `index.progress`   | Notification | Root, files done, total, state                                                 |
-| `file.failed`      | Notification | A file in `~/.tako` that doesn't parse: path, line, column, message            |
 
 `takod`'s MCP server uses the same two searches for arms, and the memory search for `recall` ([Bot memory](../product/bots/memory.md#what-a-bot-can-do)).
 
@@ -440,7 +447,8 @@ A rebuild after a lost cache has no old cache, so search returns nothing until s
 | What fails                                 | What you see                                                                               |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | `settings.yaml` doesn't parse              | A banner with the line and column, and **Ask an agent**. tako keeps the last good settings |
-| You and the app change the same setting    | The app shows the file's value, with "Changed in the file"                                 |
+| You and the app change the same setting    | Error `-32007`. The app shows the file's value, with "Changed in the file"                 |
+| The app changes a setting in a broken file | Error `-32008`, "Fix settings.yaml first"                                                  |
 | A definition file doesn't parse            | Its row shows the error, as `tako check` prints it. The other files still load             |
 | `~/.tako` can't be created or written      | `takod` doesn't start. The app shows the path and the OS error                             |
 | A repo's ID changes and both folders exist | The app asks which repo's data to keep                                                     |
@@ -451,25 +459,25 @@ A rebuild after a lost cache has no old cache, so search returns nothing until s
 
 ## Options
 
-| Option                                                    | Verdict                                                                                                         |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **Settings write: replace only the value's bytes**        | **Chosen.** Keeps your comments and order. Uses `serde-saphyr`, which tako already has                          |
-| Settings write: serialize the whole file again            | No: drops every comment and reorders keys. `serde-saphyr` keeps comments only in `Commented<T>` fields          |
-| Settings write: `yaml-edit` 0.3.6, a lossless YAML editor | Fallback if the spike in plan step 3 fails. A second YAML crate, and still 0.x                                  |
-| **Conflict: refuse when the key changed on disk**         | **Chosen.** Hand edits to other keys stay. You never lose an edit you made in the file                          |
-| Conflict: last write wins                                 | No: the app could undo a hand edit it never showed you                                                          |
-| **Repo ID from the `origin` URL, cut to `host/path`**     | **Chosen.** The same repo in two folders, or cloned by SSH and HTTPS, is one repo                               |
-| Repo ID from the folder path                              | No: two clones are two repos. Claude Code keys its project folders by path, and loses history when you move one |
-| Repo ID from `upstream` when it exists                    | No: harder to predict. A fork is your own repo                                                                  |
-| Repo ID from the first commit only                        | No: forks share it, and a repo ID like `github.com/acme/api` is readable                                        |
-| **One `docs` table and one FTS5 table, with a `kind`**    | **Chosen.** One search for notes, facts, episodes, and business knowledge. Filters cover the rest               |
-| One FTS5 table per kind                                   | No: the same schema and triggers, several times                                                                 |
-| Contentless FTS5 (`content=''`)                           | No: no `snippet()` or `highlight()`, and results need them                                                      |
-| **One tantivy index, with a `repo` field**                | **Chosen.** One writer, one reader. Removing a repo is one delete by term                                       |
-| One tantivy index per repo                                | No: hundreds of readers, and a search across repos runs hundreds of searches                                    |
-| **Code text in tantivy only, lines in SQLite**            | **Chosen.** A chunk that moved updates one row, with no tantivy delete and add                                  |
-| **Rebuild into a side folder, then swap**                 | **Chosen.** Search works during a rebuild                                                                       |
-| Rebuild in place                                          | No: search is empty or half full until it ends                                                                  |
+| Option                                                   | Verdict                                                                                                                           |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Settings write: replace the value's bytes from `Spanned` | No: the spike in plan step 3 found byte ranges for scalars only, not for lists and blocks                                         |
+| Settings write: serialize the whole file again           | No: drops every comment and reorders keys. `serde-saphyr` keeps comments only in `Commented<T>` fields                            |
+| **Settings write: `yaml-edit` 0.3.6, a lossless editor** | **Chosen.** Keeps comments, order, and other lines, for scalars, lists, and new keys. A second YAML crate, 0.x, so pinned exactly |
+| **Conflict: refuse when the key changed on disk**        | **Chosen.** Hand edits to other keys stay. You never lose an edit you made in the file                                            |
+| Conflict: last write wins                                | No: the app could undo a hand edit it never showed you                                                                            |
+| **Repo ID from the `origin` URL, cut to `host/path`**    | **Chosen.** The same repo in two folders, or cloned by SSH and HTTPS, is one repo                                                 |
+| Repo ID from the folder path                             | No: two clones are two repos. Claude Code keys its project folders by path, and loses history when you move one                   |
+| Repo ID from `upstream` when it exists                   | No: harder to predict. A fork is your own repo                                                                                    |
+| Repo ID from the first commit only                       | No: forks share it, and a repo ID like `github.com/acme/api` is readable                                                          |
+| **One `docs` table and one FTS5 table, with a `kind`**   | **Chosen.** One search for notes, facts, episodes, and business knowledge. Filters cover the rest                                 |
+| One FTS5 table per kind                                  | No: the same schema and triggers, several times                                                                                   |
+| Contentless FTS5 (`content=''`)                          | No: no `snippet()` or `highlight()`, and results need them                                                                        |
+| **One tantivy index, with a `repo` field**               | **Chosen.** One writer, one reader. Removing a repo is one delete by term                                                         |
+| One tantivy index per repo                               | No: hundreds of readers, and a search across repos runs hundreds of searches                                                      |
+| **Code text in tantivy only, lines in SQLite**           | **Chosen.** A chunk that moved updates one row, with no tantivy delete and add                                                    |
+| **Rebuild into a side folder, then swap**                | **Chosen.** Search works during a rebuild                                                                                         |
+| Rebuild in place                                         | No: search is empty or half full until it ends                                                                                    |
 
 ## Checks
 
@@ -497,8 +505,9 @@ Each step ships on its own and leaves tako working.
 1. **Layout** (#7). After TDD 0002's start steps, create the folders, `mcp.json`, and `settings.yaml`. The FileVault check and banner.
 2. **YAML loader** (#7). Frontmatter split and `serde-saphyr` parse with budgets and errors. Use it for every file type.
 3. **Settings** (#7). Start with a short spike: confirm `Spanned` gives byte ranges for nested keys and list items. If it doesn't, writes use `yaml-edit`. Then read, watch, and notify, and write one key at a time with conflict checks.
-4. **Repo ID** (#7). The rule, the `folders` table, and the move when an ID changes.
-5. **SQLite** (#8). The cache folder, `version`, the writer thread, the reader pool, pragmas, migrations, and `repos`, `folders`, `roots`, and `files`.
+    - **Spike result.** `serde-saphyr` 3.1.0's `Spanned` gives exact byte ranges for every scalar: nested keys, list items, and quoted values. For a list or a block it gives only the start, with a length of 0 or 1. For a block scalar (`|`), the range skips the `|` line. So writes use `yaml-edit`.
+4. **Repo ID** (#7). The rule and `repo.identify`.
+5. **SQLite** (#8). The cache folder, `version`, the writer thread, the reader pool, pragmas, migrations, and `repos`, `folders`, `roots`, and `files`. The `folders` table, and the move when a repo ID changes.
 6. **Notes and memory search** (#8). `docs`, `docs_fts`, the triggers, the watcher route, and the search request. Try FTS5's `porter` on real notes, and switch to it only if it helps.
 7. **Code search** (#8). Chunks, the tantivy index, the code tokenizer, and incremental re-index for library roots.
 8. **Rebuild** (#8). The side folder and swap, progress notifications, and **Rebuild** in Settings.
@@ -518,8 +527,9 @@ Read on 2026-12-18 and 2026-12-19.
 - notify 9.0.0, FSEvents, the root limit, editors, `Rescan`: https://docs.rs/notify/9.0.0/notify/
 - notify-debouncer-full 0.8.0: https://docs.rs/notify-debouncer-full/0.8.0/notify_debouncer_full/
 - serde-saphyr 3.1.0, README, `Spanned`, `Span`, `Commented`, `Budget`: https://docs.rs/serde-saphyr/3.1.0/serde_saphyr/
-- yaml-edit 0.3.6: https://crates.io/crates/yaml-edit
+- yaml-edit 0.3.6, `YamlFile`, `Mapping::set`, `Mapping::remove`, `YamlValue`: https://docs.rs/yaml-edit/0.3.6/yaml_edit/
+- serde-saphyr 3.1.0 source, `Span::byte_offset` and `byte_len`, read in the spike: https://github.com/bourumir-wyngs/serde-saphyr
 - gix-url 0.41.0, `parse` for URLs, SCP-like SSH, and local paths: https://docs.rs/gix-url/0.41.0/gix_url/fn.parse.html
 - ignore 0.4.35, `WalkBuilder` and its ignore rules: https://docs.rs/ignore/0.4.35/ignore/struct.WalkBuilder.html
 - blake3 1.8.9: https://crates.io/crates/blake3
-- `fdesetup` man page, macOS 26: `man fdesetup`
+- `fdesetup` man page, macOS 26: `man fdesetup`. `fdesetup status` run as a normal user on macOS 26.5.1

@@ -146,11 +146,12 @@ No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name
 
 **Later methods follow the rule.** Examples, so the issues that add them don't pick new names:
 
-| Issue or doc                  | Names                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------ |
-| #8, indexes                   | `index.rebuild` returns at once. `index.progress` reports it                               |
-| #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited` |
-| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                          |
+| Issue or doc                  | Names                                                                                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #7, `~/.tako`                 | `settings.get`, `settings.set`, `settings.changed`, `file.failed`, `repo.identify`, `filevault.check`. See [TDD 0003](0003-storage.md#interfaces) |
+| #8, indexes                   | `index.rebuild` returns at once. `index.progress` reports it                                                                                      |
+| #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited`                                                        |
+| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                                                                                 |
 
 ### Errors
 
@@ -167,8 +168,10 @@ JSON-RPC reserves `-32768` to `-32000`. Codes `-32000` to `-32099` are for the s
 | `-32002` | Protocol mismatch | `takod.hello` with another `protocol`                     | `takod_protocol`, `takod_version`, `arms`, `bots`, `shells` |
 | `-32003` | Draining          | New work while `takod` waits to quit                      | `reason`                                                    |
 | `-32004` | Not found         | A session, terminal, or secret that doesn't exist         | `kind`, `id`                                                |
-| `-32005` | Bad folder        | A folder in `session.open` is missing or not a folder     | `path`                                                      |
+| `-32005` | Bad folder        | A folder in `session.open` or `repo.identify` is missing  | `path`                                                      |
 | `-32006` | Secret store      | The Keychain refused a `secret.*` call, or there is none  |                                                             |
+| `-32007` | Settings conflict | `settings.set` on a key you changed in the file           | `key`, `file_value`                                         |
+| `-32008` | Settings broken   | `settings.set` while `settings.yaml` doesn't parse        | `path`, `line`, `column`, `message`                         |
 
 `message` is plain text a person can read. The CLI prints it, and the app shows it. Code reads `code` and `data`, never `message`.
 
@@ -251,7 +254,8 @@ The socket mode and the `0700` folder stop other users from reaching the socket 
 
 1. Find the home folder: `TAKO_HOME`, or `~/.tako`. Create it, or set its mode to `0700`.
 2. Take the lock on `takod.lock`. If another `takod` holds it, log that and quit with code 0.
-3. Remove a stale `takod.sock`. Bind the socket and set it to `0600`. The `0700` folder keeps other users out until the mode is set. A umask would change the mode of files every thread makes, tests included.
+3. Create the missing folders and files of `~/.tako` ([TDD 0003](0003-storage.md#first-run)), so a client that connects finds them.
+4. Remove a stale `takod.sock`. Bind the socket and set it to `0600`. The `0700` folder keeps other users out until the mode is set. A umask would change the mode of files every thread makes, tests included.
 
 **From the CLI** (#6). The client's `connect_or_start()` does this, and the app uses it too:
 
