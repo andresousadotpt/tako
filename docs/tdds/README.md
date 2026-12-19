@@ -6,11 +6,12 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 
 ## TDDs
 
-| TDD                       | What it builds                                                                                                      | Status   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------- |
-| [0001](0001-token-use.md) | Use fewer tokens: model settings, the plan preview, handoffs, the prompt order, cache warm, and token use on screen | Draft    |
-| [0002](0002-takod.md)     | `takod` and its socket protocol: messages, method names, errors, the binary channel, start and stop                 | Accepted |
-| [0003](0003-storage.md)   | The files and folders in `~/.tako`, repo IDs, `settings.yaml`, and the SQLite and tantivy indexes                   | Accepted |
-| [0004](0004-tests.md)     | The test strategy: unit, socket, and UI tests, the fakes, CI, and what runs only on a real Mac                      | Accepted |
-| [0005](0005-agents.md)    | Run arms over ACP: agent profiles, adapter fetch and checks, the ACP client, modes, rate limits, sessions, attach   | Accepted |
-| [0006](0006-gates.md)     | Safety gates: permission rules per mode, Always allow, the deny hand-off, repo trust, Keychain values, bot sandbox  | Accepted |
+| TDD                       | What it builds                                                                                                          | Status   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------- |
+| [0001](0001-token-use.md) | Use fewer tokens: model settings, the plan preview, handoffs, the prompt order, cache warm, and token use on screen     | Draft    |
+| [0002](0002-takod.md)     | `takod` and its socket protocol: messages, method names, errors, the binary channel, start and stop                     | Accepted |
+| [0003](0003-storage.md)   | The files and folders in `~/.tako`, repo IDs, `settings.yaml`, and the SQLite and tantivy indexes                       | Accepted |
+| [0004](0004-tests.md)     | The test strategy: unit, socket, and UI tests, the fakes, CI, and what runs only on a real Mac                          | Accepted |
+| [0005](0005-agents.md)    | Run arms over ACP: agent profiles, adapter fetch and checks, the ACP client, modes, rate limits, sessions, attach       | Accepted |
+| [0006](0006-gates.md)     | Safety gates: permission rules per mode, Always allow, the deny hand-off, repo trust, Keychain values, bot sandbox      | Accepted |
+| [0007](0007-mcp.md)       | MCP servers: tako's own server, its MCP tokens and context text, your server list, the MCP bridge, and tokens you paste | Draft    |
