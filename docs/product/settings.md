@@ -130,6 +130,6 @@ Each event goes to a macOS notification, stays in tako, or is off.
 - **Indexes**: **Rebuild**. Indexes are a cache in `~/Library/Caches/tako`, so you lose nothing.
 - **Disk encryption**: tako doesn't encrypt `~/.tako`. It relies on FileVault, and warns you if FileVault is off.
 - **Cloud**: lists everything that leaves your Mac: your agents' model providers, and search by meaning when it uses an API.
-- **Crash reports**: Ask each time (default), Always, or Never. A report is a stack trace with secrets removed, not a memory dump. **Send** opens a GitHub issue draft. Reports wait in `~/.tako/crashes`.
+- **Crash reports**: Ask each time (default), Always, or Never. It decides what **Send** does: ask you first, open the draft at once, or nothing. **Send** opens a GitHub issue draft. tako always saves the report in `~/.tako/crashes`. A report is a stack trace with secrets removed, not a memory dump.
 - **Remove secrets from Ask an agent**: always on. It has no switch.
 - **Reset the learner model**: the brain map goes back to fog. Notes, skills, arms, loops, and bots stay. tako asks before it resets.

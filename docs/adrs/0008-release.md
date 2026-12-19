@@ -113,7 +113,7 @@ Some things need a signed build, a real agent, or a real `gh` or `glab` login, s
 7. `make test-agents` passes with real agents, signed in. It checks that `tako attach` finds the session for each shipped agent profile ([0003](0003-agents.md#consequences)).
 8. `make test-hosts` passes with real `gh` and `glab`, signed in ([0009](0009-git-hosts.md#consequences)).
 
-If check 1, 2, or 3 fails, the release waits. Check 5 records how often dictation misses, and blocks nothing.
+If any check but 5 fails, the release waits. Check 5 records how often dictation misses, and blocks nothing.
 
 ## Options
 
