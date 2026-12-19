@@ -13,6 +13,8 @@ use serde_json::Value;
 pub struct Script {
     #[serde(default)]
     pub log: Option<PathBuf>,
+    #[serde(default)]
+    pub log_env: Vec<String>,
     pub steps: Vec<Step>,
 }
 
@@ -321,6 +323,12 @@ mod tests {
     fn reads_the_request_log_path() {
         let script = Script::parse("log: /tmp/requests.jsonl\nsteps: []\n").unwrap();
         assert_eq!(script.log, Some(PathBuf::from("/tmp/requests.jsonl")));
+    }
+
+    #[test]
+    fn reads_the_env_names_to_log() {
+        let script = Script::parse("log_env: [CODEX_CONFIG]\nsteps: []\n").unwrap();
+        assert_eq!(script.log_env, ["CODEX_CONFIG"]);
     }
 
     #[test]

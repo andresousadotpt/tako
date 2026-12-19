@@ -97,7 +97,7 @@ pub struct Delivery {
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
-    pub env: BTreeMap<String, String>,
+    pub env: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -579,6 +579,15 @@ mod tests {
         assert_eq!(
             parsed(text).untrusted.unwrap().args,
             ["--workspace-trust=untrusted"]
+        );
+    }
+
+    #[test]
+    fn reads_an_untrusted_env_value_written_as_a_map() {
+        let text = "name: codex\nstart:\n    command: codex-acp\nuntrusted:\n    env:\n        CODEX_CONFIG:\n            projects:\n                \"{folder}\": { trust_level: untrusted }\n";
+        assert_eq!(
+            parsed(text).untrusted.unwrap().env["CODEX_CONFIG"],
+            json!({ "projects": { "{folder}": { "trust_level": "untrusted" } } })
         );
     }
 

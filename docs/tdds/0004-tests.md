@@ -173,10 +173,11 @@ steps:
           params: { configId: mode, value: agent }
     ```
 
-- **`log` names a file** for the request log. The fake agent adds one JSON line per request it gets: `method` and `params`. A test reads it to see what `takod` sent, like the MCP token on `session/new`:
+- **`log` names a file** for the request log. The fake agent adds one JSON line per request it gets: `method` and `params`. A test reads it to see what `takod` sent, like the MCP token on `session/new`. `log_env` names env variables to add to each line, under `env`, so a test sees the env a profile set:
 
     ```yaml
     log: /tmp/tako-x1/requests.jsonl
+    log_env: [CODEX_CONFIG]
     steps:
         - expect: initialize
     ```

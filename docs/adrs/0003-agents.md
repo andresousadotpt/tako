@@ -112,6 +112,9 @@ sandbox:
                     - /awsCredentialExport
                     - /otelHeadersHelper
                 ~/.claude/settings.local.json: *scripts
+untrusted:
+    meta:
+        claudeCode.options.settingSources: [user]
 repo_config:
     - .claude/settings.json
     - .claude/settings.local.json
@@ -260,6 +263,27 @@ untrusted:
     args: ["--workspace-trust=untrusted"]
 ```
 
+Two more forms fit an agent that takes trust per folder:
+
+- **A map as an `env` value.** tako writes it as JSON. This works in `isolate`, `sandbox.on`, and `sandbox.off` too.
+- **`{folder}` in a map key.** Only in `untrusted`: tako writes the key once for each session folder you haven't trusted. It writes the path you opened, and the real path too when a symlink makes them differ.
+
+| Agent       | `untrusted`                                                                     | What the agent skips                                                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `meta`: `claudeCode.options.settingSources: [user]`                             | The `project` and `local` setting sources: `.claude/settings.json` and `settings.local.json` with their hooks, permissions, and env, `.mcp.json` servers, `CLAUDE.md`, `CLAUDE.local.md`, rules, and the repo's skills, commands, and subagents |
+| Codex       | `env`: `CODEX_CONFIG: { projects: { "{folder}": { trust_level: untrusted } } }` | The repo's `.codex/` layer: config, hooks, and rules                                                                                                                                                                                            |
+
+Both values come from the pinned adapters' source, read on 2026-12-19:
+
+- **Claude Code.** `claude-agent-acp` 0.118.1 sets `settingSources: ["user", "project", "local"]`, then spreads `_meta.claudeCode.options` over it, so tako's value wins (npm tarball, `dist/v1/acp-agent.js` and `dist/v2/agent.js`). The Agent SDK 0.3.347 it pins documents each source. Claude Code's MCP docs list "exclude project settings with `settingSources`" as one way to keep `.mcp.json` servers out. tako doesn't use `strictMcpConfig` here: it also drops your own servers.
+- **Codex.** `codex-acp` 2.16.1 reads the `CODEX_CONFIG` env as JSON and passes its `projects` table to the Codex app-server as `-c projects=…` (`src/CodexConfigOverride.ts`). Codex 0.178.0 merges that flag over `~/.codex/config.toml`, looks up the trust of the folder, its project root, and its git root, and disables the project layer of a folder marked `untrusted` (`codex-rs/config/src/loader/mod.rs` at `rust-v0.178.0`). The adapter marks a folder trusted only when no trust record names the folder or its git root. tako's record names it, so the adapter leaves it untrusted.
+
+What still loads in a repo you haven't trusted:
+
+- **Claude Code's adapter** reads `.claude/settings.json` and `settings.local.json` itself, with no regard for `settingSources`. It uses them for the start mode, whether bypass and auto mode are off, the model list, effort, and compaction. It drops a start mode from these files that gives more access. None of these runs code, and tako sets the mode after the start anyway.
+- **Claude Code:** your local-scope MCP servers for the repo, from `~/.claude.json`, wait for trust too, since they need the `local` source. The docs don't say whether `settingSources` covers `.claude/workflows/` and `.claude/output-styles/`. tako still lists workflows in `repo_config`, so a change asks again.
+- **Codex:** `AGENTS.md` and `.agents/skills/`. Codex's docs list only the `.codex/` layer, hooks, and rules as gated by trust.
+
 A profile with no `untrusted` shows a warning in such a repo: the agent may load the repo's own config. See [TDD 0006](../tdds/0006-gates.md#repo-trust).
 
 #### Repo config
@@ -348,6 +372,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-19:** Shipped `untrusted` values for Claude Code and Codex. Claude Code had none, so in a repo you hadn't trusted it still loaded the repo's hooks, settings, and `.mcp.json` servers. Codex had none either, and its adapter trusted any folder with no trust record. The `env` of `isolate`, `sandbox.on`, `sandbox.off`, and `untrusted` now takes a map, written as JSON, and `untrusted` takes `{folder}` in a map key, for Codex's per-folder trust ([#110](https://github.com/andresousadotpt/tako/issues/110)).
 - **2026-12-19:** You decided that bots can't change the agent's own program or the scripts its config runs. Claude Code's profile adds `~/.claude/local` to `bot.protect.paths`, and the new `bot.protect.scripts` names the commands in its settings files ([TDD 0006](../tdds/0006-gates.md#agent-config)).
 - **2026-12-19:** Added the [`repo_config`](#repo-config) profile field. Repo trust only covered tako's own files, so a repo with only `.claude/settings.json` was never asked about, yet always got `untrusted`. Now trust covers each profile's own repo config too, and a repo with no config at all needs no trust ([#28](https://github.com/andresousadotpt/tako/issues/28)).
 
@@ -378,6 +403,11 @@ Prove tako is agent-agnostic from the first build: do every step with two agents
 - Codex project config and trust, read 2026-12-19: https://learn.chatgpt.com/docs/config-file/config-advanced
 - Codex rules, `<repo>/.codex/rules/`, read 2026-12-19: https://learn.chatgpt.com/docs/agent-configuration/rules
 - Codex skills, `.agents/skills` and `agents/openai.yaml`, read 2026-12-19: https://learn.chatgpt.com/codex/build-skills
+- claude-agent-acp v0.118.1, `settingSources` and `_meta.claudeCode.options`, read 2026-12-19: https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.118.1/src/v1/acp-agent.ts
+- Agent SDK 0.3.347 `settingSources` and `resolveSettings`, npm tarball `sdk.d.ts`, read 2026-12-19: https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.347
+- Claude Code MCP, project-scope servers and `settingSources`, read 2026-12-19: https://code.claude.com/docs/en/mcp
+- codex-acp v2.16.1, `CODEX_CONFIG` and the trust of folders with no record, read 2026-12-19: https://github.com/agentclientprotocol/codex-acp/blob/v2.16.1/src/CodexConfigOverride.ts
+- Codex rust-v0.178.0, project trust lookup and the disabled project layer, read 2026-12-19: https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/config/src/loader/mod.rs
 - Codex app-server: https://learn.chatgpt.com/docs/app-server
 - MCP versions (current: 2026-07-28): https://modelcontextprotocol.io/specification/versioning
 - rmcp: https://github.com/modelcontextprotocol/rust-sdk/releases

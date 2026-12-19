@@ -1,4 +1,7 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -6,19 +9,83 @@ use super::profile::Delivery;
 use super::start::StartPlan;
 
 pub const META_PATH_SEPARATOR: char = '.';
+pub const FOLDER: &str = "{folder}";
 
-pub fn apply(mut plan: StartPlan, delivery: &Delivery) -> StartPlan {
+pub fn apply(plan: StartPlan, delivery: &Delivery) -> StartPlan {
+    apply_for_folders(plan, delivery, &[])
+}
+
+pub fn apply_for_folders(
+    mut plan: StartPlan,
+    delivery: &Delivery,
+    folders: &[PathBuf],
+) -> StartPlan {
+    let spellings = folder_spellings(folders);
     plan.args.extend(delivery.args.iter().cloned());
-    plan.env.extend(
-        delivery
-            .env
-            .iter()
-            .map(|(name, value)| (name.clone(), OsString::from(value))),
-    );
+    plan.env.extend(delivery.env.iter().map(|(name, value)| {
+        let value = for_each_folder(value, &spellings);
+        (name.clone(), env_text(&value))
+    }));
     for (path, value) in &delivery.meta {
-        put_at(&mut plan.meta, path, value.clone());
+        put_at(&mut plan.meta, path, for_each_folder(value, &spellings));
     }
     plan
+}
+
+fn folder_spellings(folders: &[PathBuf]) -> Vec<String> {
+    folders
+        .iter()
+        .flat_map(|folder| spellings_of(folder))
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .collect()
+}
+
+fn spellings_of(folder: &Path) -> Vec<String> {
+    let given = folder.to_string_lossy().into_owned();
+    match fs::canonicalize(folder) {
+        Ok(real) if real != folder => vec![given, real.to_string_lossy().into_owned()],
+        _ => vec![given],
+    }
+}
+
+fn for_each_folder(value: &Value, folders: &[String]) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .flat_map(|(key, child)| {
+                    let child = for_each_folder(child, folders);
+                    keys_for(key, folders)
+                        .into_iter()
+                        .map(move |key| (key, child.clone()))
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| for_each_folder(item, folders))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn keys_for(key: &str, folders: &[String]) -> Vec<String> {
+    if !key.contains(FOLDER) {
+        return vec![key.to_string()];
+    }
+    folders
+        .iter()
+        .map(|folder| key.replace(FOLDER, folder))
+        .collect()
+}
+
+fn env_text(value: &Value) -> OsString {
+    match value {
+        Value::String(text) => OsString::from(text),
+        other => OsString::from(other.to_string()),
+    }
 }
 
 fn put_at(meta: &mut Map<String, Value>, path: &str, value: Value) {
@@ -40,7 +107,6 @@ fn put_at(meta: &mut Map<String, Value>, path: &str, value: Value) {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::path::PathBuf;
 
     use serde_json::json;
 
@@ -68,12 +134,9 @@ mod tests {
     }
 
     #[test]
-    fn adds_the_env() {
+    fn adds_a_text_env_value_as_it_is() {
         let delivery = Delivery {
-            env: BTreeMap::from([(
-                "GEMINI_CLI_TRUST_WORKSPACE".to_string(),
-                "false".to_string(),
-            )]),
+            env: BTreeMap::from([("GEMINI_CLI_TRUST_WORKSPACE".to_string(), json!("false"))]),
             ..Delivery::default()
         };
         let env = apply(plan(), &delivery).env;
@@ -84,6 +147,52 @@ mod tests {
                 OsString::from("false")
             )
         );
+    }
+
+    #[test]
+    fn writes_a_map_env_value_as_json_with_one_key_per_folder() {
+        let delivery = Delivery {
+            env: BTreeMap::from([(
+                "CODEX_CONFIG".to_string(),
+                json!({ "projects": { "{folder}": { "trust_level": "untrusted" } } }),
+            )]),
+            ..Delivery::default()
+        };
+        let folders = [PathBuf::from("/repos/api"), PathBuf::from("/repos/web")];
+        let env = apply_for_folders(plan(), &delivery, &folders).env;
+        let written: Value = serde_json::from_str(env[1].1.to_str().unwrap()).unwrap();
+        assert_eq!(
+            written,
+            json!({ "projects": {
+                "/repos/api": { "trust_level": "untrusted" },
+                "/repos/web": { "trust_level": "untrusted" },
+            } })
+        );
+    }
+
+    #[test]
+    fn a_folder_key_with_no_folders_is_left_out() {
+        let delivery = Delivery {
+            env: BTreeMap::from([(
+                "CODEX_CONFIG".to_string(),
+                json!({ "projects": { "{folder}": { "trust_level": "untrusted" } } }),
+            )]),
+            ..Delivery::default()
+        };
+        let env = apply(plan(), &delivery).env;
+        assert_eq!(env[1].1, OsString::from(r#"{"projects":{}}"#));
+    }
+
+    #[test]
+    fn names_a_folder_by_its_real_path_too() {
+        let real = tempfile::tempdir().unwrap();
+        let link_parent = tempfile::tempdir().unwrap();
+        let link = link_parent.path().join("api");
+        std::os::unix::fs::symlink(real.path(), &link).unwrap();
+        let spellings = folder_spellings(std::slice::from_ref(&link));
+        let canonical = fs::canonicalize(real.path()).unwrap();
+        assert!(spellings.contains(&link.display().to_string()));
+        assert!(spellings.contains(&canonical.display().to_string()));
     }
 
     #[test]

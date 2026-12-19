@@ -34,6 +34,7 @@ struct State {
 
 struct Run {
     log: Option<PathBuf>,
+    log_env: Vec<String>,
     state: Mutex<State>,
     cancels: futures::lock::Mutex<mpsc::UnboundedReceiver<()>>,
     cancel: mpsc::UnboundedSender<()>,
@@ -92,6 +93,7 @@ impl Run {
         let (cancel, cancels) = mpsc::unbounded();
         Run {
             log: script.log,
+            log_env: script.log_env,
             state: Mutex::new(State {
                 steps: numbered.collect(),
                 failure: None,
@@ -107,13 +109,28 @@ impl Run {
         let Some(log) = &self.log else {
             return Ok(());
         };
-        let line = json!({ "method": request.method(), "params": request });
+        let mut line = json!({ "method": request.method(), "params": request });
+        if !self.log_env.is_empty() {
+            line["env"] = self.env_values();
+        }
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(log)
             .map_err(Error::into_internal_error)?;
         writeln!(file, "{line}").map_err(Error::into_internal_error)
+    }
+
+    fn env_values(&self) -> Value {
+        let values: Map<String, Value> = self
+            .log_env
+            .iter()
+            .map(|name| {
+                let value = std::env::var(name).map_or(Value::Null, Value::String);
+                (name.clone(), value)
+            })
+            .collect();
+        Value::Object(values)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

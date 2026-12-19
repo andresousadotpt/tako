@@ -27,6 +27,11 @@ sandbox:
         writes: [~/.codex]
         network: [auth.openai.com, chatgpt.com, api.openai.com]
         use_own: true
+untrusted:
+    env:
+        CODEX_CONFIG:
+            projects:
+                "{folder}": { trust_level: untrusted }
 repo_config:
     - .codex/config.toml
     - .codex/hooks.json

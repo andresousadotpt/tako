@@ -49,8 +49,12 @@ impl Trust {
             .is_some_and(|known| lets_config_run(known.state))
     }
 
-    pub fn are_all_trusted(&self, folders: &[PathBuf]) -> bool {
-        folders.iter().all(|folder| self.is_trusted(folder))
+    pub fn not_trusted(&self, folders: &[PathBuf]) -> Vec<PathBuf> {
+        folders
+            .iter()
+            .filter(|folder| !self.is_trusted(folder))
+            .cloned()
+            .collect()
     }
 
     pub fn watch(
@@ -111,13 +115,14 @@ mod tests {
     }
 
     #[test]
-    fn a_session_is_trusted_only_when_every_folder_is() {
+    fn lists_each_session_folder_you_havent_trusted() {
         let trust = Trust::default();
         let api = PathBuf::from("/repos/api");
         let web = PathBuf::from("/repos/web");
         trust.remember(&api, known(TrustState::Trusted));
-        assert!(!trust.are_all_trusted(&[api.clone(), web.clone()]));
-        trust.remember(&web, known(TrustState::Trusted));
-        assert!(trust.are_all_trusted(&[api, web]));
+        let folders = [api, web.clone()];
+        assert_eq!(trust.not_trusted(&folders), [web]);
+        trust.remember(&folders[1], known(TrustState::Trusted));
+        assert!(trust.not_trusted(&folders).is_empty());
     }
 }

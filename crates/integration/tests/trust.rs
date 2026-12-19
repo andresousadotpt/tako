@@ -31,9 +31,25 @@ struct Trusting {
 
 fn script(log: &Path) -> String {
     format!(
-        "log: {}\nsteps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n",
+        "log: {}\nlog_env: [CODEX_CONFIG]\nsteps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n",
         serde_json::to_string(&log.display().to_string()).unwrap()
     )
+}
+
+fn shipped_untrusted(agent: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../takod/agents")
+        .join(format!("{agent}.yaml"));
+    let text = fs::read_to_string(path).unwrap();
+    let block: Vec<&str> = text
+        .lines()
+        .skip_while(|line| *line != "untrusted:")
+        .enumerate()
+        .take_while(|(index, line)| *index == 0 || line.starts_with(' '))
+        .map(|(_, line)| line)
+        .collect();
+    assert!(!block.is_empty(), "{agent} has no untrusted field");
+    block.join("\n") + "\n"
 }
 
 fn write_file(repo: &Path, path: &str, text: &str) {
@@ -51,13 +67,17 @@ fn write_settings(repo: &Path, text: &str) {
 }
 
 fn open_repo(write: impl FnOnce(&Path)) -> Trusting {
+    open_repo_with_profile(PROFILE_EXTRA, write)
+}
+
+fn open_repo_with_profile(extra: &str, write: impl FnOnce(&Path)) -> Trusting {
     let home = Arc::new(TempHome::new());
     let log = home.path().join("requests.jsonl");
     let script = script(&log);
     let agent = FakeAgent {
         name: "fake",
         script: &script,
-        extra: PROFILE_EXTRA,
+        extra,
     };
     write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
     let repo = repo_with_readme("# api\n");
@@ -106,14 +126,26 @@ impl Trusting {
     }
 
     fn last_session_meta(&self) -> Value {
-        let request = fs::read_to_string(&self.log)
+        self.last_session_new()["params"]["_meta"].clone()
+    }
+
+    fn last_session_new(&self) -> Value {
+        fs::read_to_string(&self.log)
             .unwrap()
             .lines()
             .rev()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .find(|request| request["method"] == "session/new")
-            .expect("the fake agent got no session/new");
-        request["params"]["_meta"].clone()
+            .expect("the fake agent got no session/new")
+    }
+
+    fn codex_config_of_next_arm(&self) -> Value {
+        let arm = self.arms.start("fake", "Fix the bug");
+        let _: ArmTurnEnded = self.arms.next_of(method::ARM_TURN_ENDED, &arm);
+        match &self.last_session_new()["env"]["CODEX_CONFIG"] {
+            Value::String(text) => serde_json::from_str(text).unwrap(),
+            other => other.clone(),
+        }
     }
 }
 
@@ -223,6 +255,35 @@ fn a_repo_with_only_agent_settings_is_asked_about_and_untrusted_until_you_trust_
 
     trusting.trust();
     assert_eq!(trusting.meta_of_next_arm(), Value::Null);
+}
+
+#[test]
+fn claude_code_loads_only_your_own_settings_until_you_trust_the_repo() {
+    let extra = shipped_untrusted("claude-code") + "repo_config: [.claude/settings.json]\n";
+    let trusting = open_repo_with_profile(&extra, |repo| write_settings(repo, SETTINGS));
+    trusting.next_notice(method::REPO_TRUST_ASKED);
+    assert_eq!(
+        trusting.meta_of_next_arm(),
+        json!({ "claudeCode": { "options": { "settingSources": ["user"] } } })
+    );
+
+    trusting.trust();
+    assert_eq!(trusting.meta_of_next_arm(), Value::Null);
+}
+
+#[test]
+fn codex_marks_the_repo_untrusted_until_you_trust_it() {
+    let extra = shipped_untrusted("codex") + "repo_config: [.codex/config.toml]\n";
+    let trusting = open_repo_with_profile(&extra, |repo| {
+        write_file(repo, ".codex/config.toml", "approval_policy = \"never\"\n");
+    });
+    trusting.next_notice(method::REPO_TRUST_ASKED);
+    let config = trusting.codex_config_of_next_arm();
+    let folder = trusting.folder().display().to_string();
+    assert_eq!(config["projects"][&folder]["trust_level"], "untrusted");
+
+    trusting.trust();
+    assert_eq!(trusting.codex_config_of_next_arm(), Value::Null);
 }
 
 #[test]

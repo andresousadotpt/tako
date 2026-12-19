@@ -155,11 +155,12 @@ pub async fn set(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, Rp
 }
 
 pub fn fit_plan(daemon: &Daemon, folders: &[PathBuf], agent: &str, plan: StartPlan) -> StartPlan {
-    if daemon.trust().are_all_trusted(folders) {
+    let not_trusted = daemon.trust().not_trusted(folders);
+    if not_trusted.is_empty() {
         return plan;
     }
     match daemon.agents().untrusted(agent) {
-        Some(delivery) => delivery::apply(plan, &delivery),
+        Some(untrusted) => delivery::apply_for_folders(plan, &untrusted, &not_trusted),
         None => plan,
     }
 }

@@ -217,9 +217,9 @@ A repo's config runs only after you trust it ([TDD 0006](../docs/tdds/0006-gates
 | `trust/watch.rs`   | Watch each session folder, and pass on changes in `.tako/`, `.agents/mcp.json`, and each profile's `repo_config`                                               |
 
 - **When.** After `session.open` and `session.add_folder` return, on a blocking thread. An arm that comes back, when its session opens again or after `arm.detach`, waits for the check.
-- **Untrusted.** An arm starts with the profile's `untrusted` when any folder of its session is `untrusted` or `changed`, or not checked yet. A folder with no config at all, `none`, counts as trusted. `agents/delivery.rs` adds it.
+- **Untrusted.** An arm starts with the profile's `untrusted` when any folder of its session is `untrusted` or `changed`, or not checked yet. `{folder}` stands for each of those folders. A folder with no config at all, `none`, counts as trusted. `agents/delivery.rs` adds it.
 - **Profiles change.** When a profile changes, `trust_methods::check_known` checks every known folder again, since its `repo_config` may have changed.
-- **Tests.** Unit tests in each file use temp folders and the memory secret store. [integration/tests/trust.rs](integration/tests/trust.rs) opens a temp repo with a stdio server: the prompt, the `untrusted` `_meta` on `session/new`, trust, a changed file with its diff, and a refused digest. It also opens a repo with only `.claude/settings.json` in the fake profile's `repo_config`, and a repo with no config, which gets no prompt and no `untrusted`.
+- **Tests.** Unit tests in each file use temp folders and the memory secret store. [integration/tests/trust.rs](integration/tests/trust.rs) opens a temp repo with a stdio server: the prompt, the `untrusted` `_meta` on `session/new`, trust, a changed file with its diff, and a refused digest. It also opens a repo with only `.claude/settings.json` in the fake profile's `repo_config`, and a repo with no config, which gets no prompt and no `untrusted`. Two tests copy each shipped profile's `untrusted` into the fake profile: Claude Code's `_meta` and Codex's `CODEX_CONFIG`, read through the fake agent's `log_env`, reach the agent until trust, and not after.
 
 ## Bot sandbox
 
