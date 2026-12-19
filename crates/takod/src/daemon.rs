@@ -165,6 +165,10 @@ impl Daemon {
         Some(changed)
     }
 
+    pub fn session_of(&self, arm: &ArmId) -> Option<SessionId> {
+        self.shared().sessions.session_of(arm)
+    }
+
     pub fn change_arm_record(&self, arm: &ArmId, change: impl FnOnce(&mut ArmRecord)) {
         let Some(session) = self.shared().sessions.session_of(arm) else {
             return;

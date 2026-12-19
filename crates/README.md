@@ -49,6 +49,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `acp`             | The ACP client: the agent process, the connection, modes, and the permission gate. See [Arms](#arms)                                                                                                                     |
 | `arms`            | Each running arm, its history, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                                          |
 | `arm_methods`     | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                   |
+| `attach_methods`  | Answer `arm.attach` and `arm.detach`. Unlock a connection's arms when it closes. Bring back an arm on its next prompt. See [Arms](#arms)                                                                                 |
 | `mcp`             | tako's MCP server, MCP tokens, and the context text. See [tako's MCP server](#takos-mcp-server)                                                                                                                          |
 | `mode_methods`    | Answer `session.set_mode`. Read `permission_mode` from `settings.yaml` for a new session, and keep the mode in its session file                                                                                          |
 
@@ -115,11 +116,13 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart |
 | `arms/workplace.rs`   | Create or join the arm's worktree, and keep its entry and agent session ID in the session file           |
 | `arms/temp.rs`        | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops               |
+| `arms/attach.rs`      | The attach lock: which connection holds each attached arm. A prompt to a locked arm gets `-32010`        |
 
 - **Stop order.** `session/cancel`, up to 2 seconds for the turn to end, `session/close` when the agent has it, then close stdin, and SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart. When `takod` quits, it skips `session/close` and keeps the arm in the session file.
 - **Worktrees.** An arm runs in its own worktree, `~/.tako/worktrees/<repo ID>/<session>/<arm>`, on the branch `tako/<session>/<arm>`. Arms that share a worktree take turns: one turn at a time.
+- **Attach.** `arm.attach` locks the arm to the CLI's connection, then the runner closes the agent session and stops the agent, but keeps `agent_session`. The profile's `attach` is split on spaces, and `{session}` becomes the agent session ID. The next `arm.prompt` starts the agent again with `session/load` or `session/resume`.
 - **Running arms.** `takod.status` counts an arm only while it's in a turn, so a restart waits for turns, not for idle arms.
-- **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart. Both use the harness in `integration/src/arms.rs`.
+- **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart. [integration/tests/attach.rs](integration/tests/attach.rs) runs `tako attach` with a shell script as the agent's CLI, which records its args and folder. All use the harness in `integration/src/arms.rs`.
 
 ## tako's MCP server
 
@@ -206,20 +209,24 @@ kill %1
 ```text
 Usage:
   tako [folder]...   Open a session in these folders, or in this folder
+  tako attach <session>
+                     Open an arm of this session in its agent's CLI
   tako restart       Restart takod
   tako --version     Print the versions of tako, takod, and the protocol
   tako --help        Print this help
 ```
 
-| Module    | Job                                                                                             |
-| --------- | ----------------------------------------------------------------------------------------------- |
-| `args`    | Read the arguments. A hand parser: four commands don't need `clap` and its dependencies         |
-| `connect` | Connect, or start `takod` with `connect_or_start()`. Say hello, and turn a mismatch into exit 2 |
-| `open`    | Make each folder absolute, send `session.open`, and open the app when `shown` is false          |
-| `restart` | Ask about terminal shells, call `takod.quit_when_idle`, wait for the quit, and start `takod`    |
-| `version` | Print the versions of the CLI and `takod`. Never start `takod`                                  |
-| `system`  | Read `TAKO_HOME`, the current folder, and the log folder, and pick the launcher                 |
-| `failure` | The error text and the exit code: `0` it worked, `1` an error, `2` a protocol mismatch          |
+| Module       | Job                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| `args`       | Read the arguments. A hand parser: five commands don't need `clap` and its dependencies                |
+| `connect`    | Connect, or start `takod` with `connect_or_start()`. Say hello, and turn a mismatch into exit 2        |
+| `open`       | Make each folder absolute, send `session.open`, and open the app when `shown` is false                 |
+| `attach`     | Pick an arm, call `arm.attach`, run the agent's CLI in the worktree, then call `arm.detach`            |
+| `interrupts` | Ignore SIGINT and SIGQUIT in `tako` while the agent's CLI runs, so Ctrl+C reaches only the agent's CLI |
+| `restart`    | Ask about terminal shells, call `takod.quit_when_idle`, wait for the quit, and start `takod`           |
+| `version`    | Print the versions of the CLI and `takod`. Never start `takod`                                         |
+| `system`     | Read `TAKO_HOME`, the current folder, and the log folder, and pick the launcher                        |
+| `failure`    | The error text and the exit code: `0` it worked, `1` an error, `2` a protocol mismatch                 |
 
 `connect_or_start()` in `tako_protocol::start` calls launchctl and `open` through the `Launcher` trait. The real one is `tako_platform::launch_agent::Launchd`, on macOS only. With `TAKO_HOME` set, or on Linux, the CLI has no launcher and never touches launchd. The socket tests pass a fake launcher that starts `takod` in the test process on the same temp home. See [TDD 0002 › Start](../docs/tdds/0002-takod.md#start).
 

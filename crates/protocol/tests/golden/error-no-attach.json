@@ -1,0 +1,1 @@
+{"error":{"code":-32011,"data":{"agent":"gemini"},"message":"The gemini profile has no attach command, so the arm stays in tako."},"id":1,"jsonrpc":"2.0"}

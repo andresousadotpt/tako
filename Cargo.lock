@@ -6439,6 +6439,7 @@ dependencies = [
 name = "tako"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "tako-crash",
  "tako-platform",
  "tako-protocol",

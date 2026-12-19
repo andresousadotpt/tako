@@ -1,6 +1,8 @@
 mod args;
+mod attach;
 mod connect;
 mod failure;
+mod interrupts;
 mod open;
 mod restart;
 mod system;
@@ -13,6 +15,7 @@ use std::path::PathBuf;
 use tako_protocol::Launcher;
 
 pub use args::{Command, USAGE, parse};
+pub use attach::notice as attach_notice;
 pub use failure::{EXIT_FAILED, EXIT_MISMATCH, EXIT_OK, Failure};
 pub use open::NO_APP;
 pub use restart::{END_SHELLS, NOTHING_STOPPED, quit_when_idle, restart_note};
@@ -41,6 +44,7 @@ pub fn run(cli: &mut Cli, args: Vec<OsString>) -> u8 {
 fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
     match command {
         Command::Open(folders) => open::open(cli, folders),
+        Command::Attach(session) => attach::attach(cli, session),
         Command::Restart => restart::restart(cli),
         Command::Version => version::print_versions(cli),
         Command::Help => Ok(writeln!(cli.output, "{USAGE}")?),

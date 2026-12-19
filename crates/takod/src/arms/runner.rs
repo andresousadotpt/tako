@@ -313,6 +313,15 @@ impl Runner {
                         let _ = done.send(());
                         return;
                     }
+                    Some(Command::Attach(done)) if self.is_busy() => {
+                        let _ = done.send(false);
+                        Flow::Go
+                    }
+                    Some(Command::Attach(done)) => {
+                        self.stop(StopKind::Attach).await;
+                        let _ = done.send(true);
+                        return;
+                    }
                     None => {
                         self.stop(StopKind::Arm).await;
                         return;
@@ -449,6 +458,10 @@ impl Runner {
             prompting,
             sent_update: false,
         });
+    }
+
+    fn is_busy(&self) -> bool {
+        self.turn.is_some() || !self.waiting.is_empty()
     }
 
     fn take_turn(&mut self) -> Option<Turn> {
@@ -626,12 +639,12 @@ impl Runner {
     async fn stop(mut self, kind: StopKind) {
         self.cancel();
         self.wait_for_turn_end().await;
-        if kind == StopKind::Arm && client::can_close(&self.capabilities) {
+        if kind != StopKind::Quit && client::can_close(&self.capabilities) {
             let _ = timeout(CLOSE_WAIT, self.client.close_session(&self.session)).await;
         }
         self.flush();
         self.end_process().await;
-        if kind == StopKind::Arm {
+        if kind != StopKind::Quit {
             super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
         }
         forget_arm(&self.daemon, &self.spec.arm);

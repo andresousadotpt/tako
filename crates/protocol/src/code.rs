@@ -12,4 +12,6 @@ pub const SECRET_STORE: i32 = -32006;
 pub const SETTINGS_CONFLICT: i32 = -32007;
 pub const SETTINGS_BROKEN: i32 = -32008;
 pub const AGENT_NOT_READY: i32 = -32009;
+pub const ARM_BUSY: i32 = -32010;
+pub const NO_ATTACH: i32 = -32011;
 pub const MODE_NOT_OFFERED: i32 = -32012;

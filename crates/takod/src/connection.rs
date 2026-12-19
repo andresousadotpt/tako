@@ -16,6 +16,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::agent_methods;
 use crate::arm_methods;
+use crate::attach_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
 use crate::framing::read_frame;
@@ -48,6 +49,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
         phase: Phase::AwaitingHello,
     };
     connection.run(BufReader::new(read_half)).await;
+    attach_methods::release(&daemon, connection.id);
     daemon.forget(connection.id);
     drop(connection);
     let _ = writer.await;
@@ -181,13 +183,23 @@ impl Connection {
                 id,
                 arm_methods::start(Arc::clone(&self.daemon), params.cloned()),
             ),
-            method::ARM_PROMPT => self.reply(id, arm_methods::prompt(&self.daemon, params)),
+            method::ARM_PROMPT => self.reply_later(
+                id,
+                arm_methods::prompt(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::ARM_CANCEL => self.reply(id, arm_methods::cancel(&self.daemon, params)),
             method::ARM_HISTORY => self.reply(id, arm_methods::history(&self.daemon, params)),
             method::ARM_STOP => self.reply_later(
                 id,
                 arm_methods::stop(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::ARM_ATTACH => self.reply_later(
+                id,
+                attach_methods::attach(Arc::clone(&self.daemon), self.id, params.cloned()),
+            ),
+            method::ARM_DETACH => {
+                self.reply(id, attach_methods::detach(&self.daemon, self.id, params))
+            }
             method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
             method::SESSION_ADD_FOLDER => self.reply_later(
                 id,

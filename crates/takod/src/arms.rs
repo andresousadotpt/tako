@@ -1,3 +1,4 @@
+pub mod attach;
 pub mod batch;
 pub mod modes;
 pub mod pause;
@@ -25,11 +26,13 @@ use tokio::time::{Instant, sleep, sleep_until};
 
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{Permissions, Reply};
+use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopKind {
     Arm,
+    Attach,
     Quit,
 }
 
@@ -39,6 +42,7 @@ pub enum Command {
     Cancel,
     SetMode(PermissionMode, oneshot::Sender<ArmModeOutcome>),
     Stop(StopKind, oneshot::Sender<()>),
+    Attach(oneshot::Sender<bool>),
 }
 
 pub type Commands = mpsc::UnboundedReceiver<Command>;
@@ -56,6 +60,7 @@ struct Registry {
     permissions: Permissions,
     pauses: BTreeMap<String, PauseQueue>,
     turn_locks: BTreeMap<PathBuf, Arc<TurnLock<()>>>,
+    attached: BTreeMap<ArmId, ConnectionId>,
     last_arm: u64,
 }
 
@@ -132,6 +137,7 @@ impl Arms {
 
     fn submit(&self, arm: &ArmId, prompt: String) -> Result<String, RpcError> {
         let mut registry = self.registry();
+        registry.refuse_attached(arm)?;
         let agent = registry
             .arms
             .get(arm)

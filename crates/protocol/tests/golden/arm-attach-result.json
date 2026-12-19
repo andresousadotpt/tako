@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"args":["--resume","fake-session"],"command":"/opt/homebrew/bin/claude","env":{"PATH":"/opt/homebrew/bin:/usr/bin:/bin"},"folder":"/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1"}}

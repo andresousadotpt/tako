@@ -34,7 +34,9 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
 }
 
 fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
-    let state = if daemon.arms().is_running(&record.arm) {
+    let state = if daemon.arms().is_attached(&record.arm) {
+        ArmState::Attached
+    } else if daemon.arms().is_running(&record.arm) {
         ArmState::Running
     } else {
         ArmState::Stopped

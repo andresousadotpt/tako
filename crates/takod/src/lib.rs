@@ -4,6 +4,7 @@ pub mod agents;
 mod arm_methods;
 mod arms;
 mod atomic;
+mod attach_methods;
 mod clients;
 mod config;
 mod connection;

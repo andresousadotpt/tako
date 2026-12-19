@@ -5,15 +5,18 @@ use crate::failure::Failure;
 pub const USAGE: &str = "\
 Usage:
   tako [folder]...   Open a session in these folders, or in this folder
+  tako attach <session>
+                     Open an arm of this session in its agent's CLI
   tako restart       Restart takod
   tako --version     Print the versions of tako, takod, and the protocol
   tako --help        Print this help
 
-To open a folder named restart, write ./restart.";
+To open a folder named attach or restart, write ./attach or ./restart.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Open(Vec<OsString>),
+    Attach(OsString),
     Restart,
     Version,
     Help,
@@ -24,6 +27,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, Failure> {
         return open(args);
     };
     match first {
+        "attach" => attach(&args),
         "restart" => alone(Command::Restart, &args),
         "--version" | "-V" => alone(Command::Version, &args),
         "--help" | "-h" => alone(Command::Help, &args),
@@ -35,6 +39,13 @@ fn alone(command: Command, args: &[OsString]) -> Result<Command, Failure> {
     match args {
         [_] => Ok(command),
         _ => Err(usage_failure("takes no other arguments", &args[0])),
+    }
+}
+
+fn attach(args: &[OsString]) -> Result<Command, Failure> {
+    match args {
+        [_, session] if !is_option(session) => Ok(Command::Attach(session.clone())),
+        _ => Err(usage_failure("takes one session name", &args[0])),
     }
 }
 
@@ -88,6 +99,24 @@ mod tests {
         assert_eq!(parse_words(&["-V"]).unwrap(), Command::Version);
         assert_eq!(parse_words(&["--help"]).unwrap(), Command::Help);
         assert_eq!(parse_words(&["-h"]).unwrap(), Command::Help);
+    }
+
+    #[test]
+    fn attach_takes_one_session() {
+        assert_eq!(
+            parse_words(&["attach", "api-2"]).unwrap(),
+            Command::Attach(OsString::from("api-2"))
+        );
+    }
+
+    #[test]
+    fn attach_needs_a_session() {
+        let failure = parse_words(&["attach"]).unwrap_err();
+        assert!(
+            failure
+                .message
+                .starts_with("attach takes one session name.")
+        );
     }
 
     #[test]

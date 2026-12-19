@@ -20,6 +20,7 @@ use crate::agents::start::StartPlan;
 use crate::arms::runner::{self, ArmSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, Commands, StopKind};
+use crate::attach_methods;
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
@@ -151,13 +152,17 @@ pub async fn restore_arms(daemon: &Arc<Daemon>, file: &SessionFile, identified: 
     let restorable = file
         .arms
         .iter()
-        .filter(|record| record.agent_session.is_some() && !daemon.arms().is_running(&record.arm));
+        .filter(|record| record.agent_session.is_some() && !is_live(daemon, &record.arm));
     for record in restorable {
         restore_arm(daemon, file, record, identified).await;
     }
 }
 
-async fn restore_arm(
+fn is_live(daemon: &Daemon, arm: &ArmId) -> bool {
+    daemon.arms().is_running(arm) || daemon.arms().is_attached(arm)
+}
+
+pub async fn restore_arm(
     daemon: &Arc<Daemon>,
     file: &SessionFile,
     record: &ArmRecord,
@@ -223,12 +228,13 @@ async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> 
     })
 }
 
-pub fn prompt(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
     let params = ArmPromptParams {
-        arm: field(params, "arm")?,
-        prompt: field(params, "prompt")?,
+        arm: field(params.as_ref(), "arm")?,
+        prompt: field(params.as_ref(), "prompt")?,
     };
-    arms::submit(daemon, &params.arm, params.prompt)?;
+    attach_methods::bring_back(&daemon, &params.arm).await;
+    arms::submit(&daemon, &params.arm, params.prompt)?;
     Ok(Empty {})
 }
 

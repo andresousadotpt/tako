@@ -11,6 +11,7 @@ use tako_protocol::arm::{
     ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, SessionStopParams,
     SessionStopResult,
 };
+use tako_protocol::attach::{ArmAttachResult, ArmBusyData, NoAttachData};
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
@@ -234,6 +235,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(index_messages());
     all.extend(agent_messages());
     all.extend(arm_messages());
+    all.extend(attach_messages());
     all.extend(permission_messages());
     all.extend(session_messages());
     all.extend(mode_messages());
@@ -477,6 +479,46 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                 agent: "claude-code".to_string(),
                 state: AgentState::NeedsFetch,
                 reason: "claude-agent-acp 0.118.1 isn't installed yet.".to_string(),
+            })),
+        ),
+    ]
+}
+
+fn attach_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "arm-attach-request",
+            request(method::ARM_ATTACH, arm_params()),
+        ),
+        (
+            "arm-attach-result",
+            result(ArmAttachResult {
+                command: PathBuf::from("/opt/homebrew/bin/claude"),
+                args: vec!["--resume".to_string(), "fake-session".to_string()],
+                folder: worktree(),
+                env: [(
+                    "PATH".to_string(),
+                    "/opt/homebrew/bin:/usr/bin:/bin".to_string(),
+                )]
+                .into(),
+            }),
+        ),
+        (
+            "arm-detach-request",
+            request(method::ARM_DETACH, arm_params()),
+        ),
+        ("arm-detach-result", result(Empty {})),
+        (
+            "error-arm-busy",
+            error(RpcError::arm_busy(ArmBusyData {
+                arm: arm(),
+                attached: true,
+            })),
+        ),
+        (
+            "error-no-attach",
+            error(RpcError::no_attach(NoAttachData {
+                agent: "gemini".to_string(),
             })),
         ),
     ]

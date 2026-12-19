@@ -1,0 +1,271 @@
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use tako::{Cli, EXIT_FAILED, EXIT_OK, attach_notice};
+use tako_integration::TestTakod;
+use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, script_path, write_agents};
+use tako_integration::git::repo_with_readme;
+use tako_protocol::agent::PermissionMode;
+use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
+use tako_protocol::attach::ArmBusyData;
+use tako_protocol::mode::ArmMode;
+use tako_protocol::session::{ArmState, SessionInfo};
+use tako_protocol::types::ClientKind;
+use tako_protocol::{code, method};
+use tako_testkit::TempHome;
+use tempfile::TempDir;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const AGENT: &str = "fake";
+
+const ONE_TURN_THEN_CLOSE: &str = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } }\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n    - expect: session/close\n";
+
+const TWO_TURNS: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n    - expect: session/prompt\n    - end_turn\n";
+
+const CODEX_MODES: &str = "modes:\n    option: mode\n    ask: { value: read-only }\n    accept_edits: { value: workspace-write }\n";
+
+const MODE_OPTIONS: &str = "configOptions: [{ id: mode, name: Mode, type: select, currentValue: agent, options: [{ value: read-only, name: Read }, { value: workspace-write, name: Write }] }]";
+
+const LONG_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - wait_for_cancel\n";
+
+struct Attachable {
+    arms: Arms,
+    arm: ArmId,
+    worktree: PathBuf,
+    record: PathBuf,
+    _folders: TempDir,
+    _repo: TempDir,
+}
+
+fn recording_cli(folder: &Path) -> (PathBuf, PathBuf) {
+    let record = folder.join("record.txt");
+    let program = folder.join("agent-cli.sh");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n%s\\n' \"$*\" \"$(pwd -P)\" > \"{}\"\n",
+        record.display()
+    );
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    (program, record)
+}
+
+fn start(script: &str, attach: bool) -> Attachable {
+    start_with_modes(script, attach, "")
+}
+
+fn start_with_modes(script: &str, attach: bool, modes: &str) -> Attachable {
+    let folders = tempfile::tempdir().unwrap();
+    let (program, record) = recording_cli(folders.path());
+    let attach_line = if attach {
+        format!("attach: {} --resume {{session}}\n", program.display())
+    } else {
+        String::new()
+    };
+    let extra = format!("{attach_line}{modes}");
+    let repo = repo_with_readme("# api\n");
+    let home = Arc::new(TempHome::new());
+    let agents = [FakeAgent {
+        name: AGENT,
+        script,
+        extra: &extra,
+    }];
+    write_agents(home.path(), Path::new(FAKE_AGENT), &agents);
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    let arms = Arms::open(takod, &[repo.path()]);
+    let arm = arms.start(AGENT, "Fix the bug");
+    let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
+    Attachable {
+        arms,
+        arm,
+        worktree: started.worktree,
+        record,
+        _folders: folders,
+        _repo: repo,
+    }
+}
+
+fn turn_ended(attachable: &Attachable) -> ArmTurnEnded {
+    attachable
+        .arms
+        .next_of(method::ARM_TURN_ENDED, &attachable.arm)
+}
+
+fn state_of(attachable: &Attachable) -> ArmState {
+    let session = attachable
+        .arms
+        .app
+        .get_session(&attachable.arms.session)
+        .unwrap();
+    session.arms[0].state
+}
+
+fn loads_the_session(worktree: &Path) -> String {
+    format!(
+        "steps:\n    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/load\n          params: {{ sessionId: fake-session, cwd: \"{}\" }}\n    - expect: session/prompt\n    - end_turn\n",
+        worktree.display()
+    )
+}
+
+struct Printed {
+    code: u8,
+    output: String,
+    errors: String,
+}
+
+fn tako_attach(attachable: &Attachable) -> Printed {
+    let home = attachable.arms.takod.home();
+    let mut input: &[u8] = b"";
+    let mut output = Vec::new();
+    let mut errors = Vec::new();
+    let mut cli = Cli {
+        home: home.to_path_buf(),
+        current_folder: home.to_path_buf(),
+        logs_folder: None,
+        launcher: None,
+        input: &mut input,
+        output: &mut output,
+        errors: &mut errors,
+    };
+    let args = vec![
+        OsString::from("attach"),
+        OsString::from(&attachable.arms.session.0),
+    ];
+    let code = tako::run(&mut cli, args);
+    Printed {
+        code,
+        output: String::from_utf8(output).unwrap(),
+        errors: String::from_utf8(errors).unwrap(),
+    }
+}
+
+#[test]
+fn tako_attach_runs_the_cli_with_the_agent_session_in_the_worktree() {
+    let attachable = start(ONE_TURN_THEN_CLOSE, true);
+    turn_ended(&attachable);
+    let printed = tako_attach(&attachable);
+    assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
+    assert!(printed.output.contains(&attach_notice(AGENT)));
+    let record = fs::read_to_string(&attachable.record).unwrap();
+    let worktree = fs::canonicalize(&attachable.worktree).unwrap();
+    assert_eq!(
+        record,
+        format!("--resume fake-session\n{}\n", worktree.display())
+    );
+}
+
+#[test]
+fn the_next_prompt_in_tako_loads_the_agent_session_again() {
+    let attachable = start(ONE_TURN_THEN_CLOSE, true);
+    turn_ended(&attachable);
+    assert_eq!(tako_attach(&attachable).code, EXIT_OK);
+    assert_eq!(state_of(&attachable), ArmState::Stopped);
+    let home = attachable.arms.takod.home();
+    fs::write(
+        script_path(home, AGENT),
+        loads_the_session(&attachable.worktree),
+    )
+    .unwrap();
+    attachable
+        .arms
+        .app
+        .prompt_arm(&attachable.arm, "Go on")
+        .unwrap();
+    let started: ArmStarted = attachable
+        .arms
+        .next_of(method::ARM_STARTED, &attachable.arm);
+    assert_eq!(started.worktree, attachable.worktree);
+    assert_eq!(turn_ended(&attachable).stop_reason, "end_turn");
+}
+
+#[test]
+fn an_attached_arm_refuses_prompts_and_a_second_attach() {
+    let attachable = start(ONE_TURN_THEN_CLOSE, true);
+    turn_ended(&attachable);
+    let cli = attachable.arms.takod.connect_as(ClientKind::Cli);
+    cli.attach_arm(&attachable.arm).unwrap();
+    assert_eq!(state_of(&attachable), ArmState::Attached);
+    let refused = rpc_error(attachable.arms.app.prompt_arm(&attachable.arm, "Hi"));
+    assert_eq!(refused.code, code::ARM_BUSY);
+    let data: ArmBusyData = refused.data_as().unwrap();
+    assert!(data.attached);
+    let other = attachable.arms.takod.connect_as(ClientKind::Cli);
+    let second = rpc_error(other.attach_arm(&attachable.arm));
+    assert_eq!(second.code, code::ARM_BUSY);
+}
+
+#[test]
+fn a_cli_that_dies_unlocks_the_arm() {
+    let attachable = start(ONE_TURN_THEN_CLOSE, true);
+    turn_ended(&attachable);
+    let cli = attachable.arms.takod.connect_as(ClientKind::Cli);
+    cli.attach_arm(&attachable.arm).unwrap();
+    drop(cli);
+    attachable.arms.next_where(|notification| {
+        notification.method == method::SESSION_CHANGED
+            && params::<SessionInfo>(notification).arms[0].state == ArmState::Stopped
+    });
+    let other = attachable.arms.takod.connect_as(ClientKind::Cli);
+    other.attach_arm(&attachable.arm).unwrap();
+}
+
+#[test]
+fn an_arm_in_a_turn_isnt_attached() {
+    let attachable = start(LONG_TURN, true);
+    let cli = attachable.arms.takod.connect_as(ClientKind::Cli);
+    let refused = rpc_error(cli.attach_arm(&attachable.arm));
+    assert_eq!(refused.code, code::ARM_BUSY);
+    let data: ArmBusyData = refused.data_as().unwrap();
+    assert!(!data.attached);
+    assert_eq!(state_of(&attachable), ArmState::Running);
+}
+
+#[test]
+fn a_profile_with_no_attach_keeps_the_arm_in_tako() {
+    let attachable = start(TWO_TURNS, false);
+    turn_ended(&attachable);
+    let printed = tako_attach(&attachable);
+    assert_eq!(printed.code, EXIT_FAILED);
+    assert!(
+        printed.errors.contains("has no attach command"),
+        "{}",
+        printed.errors
+    );
+    attachable
+        .arms
+        .app
+        .prompt_arm(&attachable.arm, "Again")
+        .unwrap();
+    assert_eq!(turn_ended(&attachable).stop_reason, "end_turn");
+}
+
+#[test]
+fn a_reattached_arm_starts_in_the_session_mode_set_while_attached() {
+    let first = format!(
+        "steps:\n    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true, sessionCapabilities: {{ close: {{}} }} }} }}\n    - expect:\n          method: session/new\n          reply: {{ {MODE_OPTIONS} }}\n    - expect:\n          method: session/set_config_option\n          params: {{ value: workspace-write }}\n    - expect: session/prompt\n    - end_turn\n    - expect: session/close\n"
+    );
+    let attachable = start_with_modes(&first, true, CODEX_MODES);
+    turn_ended(&attachable);
+    let cli = attachable.arms.takod.connect_as(ClientKind::Cli);
+    cli.attach_arm(&attachable.arm).unwrap();
+    attachable
+        .arms
+        .app
+        .set_session_mode(&attachable.arms.session, PermissionMode::Ask)
+        .unwrap();
+    cli.detach_arm(&attachable.arm).unwrap();
+    let reloaded = format!(
+        "steps:\n    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/load\n          reply: {{ {MODE_OPTIONS} }}\n    - expect:\n          method: session/set_config_option\n          params: {{ value: read-only }}\n    - expect: session/prompt\n    - end_turn\n"
+    );
+    fs::write(script_path(attachable.arms.takod.home(), AGENT), reloaded).unwrap();
+    attachable
+        .arms
+        .app
+        .prompt_arm(&attachable.arm, "Go on")
+        .unwrap();
+    let mode: ArmMode = attachable.arms.next_of(method::ARM_MODE, &attachable.arm);
+    assert_eq!(mode.mode, Some(PermissionMode::Ask));
+    assert_eq!(turn_ended(&attachable).stop_reason, "end_turn");
+}

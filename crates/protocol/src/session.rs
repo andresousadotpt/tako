@@ -43,6 +43,7 @@ pub struct SessionArm {
 #[serde(rename_all = "snake_case")]
 pub enum ArmState {
     Running,
+    Attached,
     Stopped,
 }
 

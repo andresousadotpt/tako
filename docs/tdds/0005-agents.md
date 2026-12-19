@@ -411,14 +411,14 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 
 `tako attach <session>` moves one arm to its agent's own CLI (#24).
 
-1. The CLI calls `session.get` and lists the arms. You pick one.
-2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, and with `-32010` when a turn runs or the arm is already attached.
-3. `takod` locks the arm, then closes its agent session: `session/close` and a stop of the agent process. Two programs never hold one agent session.
-4. `takod` returns the command from `attach`, with `{session}` filled in, the worktree as the folder, and your login `PATH`.
-5. The CLI prints "The CLI doesn't get tako's MCP server." It runs the command in your terminal and waits.
-6. When the command exits, the CLI calls `arm.detach`. `takod` unlocks the arm. The next prompt starts the agent again and loads the agent session, so the app also shows the turns you had in the CLI.
+1. The CLI calls `session.get` and lists the arms. You pick one. With one arm, the CLI picks it.
+2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, and with `-32009` when the command in `attach` isn't on your `PATH`.
+3. `takod` locks the arm, then closes its agent session: `session/close` and a stop of the agent process. It keeps `agent_session` in the session file. Two programs never hold one agent session.
+4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet gets `-32004`.
+5. The CLI prints "claude-code's CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako." It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
+6. When the command exits, the CLI calls `arm.detach`. `takod` unlocks the arm. The next `arm.prompt` starts the agent again, loads the agent session, and sets the session's mode, even one you changed while the arm was attached. The app also shows the turns you had in the CLI.
 
-The lock belongs to the CLI's connection. If the CLI dies, the connection closes, and `takod` unlocks the arm. While it's locked, `arm.prompt` gets `-32010`, and the app shows "Open in Claude Code's CLI".
+The lock belongs to the CLI's connection. If the CLI dies, the connection closes, and `takod` unlocks the arm. While it's locked, `arm.prompt` gets `-32010`, `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
 
 The app's **Open in terminal** does the same in a tako terminal pane: `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)), and unlocks the arm on `terminal.exited`.
 
@@ -439,7 +439,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `agent.list`         | Request      | none                                                | `agents`: each with `name`, `source`, `state`, `reason`, `version`, `modes`               |
 | `agent.fetch`        | Request      | `agent`                                             | `{}` at once. Progress in `agent.changed`                                                 |
 | `agent.changed`      | Notification |                                                     | One agent, in the `agent.list` shape                                                      |
-| `session.get`        | Request      | `session`                                           | Folders, repos, mode, and arms with their state                                           |
+| `session.get`        | Request      | `session`                                           | Folders, repos, mode, and arms with their state: `running`, `attached`, or `stopped`      |
 | `session.add_folder` | Request      | `session`, `folder`                                 | `repo`: its repo ID, or `null`                                                            |
 | `session.set_mode`   | Request      | `session`, `mode`                                   | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                     |
 | `session.stop`       | Request      | `session`                                           | `arms` stopped                                                                            |

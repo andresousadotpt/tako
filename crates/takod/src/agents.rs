@@ -146,6 +146,13 @@ impl Agents {
         }
     }
 
+    pub fn attach(&self, name: &str) -> Option<String> {
+        match self.registry().profiles.get(name)? {
+            Loaded::Usable(definition) => definition.profile.attach.clone(),
+            Loaded::Broken { .. } => None,
+        }
+    }
+
     pub fn search_tool_meta(&self, name: &str) -> Map<String, Value> {
         match self.registry().profiles.get(name) {
             Some(Loaded::Usable(definition)) => definition.profile.search_tool_meta.clone(),
