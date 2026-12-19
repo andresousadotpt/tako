@@ -1,0 +1,85 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use tako_protocol::agent::PermissionMode;
+use tako_protocol::arm::ArmId;
+use tako_protocol::types::SessionId;
+
+use super::modes::ArmModes;
+use super::runner::ArmSpec;
+use crate::acp::permission::{ArmContext, Decision, PermissionGate, RuleGate};
+use crate::agents::deny::{self, Delivery};
+use crate::agents::profile::Deny;
+use crate::agents::requests::Requests;
+use crate::daemon::Daemon;
+use crate::rules::RuleSet;
+use crate::rules::load::{self, RuleCache};
+use crate::rules::paths::PathBases;
+
+pub struct ArmGate {
+    arm: ArmId,
+    session: SessionId,
+    agent: String,
+    worktree: PathBuf,
+    requests: Option<Requests>,
+    deny: Option<Deny>,
+    cache: RuleCache,
+}
+
+impl ArmGate {
+    pub fn new(spec: &ArmSpec, worktree: &Path) -> ArmGate {
+        ArmGate {
+            arm: spec.arm.clone(),
+            session: spec.session.clone(),
+            agent: spec.agent.clone(),
+            worktree: worktree.to_path_buf(),
+            requests: spec.requests.clone(),
+            deny: spec.deny.clone(),
+            cache: RuleCache::default(),
+        }
+    }
+
+    pub fn decide(
+        &self,
+        daemon: &Daemon,
+        modes: &ArmModes,
+        request: &RequestPermissionRequest,
+    ) -> Decision {
+        let context = ArmContext {
+            arm: self.arm.clone(),
+            mode: modes.mode(),
+            refuse_all: modes.refuse_all(),
+            rules: self.rules(daemon),
+            requests: self.requests.clone(),
+            unattended: false,
+        };
+        RuleGate.decide(&context, request)
+    }
+
+    pub fn deny_delivery(&self, daemon: &Daemon, temp: &Path) -> Delivery {
+        let Some(deny) = &self.deny else {
+            return Delivery::default();
+        };
+        let rules = self.rules(daemon);
+        deny::deliver(deny, rules.deny_rules(), &self.bases(daemon), temp)
+    }
+
+    pub fn deny_warning(&self, daemon: &Daemon, mode: Option<PermissionMode>) -> Option<String> {
+        let rules = self.rules(daemon);
+        deny::warning(&self.agent, mode, self.deny.as_ref(), rules.deny_rules())
+    }
+
+    fn rules(&self, daemon: &Daemon) -> Arc<RuleSet> {
+        let folders = daemon.session_folders(&self.session).unwrap_or_default();
+        self.cache.rules(daemon, &folders, self.bases(daemon))
+    }
+
+    fn bases(&self, daemon: &Daemon) -> PathBases {
+        let folders = daemon.session_folders(&self.session).unwrap_or_default();
+        let roots: Vec<PathBuf> = std::iter::once(self.worktree.clone())
+            .chain(folders)
+            .collect();
+        load::bases(daemon, &roots)
+    }
+}

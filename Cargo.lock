@@ -6574,6 +6574,7 @@ dependencies = [
  "futures",
  "getrandom 0.4.4",
  "gix-url",
+ "globset",
  "http",
  "http-body-util",
  "hyper",
@@ -6600,6 +6601,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "url",
  "yaml-edit",
 ]
 

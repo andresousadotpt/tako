@@ -1,9 +1,11 @@
 pub mod adapter;
+pub mod deny;
 pub mod env;
 pub mod installer;
 pub mod load;
 pub mod manifest;
 pub mod profile;
+pub mod requests;
 mod run;
 pub mod shipped;
 pub mod start;
@@ -20,7 +22,7 @@ use tokio::sync::watch;
 use self::env::AgentEnv;
 use self::load::{Loaded, Profiles};
 use self::manifest::HashCache;
-use self::profile::{Delivery, Modes};
+use self::profile::{Delivery, Modes, Profile};
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
@@ -149,6 +151,13 @@ impl Agents {
     pub fn attach(&self, name: &str) -> Option<String> {
         match self.registry().profiles.get(name)? {
             Loaded::Usable(definition) => definition.profile.attach.clone(),
+            Loaded::Broken { .. } => None,
+        }
+    }
+
+    pub fn profile(&self, name: &str) -> Option<Profile> {
+        match self.registry().profiles.get(name)? {
+            Loaded::Usable(definition) => Some(definition.profile.clone()),
             Loaded::Broken { .. } => None,
         }
     }

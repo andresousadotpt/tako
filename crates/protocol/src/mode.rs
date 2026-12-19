@@ -47,6 +47,8 @@ pub struct ArmMode {
     pub mode: Option<PermissionMode>,
     pub grayed_out: Vec<GrayedOutMode>,
     pub reason: Option<String>,
+    #[serde(default)]
+    pub deny_warning: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

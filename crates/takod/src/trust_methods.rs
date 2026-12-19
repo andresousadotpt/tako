@@ -60,6 +60,12 @@ pub async fn check_folder(
     }
 }
 
+pub fn check_now(daemon: &Daemon, folder: &Path) {
+    let repo = daemon.trust().known(folder).and_then(|known| known.repo);
+    let looked = check::look(&daemon.config().home, folder, repo.as_ref());
+    note(daemon, folder, repo, &looked, Reason::FilesChanged);
+}
+
 fn note(daemon: &Daemon, folder: &Path, repo: Option<RepoId>, looked: &Look, reason: Reason) {
     let known = Known {
         repo,

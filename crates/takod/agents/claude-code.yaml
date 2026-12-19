@@ -20,6 +20,14 @@ isolate:
         claudeCode.options.settingSources: []
 search_tool_meta:
     anthropic/alwaysLoad: true
+requests:
+    command: [/rawInput/command]
+    url: [/rawInput/url]
+    host: [/rawInput/host]
+    mcp:
+        server: /_meta/claudeCode/mcpServer/name
+        name: /_meta/claudeCode/toolName
+        pattern: "mcp__{srv}__{tool}"
 deny:
     pass:
         meta: claudeCode.options.disallowedTools

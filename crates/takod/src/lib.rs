@@ -21,6 +21,8 @@ mod mode_methods;
 mod params;
 mod peer;
 mod repo_id;
+mod rule_methods;
+mod rules;
 pub mod secrets;
 mod serve;
 mod session_methods;

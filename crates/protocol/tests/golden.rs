@@ -23,6 +23,10 @@ use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
 };
+use tako_protocol::rule::{
+    PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
+    RuleError, RuleList, RuleScope,
+};
 use tako_protocol::session::{
     ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionGetParams,
     SessionInfo, SessionRepo,
@@ -244,7 +248,82 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(session_messages());
     all.extend(mode_messages());
     all.extend(trust_messages());
+    all.extend(rule_messages());
     all
+}
+
+fn rule_change() -> PermissionRuleChangeParams {
+    PermissionRuleChangeParams {
+        scope: RuleScope::Repo,
+        folder: Some(PathBuf::from("/Users/example/repos/api")),
+        list: RuleList::Allow,
+        rule: "run(cargo fmt *)".to_string(),
+    }
+}
+
+fn rule_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "permission-rule-list-request",
+            request(
+                method::PERMISSION_RULE_LIST,
+                Some(value(PermissionRuleListParams {
+                    session: Some(session()),
+                })),
+            ),
+        ),
+        (
+            "permission-rule-list-result",
+            result(PermissionRuleListResult {
+                rules: vec![
+                    PermissionRule {
+                        scope: RuleScope::Shipped,
+                        list: RuleList::Deny,
+                        rule: "run(git push *)".to_string(),
+                        file: None,
+                    },
+                    PermissionRule {
+                        scope: RuleScope::Global,
+                        list: RuleList::Allow,
+                        rule: "run(npm test *)".to_string(),
+                        file: Some(PathBuf::from("/Users/example/.tako/settings.yaml")),
+                    },
+                ],
+                errors: vec![RuleError {
+                    scope: RuleScope::Repo,
+                    list: Some(RuleList::Deny),
+                    rule: "exec(ls)".to_string(),
+                    file: Some(PathBuf::from(
+                        "/Users/example/repos/api/.tako/permissions.yaml",
+                    )),
+                    line: Some(3),
+                    message: "\"exec\" isn't a rule type. Use run, edit, read, fetch, or mcp."
+                        .to_string(),
+                }],
+            }),
+        ),
+        (
+            "permission-rule-add-request",
+            request(method::PERMISSION_RULE_ADD, Some(value(rule_change()))),
+        ),
+        ("permission-rule-add-result", result(Empty {})),
+        (
+            "permission-rule-remove-request",
+            request(method::PERMISSION_RULE_REMOVE, Some(value(rule_change()))),
+        ),
+        ("permission-rule-remove-result", result(Empty {})),
+        (
+            "error-bad-rule",
+            error(RpcError::bad_rule(
+                "run(npm * test)",
+                "In run(), * can only be the last word, like npm test *.",
+            )),
+        ),
+        (
+            "error-not-trusted",
+            error(RpcError::not_trusted(Path::new("/Users/example/repos/api"))),
+        ),
+    ]
 }
 
 fn mode_messages() -> Vec<(&'static str, String)> {
@@ -281,6 +360,9 @@ fn mode_messages() -> Vec<(&'static str, String)> {
                         reason: "Claude Code doesn't list `auto`.".to_string(),
                     }],
                     reason: None,
+                    deny_warning: Some(
+                        "Deny rules for `fetch` don't reach Gemini CLI.".to_string(),
+                    ),
                 },
             ),
         ),

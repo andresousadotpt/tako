@@ -24,6 +24,7 @@ use crate::index_methods;
 use crate::mode_methods;
 use crate::params::field;
 use crate::peer;
+use crate::rule_methods;
 use crate::secrets::SecretCall;
 use crate::session_methods;
 use crate::storage;
@@ -228,6 +229,13 @@ impl Connection {
                 id,
                 trust_methods::set(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::PERMISSION_RULE_LIST => {
+                self.reply(id, rule_methods::list(&self.daemon, params))
+            }
+            method::PERMISSION_RULE_ADD => self.reply(id, rule_methods::add(&self.daemon, params)),
+            method::PERMISSION_RULE_REMOVE => {
+                self.reply(id, rule_methods::remove(&self.daemon, params))
+            }
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }

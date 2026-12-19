@@ -1,18 +1,30 @@
+use std::sync::Arc;
+
 use agent_client_protocol::v1::schema::{
     PermissionOptionId, PermissionOptionKind, RequestPermissionRequest,
 };
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use super::request;
+use crate::agents::requests::Requests;
+use crate::rules::{RuleSet, Verdict};
+
+#[derive(Debug, Clone)]
 pub struct ArmContext {
     pub arm: ArmId,
+    pub mode: Option<PermissionMode>,
     pub refuse_all: bool,
+    pub rules: Arc<RuleSet>,
+    pub requests: Option<Requests>,
+    pub unattended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Answer(PermissionOptionId),
     Ask,
+    Cancel,
 }
 
 pub trait PermissionGate: Send + Sync {
@@ -20,24 +32,63 @@ pub trait PermissionGate: Send + Sync {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct ModeGate;
+pub struct RuleGate;
 
-impl PermissionGate for ModeGate {
+impl PermissionGate for RuleGate {
     fn decide(&self, arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
-        if !arm.refuse_all {
-            return Decision::Ask;
+        if arm.refuse_all {
+            return reject(arm, request);
         }
-        reject_option(request).map_or(Decision::Ask, Decision::Answer)
+        match verdict(arm, request) {
+            Verdict::Deny(rule) => {
+                tracing::info!(arm = %arm.arm.0, rule, "a deny rule refused a request");
+                reject(arm, request)
+            }
+            Verdict::Allow => allow(arm, request),
+            Verdict::Ask(_) | Verdict::NotCovered => ask(arm, request),
+        }
     }
 }
 
-fn reject_option(request: &RequestPermissionRequest) -> Option<PermissionOptionId> {
-    [
+pub fn verdict(arm: &ArmContext, request: &RequestPermissionRequest) -> Verdict {
+    let tool_call = serde_json::to_value(&request.tool_call).unwrap_or_default();
+    let actions = request::actions(&tool_call, arm.requests.as_ref());
+    let read_only = arm.mode == Some(PermissionMode::ReadOnly);
+    arm.rules.verdict(&actions, read_only)
+}
+
+fn allow(arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
+    match option_of(request, &[PermissionOptionKind::AllowOnce]) {
+        Some(option) => Decision::Answer(option),
+        None => ask(arm, request),
+    }
+}
+
+fn ask(arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
+    if arm.unattended {
+        reject(arm, request)
+    } else {
+        Decision::Ask
+    }
+}
+
+fn reject(arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
+    let kinds = [
         PermissionOptionKind::RejectOnce,
         PermissionOptionKind::RejectAlways,
-    ]
-    .iter()
-    .find_map(|kind| {
+    ];
+    match option_of(request, &kinds) {
+        Some(option) => Decision::Answer(option),
+        None if arm.unattended => Decision::Cancel,
+        None => Decision::Ask,
+    }
+}
+
+fn option_of(
+    request: &RequestPermissionRequest,
+    kinds: &[PermissionOptionKind],
+) -> Option<PermissionOptionId> {
+    kinds.iter().find_map(|kind| {
         request
             .options
             .iter()
@@ -48,50 +99,162 @@ fn reject_option(request: &RequestPermissionRequest) -> Option<PermissionOptionI
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use agent_client_protocol::v1::schema::{
-        PermissionOption, ToolCallUpdate, ToolCallUpdateFields,
+        PermissionOption, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
     };
+    use serde_json::json;
+    use tako_protocol::rule::RuleScope;
 
     use super::*;
+    use crate::rules::paths::PathBases;
+    use crate::rules::scope::{self, Source};
 
-    fn request(kinds: &[(&'static str, PermissionOptionKind)]) -> RequestPermissionRequest {
-        let options = kinds
+    const ALL_OPTIONS: [(&str, PermissionOptionKind); 4] = [
+        ("yes", PermissionOptionKind::AllowOnce),
+        ("yes-always", PermissionOptionKind::AllowAlways),
+        ("no", PermissionOptionKind::RejectOnce),
+        ("no-always", PermissionOptionKind::RejectAlways),
+    ];
+
+    fn command_request(
+        command: &str,
+        options: &[(&str, PermissionOptionKind)],
+    ) -> RequestPermissionRequest {
+        let options = options
             .iter()
-            .map(|(id, kind)| PermissionOption::new(*id, *id, *kind))
+            .map(|(id, kind)| PermissionOption::new(id.to_string(), id.to_string(), *kind))
             .collect();
-        let tool_call = ToolCallUpdate::new("run-1", ToolCallUpdateFields::new());
-        RequestPermissionRequest::new("s", tool_call, options)
+        let fields = ToolCallUpdateFields::new()
+            .kind(ToolKind::Execute)
+            .raw_input(json!({"command": command}));
+        RequestPermissionRequest::new("s", ToolCallUpdate::new("run-1", fields), options)
     }
 
-    fn arm(refuse_all: bool) -> ArmContext {
+    fn rules() -> Arc<RuleSet> {
+        let merged = scope::merge(&[
+            scope::shipped(),
+            Source {
+                scope: RuleScope::Global,
+                file: None,
+                lists: json!({"allow": ["run(npm test *)", "read(**)"]}),
+            },
+        ]);
+        let bases = PathBases {
+            home: None,
+            roots: vec![PathBuf::from("/work")],
+        };
+        Arc::new(RuleSet::compile(&merged, &bases))
+    }
+
+    fn arm(mode: PermissionMode) -> ArmContext {
         ArmContext {
             arm: ArmId("codex-1".to_string()),
-            refuse_all,
+            mode: Some(mode),
+            refuse_all: false,
+            rules: rules(),
+            requests: Some(Requests {
+                command: vec!["/rawInput/command".to_string()],
+                ..Requests::default()
+            }),
+            unattended: false,
+        }
+    }
+
+    fn bot() -> ArmContext {
+        ArmContext {
+            unattended: true,
+            ..arm(PermissionMode::Ask)
+        }
+    }
+
+    fn answer(id: &str) -> Decision {
+        Decision::Answer(PermissionOptionId::new(id.to_string()))
+    }
+
+    #[test]
+    fn answers_from_rules_in_every_mode_but_read_only() {
+        let modes = [
+            PermissionMode::Ask,
+            PermissionMode::AcceptEdits,
+            PermissionMode::AutoReview,
+            PermissionMode::FullAccess,
+        ];
+        for mode in modes {
+            let arm = arm(mode);
+            let decide = |command| RuleGate.decide(&arm, &command_request(command, &ALL_OPTIONS));
+            assert_eq!(decide("npm test"), answer("yes"), "{mode:?}");
+            assert_eq!(decide("git push origin main"), answer("no"), "{mode:?}");
+            assert_eq!(decide("cargo fmt"), Decision::Ask, "{mode:?}");
         }
     }
 
     #[test]
-    fn asks_you_by_default() {
-        let request = request(&[("allow_once", PermissionOptionKind::AllowOnce)]);
-        assert_eq!(ModeGate.decide(&arm(false), &request), Decision::Ask);
-    }
-
-    #[test]
-    fn refuse_all_rejects_once() {
-        let request = request(&[
-            ("allow_once", PermissionOptionKind::AllowOnce),
-            ("reject_always", PermissionOptionKind::RejectAlways),
-            ("reject_once", PermissionOptionKind::RejectOnce),
-        ]);
+    fn read_only_asks_about_a_command_that_an_allow_rule_covers() {
+        let request = command_request("npm test", &ALL_OPTIONS);
         assert_eq!(
-            ModeGate.decide(&arm(true), &request),
-            Decision::Answer(PermissionOptionId::new("reject_once"))
+            RuleGate.decide(&arm(PermissionMode::ReadOnly), &request),
+            Decision::Ask
         );
     }
 
     #[test]
-    fn refuse_all_asks_when_there_is_no_reject_option() {
-        let request = request(&[("allow_once", PermissionOptionKind::AllowOnce)]);
-        assert_eq!(ModeGate.decide(&arm(true), &request), Decision::Ask);
+    fn refuse_all_rejects_even_what_rules_allow() {
+        let arm = ArmContext {
+            refuse_all: true,
+            ..arm(PermissionMode::ReadOnly)
+        };
+        let request = command_request("npm test", &ALL_OPTIONS);
+        assert_eq!(RuleGate.decide(&arm, &request), answer("no"));
+    }
+
+    #[test]
+    fn with_no_reject_once_it_picks_reject_always() {
+        let options = [
+            ("yes", PermissionOptionKind::AllowOnce),
+            ("no-always", PermissionOptionKind::RejectAlways),
+        ];
+        let request = command_request("git push", &options);
+        assert_eq!(
+            RuleGate.decide(&arm(PermissionMode::Ask), &request),
+            answer("no-always")
+        );
+    }
+
+    #[test]
+    fn with_no_allow_once_it_asks() {
+        let options = [
+            ("yes-always", PermissionOptionKind::AllowAlways),
+            ("no", PermissionOptionKind::RejectOnce),
+        ];
+        let request = command_request("npm test", &options);
+        assert_eq!(
+            RuleGate.decide(&arm(PermissionMode::Ask), &request),
+            Decision::Ask
+        );
+    }
+
+    #[test]
+    fn a_bot_never_gets_ask() {
+        let decide = |command, options: &[(&str, PermissionOptionKind)]| {
+            RuleGate.decide(&bot(), &command_request(command, options))
+        };
+        assert_eq!(decide("npm test", &ALL_OPTIONS), answer("yes"));
+        assert_eq!(decide("cargo fmt", &ALL_OPTIONS), answer("no"));
+        assert_eq!(
+            decide("cargo fmt", &[("yes", PermissionOptionKind::AllowOnce)]),
+            Decision::Cancel
+        );
+    }
+
+    #[test]
+    fn a_request_with_no_command_field_asks() {
+        let arm = ArmContext {
+            requests: None,
+            ..arm(PermissionMode::Ask)
+        };
+        let request = command_request("npm test", &ALL_OPTIONS);
+        assert_eq!(RuleGate.decide(&arm, &request), Decision::Ask);
     }
 }

@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"arm.mode","params":{"arm":"claude-code-1","grayed_out":[{"mode":"auto_review","reason":"Claude Code doesn't list `auto`."}],"mode":"accept_edits","reason":null}}
+{"jsonrpc":"2.0","method":"arm.mode","params":{"arm":"claude-code-1","deny_warning":"Deny rules for `fetch` don't reach Gemini CLI.","grayed_out":[{"mode":"auto_review","reason":"Claude Code doesn't list `auto`."}],"mode":"accept_edits","reason":null}}

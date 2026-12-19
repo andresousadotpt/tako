@@ -53,6 +53,9 @@ pub const REPO_TRUST_GET: &str = "repo_trust.get";
 pub const REPO_TRUST_SET: &str = "repo_trust.set";
 pub const REPO_TRUST_ASKED: &str = "repo_trust.asked";
 pub const REPO_TRUST_CHANGED: &str = "repo_trust.changed";
+pub const PERMISSION_RULE_LIST: &str = "permission_rule.list";
+pub const PERMISSION_RULE_ADD: &str = "permission_rule.add";
+pub const PERMISSION_RULE_REMOVE: &str = "permission_rule.remove";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

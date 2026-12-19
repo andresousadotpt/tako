@@ -1,5 +1,6 @@
 pub mod attach;
 pub mod batch;
+pub mod gate;
 pub mod modes;
 pub mod pause;
 pub mod permissions;
@@ -40,6 +41,7 @@ pub enum StopKind {
 pub enum Command {
     Prompt(String),
     Cancel,
+    RecheckPermissions,
     SetMode(PermissionMode, oneshot::Sender<ArmModeOutcome>),
     Stop(StopKind, oneshot::Sender<()>),
     Attach(oneshot::Sender<bool>),
@@ -187,6 +189,16 @@ impl Arms {
         option: &str,
     ) -> Result<PermissionClosed, RpcError> {
         self.registry().permissions.answer(permission, option)
+    }
+
+    pub fn open_requests(&self, arm: &ArmId) -> Vec<(PermissionId, RequestPermissionRequest)> {
+        self.registry().permissions.open_requests(arm)
+    }
+
+    pub fn recheck_permissions(&self) {
+        for entry in self.registry().arms.values() {
+            let _ = entry.commands.send(Command::RecheckPermissions);
+        }
     }
 
     pub fn cancel_permissions(&self, arm: &ArmId) -> Vec<PermissionClosed> {

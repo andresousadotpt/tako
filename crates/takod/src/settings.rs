@@ -11,7 +11,7 @@ use tako_protocol::storage::{FileError, KeyPath, SettingsGetResult, SettingsSetP
 use crate::atomic;
 use crate::yaml;
 
-pub use edit::EditError;
+pub use edit::{EditError, set_value};
 pub use keys::merge_keys;
 
 #[derive(Debug, Clone, PartialEq)]

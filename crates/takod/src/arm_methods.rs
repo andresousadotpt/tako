@@ -135,6 +135,7 @@ fn arm_spec(
     placement: Placement,
     plan: StartPlan,
 ) -> ArmSpec {
+    let profile = daemon.agents().profile(agent);
     ArmSpec {
         arm: arm.clone(),
         session: file.session.clone(),
@@ -145,6 +146,10 @@ fn arm_spec(
         additional_directories: placement.additional_directories,
         mode: file.mode,
         modes: daemon.agents().modes(agent),
+        requests: profile
+            .as_ref()
+            .and_then(|profile| profile.requests.clone()),
+        deny: profile.and_then(|profile| profile.deny),
         plan,
         temp: daemon.config().arm_temp.join(&arm.0),
     }

@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::storage::FileError;
 
+use super::requests::{self, Requests};
 use crate::yaml;
 
 pub const DEFAULT_VERSION_ARGS: [&str; 1] = ["--version"];
@@ -23,6 +24,7 @@ pub struct Profile {
     pub modes: Option<Modes>,
     pub isolate: Option<Delivery>,
     pub search_tool_meta: Map<String, Value>,
+    pub requests: Option<Requests>,
     pub deny: Option<Deny>,
     pub sandbox: Option<Sandbox>,
     pub untrusted: Option<Delivery>,
@@ -147,6 +149,7 @@ struct ProfileFile {
     isolate: Option<Delivery>,
     #[serde(default)]
     search_tool_meta: Map<String, Value>,
+    requests: Option<Requests>,
     deny: Option<Deny>,
     sandbox: Option<Sandbox>,
     untrusted: Option<Delivery>,
@@ -201,6 +204,9 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
     let file: ProfileFile = yaml::parse(path, text)?;
     let start = start_form(file.start).map_err(|message| yaml::file_error(path, message))?;
     check_name(&file.name).map_err(|message| yaml::file_error(path, message))?;
+    if let Some(requests) = &file.requests {
+        requests::check(requests).map_err(|message| yaml::file_error(path, message))?;
+    }
     Ok(Profile {
         name: file.name,
         start,
@@ -215,6 +221,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         modes: file.modes,
         isolate: file.isolate,
         search_tool_meta: file.search_tool_meta,
+        requests: file.requests,
         deny: file.deny,
         sandbox: file.sandbox,
         untrusted: file.untrusted,
@@ -456,6 +463,23 @@ mod tests {
             parsed(text).untrusted.unwrap().args,
             ["--workspace-trust=untrusted"]
         );
+    }
+
+    #[test]
+    fn reads_requests() {
+        let text = "name: a\nstart:\n    command: a\nrequests:\n    command: [/rawInput/command]\n    mcp:\n        server: /rawInput/server\n        tool: /rawInput/tool\n";
+        let requests = parsed(text).requests.unwrap();
+        assert_eq!(requests.command, ["/rawInput/command"]);
+        assert_eq!(
+            requests.mcp.unwrap().tool.as_deref(),
+            Some("/rawInput/tool")
+        );
+    }
+
+    #[test]
+    fn a_bad_request_pointer_is_an_error() {
+        let text = "name: a\nstart:\n    command: a\nrequests:\n    command: [rawInput]\n";
+        assert!(error(text).message.contains("JSON Pointer"));
     }
 
     #[test]

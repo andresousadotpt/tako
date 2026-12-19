@@ -502,6 +502,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sends_meta_on_session_new() {
+        let fake = fake(
+            "    - expect:\n          method: session/new\n          params: { _meta: { claudeCode: { options: { disallowedTools: [\"Bash(git push *)\"] } } } }\n",
+        )
+        .await;
+        let meta = serde_json::json!({"claudeCode": {"options": {"disallowedTools": ["Bash(git push *)"]}}});
+        let setup = SessionSetup {
+            meta: meta.as_object().cloned().unwrap_or_default(),
+            ..setup()
+        };
+        within(fake.client.new_session(&setup)).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn sends_takos_server_and_the_system_prompt_on_session_load() {
         let fake = fake(&format!(
             "    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/load\n          params:\n{SETUP_PARAMS}"

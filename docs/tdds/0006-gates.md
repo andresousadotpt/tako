@@ -93,7 +93,7 @@ Facts this design starts from, read on 2026-12-19:
 | Request reader  | `acp::request`               | Turn a permission request into actions: commands, paths, a host, an MCP tool     |
 | Gate            | `acp::permission`            | TDD 0005's `PermissionGate`, now with rules. Picks the agent's option ID         |
 | Rule writer     | `rules::write`               | Add or remove a rule in `settings.yaml`, `.tako/permissions.yaml`, or a bot file |
-| Deny hand-off   | `agents::start`              | Turn the merged deny rules into the profile's `deny` form, for the start plan    |
+| Deny hand-off   | `agents::deny`               | Turn the merged deny rules into the profile's `deny` form, for the start plan    |
 | Repo trust      | `trust`                      | Hash repo config, compare with what you trusted, build the summary and the diff  |
 | Keychain values | `secrets::fill`              | Fill `${keychain:…}` in a global file. Refuse in any other file                  |
 | Sandbox         | `sandbox` in `tako-platform` | The `Sandbox` trait and its Seatbelt backend                                     |
@@ -132,6 +132,8 @@ tako resolves symlinks in the request's path before it matches, so a link can't 
 | Bot     | The bot's file, `permissions`                                                                    | For that bot                              |
 | Arm     | The arm's file, `permissions`                                                                    | For that arm. A repo arm only after trust |
 
+`.tako/permissions.yaml` holds `allow`, `ask`, and `deny` lists at its top level, with no `permissions` key: the file name says it.
+
 One action, checked against the whole set: any deny rule wins, then any ask rule, then any allow rule. A narrow rule never beats a broad one, and no scope can lift another scope's deny. So a repo can add allow rules, which is why the trust prompt lists them.
 
 **Shipped rules.** They live in their own scope, so a new `permissions` key in your file can't drop one by accident, and a new shipped rule reaches you with the next release. Bots also get `run(git commit *)`, since `takod` commits for them ([Bot commits](#bot-commits)). To turn a shipped rule off, list it under `permissions.drop`:
@@ -146,7 +148,7 @@ Only `~/.tako/settings.yaml` can drop a shipped rule. tako ignores `drop` in any
 
 **A rule that doesn't parse.** tako drops it and shows the file, line, and rule, like any broken file ([TDD 0003](0003-storage.md#yaml-and-frontmatter)). A broken allow or ask rule makes tako ask more. A broken deny rule would make it ask less, so until you fix it, tako treats every action of that rule's type as an ask rule. `tako check` reports it too.
 
-**Compiled once.** The rule set compiles into one `GlobSet` per type and a word tree for `run`, when an arm starts and when a rule file changes. A running arm gets the new set at its next request.
+**Compiled once.** The rule set compiles into one `GlobSet` per path type and a list of word patterns for `run`, when an arm starts and when a rule file changes. A running arm gets the new set at its next request.
 
 ### Shell commands
 
@@ -213,7 +215,7 @@ requests:
 | `url`, `host` | `fetch` of the URL's host, or of the host. Checked before `command`, so a network request inside a command is a fetch         |
 | `mcp`         | `mcp` with a server and a tool. `server` and `tool` point to each. Or `name` points to one name, and `pattern` takes it apart |
 
-A request with no `requests` match and an unknown `kind` is **unknown**: no rule matches it. A profile with no `requests` field still gets `edit` and `read` rules. Its `run`, `fetch`, and `mcp` rules never match, so those requests ask. [ADR 0003](../adrs/0003-agents.md#requests) holds the field in the profile schema, and both shipped profiles get it.
+A URL or host doesn't hide an MCP tool in the same request: both count. A request with no `requests` match and an unknown `kind` is **unknown**: no rule matches it. A profile with no `requests` field still gets `edit` and `read` rules. Its `run`, `fetch`, and `mcp` rules never match, so those requests ask. [ADR 0003](../adrs/0003-agents.md#requests) holds the field in the profile schema, and both shipped profiles get it.
 
 ### Gate
 
@@ -246,7 +248,7 @@ Then the answer:
 | Reject | `Answer` with `reject_once`                   | The same, and a refusal goes to `refusals`      |
 | Ask    | `Decision::Ask`: you see the prompt           | `reject_once`, and a refusal goes to `refusals` |
 
-- **Option IDs.** The gate picks the agent's option by its `kind`, never by its name. With no `reject_once`, it picks `reject_always`. With no `allow_once`, it asks, and a bot rejects.
+- **Option IDs.** The gate picks the agent's option by its `kind`, never by its name. With no `reject_once`, it picks `reject_always`. With no `allow_once`, it asks, and a bot rejects. A bot with no reject option gets `Decision::Cancel`, and the agent gets `cancelled`.
 - **A bot never gets `Decision::Ask`.** A bot waits for no one ([ADR 0013](../adrs/0013-permission-modes.md#bots)).
 - **A refusal** holds the time, the arm, the tool call's title, the actions, and the rule that refused it, or "No rule allows it". The bot's report shows the list, with **Allow and run again** ([ADR 0013](../adrs/0013-permission-modes.md#bots)).
 - **A bot's `fetch()` deny rules** skip the profile's `sandbox.bot.network` hosts, so a bot can always reach its agent's API ([ADR 0003](../adrs/0003-agents.md#sandbox)).
@@ -295,7 +297,7 @@ TDD 0005's [start plan](0005-agents.md#start-plan) already places the result. Th
 3. Fill each rule type's template. A type with no template is left out.
 4. Hand the list to the start plan, which passes it as `meta`, `args`, `env`, or `file`.
 
-**Warnings on the mode picker.** `deny_coverage(profile, rules)` lists the rule types that won't reach the agent: all of them with no `deny`, or the types with no template. Auto review and Full access show "Deny rules for `fetch` don't reach Gemini CLI" or "No deny rules reach Codex in this mode".
+**Warnings on the mode picker.** `deny::missing_types(profile, rules)` lists the rule types that won't reach the agent: all of them with no `deny`, or the types with no template. `arm.mode` carries the warning in `deny_warning`. Auto review and Full access show "Deny rules for `fetch` don't reach Gemini CLI" or "No deny rules reach Codex in this mode".
 
 **Rules added later** reach a running agent only when it starts again, since `session/new` takes them once. The gate still applies them to every request it sees. The app shows "Starts with the next arm" on a new deny rule while an arm runs.
 
@@ -357,7 +359,8 @@ files:
 - **The diff** shows 3 lines around each change.
 - **A file tako can't read** keeps the repo untrusted. `repo_trust.set` refuses with its path.
 - **Arms come back after the check.** When a session opens again, or an arm comes back after `arm.detach`, the arm starts after the trust check ends. So an arm in a trusted repo doesn't get `untrusted`.
-- **No reader yet.** Nothing reads a repo's config until #27 and [TDD 0007](0007-mcp.md#plan) step 2, which check the trust state first. For **Always allow** in a repo, `record_own_write` updates the record only when the file still matched it. `secrets::fill` waits for the server list too.
+- **Readers check trust first.** The gate reads `.tako/permissions.yaml` only from `trusted` folders (#27). [TDD 0007](0007-mcp.md#plan) step 2 does the same for servers, and `secrets::fill` waits for the server list too.
+- **Always allow in a repo** keeps the repo trusted. In a `trusted` repo, `record_own_write` updates the record only when the file still matched it. In a repo with no config (`none`), tako writes a first record that holds only the new file. In an `untrusted` or `changed` repo, tako refuses with `-32015` and writes nothing.
 
 ### Keychain values
 
@@ -502,7 +505,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | Name                     | Kind         | Params                                                                                      | Result or payload                                                                    |
 | ------------------------ | ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `permission_rule.list`   | Request      | `session`, or none for global only                                                          | `rules`: each with `scope`, `list`, `rule`, `file`. `errors`: rules that don't parse |
-| `permission_rule.add`    | Request      | `scope` (`global`, `repo`, `bot`), `repo` or `bot`, `list` (`allow`, `ask`, `deny`), `rule` | `{}`                                                                                 |
+| `permission_rule.add`    | Request      | `scope` (`global`, `repo`, `bot`), `folder` (repo), `list` (`allow`, `ask`, `deny`), `rule` | `{}`                                                                                 |
 | `permission_rule.remove` | Request      | The same                                                                                    | `{}`, or `-32004` if no such rule                                                    |
 | `repo_trust.get`         | Request      | `folder`                                                                                    | `folder`, `repo`, `state`, `digest`, `items`, `changes`: a diff per file, `warnings` |
 | `repo_trust.set`         | Request      | `folder`, `digest`                                                                          | `{}`                                                                                 |
@@ -512,14 +515,16 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 - `permission_rule` is the glossary's "Permission rule". `permission.*` from TDD 0005 stays the name for one open request.
 - **Not now** calls nothing. It only closes the prompt.
+- `folder` is the session folder that holds `.tako/permissions.yaml`. With `scope: bot`, `bot` names the bot. `list` takes `drop` too, only with `scope: global`.
+- Each item in `errors` holds the `scope`, `list`, `rule`, `file`, `line`, and `message`.
 
 New error codes, after TDD 0005's:
 
-| Code     | Name          | When                                                               | `data`             |
-| -------- | ------------- | ------------------------------------------------------------------ | ------------------ |
-| `-32013` | Bad rule      | `permission_rule.add` with a rule that doesn't parse               | `rule`, `message`  |
-| `-32014` | Trust changed | `repo_trust.set` with a `digest` that no longer matches the files  | `folder`, `digest` |
-| `-32015` | Not trusted   | `permission_rule.add` with `scope: repo` on a repo you don't trust | `repo`             |
+| Code     | Name          | When                                                                         | `data`             |
+| -------- | ------------- | ---------------------------------------------------------------------------- | ------------------ |
+| `-32013` | Bad rule      | `permission_rule.add` with a rule that doesn't parse                         | `rule`, `message`  |
+| `-32014` | Trust changed | `repo_trust.set` with a `digest` that no longer matches the files            | `folder`, `digest` |
+| `-32015` | Not trusted   | `permission_rule.add` with `scope: repo` on an `untrusted` or `changed` repo | `folder`           |
 
 ### Flow: a session prompt, answered from rules
 

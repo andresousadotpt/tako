@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"permission_rule.add","params":{"folder":"/Users/example/repos/api","list":"allow","rule":"run(cargo fmt *)","scope":"repo"}}

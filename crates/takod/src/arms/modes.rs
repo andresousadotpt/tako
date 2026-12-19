@@ -59,6 +59,10 @@ impl ArmModes {
         &self.choice
     }
 
+    pub fn mode(&self) -> Option<PermissionMode> {
+        self.mode
+    }
+
     pub fn refuse_all(&self) -> bool {
         self.choice.refuse_all()
     }
@@ -127,6 +131,7 @@ impl ArmModes {
             mode: self.mode,
             grayed_out: self.grayed_out(),
             reason,
+            deny_warning: None,
         }
     }
 

@@ -1,0 +1,1 @@
+{"error":{"code":-32013,"data":{"message":"In run(), * can only be the last word, like npm test *.","rule":"run(npm * test)"},"message":"The rule run(npm * test) doesn't parse: In run(), * can only be the last word, like npm test *."},"id":1,"jsonrpc":"2.0"}

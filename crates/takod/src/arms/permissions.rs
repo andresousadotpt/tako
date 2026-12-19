@@ -12,6 +12,7 @@ pub type Reply = Box<dyn FnOnce(RequestPermissionOutcome) + Send>;
 
 struct OpenPermission {
     asked: PermissionAsked,
+    request: RequestPermissionRequest,
     session: SessionId,
     option_ids: Vec<String>,
     reply: Reply,
@@ -47,6 +48,7 @@ impl Permissions {
             self.last_id,
             OpenPermission {
                 asked: asked.clone(),
+                request: request.clone(),
                 session: session.clone(),
                 option_ids,
                 reply,
@@ -94,6 +96,14 @@ impl Permissions {
                     outcome: CANCELLED.to_string(),
                 }
             })
+            .collect()
+    }
+
+    pub fn open_requests(&self, arm: &ArmId) -> Vec<(PermissionId, RequestPermissionRequest)> {
+        self.open
+            .values()
+            .filter(|open| open.asked.arm == *arm)
+            .map(|open| (open.asked.permission.clone(), open.request.clone()))
             .collect()
     }
 

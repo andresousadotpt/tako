@@ -287,10 +287,11 @@ trait PermissionGate {
 enum Decision {
     Answer(PermissionOptionId),
     Ask,
+    Cancel,
 }
 ```
 
-- **In this TDD:** `refuse_all` modes answer `reject_once`. Everything else is `Ask`. #27 adds the rules from [ADR 0013](../adrs/0013-permission-modes.md#how-tako-applies-rules) behind the same trait.
+- **Rules:** `refuse_all` modes answer `reject_once`. Everything else goes through your rules from [ADR 0013](../adrs/0013-permission-modes.md#how-tako-applies-rules), behind the same trait. [TDD 0006](0006-gates.md#gate) says how.
 - **Ask:** `takod` keeps the request open, gives it a `permission` ID, and sends `permission.asked` to the app. When no app is connected, the notifier posts "Claude Code asks to run `npm test`" ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)). An app that connects later calls `permission.list`.
 - **Your answer:** `permission.answer` with the `permission` ID and one of the agent's own option IDs. `takod` answers the agent, then sends `permission.closed` to every app.
 - **Cancel or stop:** `takod` answers every open request of that arm with `cancelled`, and sends `permission.closed`.
@@ -458,7 +459,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.paused`         | Notification |                                                     | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces)) |
 | `arm.resumed`        | Notification |                                                     | `arm`                                                                                     |
 | `arm.stopped`        | Notification |                                                     | `arm`                                                                                     |
-| `arm.mode`           | Notification |                                                     | `arm`, `mode`, `reason`, and `grayed_out`: each with `mode` and `reason`                  |
+| `arm.mode`           | Notification |                                                     | `arm`, `mode`, `reason`, `deny_warning`, `grayed_out`: each with `mode` and `reason`      |
 | `permission.asked`   | Notification |                                                     | `permission`, `arm`, `tool_call`, `options`                                               |
 | `permission.answer`  | Request      | `permission`, `option`                              | `{}`, or `-32004` if it's already closed                                                  |
 | `permission.list`    | Request      | `session`                                           | `permissions`: the open ones                                                              |

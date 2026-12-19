@@ -54,6 +54,8 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `mode_methods`    | Answer `session.set_mode`. Read `permission_mode` from `settings.yaml` for a new session, and keep the mode in its session file                                                                                          |
 | `trust`           | Repo trust: hash a session folder's config, compare it with the trust record, and watch it. See [Repo trust](#repo-trust)                                                                                                |
 | `trust_methods`   | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`                                                                                      |
+| `rules`           | Permission rules: parse, merge the scopes, split shell commands, and match an action. See [Permission rules](#permission-rules)                                                                                          |
+| `rule_methods`    | Answer `permission_rule.list`, `permission_rule.add`, and `permission_rule.remove`. Run the gate again on open requests after a change                                                                                   |
 
 ## Indexes
 
@@ -82,18 +84,22 @@ Tests point the cache at a temp folder with `config.cache`, or leave it in the t
 
 The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-profiles) and gets each agent ready to start ([TDD 0005](../docs/tdds/0005-agents.md#agent-profiles)). tako's code never names an agent.
 
-| File           | Job                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------------- |
-| `profile.rs`   | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `deny`, `sandbox`, and `untrusted` |
-| `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)          |
-| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name                 |
-| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                      |
-| `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it     |
-| `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`          |
-| `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start         |
-| `start.rs`     | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first                     |
-| `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit           |
-| `run.rs`       | Run a program with a time limit, and keep what it printed                                                |
+| File          | Job                                                                                                                  |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `profile.rs`  | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, and `untrusted` |
+| `requests.rs` | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                        |
+| `deny.rs`     | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                      |
+
+> > > > > > > 509eac7 (feat(takod): answer permission prompts from allow, ask, and deny rules)
+> > > > > > > | `shipped.rs` | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents) |
+> > > > > > > | `load.rs` | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name |
+> > > > > > > | `env.rs` | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it |
+> > > > > > > | `adapter.rs` | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it |
+> > > > > > > | `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts` |
+> > > > > > > | `manifest.rs` | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start |
+> > > > > > > | `start.rs` | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first |
+> > > > > > > | `status.rs` | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit |
+> > > > > > > | `run.rs` | Run a program with a time limit, and keep what it printed |
 
 - **Your files.** A profile that doesn't parse, or two files with one `name`, show as `broken` with the reason. An unknown field is an error, so a typo shows its line. `lock` names a file next to the profile, like `codex.lock.json`.
 - **The check at each start.** `Agents::start_plan` hashes the installed files and compares them with the manifest. A command with `sha256` gets the same check. A failed check marks the agent `broken` until a later check passes, its profile changes, or a new fetch passes.
@@ -110,8 +116,10 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes             |
 | `acp/client.rs`       | `initialize`, the agent session calls, cancel, close, load or resume. Pass each update on as raw JSON    |
 | `acp/mode.rs`         | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes   |
-| `acp/permission.rs`   | The `PermissionGate` trait. `ModeGate` rejects with `refuse_all` and asks you about the rest             |
+| `acp/permission.rs`   | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest               |
+| `acp/request.rs`      | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`      |
 | `arms/runner.rs`      | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash     |
+| `arms/gate.rs`        | The arm's rules, cached until a rule file changes, and the deny rules it hands the agent at the start    |
 | `arms/modes.rs`       | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes         |
 | `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                              |
 | `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                       |
@@ -125,6 +133,26 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 - **Attach.** `arm.attach` locks the arm to the CLI's connection, then the runner closes the agent session and stops the agent, but keeps `agent_session`. The profile's `attach` is split on spaces, and `{session}` becomes the agent session ID. The next `arm.prompt` starts the agent again with `session/load` or `session/resume`.
 - **Running arms.** `takod.status` counts an arm only while it's in a turn, so a restart waits for turns, not for idle arms.
 - **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart. [integration/tests/attach.rs](integration/tests/attach.rs) runs `tako attach` with a shell script as the agent's CLI, which records its args and folder. All use the harness in `integration/src/arms.rs`.
+
+## Permission rules
+
+The `rules` module holds the [permission rules](../docs/adrs/0013-permission-modes.md#rules) and matches an action against them ([TDD 0006](../docs/tdds/0006-gates.md#rules)). Only `load.rs`, `repo.rs`, and `write.rs` read or write files.
+
+| File         | Job                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `rule.rs`    | Parse one rule into its type: `run`, `edit`, `read`, `fetch`, or `mcp`                                             |
+| `shell.rs`   | The shell splitter: split on `&&`, `;`, `\|`, and the rest, drop wrappers like `timeout`, and say when it gives up |
+| `scope.rs`   | Merge the shipped, global, and repo scopes. `drop` works only in the global file                                   |
+| `shipped.rs` | The shipped deny rules from [ADR 0014](../docs/adrs/0014-trust-sandbox.md#only-takod-pushes)                       |
+| `paths.rs`   | Expand a path rule from your home, as written, or from each root. Resolve symlinks in a request's path             |
+| `set.rs`     | Compile the merged rules once, then decide: deny, then ask, then allow                                             |
+| `action.rs`  | One action from a request: a command, an edit, a read, a fetch, an MCP tool, a mode change, or unknown             |
+| `load.rs`    | Read the global rules from `settings.yaml` and each repo's `.tako/permissions.yaml`, and cache the compiled set    |
+| `repo.rs`    | Read the rules file of each `trusted` folder, and update the trust record when tako writes a rule there            |
+| `write.rs`   | Add or remove one rule in a rule list, and in a repo's `.tako/permissions.yaml`, with comments kept                |
+
+- **Fail closed.** A command the splitter gives up on matches no allow rule. A deny rule that doesn't parse makes every action of its type ask.
+- **Tests.** Unit tests cover each rule type, the shell table in TDD 0006, scope merge, and the shipped rules. [integration/tests/rules.rs](integration/tests/rules.rs) runs the fake agent's `ask_permission` through a profile with `requests`, in each mode.
 
 ## tako's MCP server
 

@@ -22,6 +22,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::batch::{BATCH_GAP, Batch};
+use super::gate::ArmGate;
 use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, GO_ON, Waiting};
 use super::workplace::{self, Workplace};
@@ -30,9 +31,11 @@ use crate::acp::client::{
     self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, SessionSetup,
 };
 use crate::acp::mode::ModeChoice;
-use crate::acp::permission::{ArmContext, Decision, ModeGate, PermissionGate};
+use crate::acp::permission::Decision;
 use crate::acp::process::{self, AgentProcess};
-use crate::agents::profile::Modes;
+use crate::agents::deny::{self, Delivery};
+use crate::agents::profile::{Deny, Modes};
+use crate::agents::requests::Requests;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 use crate::mcp;
@@ -52,6 +55,8 @@ pub struct ArmSpec {
     pub additional_directories: Vec<PathBuf>,
     pub mode: PermissionMode,
     pub modes: Option<Modes>,
+    pub requests: Option<Requests>,
+    pub deny: Option<Deny>,
     pub plan: StartPlan,
     pub turn_lock: Arc<TurnLock<()>>,
     pub temp: PathBuf,
@@ -90,6 +95,7 @@ struct Runner {
     session: SessionId,
     worktree: PathBuf,
     modes: ArmModes,
+    gate: ArmGate,
     events: mpsc::UnboundedReceiver<AgentEvent>,
     batch: Batch,
     flush_at: Option<Instant>,
@@ -97,9 +103,21 @@ struct Runner {
     turn: Option<Turn>,
 }
 
-pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
+pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     let worktree = match workplace::prepare(&daemon, &spec).await {
         Ok(worktree) => worktree,
+        Err(message) => {
+            let failure = Failure {
+                code: code::INTERNAL_ERROR,
+                message,
+            };
+            return fail_start(&daemon, &spec, failure, String::new());
+        }
+    };
+    let gate = ArmGate::new(&spec, &worktree);
+    let delivery = gate.deny_delivery(&daemon, &spec.temp);
+    spec.plan = match with_deny(&spec.plan, delivery) {
+        Ok(plan) => plan,
         Err(message) => {
             let failure = Failure {
                 code: code::INTERNAL_ERROR,
@@ -141,6 +159,7 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
                 session,
                 worktree,
                 modes,
+                gate,
                 events,
                 batch: Batch::default(),
                 flush_at: None,
@@ -161,6 +180,24 @@ fn fail_start(daemon: &Daemon, spec: &ArmSpec, failure: Failure, stderr: String)
     notify_failed(daemon, &spec.arm, failure, stderr);
     forget_arm(daemon, &spec.arm);
     temp::remove(&spec.temp);
+}
+
+fn with_deny(plan: &StartPlan, delivery: Delivery) -> Result<StartPlan, String> {
+    if let Some((file, text)) = &delivery.file {
+        std::fs::write(file, text).map_err(|error| {
+            format!("Can't write the deny rules to {}: {error}.", file.display())
+        })?;
+    }
+    let mut plan = plan.clone();
+    plan.args.extend(delivery.args.iter().cloned());
+    plan.env.extend(
+        delivery
+            .env
+            .iter()
+            .map(|(name, value)| (name.clone(), value.into())),
+    );
+    deny::merge_meta(&mut plan.meta, delivery.meta);
+    Ok(plan)
 }
 
 fn forget_arm(daemon: &Daemon, arm: &ArmId) {
@@ -304,6 +341,10 @@ impl Runner {
                         self.cancel();
                         Flow::Go
                     }
+                    Some(Command::RecheckPermissions) => {
+                        self.recheck_permissions();
+                        Flow::Go
+                    }
                     Some(Command::SetMode(mode, reply)) => {
                         let outcome = self.switch_mode(mode).await;
                         let _ = reply.send(outcome);
@@ -358,7 +399,8 @@ impl Runner {
     }
 
     fn notify_mode(&self, reason: Option<String>) {
-        let notice = self.modes.notice(&self.spec.arm, reason);
+        let mut notice = self.modes.notice(&self.spec.arm, reason);
+        notice.deny_warning = self.gate.deny_warning(&self.daemon, self.modes.mode());
         self.daemon.notify_apps(method::ARM_MODE, notice);
     }
 
@@ -498,14 +540,14 @@ impl Runner {
 
     fn handle_permission(&self, asked: PermissionRequest) {
         let PermissionRequest { request, responder } = asked;
-        let context = ArmContext {
-            arm: self.spec.arm.clone(),
-            refuse_all: self.modes.refuse_all(),
-        };
-        match ModeGate.decide(&context, &request) {
+        match self.gate.decide(&self.daemon, &self.modes, &request) {
             Decision::Answer(option) => {
                 let selected = SelectedPermissionOutcome::new(option);
                 let outcome = RequestPermissionOutcome::Selected(selected);
+                let _ = responder.respond(RequestPermissionResponse::new(outcome));
+            }
+            Decision::Cancel => {
+                let outcome = RequestPermissionOutcome::Cancelled;
                 let _ = responder.respond(RequestPermissionResponse::new(outcome));
             }
             Decision::Ask => {
@@ -522,6 +564,19 @@ impl Runner {
                 if let Some(asked) = opened {
                     self.daemon.notify_apps(method::PERMISSION_ASKED, asked);
                 }
+            }
+        }
+    }
+
+    fn recheck_permissions(&self) {
+        for (permission, request) in self.daemon.arms().open_requests(&self.spec.arm) {
+            let Decision::Answer(option) = self.gate.decide(&self.daemon, &self.modes, &request)
+            else {
+                continue;
+            };
+            let answered = self.daemon.arms().answer_permission(&permission, &option.0);
+            if let Ok(closed) = answered {
+                self.daemon.notify_apps(method::PERMISSION_CLOSED, closed);
             }
         }
     }
