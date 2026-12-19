@@ -1,0 +1,28 @@
+use gpui::{App, Menu, MenuItem, SystemMenuType};
+
+use crate::actions::{
+    CloseWindow, InstallCli, Quit, UseDarkAppearance, UseLightAppearance, UseSameAppearanceAsMacOs,
+};
+use crate::appearance::{self, Appearance};
+
+pub fn set(cx: &mut App) {
+    let chosen = appearance::chosen(cx);
+    cx.set_menus([
+        Menu::new("tako").items([
+            MenuItem::action("Install CLI", InstallCli),
+            MenuItem::separator(),
+            MenuItem::os_submenu("Services", SystemMenuType::Services),
+            MenuItem::separator(),
+            MenuItem::action("Quit tako", Quit),
+        ]),
+        Menu::new("File").items([MenuItem::action("Close Window", CloseWindow)]),
+        Menu::new("View").items([MenuItem::submenu(
+            Menu::new("Appearance").items([
+                MenuItem::action("Same as macOS", UseSameAppearanceAsMacOs)
+                    .checked(chosen == Appearance::SameAsMacOs),
+                MenuItem::action("Light", UseLightAppearance).checked(chosen == Appearance::Light),
+                MenuItem::action("Dark", UseDarkAppearance).checked(chosen == Appearance::Dark),
+            ]),
+        )]),
+    ]);
+}

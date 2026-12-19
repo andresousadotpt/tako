@@ -12,6 +12,18 @@ name = "tako-app"
 path = "src/main.rs"
 
 [dependencies]
+tako-platform.workspace = true
+tako-protocol.workspace = true
+futures.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 gpui_platform.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tray-icon.workspace = true
+
+[dev-dependencies]
+tako-testkit.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true

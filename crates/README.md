@@ -10,7 +10,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client |
 | [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))      |
 | [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                             |
-| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, and sample tokens built at run time                          |
+| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, and sample tokens built at run time             |
 | [integration/](integration) | `tako-integration` | The socket tests. Each runs `takod` in the test process on a temp home, and connects with the real client   |
 
 ## takod
@@ -60,6 +60,39 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 4. **Store values.** Every known value is replaced, rule or not.
 
 The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for the version and how to update them.
+
+## App
+
+`tako-app` opens one window: the sidebar and the main area. It talks to `takod` only through the `Takod` trait in `tako-protocol`. The real `Client` implements it, and UI tests pass `FakeTakod` from `tako-testkit`. Calls run on GPUI's background executor. Requests and notifications from `takod` reach the app through `Client::listen`.
+
+| Module        | Job                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `shell`       | Start the app: theme, keys, menus, the connection, and the window. Cmd+Q, **Stop all and quit**, Install CLI |
+| `connection`  | Connect, say hello, list sessions, answer `app.show_session`, reconnect, and restart `takod` on a mismatch   |
+| `connector`   | The socket connector. In `tako.app`, it registers `takod` with `SMAppService` and kickstarts it              |
+| `retry`       | When to try again: every 50 ms for 3 s at start, then up to 1 s apart after a close                          |
+| `link_state`  | The state of the link to `takod`, and the banner each state shows                                            |
+| `workspace`   | The window's root view. Cmd+W closes it                                                                      |
+| `sidebar`     | The pages and the open sessions                                                                              |
+| `main_area`   | The banner, and the empty state of the page or session you picked                                            |
+| `pages`       | Each page in the sidebar, and its empty state                                                                |
+| `appearance`  | Light, dark, or the same as macOS, from `appearance` in `settings.yaml`                                      |
+| `menus`       | The app menu: Install CLI, Quit, Close Window, and View › Appearance                                         |
+| `tray`        | The menu bar item, with **Open tako** and **Stop all and quit**                                              |
+| `install_cli` | Link `/usr/local/bin/tako` to the CLI in the bundle, after an admin prompt                                   |
+| `bundle`      | Find `tako.app` from the running program                                                                     |
+| `launch`      | The dev-only flag `--quit-after <seconds>`                                                                   |
+
+The LaunchAgent plist is in [app/bundle/LaunchAgents/](app/bundle/LaunchAgents). The release build copies it to `tako.app/Contents/Library/LaunchAgents/`. `tako_platform::launch_agent` registers it and runs `launchctl kickstart`.
+
+To run the app without touching launchd, start `takod` yourself on a temp home, then the app with the same `TAKO_HOME`. With `TAKO_HOME` set, or outside `tako.app`, the app never registers or starts `takod`:
+
+```sh
+export TAKO_HOME="$(mktemp -d)"
+cargo run -p takod &
+cargo run -p tako-app -- --quit-after 10
+kill %1
+```
 
 ## Golden files
 

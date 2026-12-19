@@ -1,0 +1,450 @@
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
+
+use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+use gpui_component::ActiveTheme;
+use serde_json::json;
+use tako_protocol::types::{MismatchData, SessionId, SessionSummary, Status, Terminal, TerminalId};
+use tako_protocol::{Outcome, PROTOCOL, RpcError, Takod, code, method};
+use tako_testkit::FakeTakod;
+
+use crate::actions::{InstallCli, UseDarkAppearance, UseLightAppearance};
+use crate::connector::{Connector, StartError};
+use crate::link_state::LinkState;
+use crate::pages::Page;
+use crate::shell;
+use crate::workspace::{Selection, Workspace};
+
+struct FakeConnector {
+    takod: Arc<FakeTakod>,
+    reachable: AtomicBool,
+    starts: AtomicU32,
+}
+
+impl Connector for FakeConnector {
+    fn connect(&self) -> Result<Arc<dyn Takod>, String> {
+        if self.reachable.load(Ordering::SeqCst) {
+            Ok(self.takod.clone())
+        } else {
+            Err("Connection refused".to_string())
+        }
+    }
+
+    fn start_takod(&self) -> Result<(), StartError> {
+        self.starts.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+struct Harness {
+    takod: Arc<FakeTakod>,
+    connector: Arc<FakeConnector>,
+    quits: Rc<Cell<u32>>,
+}
+
+impl Harness {
+    fn start(cx: &mut TestAppContext) -> Harness {
+        Harness::start_with(cx, FakeTakod::new(), true)
+    }
+
+    fn start_with(cx: &mut TestAppContext, takod: Arc<FakeTakod>, reachable: bool) -> Harness {
+        let connector = Arc::new(FakeConnector {
+            takod: Arc::clone(&takod),
+            reachable: AtomicBool::new(reachable),
+            starts: AtomicU32::new(0),
+        });
+        let quits = Rc::new(Cell::new(0));
+        let quit_count = Rc::clone(&quits);
+        let shell_connector: Arc<dyn Connector> = connector.clone();
+        cx.update(|cx| {
+            shell::start(
+                shell_connector,
+                Rc::new(move |_| quit_count.set(quit_count.get() + 1)),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        Harness {
+            takod,
+            connector,
+            quits,
+        }
+    }
+
+    fn window(&self, cx: &mut TestAppContext) -> WindowHandle<Workspace> {
+        cx.update(|cx| shell::window(cx))
+            .expect("no tako window is open")
+    }
+
+    fn selection(&self, cx: &mut TestAppContext) -> Selection {
+        self.window(cx)
+            .read_with(cx, |workspace, _| workspace.selection().clone())
+            .unwrap()
+    }
+
+    fn state(&self, cx: &mut TestAppContext) -> LinkState {
+        cx.update(|cx| shell::connection(cx).read(cx).state())
+    }
+
+    fn calls_to(&self, method: &str) -> usize {
+        self.takod
+            .calls()
+            .iter()
+            .filter(|call| **call == method)
+            .count()
+    }
+
+    fn set_reachable(&self, reachable: bool) {
+        self.connector.reachable.store(reachable, Ordering::SeqCst);
+    }
+
+    fn click(&self, selector: &'static str, cx: &mut TestAppContext) {
+        let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
+        let bounds = window
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing on screen is named {selector}"));
+        window.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    fn is_on_screen(&self, selector: &'static str, cx: &mut TestAppContext) -> bool {
+        let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
+        window.debug_bounds(selector).is_some()
+    }
+}
+
+fn session(id: &str, folder: &str) -> SessionSummary {
+    SessionSummary {
+        session: SessionId(id.to_string()),
+        folders: vec![PathBuf::from(folder)],
+    }
+}
+
+fn mismatch(arms: u32) -> RpcError {
+    let data = MismatchData {
+        takod_protocol: PROTOCOL + 1,
+        takod_version: "9.9.9".to_string(),
+        arms,
+        bots: 0,
+        shells: 0,
+    };
+    RpcError::protocol_mismatch(PROTOCOL, data)
+}
+
+fn shell_status() -> Status {
+    Status {
+        shells: 1,
+        terminals: vec![Terminal {
+            terminal: TerminalId("t1".to_string()),
+            session: SessionId("1".to_string()),
+            title: "npm run dev".to_string(),
+        }],
+        ..Status::default()
+    }
+}
+
+#[gpui::test]
+fn the_window_opens_with_the_sidebar_and_an_empty_main_area(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    assert_eq!(harness.selection(cx), Selection::Home);
+    assert_eq!(harness.state(cx), LinkState::Connected);
+    assert!(harness.is_on_screen("sidebar", cx));
+    assert!(harness.is_on_screen("main-area", cx));
+    assert!(harness.is_on_screen("empty-state", cx));
+    assert!(!harness.is_on_screen("banner", cx));
+}
+
+#[gpui::test]
+fn the_app_says_hello_then_lists_sessions(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let calls = harness.takod.calls();
+    assert_eq!(calls.first(), Some(&method::HELLO));
+    assert!(calls.contains(&method::SESSION_LIST));
+    assert!(harness.takod.is_listened_to());
+}
+
+#[gpui::test]
+fn sessions_from_takod_show_in_the_sidebar(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("1", "/Users/example/repos/api")]);
+    let harness = Harness::start_with(cx, takod, true);
+    harness.click("session-1", cx);
+    assert_eq!(
+        harness.selection(cx),
+        Selection::Session(SessionId("1".to_string()))
+    );
+}
+
+#[gpui::test]
+fn a_page_in_the_sidebar_shows_its_empty_state(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    harness.click("page-notes", cx);
+    assert_eq!(harness.selection(cx), Selection::Page(Page::Notes));
+    assert!(harness.is_on_screen("empty-state", cx));
+}
+
+#[gpui::test]
+fn cmd_w_closes_the_window_and_sends_nothing(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let calls_before = harness.takod.calls();
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-w");
+    cx.run_until_parked();
+    assert!(cx.update(|cx| shell::window(cx)).is_none());
+    assert_eq!(harness.takod.calls(), calls_before);
+    assert_eq!(harness.quits.get(), 0);
+}
+
+#[gpui::test]
+fn cmd_q_quits_without_asking_and_leaves_takod_running(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let calls_before = harness.takod.calls();
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-q");
+    cx.run_until_parked();
+    assert_eq!(harness.quits.get(), 1);
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(harness.takod.calls(), calls_before);
+}
+
+#[gpui::test]
+fn stop_all_and_quit_stops_takod_then_quits(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    cx.update(shell::stop_all_and_quit);
+    cx.run_until_parked();
+    assert_eq!(harness.calls_to(method::STOP_ALL), 1);
+    assert_eq!(harness.quits.get(), 1);
+}
+
+#[gpui::test]
+fn show_session_selects_the_session_and_replies(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("1", "/Users/example/repos/api")]);
+    let harness = Harness::start_with(cx, takod, true);
+    harness
+        .takod
+        .ask_app(5, method::APP_SHOW_SESSION, Some(json!({"session": "1"})));
+    cx.run_until_parked();
+    assert_eq!(
+        harness.selection(cx),
+        Selection::Session(SessionId("1".to_string()))
+    );
+    assert_eq!(
+        harness.takod.responses(),
+        vec![(5, Outcome::Success(json!({})))]
+    );
+}
+
+#[gpui::test]
+fn show_session_opens_the_window_again_after_cmd_w(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("1", "/Users/example/repos/api")]);
+    let harness = Harness::start_with(cx, takod, true);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-w");
+    cx.run_until_parked();
+    harness
+        .takod
+        .ask_app(5, method::APP_SHOW_SESSION, Some(json!({"session": "1"})));
+    cx.run_until_parked();
+    assert_eq!(
+        harness.selection(cx),
+        Selection::Session(SessionId("1".to_string()))
+    );
+    assert_eq!(harness.takod.responses().len(), 1);
+}
+
+#[gpui::test]
+fn the_app_refuses_requests_it_doesnt_know(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    harness.takod.ask_app(6, "app.dance", None);
+    harness.takod.ask_app(7, method::APP_SHOW_SESSION, None);
+    harness
+        .takod
+        .ask_app(8, method::APP_SHOW_SESSION, Some(json!({"session": "404"})));
+    cx.run_until_parked();
+    let codes: Vec<_> = harness
+        .takod
+        .responses()
+        .into_iter()
+        .map(|(id, outcome)| match outcome {
+            Outcome::Failure(error) => (id, error.code),
+            Outcome::Success(_) => panic!("request {id} succeeded"),
+        })
+        .collect();
+    assert!(codes.contains(&(6, code::METHOD_NOT_FOUND)));
+    assert!(codes.contains(&(7, code::INVALID_PARAMS)));
+    assert!(codes.contains(&(8, code::NOT_FOUND)));
+}
+
+#[gpui::test]
+fn a_status_change_updates_the_arm_count(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let status = Status {
+        arms: 3,
+        ..Status::default()
+    };
+    harness.takod.notify_app(
+        method::STATUS_CHANGED,
+        Some(serde_json::to_value(status).unwrap()),
+    );
+    cx.run_until_parked();
+    let arms = cx.update(|cx| shell::connection(cx).read(cx).status().arms);
+    assert_eq!(arms, 3);
+}
+
+#[gpui::test]
+fn a_lost_connection_shows_reconnecting_after_a_second(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    harness.set_reachable(false);
+    harness.takod.close();
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::Connecting);
+    cx.executor().advance_clock(Duration::from_millis(1600));
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::Reconnecting);
+    assert!(harness.is_on_screen("banner", cx));
+
+    harness.set_reachable(true);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::Connected);
+    assert_eq!(harness.calls_to(method::HELLO), 2);
+}
+
+#[gpui::test]
+fn takod_that_doesnt_start_in_3_seconds_offers_try_again(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, FakeTakod::new(), false);
+    assert_eq!(harness.connector.starts.load(Ordering::SeqCst), 1);
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::NotStarted);
+
+    harness.set_reachable(true);
+    harness.click("banner-action", cx);
+    assert_eq!(harness.state(cx), LinkState::Connected);
+}
+
+#[gpui::test]
+fn after_stop_all_from_elsewhere_the_app_doesnt_restart_takod(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    harness
+        .takod
+        .notify_app(method::STOPPING, Some(json!({"reason": "stop_all"})));
+    harness.takod.close();
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::Stopped);
+    assert_eq!(harness.connector.starts.load(Ordering::SeqCst), 0);
+}
+
+#[gpui::test]
+fn a_mismatch_with_no_shells_restarts_takod_without_asking(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.fail_hello_with(mismatch(3));
+    let harness = Harness::start_with(cx, takod, true);
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(harness.calls_to(method::QUIT_WHEN_IDLE), 1);
+    assert_eq!(
+        harness.state(cx),
+        LinkState::Restarting { arms: 3, bots: 0 }
+    );
+}
+
+#[gpui::test]
+fn a_mismatch_with_shells_asks_first_and_not_now_waits(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.fail_hello_with(mismatch(0));
+    takod.set_status(shell_status());
+    let harness = Harness::start_with(cx, takod, true);
+    let (message, detail) = cx.pending_prompt().expect("the app didn't ask");
+    assert_eq!(message, "Restart takod?");
+    assert!(detail.contains("npm run dev"), "{detail}");
+
+    cx.simulate_prompt_answer("Not now");
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::RestartPostponed);
+    assert_eq!(harness.calls_to(method::QUIT_WHEN_IDLE), 0);
+
+    harness.click("banner-action", cx);
+    assert_eq!(harness.calls_to(method::QUIT_WHEN_IDLE), 1);
+}
+
+#[gpui::test]
+fn a_mismatch_with_shells_restarts_when_you_say_restart(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.fail_hello_with(mismatch(0));
+    takod.set_status(shell_status());
+    let harness = Harness::start_with(cx, takod, true);
+    cx.simulate_prompt_answer("Restart");
+    cx.run_until_parked();
+    assert_eq!(harness.calls_to(method::QUIT_WHEN_IDLE), 1);
+
+    harness.takod.close();
+    cx.run_until_parked();
+    assert_eq!(harness.connector.starts.load(Ordering::SeqCst), 0);
+    assert_eq!(harness.calls_to(method::HELLO), 2);
+}
+
+fn appearance_file(value: &str) -> serde_json::Map<String, serde_json::Value> {
+    let mut settings = serde_json::Map::new();
+    settings.insert("appearance".to_string(), json!(value));
+    settings
+}
+
+#[gpui::test]
+fn the_app_uses_the_appearance_from_settings(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_settings_file(appearance_file("dark"));
+    let harness = Harness::start_with(cx, takod, true);
+    assert!(cx.update(|cx| cx.theme().is_dark()));
+
+    harness.takod.set_settings_file(appearance_file("light"));
+    harness.takod.notify_app(
+        method::SETTINGS_CHANGED,
+        Some(json!({"keys": [["appearance"]]})),
+    );
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| cx.theme().is_dark()));
+}
+
+#[gpui::test]
+fn the_view_menu_saves_light_or_dark_to_settings(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let window = harness.window(cx);
+    cx.dispatch_action(window.into(), UseDarkAppearance);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.theme().is_dark()));
+    cx.dispatch_action(window.into(), UseLightAppearance);
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| cx.theme().is_dark()));
+
+    let writes: Vec<_> = harness
+        .takod
+        .settings_writes()
+        .into_iter()
+        .map(|write| (write.key, write.value, write.shown))
+        .collect();
+    let key = vec!["appearance".to_string()];
+    assert_eq!(
+        writes,
+        vec![
+            (key.clone(), json!("dark"), serde_json::Value::Null),
+            (key, json!("light"), json!("dark")),
+        ]
+    );
+}
+
+#[gpui::test]
+fn install_cli_outside_tako_app_says_so(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let window = harness.window(cx);
+    cx.dispatch_action(window.into(), InstallCli);
+    cx.run_until_parked();
+    let (message, detail) = cx.pending_prompt().expect("the app didn't tell you");
+    assert_eq!(message, "tako can't install the CLI");
+    assert!(detail.contains("tako.app"), "{detail}");
+}

@@ -1,8 +1,73 @@
-use gpui_platform::application;
+mod actions;
+mod appearance;
+mod bundle;
+mod connection;
+mod connector;
+mod install_cli;
+mod launch;
+mod link_state;
+mod main_area;
+mod menus;
+mod pages;
+mod retry;
+mod sessions;
+mod shell;
+mod sidebar;
+mod tray;
+mod workspace;
 
-fn main() {
-    application().run(|cx| {
-        gpui_component::init(cx);
-        cx.quit();
+#[cfg(test)]
+mod ui_tests;
+
+use std::env;
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::App;
+use gpui_platform::application;
+use tako_protocol::home;
+
+use crate::connector::{SocketConnector, start_policy};
+use crate::launch::Launch;
+
+fn main() -> ExitCode {
+    let launch = match Launch::from_args(env::args().skip(1), cfg!(debug_assertions)) {
+        Ok(launch) => launch,
+        Err(error) => {
+            eprintln!("tako-app: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let Some(home) = home::tako_home() else {
+        eprintln!("tako-app: can't find your home folder. Set HOME or TAKO_HOME.");
+        return ExitCode::FAILURE;
+    };
+    let policy = start_policy(
+        bundle::app_bundle().is_some(),
+        env::var_os(home::HOME_VARIABLE).is_some(),
+    );
+    let connector = Arc::new(SocketConnector::new(home::socket_path(&home), policy));
+    let app = application();
+    app.on_reopen(shell::show_window);
+    app.run(move |cx| {
+        shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx);
+        if let Err(error) = tray::add(cx) {
+            eprintln!("tako-app: can't add the menu bar item: {error}");
+        }
+        if let Some(delay) = launch.quit_after {
+            quit_after(delay, cx);
+        }
+        cx.activate(true);
     });
+    ExitCode::SUCCESS
+}
+
+fn quit_after(delay: Duration, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(delay).await;
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
 }

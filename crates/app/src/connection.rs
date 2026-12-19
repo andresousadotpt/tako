@@ -1,0 +1,437 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::channel::mpsc;
+use gpui::{AppContext, AsyncApp, Context, EventEmitter, Task, WeakEntity};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
+use tako_protocol::types::{
+    ClientKind, HelloResult, MismatchData, SessionId, SessionSummary, ShowSessionParams, Status,
+    StopAllResult, StopReason, Stopping, Terminal,
+};
+use tako_protocol::{
+    CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
+};
+
+use crate::appearance::{self, Appearance};
+use crate::connector::{Connector, StartError};
+use crate::link_state::LinkState;
+use crate::menus;
+use crate::retry::RetryPlan;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConnectionEvent {
+    ShowSession { request: u64, session: SessionId },
+    AskToRestart(Vec<Terminal>),
+}
+
+enum Attempt {
+    Connected(Arc<dyn Takod>),
+    GaveUp,
+    NeedsApproval,
+}
+
+pub struct Connection {
+    connector: Arc<dyn Connector>,
+    takod: Option<Arc<dyn Takod>>,
+    generation: u64,
+    state: LinkState,
+    sessions: Vec<SessionSummary>,
+    status: Status,
+    mismatch: Option<MismatchData>,
+    stop_reason: Option<StopReason>,
+    restart_after_stop: bool,
+    appearance_shown: Value,
+    connecting: Option<Task<()>>,
+    incoming: Option<Task<()>>,
+}
+
+impl EventEmitter<ConnectionEvent> for Connection {}
+
+impl Connection {
+    pub fn new(connector: Arc<dyn Connector>, cx: &mut Context<Connection>) -> Connection {
+        let mut connection = Connection {
+            connector,
+            takod: None,
+            generation: 0,
+            state: LinkState::Connecting,
+            sessions: Vec::new(),
+            status: Status::default(),
+            mismatch: None,
+            stop_reason: None,
+            restart_after_stop: false,
+            appearance_shown: Value::Null,
+            connecting: None,
+            incoming: None,
+        };
+        connection.connect(RetryPlan::first_connect(), cx);
+        connection
+    }
+
+    pub fn state(&self) -> LinkState {
+        self.state
+    }
+
+    pub fn sessions(&self) -> &[SessionSummary] {
+        &self.sessions
+    }
+
+    pub fn status(&self) -> &Status {
+        &self.status
+    }
+
+    pub fn session(&self, id: &SessionId) -> Option<&SessionSummary> {
+        self.sessions.iter().find(|summary| &summary.session == id)
+    }
+
+    pub fn try_again(&mut self, cx: &mut Context<Connection>) {
+        self.connect(RetryPlan::first_connect(), cx);
+    }
+
+    pub fn restart(&mut self, cx: &mut Context<Connection>) {
+        let (arms, bots) = self
+            .mismatch
+            .as_ref()
+            .map_or((0, 0), |mismatch| (mismatch.arms, mismatch.bots));
+        self.set_state(LinkState::Restarting { arms, bots }, cx);
+        self.call(cx, |takod| takod.quit_when_idle()).detach();
+    }
+
+    pub fn postpone_restart(&mut self, cx: &mut Context<Connection>) {
+        self.set_state(LinkState::RestartPostponed, cx);
+    }
+
+    pub fn stop_all_and_restart(&mut self, cx: &mut Context<Connection>) {
+        self.restart_after_stop = true;
+        self.call(cx, |takod| takod.stop_all()).detach();
+    }
+
+    pub fn stop_all(
+        &mut self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<StopAllResult, CallError>> {
+        self.call(cx, |takod| takod.stop_all())
+    }
+
+    pub fn respond_shown(&mut self, request: u64, cx: &mut Context<Connection>) {
+        self.respond(request, Outcome::Success(json!({})), cx);
+    }
+
+    pub fn refresh(&mut self, cx: &mut Context<Connection>) -> Task<()> {
+        let sessions = self.call(cx, |takod| takod.list_sessions());
+        let status = self.call(cx, |takod| takod.status());
+        cx.spawn(async move |this, cx| {
+            let sessions = sessions.await;
+            let status = status.await;
+            this.update(cx, |connection, cx| {
+                if let Ok(listed) = sessions {
+                    connection.sessions = listed.sessions;
+                }
+                if let Ok(status) = status {
+                    connection.status = status;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+    }
+
+    pub fn save_appearance(&mut self, appearance: Appearance, cx: &mut Context<Connection>) {
+        let value = json!(appearance.setting());
+        let params = SettingsSetParams {
+            key: vec![appearance::SETTING.to_string()],
+            value: value.clone(),
+            shown: std::mem::replace(&mut self.appearance_shown, value),
+        };
+        let saving = self.call(cx, move |takod| takod.set_setting(&params));
+        cx.spawn(async move |this, cx| {
+            if saving.await.is_err() {
+                this.update(cx, |connection, cx| connection.load_settings(cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn load_settings(&mut self, cx: &mut Context<Connection>) {
+        let loading = self.call(cx, |takod| takod.get_settings());
+        cx.spawn(async move |this, cx| {
+            if let Ok(settings) = loading.await {
+                this.update(cx, |connection, cx| {
+                    connection.use_settings(&settings.values, cx)
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn use_settings(&mut self, values: &Value, cx: &mut Context<Connection>) {
+        let shown = values
+            .get(appearance::SETTING)
+            .cloned()
+            .unwrap_or(Value::Null);
+        appearance::choose(Appearance::from_setting(&shown), cx);
+        menus::set(cx);
+        self.appearance_shown = shown;
+    }
+
+    fn connect(&mut self, plan: RetryPlan, cx: &mut Context<Connection>) {
+        self.forget_takod();
+        self.set_state(LinkState::Connecting, cx);
+        let connector = Arc::clone(&self.connector);
+        let generation = self.generation;
+        self.connecting = Some(cx.spawn(async move |this, cx| {
+            let attempt = keep_trying(connector, plan, this.clone(), cx).await;
+            this.update(cx, |connection, cx| {
+                if connection.generation == generation {
+                    connection.finish_connecting(attempt, cx);
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn finish_connecting(&mut self, attempt: Attempt, cx: &mut Context<Connection>) {
+        match attempt {
+            Attempt::Connected(takod) => self.connected(takod, cx),
+            Attempt::GaveUp => self.set_state(LinkState::NotStarted, cx),
+            Attempt::NeedsApproval => self.set_state(LinkState::NeedsApproval, cx),
+        }
+    }
+
+    fn connected(&mut self, takod: Arc<dyn Takod>, cx: &mut Context<Connection>) {
+        self.takod = Some(Arc::clone(&takod));
+        self.stop_reason = None;
+        self.restart_after_stop = false;
+        self.mismatch = None;
+        self.incoming = Some(self.listen(takod.as_ref(), cx));
+        let hello = self.call(cx, |takod| takod.hello(ClientKind::App));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let hello = hello.await;
+            this.update(cx, |connection, cx| {
+                if connection.generation == generation {
+                    connection.said_hello(hello, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn listen(&self, takod: &dyn Takod, cx: &mut Context<Connection>) -> Task<()> {
+        let (sender, mut receiver) = mpsc::unbounded();
+        takod.listen(Arc::new(move |incoming| {
+            let _ = sender.unbounded_send(incoming);
+        }));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            while let Some(incoming) = receiver.next().await {
+                let received = this.update(cx, |connection, cx| {
+                    if connection.generation == generation {
+                        connection.receive(incoming, cx);
+                    }
+                });
+                if received.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn said_hello(&mut self, hello: Result<HelloResult, CallError>, cx: &mut Context<Connection>) {
+        match hello {
+            Ok(_) => {
+                self.set_state(LinkState::Connected, cx);
+                self.refresh(cx).detach();
+                self.load_settings(cx);
+            }
+            Err(CallError::Rpc(error)) if error.code == code::PROTOCOL_MISMATCH => {
+                self.mismatched(error.data_as(), cx);
+            }
+            Err(CallError::Closed) => {}
+            Err(_) => self.set_state(LinkState::NotStarted, cx),
+        }
+    }
+
+    fn mismatched(&mut self, mismatch: Option<MismatchData>, cx: &mut Context<Connection>) {
+        self.mismatch = mismatch;
+        let status = self.call(cx, |takod| takod.status());
+        cx.spawn(async move |this, cx| {
+            let status = status.await;
+            this.update(cx, |connection, cx| connection.decide_restart(status, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn decide_restart(&mut self, status: Result<Status, CallError>, cx: &mut Context<Connection>) {
+        let terminals = status.map(|status| status.terminals).unwrap_or_default();
+        if terminals.is_empty() {
+            self.restart(cx);
+        } else {
+            self.set_state(LinkState::WaitingForRestartAnswer, cx);
+            cx.emit(ConnectionEvent::AskToRestart(terminals));
+        }
+    }
+
+    fn receive(&mut self, incoming: Incoming, cx: &mut Context<Connection>) {
+        match incoming {
+            Incoming::Request(request) => self.answer(request, cx),
+            Incoming::Notification(notification) => self.note(notification, cx),
+            Incoming::Closed => self.lost(cx),
+        }
+    }
+
+    fn answer(&mut self, request: Request, cx: &mut Context<Connection>) {
+        if request.method != method::APP_SHOW_SESSION {
+            let refusal = RpcError::method_not_found(&request.method);
+            self.respond(request.id, Outcome::Failure(refusal), cx);
+            return;
+        }
+        match read_params::<ShowSessionParams>(request.params) {
+            Some(params) => self.show_session(request.id, params.session, cx),
+            None => {
+                let refusal = RpcError::invalid_params("session");
+                self.respond(request.id, Outcome::Failure(refusal), cx);
+            }
+        }
+    }
+
+    fn show_session(&mut self, request: u64, session: SessionId, cx: &mut Context<Connection>) {
+        let refresh = self.refresh(cx);
+        cx.spawn(async move |this, cx| {
+            refresh.await;
+            this.update(cx, |connection, cx| {
+                if connection.session(&session).is_some() {
+                    cx.emit(ConnectionEvent::ShowSession { request, session });
+                } else {
+                    let refusal = RpcError::not_found("session", &session.0);
+                    connection.respond(request, Outcome::Failure(refusal), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn note(&mut self, notification: Notification, cx: &mut Context<Connection>) {
+        match notification.method.as_str() {
+            method::STATUS_CHANGED => {
+                if let Some(status) = read_params::<Status>(notification.params) {
+                    self.status = status;
+                    cx.notify();
+                }
+            }
+            method::SETTINGS_CHANGED => {
+                if read_params::<SettingsChanged>(notification.params)
+                    .is_some_and(|changed| touches_appearance(&changed))
+                {
+                    self.load_settings(cx);
+                }
+            }
+            method::STOPPING => {
+                if let Some(stopping) = read_params::<Stopping>(notification.params) {
+                    self.stop_reason = Some(stopping.reason);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn lost(&mut self, cx: &mut Context<Connection>) {
+        let stays_stopped =
+            self.stop_reason == Some(StopReason::StopAll) && !self.restart_after_stop;
+        if stays_stopped {
+            self.forget_takod();
+            self.set_state(LinkState::Stopped, cx);
+        } else {
+            self.connect(RetryPlan::reconnect(), cx);
+        }
+    }
+
+    fn respond(&mut self, request: u64, outcome: Outcome, cx: &mut Context<Connection>) {
+        self.call(cx, move |takod| takod.respond(request, outcome))
+            .detach();
+    }
+
+    fn call<R: Send + 'static>(
+        &self,
+        cx: &mut Context<Connection>,
+        call: impl FnOnce(&dyn Takod) -> Result<R, CallError> + Send + 'static,
+    ) -> Task<Result<R, CallError>> {
+        let takod = self.takod.clone();
+        cx.background_spawn(async move {
+            match takod {
+                Some(takod) => call(takod.as_ref()),
+                None => Err(CallError::Closed),
+            }
+        })
+    }
+
+    fn forget_takod(&mut self) {
+        self.generation += 1;
+        self.takod = None;
+    }
+
+    fn set_state(&mut self, state: LinkState, cx: &mut Context<Connection>) {
+        self.state = state;
+        cx.notify();
+    }
+}
+
+async fn keep_trying(
+    connector: Arc<dyn Connector>,
+    plan: RetryPlan,
+    this: WeakEntity<Connection>,
+    cx: &mut AsyncApp,
+) -> Attempt {
+    let mut waited = Duration::ZERO;
+    let mut failures = 0;
+    loop {
+        let connecting = Arc::clone(&connector);
+        if let Ok(takod) = cx
+            .background_spawn(async move { connecting.connect() })
+            .await
+        {
+            return Attempt::Connected(takod);
+        }
+        if failures == 0 {
+            let starting = Arc::clone(&connector);
+            let started = cx
+                .background_spawn(async move { starting.start_takod() })
+                .await;
+            if started == Err(StartError::NeedsApproval) {
+                return Attempt::NeedsApproval;
+            }
+        }
+        let delay = plan.delay(failures);
+        failures += 1;
+        cx.background_executor().timer(delay).await;
+        waited += delay;
+        if plan.gives_up(waited) {
+            return Attempt::GaveUp;
+        }
+        if plan.shows_reconnecting(waited) {
+            this.update(cx, |connection, cx| {
+                connection.set_state(LinkState::Reconnecting, cx)
+            })
+            .ok();
+        }
+    }
+}
+
+fn touches_appearance(changed: &SettingsChanged) -> bool {
+    changed.keys.is_empty()
+        || changed
+            .keys
+            .iter()
+            .any(|key| key.first().is_some_and(|name| name == appearance::SETTING))
+}
+
+fn read_params<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {
+    params.and_then(|params| serde_json::from_value(params).ok())
+}

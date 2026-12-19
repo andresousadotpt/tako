@@ -85,7 +85,7 @@ For the fakes to work, the programs take their outside world as input, not from 
 - **`takod` is a library with a thin `main`.** Tests call `takod::run_until(config, shutdown)` on a thread, and stop it with the `shutdown` future. Its config holds the home folder, the cache folder, the secret store, and the paths to `gh`, `glab`, and `git`.
 - **The home folder comes from config.** The real `main` reads `TAKO_HOME` ([TDD 0003](0003-storage.md#first-run)), else `~/.tako`. No other code reads `$HOME`.
 - **Secrets go through a `SecretStore` trait** in `tako-platform`. The Keychain store is the real one. Tests pass the memory store.
-- **The app talks to `takod` through a client trait.** The real client uses the socket. UI tests use the fake `takod`.
+- **The app talks to `takod` through a client trait,** `Takod` in `tako-protocol`. The real client uses the socket. UI tests use the fake `takod`.
 
 ### Fakes
 
@@ -109,7 +109,7 @@ For the fakes to work, the programs take their outside world as input, not from 
 
 #### Fake `takod`
 
-UI tests don't start `takod`. `FakeTakod` implements the app's client trait in memory:
+UI tests don't start `takod`. `FakeTakod` implements the `Takod` trait in memory:
 
 - The test sets its replies, like "`session.open` returns this session".
 - The test pushes notifications, like streamed output, then calls `run_until_parked()`.

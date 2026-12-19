@@ -45,7 +45,7 @@ The list on the left shows the sections, with a search field on top.
 
 | Setting                  | Default       | Notes                                                                |
 | ------------------------ | ------------- | -------------------------------------------------------------------- |
-| Appearance               | Same as macOS | Light, dark, or the same as macOS                                    |
+| Appearance               | Same as macOS | Light, dark, or the same as macOS. Also in View › Appearance         |
 | Open at login            | On            | So bots and schedules run after a restart                            |
 | Practice in the menu bar | On            | One practice item in the menu. See [Menu bar](workspace.md#menu-bar) |
 | Open from any app        | ⌥ Space       | Opens the command palette on top of the app you're in                |

@@ -68,7 +68,7 @@ It follows these ADRs:
 | Drain and stop    | `takod`               | Stop all, and quit when idle for a restart                                   |
 | LaunchAgent plist | `tako.app`, in bundle | Starts `takod` at login and after a crash                                    |
 
-`tako-protocol` has no async runtime. `takod` uses tokio. The app keeps GPUI's executor ([ADR 0002](../adrs/0002-process-model.md#sleep-schedules-and-webhooks)), and the CLI is plain blocking code. So the client uses `std::os::unix::net::UnixStream` and one reader thread per connection. It hands replies, notifications, and requests from `takod` to channels the caller reads.
+`tako-protocol` has no async runtime. `takod` uses tokio. The app keeps GPUI's executor ([ADR 0002](../adrs/0002-process-model.md#sleep-schedules-and-webhooks)), and the CLI is plain blocking code. So the client uses `std::os::unix::net::UnixStream` and one reader thread per connection. It hands replies, notifications, and requests from `takod` to channels the caller reads. `Client::listen` hands notifications and requests to a callback instead, then reports the close last. The app uses it, so its own executor gets them. `Client` and the test fake both implement the `Takod` trait, which the app calls.
 
 ### Files
 
@@ -231,7 +231,7 @@ The socket mode and the `0700` folder stop other users from reaching the socket 
 
 ### Start
 
-**At login.** The app registers `takod` once with `SMAppService.agent(plistName:)` (#5). The plist sits in `tako.app/Contents/Library/LaunchAgents/`:
+**At login.** The app registers `takod` once with `SMAppService.agent(plistName:)` (#5). The plist sits in `tako.app/Contents/Library/LaunchAgents/`, and in the repo in `crates/app/bundle/LaunchAgents/`:
 
 ```xml
 <key>Label</key>
@@ -257,7 +257,7 @@ The socket mode and the `0700` folder stop other users from reaching the socket 
 3. Create the missing folders and files of `~/.tako` ([TDD 0003](0003-storage.md#first-run)), so a client that connects finds them.
 4. Remove a stale `takod.sock`. Bind the socket and set it to `0600`. The `0700` folder keeps other users out until the mode is set. A umask would change the mode of files every thread makes, tests included.
 
-**From the CLI** (#6). The client's `connect_or_start()` does this, and the app uses it too:
+**From the CLI** (#6). The client's `connect_or_start()` does this:
 
 1. Connect. If it works, say hello.
 2. If the socket is missing or refuses the connection, run `launchctl kickstart gui/<uid>/io.github.andresousadotpt.tako.takod`.
@@ -265,6 +265,14 @@ The socket mode and the `0700` folder stop other users from reaching the socket 
 4. Try to connect every 50 ms, for at most 3 seconds `[AI INFERRED]`.
 
 The CLI never runs `takod` itself. Then launchd wouldn't own it, and two could race for the lock.
+
+**From the app** (#5). The app follows the same steps on GPUI's executor, with GPUI timers, so UI tests can move the clock:
+
+1. Connect. If it works, say hello.
+2. On the first failure, check `SMAppService`. If `takod` isn't registered, register it. If it waits for your approval in Login Items, stop and show "tako can't run in the background". Then kickstart.
+3. Try to connect every 50 ms, for at most 3 seconds.
+
+The app registers and kickstarts only when it runs from `tako.app` and `TAKO_HOME` isn't set. A dev build, a test, or `--measure-start` never touches launchd.
 
 ### Flows
 
@@ -306,6 +314,7 @@ The CLI never runs `takod` itself. Then launchd wouldn't own it, and two could r
 | Protocol mismatch                         | See [Protocol version](#protocol-version)                                          |
 | A folder in `tako <folder>` doesn't exist | CLI: "No folder at ~/repos/apii"                                                   |
 | `takod` stops while the app is open       | App: "Reconnecting to takod" after 1 second                                        |
+| Another client calls `takod.stop_all`     | App: "takod stopped", with **Try again**. The app doesn't start `takod` on its own |
 | The socket path is too long               | `takod` logs it and quits. The CLI says where to read the log                      |
 
 Where `takod` writes its log is part of tracing (#10).
