@@ -1,0 +1,201 @@
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde_json::{Map, Value};
+use tako_protocol::storage::{SettingsGetResult, SettingsSetParams};
+use tako_protocol::types::{
+    ClientKind, Empty, HelloResult, SessionListResult, SessionSummary, Status, StopAllResult,
+};
+use tako_protocol::{
+    CallError, Incoming, Listener, Notification, Outcome, PROTOCOL, Request, RpcError, Takod,
+    VERSION, method,
+};
+
+pub const FAKE_PID: u32 = 4120;
+
+#[derive(Default)]
+struct State {
+    calls: Vec<&'static str>,
+    sessions: Vec<SessionSummary>,
+    status: Status,
+    settings: Map<String, Value>,
+    settings_writes: Vec<SettingsSetParams>,
+    hello_error: Option<RpcError>,
+    listener: Option<Listener>,
+    responses: Vec<(u64, Outcome)>,
+}
+
+#[derive(Default)]
+pub struct FakeTakod {
+    state: Mutex<State>,
+}
+
+impl FakeTakod {
+    pub fn new() -> Arc<FakeTakod> {
+        Arc::new(FakeTakod::default())
+    }
+
+    pub fn set_sessions(&self, sessions: Vec<SessionSummary>) {
+        self.state().sessions = sessions;
+    }
+
+    pub fn set_status(&self, status: Status) {
+        self.state().status = status;
+    }
+
+    pub fn set_settings_file(&self, settings: Map<String, Value>) {
+        self.state().settings = settings;
+    }
+
+    pub fn settings_writes(&self) -> Vec<SettingsSetParams> {
+        self.state().settings_writes.clone()
+    }
+
+    pub fn fail_hello_with(&self, error: RpcError) {
+        self.state().hello_error = Some(error);
+    }
+
+    pub fn calls(&self) -> Vec<&'static str> {
+        self.state().calls.clone()
+    }
+
+    pub fn responses(&self) -> Vec<(u64, Outcome)> {
+        self.state().responses.clone()
+    }
+
+    pub fn is_listened_to(&self) -> bool {
+        self.state().listener.is_some()
+    }
+
+    pub fn ask_app(&self, id: u64, method: &str, params: Option<Value>) {
+        self.deliver(Incoming::Request(Request::new(id, method, params)));
+    }
+
+    pub fn notify_app(&self, method: &str, params: Option<Value>) {
+        self.deliver(Incoming::Notification(Notification::new(method, params)));
+    }
+
+    pub fn close(&self) {
+        self.deliver(Incoming::Closed);
+    }
+
+    fn deliver(&self, incoming: Incoming) {
+        let listener = self.state().listener.clone();
+        let listener = listener.expect("the app isn't listening to the fake takod");
+        listener(incoming);
+    }
+
+    fn record(&self, method: &'static str) {
+        self.state().calls.push(method);
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Takod for FakeTakod {
+    fn hello(&self, _client: ClientKind) -> Result<HelloResult, CallError> {
+        self.record(method::HELLO);
+        match &self.state().hello_error {
+            Some(error) => Err(CallError::Rpc(error.clone())),
+            None => Ok(HelloResult {
+                protocol: PROTOCOL,
+                version: VERSION.to_string(),
+                pid: FAKE_PID,
+            }),
+        }
+    }
+
+    fn status(&self) -> Result<Status, CallError> {
+        self.record(method::STATUS);
+        Ok(self.state().status.clone())
+    }
+
+    fn list_sessions(&self) -> Result<SessionListResult, CallError> {
+        self.record(method::SESSION_LIST);
+        let sessions = self.state().sessions.clone();
+        Ok(SessionListResult { sessions })
+    }
+
+    fn stop_all(&self) -> Result<StopAllResult, CallError> {
+        self.record(method::STOP_ALL);
+        Ok(StopAllResult::default())
+    }
+
+    fn quit_when_idle(&self) -> Result<Empty, CallError> {
+        self.record(method::QUIT_WHEN_IDLE);
+        Ok(Empty {})
+    }
+
+    fn get_settings(&self) -> Result<SettingsGetResult, CallError> {
+        self.record(method::SETTINGS_GET);
+        let values = Value::Object(self.state().settings.clone());
+        Ok(SettingsGetResult {
+            values,
+            error: None,
+        })
+    }
+
+    fn set_setting(&self, params: &SettingsSetParams) -> Result<Empty, CallError> {
+        self.record(method::SETTINGS_SET);
+        let mut state = self.state();
+        if let [key] = params.key.as_slice() {
+            state.settings.insert(key.clone(), params.value.clone());
+        }
+        state.settings_writes.push(params.clone());
+        Ok(Empty {})
+    }
+
+    fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {
+        self.state().responses.push((id, outcome));
+        Ok(())
+    }
+
+    fn listen(&self, listener: Listener) {
+        self.state().listener = Some(listener);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    #[test]
+    fn records_each_call_by_method() {
+        let takod = FakeTakod::new();
+        takod.hello(ClientKind::App).unwrap();
+        takod.list_sessions().unwrap();
+        takod.stop_all().unwrap();
+        assert_eq!(
+            takod.calls(),
+            vec![method::HELLO, method::SESSION_LIST, method::STOP_ALL]
+        );
+    }
+
+    #[test]
+    fn a_set_hello_error_fails_the_hello() {
+        let takod = FakeTakod::new();
+        takod.fail_hello_with(RpcError::hello_first());
+        assert!(matches!(
+            takod.hello(ClientKind::App),
+            Err(CallError::Rpc(_))
+        ));
+    }
+
+    #[test]
+    fn hands_requests_to_the_listener() {
+        let takod = FakeTakod::new();
+        let (sender, received) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        takod.listen(Arc::new(move |incoming| {
+            sender.lock().unwrap().send(incoming).unwrap();
+        }));
+        takod.ask_app(7, method::APP_SHOW_SESSION, None);
+        takod.close();
+        let expected = Request::new(7, method::APP_SHOW_SESSION, None);
+        assert_eq!(received.recv().unwrap(), Incoming::Request(expected));
+        assert_eq!(received.recv().unwrap(), Incoming::Closed);
+    }
+}
