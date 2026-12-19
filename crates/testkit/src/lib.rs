@@ -1,3 +1,4 @@
+pub mod fake_agent;
 mod fake_takod;
 mod memory_secret_store;
 pub mod process;

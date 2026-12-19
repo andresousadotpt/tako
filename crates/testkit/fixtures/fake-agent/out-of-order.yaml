@@ -1,0 +1,2 @@
+steps:
+    - expect: session/new

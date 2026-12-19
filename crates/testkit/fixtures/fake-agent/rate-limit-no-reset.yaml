@@ -1,0 +1,7 @@
+steps:
+    - expect: initialize
+    - expect: session/new
+    - expect: session/prompt
+    - error:
+          code: -32003
+          message: Rate limit reached

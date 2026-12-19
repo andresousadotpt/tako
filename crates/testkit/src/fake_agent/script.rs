@@ -1,0 +1,245 @@
+use std::fmt;
+use std::fs;
+use std::path::Path;
+
+use agent_client_protocol::v1::schema::{
+    PermissionOptionKind, RequestPermissionOutcome, SessionUpdate, ToolCallUpdate,
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Script {
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    Expect(Method),
+    Text(String),
+    Send(SessionUpdate),
+    AskPermission(Permission),
+    Handoff(Handoff),
+    Error(ScriptedError),
+    EndTurn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Method {
+    #[serde(rename = "initialize")]
+    Initialize,
+    #[serde(rename = "session/new")]
+    NewSession,
+    #[serde(rename = "session/prompt")]
+    Prompt,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Permission {
+    pub tool_call: ToolCallUpdate,
+    pub expect: Answer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    AllowOnce,
+    AllowAlways,
+    RejectOnce,
+    RejectAlways,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Handoff {
+    pub summary: String,
+    #[serde(default)]
+    pub decisions: Vec<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptedError {
+    pub code: i32,
+    pub message: String,
+    #[serde(default)]
+    pub data: Option<Value>,
+}
+
+#[derive(Debug)]
+pub struct ScriptError(String);
+
+impl Script {
+    pub fn parse(text: &str) -> Result<Script, ScriptError> {
+        serde_saphyr::from_str(text).map_err(|error| ScriptError(error.to_string()))
+    }
+
+    pub fn load(path: &Path) -> Result<Script, ScriptError> {
+        let text = fs::read_to_string(path).map_err(|error| {
+            ScriptError(format!("can't read the script {}: {error}", path.display()))
+        })?;
+        Script::parse(&text)
+    }
+}
+
+impl Step {
+    pub fn name(&self) -> String {
+        match self {
+            Step::Expect(method) => format!("expect {}", method.name()),
+            Step::Text(_) => "text".to_string(),
+            Step::Send(_) => "send".to_string(),
+            Step::AskPermission(_) => "ask_permission".to_string(),
+            Step::Handoff(_) => "handoff".to_string(),
+            Step::Error(_) => "error".to_string(),
+            Step::EndTurn => "end_turn".to_string(),
+        }
+    }
+}
+
+impl Method {
+    pub fn name(self) -> &'static str {
+        match self {
+            Method::Initialize => "initialize",
+            Method::NewSession => "session/new",
+            Method::Prompt => "session/prompt",
+        }
+    }
+}
+
+pub const OFFERED_ANSWERS: [Answer; 4] = [
+    Answer::AllowOnce,
+    Answer::AllowAlways,
+    Answer::RejectOnce,
+    Answer::RejectAlways,
+];
+
+impl Answer {
+    pub fn option_id(self) -> &'static str {
+        match self {
+            Answer::AllowOnce => "allow_once",
+            Answer::AllowAlways => "allow_always",
+            Answer::RejectOnce => "reject_once",
+            Answer::RejectAlways => "reject_always",
+            Answer::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn option_kind(self) -> Option<PermissionOptionKind> {
+        match self {
+            Answer::AllowOnce => Some(PermissionOptionKind::AllowOnce),
+            Answer::AllowAlways => Some(PermissionOptionKind::AllowAlways),
+            Answer::RejectOnce => Some(PermissionOptionKind::RejectOnce),
+            Answer::RejectAlways => Some(PermissionOptionKind::RejectAlways),
+            Answer::Cancelled => None,
+        }
+    }
+
+    pub fn from_outcome(outcome: &RequestPermissionOutcome) -> Option<Answer> {
+        match outcome {
+            RequestPermissionOutcome::Cancelled => Some(Answer::Cancelled),
+            RequestPermissionOutcome::Selected(selected) => OFFERED_ANSWERS
+                .into_iter()
+                .find(|answer| selected.option_id.0.as_ref() == answer.option_id()),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for ScriptError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ScriptError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fake_agent::script_path;
+
+    fn step_names(script: &Script) -> Vec<String> {
+        script.steps.iter().map(Step::name).collect()
+    }
+
+    #[test]
+    fn reads_every_step_type() {
+        let script = Script::load(&script_path("every-step.yaml")).unwrap();
+        assert_eq!(
+            step_names(&script),
+            [
+                "expect initialize",
+                "expect session/new",
+                "expect session/prompt",
+                "text",
+                "send",
+                "ask_permission",
+                "send",
+                "send",
+                "handoff",
+                "end_turn",
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_acp_updates_in_send() {
+        let script = Script::parse(
+            "steps:\n    - send: { sessionUpdate: usage_update, used: 10, size: 100 }\n",
+        )
+        .unwrap();
+        let Step::Send(SessionUpdate::UsageUpdate(usage)) = &script.steps[0] else {
+            panic!("expected a usage_update, got {:?}", script.steps[0]);
+        };
+        assert_eq!((usage.used, usage.size), (10, 100));
+    }
+
+    #[test]
+    fn reads_an_error_with_and_without_data() {
+        for name in ["rate-limit.yaml", "rate-limit-no-reset.yaml"] {
+            let script = Script::load(&script_path(name)).unwrap();
+            assert!(matches!(&script.steps[3], Step::Error(error) if error.code == -32003));
+        }
+    }
+
+    #[test]
+    fn refuses_an_unknown_step() {
+        let error = Script::parse("steps:\n    - dance: true\n").unwrap_err();
+        assert!(error.to_string().contains("dance"), "{error}");
+    }
+
+    #[test]
+    fn refuses_an_unknown_method() {
+        assert!(Script::parse("steps:\n    - expect: session/dance\n").is_err());
+    }
+
+    #[test]
+    fn says_which_file_it_cant_read() {
+        let error = Script::load(Path::new("/no/such/script.yaml")).unwrap_err();
+        assert!(
+            error.to_string().contains("/no/such/script.yaml"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn turns_each_answer_into_its_option_and_back() {
+        for answer in OFFERED_ANSWERS {
+            let selected = agent_client_protocol::v1::schema::SelectedPermissionOutcome::new(
+                answer.option_id(),
+            );
+            let outcome = RequestPermissionOutcome::Selected(selected);
+            assert_eq!(Answer::from_outcome(&outcome), Some(answer));
+        }
+        assert_eq!(
+            Answer::from_outcome(&RequestPermissionOutcome::Cancelled),
+            Some(Answer::Cancelled)
+        );
+    }
+}

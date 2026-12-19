@@ -2,18 +2,18 @@
 
 tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), five libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
 
-| Folder                      | Crate              | What it is                                                                                                                       |
-| --------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                           |
-| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                    |
-| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                   |
-| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                      |
-| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))                           |
-| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                  |
-| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                        |
-| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                             |
-| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, sample tokens built at run time, and a program run with a time limit |
-| [integration/](integration) | `tako-integration` | The socket tests. Each runs `takod` in the test process on a temp home, and connects with the real client                        |
+| Folder                      | Crate              | What it is                                                                                                                                                       |
+| --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                                                           |
+| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                    |
+| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                                                   |
+| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                      |
+| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))                                                           |
+| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                  |
+| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                        |
+| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                             |
+| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, sample tokens built at run time, and a program run with a time limit |
+| [integration/](integration) | `tako-integration` | The socket tests, and the `fake-agent` program. Each socket test runs `takod` in the test process on a temp home, and connects with the real client              |
 
 ## takod
 
@@ -201,6 +201,18 @@ Stack trace:
 - **Filter.** `TAKO_LOG` takes an `EnvFilter`, like `TAKO_LOG=takod=debug`. The default is `info`.
 - **Tracy.** Build with `--features tracy`, like `cargo run -p takod --features tracy`, and connect the Tracy profiler. The feature is off by default, and a release build with it fails to compile.
 
+## Fake agent
+
+`fake-agent` speaks ACP over stdio and follows a YAML script, so tests run without a real agent ([TDD 0004](../docs/tdds/0004-tests.md#fake-agent)). The scripts are in [testkit/fixtures/fake-agent/](testkit/fixtures/fake-agent/README.md).
+
+| Part                                             | Where                          | Job                                                                        |
+| ------------------------------------------------ | ------------------------------ | -------------------------------------------------------------------------- |
+| `fake_agent::serve`                              | `tako-testkit`                 | Run a script as an ACP agent over any transport, like an in-memory pipe    |
+| `fake_agent::one_turn`                           | `tako-testkit`                 | The client side for tests: one prompt, permission answers, and what it got |
+| `FakeAgentProfile::write`                        | `tako-testkit`                 | Write `agents/fake.yaml` with the program's path, the script, and SHA-256  |
+| `fake-agent <script.yaml>`                       | `tako-integration`, `src/bin/` | The program. Exits with code 1 and the failed step on stderr               |
+| [fake_agent.rs](integration/tests/fake_agent.rs) | `tako-integration`, `tests/`   | Runs the program through the profile and checks each step type over stdio  |
+
 ## Golden files
 
 [protocol/tests/golden/](protocol/tests/golden) holds one JSON file per protocol message, with its keys sorted. `snapshot.txt` records `PROTOCOL` and a hash of every message. When you change a message:
@@ -220,7 +232,7 @@ make check
 ```
 
 - **Target:** `aarch64-apple-darwin`, macOS 15 and later. See `.cargo/config.toml`.
-- **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.0.0`, and yaml-edit `=0.3.6`, in the root `Cargo.toml`.
+- **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.0.0`, yaml-edit `=0.3.6`, and agent-client-protocol `=5.9.0`, in the root `Cargo.toml`.
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
 - **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.

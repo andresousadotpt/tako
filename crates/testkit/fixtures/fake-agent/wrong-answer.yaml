@@ -1,0 +1,11 @@
+steps:
+    - expect: initialize
+    - expect: session/new
+    - expect: session/prompt
+    - ask_permission:
+          tool_call:
+              toolCallId: run-1
+              title: Run rm -rf build
+              kind: execute
+          expect: reject_once
+    - end_turn

@@ -1,0 +1,32 @@
+steps:
+    - expect: initialize
+    - expect: session/new
+    - expect: session/prompt
+    - text: Reading src/lib.rs
+    - send:
+          sessionUpdate: tool_call
+          toolCallId: edit-1
+          title: Edit src/lib.rs
+          kind: edit
+          status: pending
+    - ask_permission:
+          tool_call:
+              toolCallId: edit-1
+              title: Edit src/lib.rs
+              kind: edit
+          expect: allow_once
+    - send:
+          sessionUpdate: tool_call_update
+          toolCallId: edit-1
+          status: completed
+    - send:
+          sessionUpdate: usage_update
+          used: 84210
+          size: 200000
+    - handoff:
+          summary: The retry goes in `src/http/client.rs`.
+          decisions:
+              - Retry only on 429 and 5xx.
+          files:
+              - .tako/handoffs/writer-1.md
+    - end_turn

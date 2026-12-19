@@ -70,7 +70,7 @@ Five levels, from fast and many to slow and few. CI runs the first four on every
 | ------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `tako-testkit`     | `crates/testkit/`, a library            | The fakes as code: temp home, secret store, fake `takod` for UI tests, script and fixture formats |
 | `tako-integration` | `crates/integration/`, never shipped    | The socket tests in `tests/`, and the `fake-agent` and `fake-cli` programs they run               |
-| Fixtures           | `crates/testkit/fixtures/`              | Fake agent scripts, recorded `gh` and `glab` output, sample `~/.tako` files                       |
+| Fixtures           | `crates/testkit/fixtures/`              | Fake agent scripts in `fake-agent/`, recorded `gh` and `glab` output, sample `~/.tako` files      |
 | Golden files       | `crates/protocol/tests/golden/`         | One JSON file per protocol message, exactly as it goes on the wire                                |
 | UI tests           | `#[cfg(test)]` modules in `crates/app/` | `#[gpui::test]` tests next to the views they test                                                 |
 
@@ -119,26 +119,55 @@ The real client and socket get tested at the socket level instead. The app's who
 
 #### Fake agent
 
-`fake-agent` is a small program that speaks ACP over stdin and stdout, built on the same `agent-client-protocol` crate as `takod`. A script file says what it does:
+`fake-agent` is a small program that speaks ACP over stdin and stdout, built on the same `agent-client-protocol` crate as `takod` (`=5.9.0`, ACP v1, no `unstable_*` features). Run it as `fake-agent <script.yaml>`. The script file says what it does:
 
 ```yaml
 steps:
     - expect: initialize
     - expect: session/new
     - expect: session/prompt
-    - send: { agent_message_chunk: "Reading src/lib.rs" }
-    - ask_permission: { kind: edit, path: src/lib.rs }
-    - expect_answer: allow_once
-    - send: { usage_update: { used: 84210, size: 200000 } }
+    - text: Reading src/lib.rs
+    - send:
+          sessionUpdate: tool_call
+          toolCallId: edit-1
+          title: Edit src/lib.rs
+          kind: edit
+    - ask_permission:
+          tool_call: { toolCallId: edit-1, title: Edit src/lib.rs, kind: edit }
+          expect: allow_once
+    - send: { sessionUpdate: usage_update, used: 84210, size: 200000 }
+    - handoff:
+          summary: The retry goes in `src/http/client.rs`.
+          decisions: [Retry only on 429 and 5xx.]
     - end_turn
 ```
 
-The step names are a sketch. The build of M2 fixes them.
+| Step             | What the fake agent does                                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expect`         | Waits for `initialize`, `session/new`, or `session/prompt`. It answers the first two at once. The session ID is `fake-session`. A prompt starts a turn                       |
+| `text`           | Sends the text as one `agent_message_chunk`                                                                                                                                  |
+| `send`           | Sends any ACP session update, written in ACP's own JSON fields: `tool_call`, `tool_call_update`, `usage_update`, and the rest                                                |
+| `ask_permission` | Sends `session/request_permission` for `tool_call`, with four options: `allow_once`, `allow_always`, `reject_once`, `reject_always`. Checks that the answer matches `expect` |
+| `handoff`        | Sends a [handoff](../adrs/0017-handoffs.md) as one `agent_message_chunk`: `summary`, `decisions`, and `files` in its Markdown shape                                          |
+| `error`          | Ends the turn with a JSON-RPC error: `code`, `message`, and optional `data`. Use it for a rate-limit error, with or without a reset time                                     |
+| `end_turn`       | Ends the turn with the stop reason `end_turn`                                                                                                                                |
 
-- **It runs through an agent profile,** like every agent ([ADR 0003](../adrs/0003-agents.md)). The temp home writes `agents/fake.yaml` with the path and SHA-256 of the `fake-agent` program. So the profile, checksum, and start path all get tested too. This needs the agent profile TDD (M2) to allow a plain command in `start`, not only an adapter, a version, and a checksum.
-- **Steps cover the hard cases:** a rate-limit error with and without a reset time, a turn that never ends (for stop), a crash, a reply out of order, and an unknown message.
-- **It fails loudly.** A message that doesn't match the script ends the agent with the step number and what it got.
-- **The script runner is a library function,** so `takod` unit tests can run it over an in-memory pipe, with no process.
+- **YAML, like every tako file.** `serde-saphyr` reads it. `send` and `ask_permission.tool_call` take ACP's types as they are, so a script can send any update without new code.
+- **Each turn ends** with `end_turn` or `error`. Steps between `expect: session/prompt` and that end run inside the turn.
+- **It fails loudly.** A request that doesn't match the next step, a wrong permission answer, or a script that ends inside a turn gets an error that names the step and what the fake agent got, like `Step 1 is expect session/new, but the fake agent got initialize`. Every later request gets the same error. When the client closes, `fake-agent` prints the error to stderr and exits with code 1.
+- **The rate-limit fixtures** use `-32003` with `data.resetsAt`, as both shipped adapters do when a plan runs out ([TDD 0001 › Rate-limit queue](0001-token-use.md#rate-limit-queue)). A script can use any code and data.
+- **The script runner is a library function,** `tako_testkit::fake_agent::serve(script, transport)`, so `takod` unit tests can run it over an in-memory pipe (`Channel::duplex()`), with no process. `one_turn(transport, answer)` is the client side for tests: it sends `initialize`, `session/new`, and one prompt, answers every permission prompt with `answer`, and returns the updates, the permission requests, and the turn's result.
+- **It runs through an agent profile,** like every agent ([ADR 0003](../adrs/0003-agents.md)). `FakeAgentProfile::write(home, program, script)` writes `agents/fake.yaml` with the path and SHA-256 of the `fake-agent` program. So the profile, checksum, and start path all get tested too. The agent profile TDD (M2) must allow a plain command in `start`, not only an adapter, a version, and a checksum. Until it does, the test profile uses this shape:
+
+    ```yaml
+    name: fake
+    start:
+        command: "/path/to/target/debug/fake-agent"
+        args: ["/path/to/crates/testkit/fixtures/fake-agent/every-step.yaml"]
+        sha256: "..."
+    ```
+
+- **Not built yet:** a turn that never ends (for stop), a crash, and an agent reply sent out of order. Add a step for each when a test needs it.
 
 Zed does the same split: `StubAgentConnection` for its tests, and an `e2e` feature for tests with real agents.
 

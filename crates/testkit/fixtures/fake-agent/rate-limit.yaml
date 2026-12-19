@@ -1,0 +1,9 @@
+steps:
+    - expect: initialize
+    - expect: session/new
+    - expect: session/prompt
+    - error:
+          code: -32003
+          message: Rate limit reached
+          data:
+              resetsAt: "2026-12-19T14:00:00Z"
