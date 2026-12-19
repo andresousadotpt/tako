@@ -18,6 +18,7 @@ use crate::error::RpcError;
 use crate::frame::{self, Frame, MAX_LINE_BYTES};
 use crate::message::{Message, Notification, Outcome, Request, Response};
 use crate::method;
+use crate::takod::{Incoming, Listener};
 use crate::types::{
     ClientKind, Empty, HelloParams, HelloResult, SecretCheckResult, SecretNameParams,
     SecretSetParams, SessionListResult, SessionOpenParams, SessionOpenResult, Status,
@@ -28,6 +29,7 @@ use crate::{PROTOCOL, VERSION};
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 type Pending = Arc<Mutex<Option<HashMap<u64, Sender<Outcome>>>>>;
+type Shared<T> = Arc<Mutex<Receiver<T>>>;
 
 #[derive(Debug)]
 pub enum CallError {
@@ -60,8 +62,8 @@ pub struct Client {
     writer: Mutex<UnixStream>,
     next_id: AtomicU64,
     pending: Pending,
-    notifications: Receiver<Notification>,
-    requests: Receiver<Request>,
+    notifications: Shared<Notification>,
+    requests: Shared<Request>,
 }
 
 impl Client {
@@ -81,17 +83,33 @@ impl Client {
             writer: Mutex::new(stream),
             next_id: AtomicU64::new(1),
             pending,
-            notifications,
-            requests,
+            notifications: Arc::new(Mutex::new(notifications)),
+            requests: Arc::new(Mutex::new(requests)),
         })
     }
 
-    pub fn notifications(&self) -> &Receiver<Notification> {
-        &self.notifications
+    pub fn notifications(&self) -> MutexGuard<'_, Receiver<Notification>> {
+        lock(&self.notifications)
     }
 
-    pub fn requests(&self) -> &Receiver<Request> {
-        &self.requests
+    pub fn requests(&self) -> MutexGuard<'_, Receiver<Request>> {
+        lock(&self.requests)
+    }
+
+    pub fn listen(&self, listener: Listener) {
+        let notifications = Arc::clone(&self.notifications);
+        let notification_listener = Arc::clone(&listener);
+        let notification_thread = thread::spawn(move || {
+            forward(&notifications, |notification| {
+                notification_listener(Incoming::Notification(notification))
+            })
+        });
+        let requests = Arc::clone(&self.requests);
+        thread::spawn(move || {
+            forward(&requests, |request| listener(Incoming::Request(request)));
+            let _ = notification_thread.join();
+            listener(Incoming::Closed);
+        });
     }
 
     pub fn call<R: DeserializeOwned>(
@@ -219,6 +237,13 @@ fn secret_name(name: &str) -> Result<Value, CallError> {
 
 fn to_params(params: &impl Serialize) -> Result<Value, CallError> {
     serde_json::to_value(params).map_err(CallError::Json)
+}
+
+fn forward<T>(receiver: &Mutex<Receiver<T>>, deliver: impl Fn(T)) {
+    let receiver = lock(receiver);
+    while let Ok(message) = receiver.recv() {
+        deliver(message);
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

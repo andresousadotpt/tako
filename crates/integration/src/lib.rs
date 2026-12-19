@@ -150,7 +150,7 @@ impl RawConnection {
 }
 
 pub fn next_notification(client: &Client) -> Notification {
-    receive(client.notifications(), "notification")
+    receive(&client.notifications(), "notification")
 }
 
 pub fn next_notification_named(client: &Client, method: &str) -> Notification {
@@ -168,7 +168,7 @@ pub fn next_notification_named(client: &Client, method: &str) -> Notification {
 }
 
 pub fn next_request(client: &Client) -> Request {
-    receive(client.requests(), "request from takod")
+    receive(&client.requests(), "request from takod")
 }
 
 fn receive<T>(receiver: &Receiver<T>, what: &str) -> T {
