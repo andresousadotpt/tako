@@ -1,0 +1,303 @@
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use tako_protocol::agent::{Agent, AgentState};
+
+use super::adapter;
+use super::env::AgentEnv;
+use super::installer;
+use super::load::{Definition, Loaded};
+use super::profile::{CommandStart, NpmStart, Start};
+use super::run::run_within;
+use super::start::{self, NODE, NotReady};
+
+pub const VERSION_LIMIT: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Activity {
+    Idle,
+    Fetching,
+}
+
+pub fn describe(
+    home: &Path,
+    name: &str,
+    loaded: &Loaded,
+    env: &AgentEnv,
+    activity: Activity,
+    problem: Option<&NotReady>,
+) -> Agent {
+    match loaded {
+        Loaded::Broken { source, reason } => Agent {
+            name: name.to_string(),
+            source: *source,
+            state: AgentState::Broken,
+            reason: Some(reason.clone()),
+            version: None,
+            modes: Vec::new(),
+        },
+        Loaded::Usable(definition) => {
+            let mut agent = describe_usable(home, definition, env);
+            if activity == Activity::Fetching {
+                agent.state = AgentState::Fetching;
+                agent.reason = None;
+            } else if let Some(problem) = problem.filter(|_| agent.state != AgentState::NeedsNode) {
+                agent.state = problem.state;
+                agent.reason = Some(problem.reason.clone());
+            }
+            agent
+        }
+    }
+}
+
+fn describe_usable(home: &Path, definition: &Definition, env: &AgentEnv) -> Agent {
+    let profile = &definition.profile;
+    let (state, reason, version) = match &profile.start {
+        Start::Npm(npm) => npm_state(home, &profile.name, npm, env),
+        Start::Command(command) => command_state(command, &profile.version_args, env),
+    };
+    Agent {
+        name: profile.name.clone(),
+        source: definition.source,
+        state,
+        reason,
+        version,
+        modes: profile.offered_modes(),
+    }
+}
+
+type State = (AgentState, Option<String>, Option<String>);
+
+fn npm_state(home: &Path, name: &str, npm: &NpmStart, env: &AgentEnv) -> State {
+    let version = Some(npm.version.clone());
+    let has_node = [NODE, installer::NPM]
+        .iter()
+        .all(|program| env.find(Path::new(program)).is_some());
+    if !has_node {
+        return (
+            AgentState::NeedsNode,
+            Some(start::needs_node(name).reason),
+            version,
+        );
+    }
+    if adapter::is_installed(home, npm) {
+        (AgentState::Ready, None, version)
+    } else {
+        (AgentState::NeedsFetch, None, version)
+    }
+}
+
+fn command_state(command: &CommandStart, version_args: &[String], env: &AgentEnv) -> State {
+    let program = match start::find_command(command, env) {
+        Ok(program) => program,
+        Err(not_ready) => return (not_ready.state, Some(not_ready.reason), None),
+    };
+    let installed = installed_version(&program, version_args, env);
+    let warning = version_warning(command.version.as_deref(), installed.as_deref());
+    (AgentState::Ready, warning, installed)
+}
+
+fn installed_version(program: &Path, version_args: &[String], env: &AgentEnv) -> Option<String> {
+    let mut command = Command::new(program);
+    command.args(version_args).env("PATH", &env.path);
+    let finished = run_within(&mut command, VERSION_LIMIT).ok()?;
+    let printed = if finished.stdout.trim().is_empty() {
+        finished.stderr
+    } else {
+        finished.stdout
+    };
+    printed
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_string)
+}
+
+fn version_warning(tested: Option<&str>, installed: Option<&str>) -> Option<String> {
+    match (tested, installed) {
+        (Some(tested), Some(installed)) if !installed.contains(tested) => {
+            Some(format!("Tested with {tested}. You have {installed}."))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use tako_protocol::agent::{AgentSource, PermissionMode};
+
+    use super::*;
+    use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start};
+    use crate::agents::profile;
+
+    fn script(folder: &Path, name: &str, body: &str) {
+        let path = folder.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn loaded(text: &str) -> Loaded {
+        Loaded::Usable(Box::new(Definition {
+            profile: profile::parse(Path::new("a.yaml"), text).unwrap(),
+            source: AgentSource::Yours,
+            lock: None,
+        }))
+    }
+
+    fn npm_loaded() -> Loaded {
+        let npm = npm_start(TARBALL);
+        loaded(&format!(
+            "name: acme\nstart:\n    adapter: \"{}\"\n    version: {}\n    sha256: {}\nmodes:\n    option: mode\n    ask: {{ value: default }}\n",
+            npm.adapter, npm.version, npm.sha256
+        ))
+    }
+
+    fn env_of(folder: &Path) -> AgentEnv {
+        AgentEnv {
+            path: folder.as_os_str().to_os_string(),
+        }
+    }
+
+    fn agent(home: &Path, loaded: &Loaded, env: &AgentEnv) -> Agent {
+        describe(home, "acme", loaded, env, Activity::Idle, None)
+    }
+
+    #[test]
+    fn a_command_on_the_path_is_ready_with_its_version() {
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), "gemini", "echo 'gemini 0.74.1'");
+        let loaded = loaded("name: gemini\nstart:\n    command: gemini\n    version: 0.74.1\n");
+        let agent = agent(Path::new("/unused"), &loaded, &env_of(bin.path()));
+        assert_eq!(agent.state, AgentState::Ready);
+        assert_eq!(agent.version.as_deref(), Some("gemini 0.74.1"));
+        assert_eq!(agent.reason, None);
+    }
+
+    #[test]
+    fn warns_when_the_installed_version_differs() {
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), "gemini", "echo 0.75.0");
+        let loaded = loaded("name: gemini\nstart:\n    command: gemini\n    version: 0.74.1\n");
+        let agent = agent(Path::new("/unused"), &loaded, &env_of(bin.path()));
+        assert_eq!(agent.state, AgentState::Ready);
+        assert_eq!(
+            agent.reason.as_deref(),
+            Some("Tested with 0.74.1. You have 0.75.0.")
+        );
+    }
+
+    #[test]
+    fn uses_the_profiles_version_args() {
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), "kiro", "echo \"$1\"");
+        let loaded = loaded("name: kiro\nstart:\n    command: kiro\nversion_args: [version]\n");
+        let agent = agent(Path::new("/unused"), &loaded, &env_of(bin.path()));
+        assert_eq!(agent.version.as_deref(), Some("version"));
+    }
+
+    #[test]
+    fn a_missing_command_is_not_installed() {
+        let loaded = loaded("name: gemini\nstart:\n    command: gemini\n");
+        let agent = agent(Path::new("/unused"), &loaded, &AgentEnv::default());
+        assert_eq!(agent.state, AgentState::NotInstalled);
+    }
+
+    #[test]
+    fn an_adapter_with_no_node_needs_node() {
+        let agent = agent(Path::new("/unused"), &npm_loaded(), &AgentEnv::default());
+        assert_eq!(agent.state, AgentState::NeedsNode);
+        assert_eq!(agent.version.as_deref(), Some("1.2.3"));
+        assert_eq!(agent.modes, [PermissionMode::Ask]);
+    }
+
+    #[test]
+    fn an_adapter_with_no_npm_needs_node() {
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), NODE, "true");
+        let agent = agent(Path::new("/unused"), &npm_loaded(), &env_of(bin.path()));
+        assert_eq!(agent.state, AgentState::NeedsNode);
+    }
+
+    #[test]
+    fn an_adapter_moves_from_needs_fetch_to_ready() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), NODE, "true");
+        script(bin.path(), installer::NPM, "true");
+        let env = env_of(bin.path());
+        let loaded = npm_loaded();
+        assert_eq!(
+            agent(home.path(), &loaded, &env).state,
+            AgentState::NeedsFetch
+        );
+        let npm = npm_start(TARBALL);
+        adapter::fetch(
+            home.path(),
+            &npm,
+            None,
+            &FakeInstaller::serving(TARBALL),
+            &env,
+        )
+        .unwrap();
+        assert_eq!(agent(home.path(), &loaded, &env).state, AgentState::Ready);
+    }
+
+    #[test]
+    fn a_fetch_shows_as_fetching() {
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), NODE, "true");
+        script(bin.path(), installer::NPM, "true");
+        let agent = describe(
+            Path::new("/unused"),
+            "acme",
+            &npm_loaded(),
+            &env_of(bin.path()),
+            Activity::Fetching,
+            None,
+        );
+        assert_eq!(agent.state, AgentState::Fetching);
+    }
+
+    #[test]
+    fn a_remembered_problem_shows_its_reason() {
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), NODE, "true");
+        script(bin.path(), installer::NPM, "true");
+        let problem = NotReady {
+            state: AgentState::Broken,
+            reason: "changed on disk".to_string(),
+        };
+        let agent = describe(
+            Path::new("/unused"),
+            "acme",
+            &npm_loaded(),
+            &env_of(bin.path()),
+            Activity::Idle,
+            Some(&problem),
+        );
+        assert_eq!(agent.state, AgentState::Broken);
+        assert_eq!(agent.reason.as_deref(), Some("changed on disk"));
+    }
+
+    #[test]
+    fn a_broken_profile_is_broken_with_its_reason() {
+        let loaded = Loaded::Broken {
+            source: AgentSource::Yours,
+            reason: "bad.yaml, line 2, column 8: oops".to_string(),
+        };
+        let agent = describe(
+            Path::new("/unused"),
+            "bad",
+            &loaded,
+            &AgentEnv::default(),
+            Activity::Idle,
+            None,
+        );
+        assert_eq!(agent.name, "bad");
+        assert_eq!(agent.state, AgentState::Broken);
+    }
+}

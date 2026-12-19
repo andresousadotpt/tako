@@ -12,6 +12,7 @@ use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION
 use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 
+use crate::agents::Agents;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::sessions::{self, Sessions};
@@ -66,6 +67,7 @@ impl Shared {
 pub struct Daemon {
     config: Config,
     storage: Storage,
+    agents: Agents,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -75,6 +77,7 @@ impl Daemon {
     pub fn new(config: Config) -> Daemon {
         Daemon {
             storage: Storage::new(&config.home),
+            agents: Agents::new(&config.home, config.shipped_agents.clone()),
             config,
             shared: Mutex::new(Shared::default()),
             stop: watch::Sender::new(None),
@@ -88,6 +91,10 @@ impl Daemon {
 
     pub fn storage(&self) -> &Storage {
         &self.storage
+    }
+
+    pub fn agents(&self) -> &Agents {
+        &self.agents
     }
 
     pub fn notify_apps(&self, method: &str, params: impl Serialize) {

@@ -11,6 +11,7 @@ use tako_protocol::storage::{
 use tako_protocol::types::Empty;
 use tokio::sync::{mpsc, watch};
 
+use crate::agent_methods;
 use crate::daemon::Daemon;
 use crate::filevault;
 use crate::index::{self, Index, IndexSetup, Job, KNOWLEDGE_LIBRARY_KEY};
@@ -18,7 +19,7 @@ use crate::layout;
 use crate::params::field;
 use crate::repo_id;
 use crate::settings::{self, Reload, SetError, SettingsStore};
-use crate::watcher::{self, Change, HomeWatcher};
+use crate::watcher::{self, Change, HomeChanged, HomeWatcher};
 
 pub struct Storage {
     settings: Mutex<SettingsStore>,
@@ -84,6 +85,7 @@ fn start_index(daemon: &Arc<Daemon>) -> index::Running {
 
 fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeWatcher> {
     let (settings_changed, mut changes) = mpsc::unbounded_channel();
+    let (agents_changed, agent_changes) = mpsc::unbounded_channel();
     let jobs = running.jobs()?;
     let files_changed = move |change| {
         let _ = jobs.send(match change {
@@ -91,9 +93,14 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
             Change::Rescan => Job::Rescan,
         });
     };
-    let watcher = watcher::watch_home(&daemon.config().home, settings_changed, files_changed)
+    let changed = HomeChanged {
+        settings: settings_changed,
+        agents: agents_changed,
+    };
+    let watcher = watcher::watch_home(&daemon.config().home, changed, files_changed)
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
         .ok()?;
+    reload_agents_on_change(daemon, agent_changes);
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
@@ -101,6 +108,15 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         }
     });
     Some(watcher)
+}
+
+fn reload_agents_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedReceiver<()>) {
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        while changes.recv().await.is_some() {
+            agent_methods::reload(&daemon);
+        }
+    });
 }
 
 impl Daemon {

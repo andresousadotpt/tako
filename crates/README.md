@@ -41,6 +41,8 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `index_methods` | Answer `docs.search`, `code.search`, `index.status`, and `index.rebuild`. Send the knowledge library list to the indexer                                 |
 | `repo_id`       | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                       |
 | `filevault`     | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                     |
+| `agents`        | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                  |
+| `agent_methods` | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                  |
 
 ## Indexes
 
@@ -64,6 +66,28 @@ The `index` module builds the search indexes in the index cache ([TDD 0003](../d
 | `report.rs`    | Each root's state for `index.status`, and the `index.progress` notifications                      |
 
 Tests point the cache at a temp folder with `config.cache`, or leave it in the temp home.
+
+## Agents
+
+The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-profiles) and gets each agent ready to start ([TDD 0005](../docs/tdds/0005-agents.md#agent-profiles)). tako's code never names an agent.
+
+| File           | Job                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `profile.rs`   | Parse one profile: both `start` forms, `lock`, `version_args`, `modes`, `isolate`, `deny`, and `sandbox` |
+| `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)          |
+| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name                 |
+| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                      |
+| `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it     |
+| `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`          |
+| `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start         |
+| `start.rs`     | The start plan: the program, its args, and `PATH`. It runs the checks first                              |
+| `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit           |
+| `run.rs`       | Run a program with a time limit, and keep what it printed                                                |
+
+- **Your files.** A profile that doesn't parse, or two files with one `name`, show as `broken` with the reason. An unknown field is an error, so a typo shows its line. `lock` names a file next to the profile, like `codex.lock.json`.
+- **The check at each start.** `Agents::start_plan` hashes the installed files and compares them with the manifest. A command with `sha256` gets the same check. A failed check marks the agent `broken` until a later check passes, its profile changes, or a new fetch passes.
+- **Speed.** `codex-acp` 2.16.1 installs about 380 MB, and a full check takes about 210 ms in a release build. So `takod` keeps each file's hash in memory, by size and modified time. The first check after `takod` starts hashes every file.
+- **Tests.** No test calls npm or the network. Unit tests and socket tests pass their own `Installer`, which writes a tarball fixture. `config.agent_env` and `config.shipped_agents` set the `PATH` and the shipped profiles.
 
 ## Secrets
 
@@ -205,13 +229,13 @@ Stack trace:
 
 `fake-agent` speaks ACP over stdio and follows a YAML script, so tests run without a real agent ([TDD 0004](../docs/tdds/0004-tests.md#fake-agent)). The scripts are in [testkit/fixtures/fake-agent/](testkit/fixtures/fake-agent/README.md).
 
-| Part                                             | Where                          | Job                                                                        |
-| ------------------------------------------------ | ------------------------------ | -------------------------------------------------------------------------- |
-| `fake_agent::serve`                              | `tako-testkit`                 | Run a script as an ACP agent over any transport, like an in-memory pipe    |
-| `fake_agent::one_turn`                           | `tako-testkit`                 | The client side for tests: one prompt, permission answers, and what it got |
-| `FakeAgentProfile::write`                        | `tako-testkit`                 | Write `agents/fake.yaml` with the program's path, the script, and SHA-256  |
-| `fake-agent <script.yaml>`                       | `tako-integration`, `src/bin/` | The program. Exits with code 1 and the failed step on stderr               |
-| [fake_agent.rs](integration/tests/fake_agent.rs) | `tako-integration`, `tests/`   | Runs the program through the profile and checks each step type over stdio  |
+| Part                                             | Where                          | Job                                                                          |
+| ------------------------------------------------ | ------------------------------ | ---------------------------------------------------------------------------- |
+| `fake_agent::serve`                              | `tako-testkit`                 | Run a script as an ACP agent over any transport, like an in-memory pipe      |
+| `fake_agent::one_turn`                           | `tako-testkit`                 | The client side for tests: one prompt, permission answers, and what it got   |
+| `FakeAgentProfile::write`                        | `tako-testkit`                 | Write `agents/fake.yaml` with the program's path, the script, and SHA-256    |
+| `fake-agent <script.yaml>`                       | `tako-integration`, `src/bin/` | The program. Exits with code 1 and the failed step on stderr                 |
+| [fake_agent.rs](integration/tests/fake_agent.rs) | `tako-integration`, `tests/`   | Starts the program from `takod`'s start plan and checks each step over stdio |
 
 ## Golden files
 

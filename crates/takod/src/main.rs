@@ -7,6 +7,7 @@ use tako_crash::Program;
 use tako_platform::secrets::{self, SecretStore};
 use tako_protocol::home::HOME_VARIABLE;
 use tako_trace::Output;
+use takod::agents::env::AgentEnvSetup;
 use takod::{Config, ServeError};
 
 fn main() -> ExitCode {
@@ -19,7 +20,8 @@ fn main() -> ExitCode {
     };
     let store = secrets::platform_store();
     tako_crash::redact_values_from(secret_values(Arc::clone(&store)));
-    let config = with_user_cache(Config::new(home)).with_secrets(store);
+    let mut config = with_user_cache(Config::new(home)).with_secrets(store);
+    config.agent_env = agent_env_setup();
     match takod::run(config) {
         Ok(reason) => {
             tracing::info!(?reason, "stopped");
@@ -38,6 +40,14 @@ fn main() -> ExitCode {
 
 fn secret_values(store: Arc<dyn SecretStore>) -> impl Fn() -> Vec<String> + Send + Sync {
     move || secrets::values(store.as_ref()).unwrap_or_default()
+}
+
+fn agent_env_setup() -> AgentEnvSetup {
+    AgentEnvSetup {
+        shell: env::var_os("SHELL").map(PathBuf::from),
+        launch_path: env::var_os("PATH").unwrap_or_default(),
+        user_home: env::home_dir(),
+    }
 }
 
 fn with_user_cache(config: Config) -> Config {

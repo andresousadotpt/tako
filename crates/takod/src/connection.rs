@@ -14,6 +14,7 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
+use crate::agent_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
 use crate::framing::read_frame;
@@ -166,6 +167,13 @@ impl Connection {
             ),
             method::INDEX_STATUS => self.reply(id, Ok(self.daemon.index_status())),
             method::INDEX_REBUILD => self.reply(id, Ok(self.daemon.rebuild_index())),
+            method::AGENT_LIST => {
+                self.reply_later(id, agent_methods::list(Arc::clone(&self.daemon)))
+            }
+            method::AGENT_FETCH => self.reply_later(
+                id,
+                agent_methods::fetch(Arc::clone(&self.daemon), params.cloned()),
+            ),
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }

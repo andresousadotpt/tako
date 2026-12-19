@@ -1,0 +1,286 @@
+pub mod adapter;
+pub mod env;
+pub mod installer;
+pub mod load;
+pub mod manifest;
+pub mod profile;
+mod run;
+pub mod shipped;
+pub mod start;
+pub mod status;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use tako_protocol::agent::{Agent, AgentState};
+use tokio::sync::watch;
+
+use self::env::AgentEnv;
+use self::load::{Loaded, Profiles};
+use self::manifest::HashCache;
+use self::shipped::ShippedProfile;
+use self::start::{NotReady, StartPlan};
+use self::status::Activity;
+
+#[derive(Debug, Default)]
+struct Registry {
+    profiles: Profiles,
+    fetching: BTreeSet<String>,
+    problems: BTreeMap<String, NotReady>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub name: String,
+    pub loaded: Loaded,
+    pub activity: Activity,
+    pub problem: Option<NotReady>,
+}
+
+#[derive(Debug)]
+pub struct Agents {
+    home: PathBuf,
+    shipped: Vec<ShippedProfile>,
+    registry: Mutex<Registry>,
+    hashes: Mutex<HashCache>,
+    env: watch::Sender<Option<AgentEnv>>,
+}
+
+impl Agents {
+    pub fn new(home: &Path, shipped: Vec<ShippedProfile>) -> Agents {
+        Agents {
+            home: home.to_path_buf(),
+            shipped,
+            registry: Mutex::new(Registry::default()),
+            hashes: Mutex::new(HashCache::default()),
+            env: watch::Sender::new(None),
+        }
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn reload(&self) -> Vec<String> {
+        let profiles = load::load(&self.home, &self.shipped);
+        let mut registry = self.registry();
+        let changed: Vec<String> = changed_names(&registry.profiles, &profiles);
+        for name in &changed {
+            registry.problems.remove(name);
+        }
+        registry.profiles = profiles;
+        changed
+    }
+
+    pub fn set_env(&self, env: AgentEnv) {
+        self.env.send_replace(Some(env));
+    }
+
+    pub async fn env(&self) -> AgentEnv {
+        let mut receiver = self.env.subscribe();
+        match receiver.wait_for(Option::is_some).await {
+            Ok(env) => env.clone().unwrap_or_default(),
+            Err(_) => AgentEnv::default(),
+        }
+    }
+
+    pub fn snapshots(&self) -> Vec<Snapshot> {
+        let registry = self.registry();
+        registry
+            .profiles
+            .keys()
+            .filter_map(|name| snapshot_of(&registry, name))
+            .collect()
+    }
+
+    pub fn snapshot(&self, name: &str) -> Option<Snapshot> {
+        snapshot_of(&self.registry(), name)
+    }
+
+    pub fn begin_fetch(&self, name: &str) -> bool {
+        let mut registry = self.registry();
+        registry.problems.remove(name);
+        registry.fetching.insert(name.to_string())
+    }
+
+    pub fn end_fetch(&self, name: &str, problem: Option<NotReady>) {
+        let mut registry = self.registry();
+        registry.fetching.remove(name);
+        self::remember(&mut registry, name, problem);
+    }
+
+    pub fn start_plan(&self, name: &str, env: &AgentEnv) -> Result<StartPlan, NotReady> {
+        let snapshot = self.snapshot(name).ok_or_else(|| NotReady {
+            state: AgentState::NotInstalled,
+            reason: format!("No agent profile has the name {name}."),
+        })?;
+        let definition = match snapshot.loaded {
+            Loaded::Usable(definition) => definition,
+            Loaded::Broken { reason, .. } => {
+                return Err(NotReady {
+                    state: AgentState::Broken,
+                    reason,
+                });
+            }
+        };
+        let mut hashes = self.hashes.lock().unwrap_or_else(PoisonError::into_inner);
+        let start = &definition.profile.start;
+        let planned = start::plan(&self.home, name, start, env, &mut hashes);
+        drop(hashes);
+        let problem = planned
+            .as_ref()
+            .err()
+            .filter(|not_ready| not_ready.state == AgentState::Broken)
+            .cloned();
+        self::remember(&mut self.registry(), name, problem);
+        planned
+    }
+
+    pub fn describe(&self, snapshot: &Snapshot, env: &AgentEnv) -> Agent {
+        status::describe(
+            &self.home,
+            &snapshot.name,
+            &snapshot.loaded,
+            env,
+            snapshot.activity,
+            snapshot.problem.as_ref(),
+        )
+    }
+
+    fn registry(&self) -> MutexGuard<'_, Registry> {
+        self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn remember(registry: &mut Registry, name: &str, problem: Option<NotReady>) {
+    match problem {
+        Some(problem) => registry.problems.insert(name.to_string(), problem),
+        None => registry.problems.remove(name),
+    };
+}
+
+fn snapshot_of(registry: &Registry, name: &str) -> Option<Snapshot> {
+    let loaded = registry.profiles.get(name)?.clone();
+    let activity = if registry.fetching.contains(name) {
+        Activity::Fetching
+    } else {
+        Activity::Idle
+    };
+    Some(Snapshot {
+        name: name.to_string(),
+        loaded,
+        activity,
+        problem: registry.problems.get(name).cloned(),
+    })
+}
+
+fn changed_names(old: &Profiles, new: &Profiles) -> Vec<String> {
+    let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    names
+        .into_iter()
+        .filter(|name| old.get(*name) != new.get(*name))
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    fn agents_with(files: &[(&str, &str)]) -> (tempfile::TempDir, Agents) {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join("agents")).unwrap();
+        for (name, text) in files {
+            fs::write(home.path().join("agents").join(name), text).unwrap();
+        }
+        let agents = Agents::new(home.path(), Vec::new());
+        agents.reload();
+        (home, agents)
+    }
+
+    #[test]
+    fn a_reload_names_the_agents_that_changed() {
+        let (home, agents) = agents_with(&[
+            ("a.yaml", "name: a\nstart:\n    command: a\n"),
+            ("b.yaml", "name: b\nstart:\n    command: b\n"),
+        ]);
+        fs::write(
+            home.path().join("agents/a.yaml"),
+            "name: a\nstart:\n    command: a2\n",
+        )
+        .unwrap();
+        fs::write(
+            home.path().join("agents/c.yaml"),
+            "name: c\nstart:\n    command: c\n",
+        )
+        .unwrap();
+        assert_eq!(agents.reload(), ["a", "c"]);
+        assert!(agents.reload().is_empty());
+    }
+
+    #[test]
+    fn a_changed_profile_forgets_its_problem() {
+        let (home, agents) = agents_with(&[("a.yaml", "name: a\nstart:\n    command: a\n")]);
+        agents.end_fetch(
+            "a",
+            Some(NotReady {
+                state: AgentState::Broken,
+                reason: "bad".to_string(),
+            }),
+        );
+        assert!(agents.snapshot("a").unwrap().problem.is_some());
+        fs::write(
+            home.path().join("agents/a.yaml"),
+            "name: a\nstart:\n    command: b\n",
+        )
+        .unwrap();
+        agents.reload();
+        assert!(agents.snapshot("a").unwrap().problem.is_none());
+    }
+
+    #[test]
+    fn one_fetch_at_a_time() {
+        let (_home, agents) = agents_with(&[("a.yaml", "name: a\nstart:\n    command: a\n")]);
+        assert!(agents.begin_fetch("a"));
+        assert!(!agents.begin_fetch("a"));
+        assert_eq!(agents.snapshot("a").unwrap().activity, Activity::Fetching);
+        agents.end_fetch("a", None);
+        assert_eq!(agents.snapshot("a").unwrap().activity, Activity::Idle);
+    }
+
+    #[test]
+    fn a_failed_start_check_marks_the_agent_broken() {
+        let (_home, agents) = agents_with(&[(
+            "fake.yaml",
+            "name: fake\nstart:\n    command: /bin/sh\n    sha256: \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
+        )]);
+        let error = agents.start_plan("fake", &AgentEnv::default()).unwrap_err();
+        assert_eq!(error.state, AgentState::Broken);
+        let agent = agents.describe(&agents.snapshot("fake").unwrap(), &AgentEnv::default());
+        assert_eq!(agent.state, AgentState::Broken);
+    }
+
+    #[test]
+    fn a_passing_start_check_clears_the_problem() {
+        let (_home, agents) =
+            agents_with(&[("sh.yaml", "name: sh\nstart:\n    command: /bin/sh\n")]);
+        agents.end_fetch(
+            "sh",
+            Some(NotReady {
+                state: AgentState::Broken,
+                reason: "bad".to_string(),
+            }),
+        );
+        agents.start_plan("sh", &AgentEnv::default()).unwrap();
+        assert!(agents.snapshot("sh").unwrap().problem.is_none());
+    }
+
+    #[test]
+    fn an_unknown_agent_has_no_start_plan() {
+        let (_home, agents) = agents_with(&[]);
+        assert!(agents.start_plan("nobody", &AgentEnv::default()).is_err());
+    }
+}

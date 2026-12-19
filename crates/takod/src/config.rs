@@ -4,6 +4,9 @@ use std::time::Duration;
 
 use tako_platform::secrets::{NoStore, SecretStore};
 
+use crate::agents::env::AgentEnvSetup;
+use crate::agents::installer::{Installer, NpmInstaller};
+use crate::agents::shipped::{SHIPPED, ShippedProfile};
 use crate::filevault::{DiskEncryption, FdeSetup};
 use crate::peer;
 
@@ -20,6 +23,9 @@ pub struct Config {
     pub secrets: Arc<dyn SecretStore>,
     pub git: PathBuf,
     pub disk_encryption: Arc<dyn DiskEncryption>,
+    pub agent_env: AgentEnvSetup,
+    pub installer: Arc<dyn Installer>,
+    pub shipped_agents: Vec<ShippedProfile>,
 }
 
 impl Config {
@@ -32,6 +38,9 @@ impl Config {
             secrets: Arc::new(NoStore),
             git: PathBuf::from(GIT),
             disk_encryption: Arc::new(FdeSetup),
+            agent_env: AgentEnvSetup::default(),
+            installer: Arc::new(NpmInstaller),
+            shipped_agents: SHIPPED.to_vec(),
         }
     }
 

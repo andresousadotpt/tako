@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tako_protocol::agent::{
+    Agent, AgentFetchParams, AgentListResult, AgentSource, AgentState, PermissionMode,
+};
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
@@ -213,7 +216,65 @@ fn messages() -> Vec<(&'static str, String)> {
     let mut all = core_messages();
     all.extend(storage_messages());
     all.extend(index_messages());
+    all.extend(agent_messages());
     all
+}
+
+fn claude_code() -> Agent {
+    Agent {
+        name: "claude-code".to_string(),
+        source: AgentSource::Shipped,
+        state: AgentState::Ready,
+        reason: None,
+        version: Some("0.118.1".to_string()),
+        modes: vec![
+            PermissionMode::ReadOnly,
+            PermissionMode::Ask,
+            PermissionMode::AcceptEdits,
+            PermissionMode::AutoReview,
+            PermissionMode::FullAccess,
+        ],
+    }
+}
+
+fn agent_messages() -> Vec<(&'static str, String)> {
+    let gemini = Agent {
+        name: "gemini".to_string(),
+        source: AgentSource::Yours,
+        state: AgentState::NotInstalled,
+        reason: Some("gemini isn't on your PATH.".to_string()),
+        version: None,
+        modes: Vec::new(),
+    };
+    vec![
+        ("agent-list-request", request(method::AGENT_LIST, None)),
+        (
+            "agent-list-result",
+            result(AgentListResult {
+                agents: vec![claude_code(), gemini],
+            }),
+        ),
+        (
+            "agent-fetch-request",
+            request(
+                method::AGENT_FETCH,
+                Some(value(AgentFetchParams {
+                    agent: "claude-code".to_string(),
+                })),
+            ),
+        ),
+        ("agent-fetch-result", result(Empty {})),
+        (
+            "agent-changed",
+            notification(
+                method::AGENT_CHANGED,
+                Agent {
+                    state: AgentState::Fetching,
+                    ..claude_code()
+                },
+            ),
+        ),
+    ]
 }
 
 fn api_repo() -> RepoId {

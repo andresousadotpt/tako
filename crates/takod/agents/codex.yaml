@@ -1,0 +1,20 @@
+name: codex
+start:
+    adapter: "@agentclientprotocol/codex-acp"
+    version: 2.16.1
+    sha256: 47decb2b1871bac53a3605c386e38a056850c010656f56a19e7668ee87f0eb81
+lock: codex.lock.json
+attach: codex resume {session}
+mcp_add: codex mcp add {name} -- {command}
+modes:
+    option: mode
+    read_only: { value: read-only, refuse_all: true }
+    ask: { value: read-only }
+    accept_edits: { value: workspace-write }
+    auto_review: { value: agent }
+    full_access: { value: agent-full-access }
+sandbox:
+    bot:
+        writes: [~/.codex]
+        network: [auth.openai.com, chatgpt.com, api.openai.com]
+        use_own: true

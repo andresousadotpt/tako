@@ -1,0 +1,301 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use tako_protocol::agent::AgentSource;
+use tako_protocol::storage::FileError;
+
+use super::profile::{self, Profile};
+use super::shipped::ShippedProfile;
+
+pub const AGENTS_FOLDER: &str = "agents";
+const PROFILE_EXTENSION: &str = "yaml";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Definition {
+    pub profile: Profile,
+    pub source: AgentSource,
+    pub lock: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Loaded {
+    Usable(Box<Definition>),
+    Broken { source: AgentSource, reason: String },
+}
+
+pub type Profiles = BTreeMap<String, Loaded>;
+
+pub fn agents_folder(home: &Path) -> PathBuf {
+    home.join(AGENTS_FOLDER)
+}
+
+pub fn load(home: &Path, shipped: &[ShippedProfile]) -> Profiles {
+    let mut profiles: Profiles = shipped.iter().filter_map(load_shipped).collect();
+    profiles.extend(load_yours(&agents_folder(home)));
+    profiles
+}
+
+fn load_shipped(shipped: &ShippedProfile) -> Option<(String, Loaded)> {
+    let path = Path::new(shipped.profile.name);
+    let profile = profile::parse(path, shipped.profile.text)
+        .inspect_err(|error| tracing::error!(?error, "a shipped agent profile doesn't parse"))
+        .ok()?;
+    let lock = shipped
+        .lock
+        .filter(|lock| profile.lock.as_deref() == Some(lock.name))
+        .map(|lock| lock.text.as_bytes().to_vec());
+    let definition = Definition {
+        profile,
+        source: AgentSource::Shipped,
+        lock,
+    };
+    Some((definition.profile.name.clone(), usable(definition)))
+}
+
+fn load_yours(folder: &Path) -> Profiles {
+    let mut by_name: BTreeMap<String, Vec<(PathBuf, Loaded)>> = BTreeMap::new();
+    for path in profile_files(folder) {
+        let (name, loaded) = load_file(folder, &path);
+        by_name.entry(name).or_default().push((path, loaded));
+    }
+    by_name
+        .into_iter()
+        .map(|(name, mut files)| {
+            let loaded = if files.len() == 1 {
+                files.remove(0).1
+            } else {
+                same_name(&name, &files)
+            };
+            (name, loaded)
+        })
+        .collect()
+}
+
+fn profile_files(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| is_profile_file(path))
+        .collect();
+    files.sort();
+    files
+}
+
+fn is_profile_file(path: &Path) -> bool {
+    let is_hidden = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with('.'));
+    !is_hidden
+        && path
+            .extension()
+            .is_some_and(|extension| extension == PROFILE_EXTENSION)
+        && path.is_file()
+}
+
+fn load_file(folder: &Path, path: &Path) -> (String, Loaded) {
+    match read_profile(path) {
+        Ok(profile) => {
+            let name = profile.name.clone();
+            (name, with_lock(folder, profile))
+        }
+        Err(error) => (file_stem(path), broken(describe(&error))),
+    }
+}
+
+fn read_profile(path: &Path) -> Result<Profile, FileError> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| crate::yaml::file_error(path, format!("Can't read the file: {error}.")))?;
+    profile::parse(path, &text)
+}
+
+fn with_lock(folder: &Path, profile: Profile) -> Loaded {
+    let lock = match &profile.lock {
+        None => None,
+        Some(lock) => match fs::read(folder.join(lock)) {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                return broken(format!(
+                    "Can't read the lock file {lock} next to the profile: {error}."
+                ));
+            }
+        },
+    };
+    usable(Definition {
+        profile,
+        source: AgentSource::Yours,
+        lock,
+    })
+}
+
+fn same_name(name: &str, files: &[(PathBuf, Loaded)]) -> Loaded {
+    let names: Vec<String> = files.iter().map(|(path, _)| file_name(path)).collect();
+    broken(format!(
+        "{} all have the name {name}, so tako uses none of them. Rename all but one.",
+        names.join(", ")
+    ))
+}
+
+fn usable(definition: Definition) -> Loaded {
+    Loaded::Usable(Box::new(definition))
+}
+
+fn broken(reason: String) -> Loaded {
+    Loaded::Broken {
+        source: AgentSource::Yours,
+        reason,
+    }
+}
+
+pub fn describe(error: &FileError) -> String {
+    let place = match (error.line, error.column) {
+        (Some(line), Some(column)) => format!(", line {line}, column {column}"),
+        (Some(line), None) => format!(", line {line}"),
+        _ => String::new(),
+    };
+    format!("{}{place}: {}", file_name(&error.path), error.message)
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn file_stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::profile::Start;
+    use crate::agents::shipped::{SHIPPED, ShippedFile};
+
+    const SHIPPED_TEST: ShippedProfile = ShippedProfile {
+        profile: ShippedFile {
+            name: "gemini.yaml",
+            text: "name: gemini\nstart:\n    command: gemini\n    args: [\"--acp\"]\n",
+        },
+        lock: None,
+    };
+
+    fn home_with(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join(AGENTS_FOLDER)).unwrap();
+        for (name, text) in files {
+            fs::write(home.path().join(AGENTS_FOLDER).join(name), text).unwrap();
+        }
+        home
+    }
+
+    fn definition(loaded: &Loaded) -> &Definition {
+        match loaded {
+            Loaded::Usable(definition) => definition,
+            Loaded::Broken { reason, .. } => panic!("expected a usable profile, got {reason}"),
+        }
+    }
+
+    fn reason(loaded: &Loaded) -> &str {
+        match loaded {
+            Loaded::Broken { reason, .. } => reason,
+            Loaded::Usable(definition) => panic!("expected a broken profile, got {definition:?}"),
+        }
+    }
+
+    #[test]
+    fn loads_shipped_profiles() {
+        let home = home_with(&[]);
+        let profiles = load(home.path(), &[SHIPPED_TEST]);
+        assert_eq!(definition(&profiles["gemini"]).source, AgentSource::Shipped);
+    }
+
+    #[test]
+    fn every_shipped_profile_parses_with_its_lock() {
+        let home = home_with(&[]);
+        let profiles = load(home.path(), &SHIPPED);
+        for name in ["claude-code", "codex"] {
+            let definition = definition(&profiles[name]);
+            assert!(matches!(definition.profile.start, Start::Npm(_)), "{name}");
+            assert!(definition.lock.is_some(), "{name} has no lock");
+        }
+    }
+
+    #[test]
+    fn claude_code_has_deny_and_codex_uses_its_own_sandbox() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        assert!(definition(&profiles["claude-code"]).profile.deny.is_some());
+        let codex = &definition(&profiles["codex"]).profile;
+        assert!(codex.sandbox.as_ref().unwrap().bot.use_own);
+    }
+
+    #[test]
+    fn your_profile_wins_over_a_shipped_one() {
+        let home = home_with(&[(
+            "mine.yaml",
+            "name: gemini\nstart:\n    command: /opt/gemini\n",
+        )]);
+        let profiles = load(home.path(), &[SHIPPED_TEST]);
+        let definition = definition(&profiles["gemini"]);
+        assert_eq!(definition.source, AgentSource::Yours);
+        assert!(
+            matches!(&definition.profile.start, Start::Command(start) if start.command == Path::new("/opt/gemini"))
+        );
+    }
+
+    #[test]
+    fn a_new_profile_needs_no_tako_update() {
+        let home = home_with(&[("fake.yaml", "name: fake\nstart:\n    command: /bin/fake\n")]);
+        let profiles = load(home.path(), &[]);
+        assert_eq!(definition(&profiles["fake"]).source, AgentSource::Yours);
+    }
+
+    #[test]
+    fn a_broken_file_shows_its_line_and_keeps_the_others() {
+        let home = home_with(&[
+            ("bad.yaml", "name: bad\nstart: [\n"),
+            ("good.yaml", "name: good\nstart:\n    command: good\n"),
+        ]);
+        let profiles = load(home.path(), &[]);
+        assert!(reason(&profiles["bad"]).starts_with("bad.yaml, line"));
+        definition(&profiles["good"]);
+    }
+
+    #[test]
+    fn two_files_with_one_name_are_both_refused() {
+        let text = "name: twin\nstart:\n    command: twin\n";
+        let home = home_with(&[("a.yaml", text), ("b.yaml", text)]);
+        let profiles = load(home.path(), &[]);
+        assert!(reason(&profiles["twin"]).starts_with("a.yaml, b.yaml all have the name twin"));
+    }
+
+    #[test]
+    fn reads_your_lock_file_next_to_the_profile() {
+        let text = "name: npm-agent\nstart:\n    adapter: npm-agent\n    version: 1.0.0\n    sha256: 0000000000000000000000000000000000000000000000000000000000000000\nlock: npm-agent.lock.json\n";
+        let home = home_with(&[("npm-agent.yaml", text), ("npm-agent.lock.json", "{}")]);
+        let profiles = load(home.path(), &[]);
+        assert_eq!(
+            definition(&profiles["npm-agent"]).lock.as_deref(),
+            Some(&b"{}"[..])
+        );
+    }
+
+    #[test]
+    fn a_missing_lock_file_is_broken() {
+        let text = "name: a\nstart:\n    command: a\nlock: gone.json\n";
+        let profiles = load(home_with(&[("a.yaml", text)]).path(), &[]);
+        assert!(reason(&profiles["a"]).contains("gone.json"));
+    }
+
+    #[test]
+    fn skips_files_that_are_not_profiles() {
+        let home = home_with(&[("notes.md", "name: x"), (".hidden.yaml", "name: y")]);
+        assert!(load(home.path(), &[]).is_empty());
+    }
+}

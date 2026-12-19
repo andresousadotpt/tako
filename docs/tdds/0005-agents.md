@@ -527,7 +527,7 @@ New error codes:
 
 - **Speed:**
     - `session.open` does no git and no agent work, so the CLI to session target holds.
-    - The agent's own start doesn't count in the [speed budget](../adrs/README.md#speed-budget). Hashing an installed adapter adds to it: `blake3` on all cores, on a blocking thread. `codex-acp` itself unpacks to about 2.5 MB, by the npm registry. The Codex binary it pulls in is much larger `[AI INFERRED]`. If the check takes over 200 ms, cache it by file size and modified time.
+    - The agent's own start doesn't count in the [speed budget](../adrs/README.md#speed-budget). Hashing an installed adapter adds to it: `blake3` on all cores, on a blocking thread. An installed `codex-acp` 2.16.1 is about 380 MB, and a full check took about 210 ms in a release build. So `takod` keeps each file's hash in memory, by size and modified time. The first check after `takod` starts hashes every file.
     - Text chunks go to the app at most every 50 ms per arm, so a fast arm can't flood the socket.
     - Agent processes don't count in the memory target: it's the app and `takod` only.
 - **Security and privacy:**

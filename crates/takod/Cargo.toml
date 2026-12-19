@@ -36,6 +36,7 @@ rusqlite_migration.workspace = true
 tantivy.workspace = true
 ignore.workspace = true
 blake3.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tako-redact.workspace = true

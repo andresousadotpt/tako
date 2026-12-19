@@ -1,0 +1,510 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use tako_protocol::agent::PermissionMode;
+use tako_protocol::storage::FileError;
+
+use crate::yaml;
+
+pub const DEFAULT_VERSION_ARGS: [&str; 1] = ["--version"];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profile {
+    pub name: String,
+    pub start: Start,
+    pub lock: Option<String>,
+    pub version_args: Vec<String>,
+    pub attach: Option<String>,
+    pub mcp_add: Option<String>,
+    pub mcp_reconnect: Option<String>,
+    pub models: Vec<String>,
+    pub modes: Option<Modes>,
+    pub isolate: Option<Delivery>,
+    pub search_tool_meta: Map<String, Value>,
+    pub deny: Option<Deny>,
+    pub sandbox: Option<Sandbox>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Start {
+    Npm(NpmStart),
+    Command(CommandStart),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NpmStart {
+    pub adapter: String,
+    pub version: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandStart {
+    pub command: PathBuf,
+    pub args: Vec<String>,
+    pub version: Option<String>,
+    pub sha256: Option<String>,
+    pub pty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Modes {
+    pub option: String,
+    pub read_only: Option<ModeValue>,
+    pub ask: Option<ModeValue>,
+    pub accept_edits: Option<ModeValue>,
+    pub auto_review: Option<ModeValue>,
+    pub full_access: Option<ModeValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeValue {
+    pub value: String,
+    #[serde(default)]
+    pub refuse_all: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Delivery {
+    #[serde(default)]
+    pub meta: Map<String, Value>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deny {
+    pub pass: DenyPass,
+    pub join: Option<String>,
+    pub escape: Option<Escape>,
+    pub run: Option<String>,
+    pub edit: Option<String>,
+    pub read: Option<String>,
+    pub fetch: Option<String>,
+    pub mcp: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DenyPass {
+    Meta(String),
+    Arg(String),
+    Env(BTreeMap<String, String>),
+    File { text: String, arg: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Escape {
+    Json,
+    Toml,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sandbox {
+    pub on: Option<Delivery>,
+    pub off: Option<Delivery>,
+    #[serde(default)]
+    pub bot: BotNeeds,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BotNeeds {
+    #[serde(default)]
+    pub writes: Vec<String>,
+    #[serde(default)]
+    pub network: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub use_own: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileFile {
+    name: String,
+    start: StartFields,
+    lock: Option<String>,
+    version_args: Option<Vec<String>>,
+    attach: Option<String>,
+    mcp_add: Option<String>,
+    mcp_reconnect: Option<String>,
+    #[serde(default)]
+    models: Vec<String>,
+    modes: Option<Modes>,
+    isolate: Option<Delivery>,
+    #[serde(default)]
+    search_tool_meta: Map<String, Value>,
+    deny: Option<Deny>,
+    sandbox: Option<Sandbox>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartFields {
+    adapter: Option<String>,
+    command: Option<PathBuf>,
+    #[serde(default)]
+    args: Vec<String>,
+    version: Option<String>,
+    sha256: Option<String>,
+    #[serde(default)]
+    pty: bool,
+}
+
+impl Modes {
+    pub fn offered(&self) -> Vec<PermissionMode> {
+        [
+            (PermissionMode::ReadOnly, &self.read_only),
+            (PermissionMode::Ask, &self.ask),
+            (PermissionMode::AcceptEdits, &self.accept_edits),
+            (PermissionMode::AutoReview, &self.auto_review),
+            (PermissionMode::FullAccess, &self.full_access),
+        ]
+        .into_iter()
+        .filter(|(_, row)| row.is_some())
+        .map(|(mode, _)| mode)
+        .collect()
+    }
+
+    pub fn value(&self, mode: PermissionMode) -> Option<&ModeValue> {
+        match mode {
+            PermissionMode::ReadOnly => self.read_only.as_ref(),
+            PermissionMode::Ask => self.ask.as_ref(),
+            PermissionMode::AcceptEdits => self.accept_edits.as_ref(),
+            PermissionMode::AutoReview => self.auto_review.as_ref(),
+            PermissionMode::FullAccess => self.full_access.as_ref(),
+        }
+    }
+}
+
+impl Profile {
+    pub fn offered_modes(&self) -> Vec<PermissionMode> {
+        self.modes.as_ref().map(Modes::offered).unwrap_or_default()
+    }
+}
+
+pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
+    let file: ProfileFile = yaml::parse(path, text)?;
+    let start = start_form(file.start).map_err(|message| yaml::file_error(path, message))?;
+    check_name(&file.name).map_err(|message| yaml::file_error(path, message))?;
+    Ok(Profile {
+        name: file.name,
+        start,
+        lock: file.lock,
+        version_args: file
+            .version_args
+            .unwrap_or_else(|| DEFAULT_VERSION_ARGS.map(String::from).to_vec()),
+        attach: file.attach,
+        mcp_add: file.mcp_add,
+        mcp_reconnect: file.mcp_reconnect,
+        models: file.models,
+        modes: file.modes,
+        isolate: file.isolate,
+        search_tool_meta: file.search_tool_meta,
+        deny: file.deny,
+        sandbox: file.sandbox,
+    })
+}
+
+fn check_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        Err("name can't be empty.".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+fn start_form(fields: StartFields) -> Result<Start, String> {
+    match (fields.adapter.clone(), fields.command.clone()) {
+        (Some(adapter), None) => npm_start(adapter, fields),
+        (None, Some(command)) => Ok(Start::Command(CommandStart {
+            command,
+            args: fields.args,
+            version: fields.version,
+            sha256: fields.sha256.map(checked_sha256).transpose()?,
+            pty: fields.pty,
+        })),
+        (Some(_), Some(_)) => Err("start has both adapter and command. Keep one.".to_string()),
+        (None, None) => Err("start needs adapter or command.".to_string()),
+    }
+}
+
+fn npm_start(adapter: String, fields: StartFields) -> Result<Start, String> {
+    if !fields.args.is_empty() || fields.pty {
+        return Err("args and pty work only with command, not with adapter.".to_string());
+    }
+    let version = fields
+        .version
+        .ok_or("An adapter needs version, like 0.118.1.")?;
+    let sha256 = fields
+        .sha256
+        .ok_or("An adapter needs sha256: its npm tarball's checksum.")?;
+    check_package(&adapter)?;
+    check_version(&version)?;
+    Ok(Start::Npm(NpmStart {
+        adapter,
+        version,
+        sha256: checked_sha256(sha256)?,
+    }))
+}
+
+fn checked_sha256(sha256: String) -> Result<String, String> {
+    let is_hex = sha256.len() == 64 && sha256.chars().all(|digit| digit.is_ascii_hexdigit());
+    if is_hex {
+        Ok(sha256.to_ascii_lowercase())
+    } else {
+        Err(format!(
+            "sha256 must be 64 hex digits, but it's {sha256:?}."
+        ))
+    }
+}
+
+fn check_package(adapter: &str) -> Result<(), String> {
+    let bare = match adapter.strip_prefix('@') {
+        Some(scoped) => scoped
+            .split_once('/')
+            .and_then(|(scope, name)| is_package_part(scope).then_some(name)),
+        None => Some(adapter),
+    };
+    if bare.is_some_and(is_package_part) {
+        Ok(())
+    } else {
+        Err(format!(
+            "The adapter {adapter:?} isn't an npm package name, like @scope/name."
+        ))
+    }
+}
+
+fn is_package_part(part: &str) -> bool {
+    let allowed = |character: char| {
+        character.is_ascii_lowercase()
+            || character.is_ascii_digit()
+            || matches!(character, '-' | '.' | '_' | '~')
+    };
+    !part.is_empty() && !part.starts_with('.') && part.chars().all(allowed)
+}
+
+fn check_version(version: &str) -> Result<(), String> {
+    let (core, _) = version.split_once(['-', '+']).unwrap_or((version, ""));
+    let parts: Vec<&str> = core.split('.').collect();
+    let is_exact = parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|digit| digit.is_ascii_digit()));
+    let allowed =
+        |character: char| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '+');
+    if is_exact && version.chars().all(allowed) {
+        Ok(())
+    } else {
+        Err(format!(
+            "version must be an exact version, like 0.118.1, but it's {version:?}."
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const SHA: &str = "a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9";
+
+    fn parsed(text: &str) -> Profile {
+        parse(Path::new("agents/test.yaml"), text).unwrap()
+    }
+
+    fn error(text: &str) -> FileError {
+        parse(Path::new("agents/test.yaml"), text).unwrap_err()
+    }
+
+    fn npm_profile() -> String {
+        format!(
+            "name: claude-code\nstart:\n    adapter: \"@agentclientprotocol/claude-agent-acp\"\n    version: 0.118.1\n    sha256: {SHA}\n"
+        )
+    }
+
+    #[test]
+    fn reads_the_npm_form() {
+        let profile = parsed(&npm_profile());
+        assert_eq!(
+            profile.start,
+            Start::Npm(NpmStart {
+                adapter: "@agentclientprotocol/claude-agent-acp".to_string(),
+                version: "0.118.1".to_string(),
+                sha256: SHA.to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn reads_the_command_form() {
+        let profile = parsed(
+            "name: gemini\nstart:\n    command: gemini\n    args: [\"--acp\"]\n    version: 0.74.1\n",
+        );
+        assert_eq!(
+            profile.start,
+            Start::Command(CommandStart {
+                command: PathBuf::from("gemini"),
+                args: vec!["--acp".to_string()],
+                version: Some("0.74.1".to_string()),
+                sha256: None,
+                pty: false,
+            })
+        );
+    }
+
+    #[test]
+    fn version_args_default_to_version() {
+        let profile = parsed("name: gemini\nstart:\n    command: gemini\n");
+        assert_eq!(profile.version_args, ["--version"]);
+    }
+
+    #[test]
+    fn reads_version_args() {
+        let profile =
+            parsed("name: kiro\nstart:\n    command: kiro-cli\nversion_args: [version]\n");
+        assert_eq!(profile.version_args, ["version"]);
+    }
+
+    #[test]
+    fn reads_modes_and_refuse_all() {
+        let text = "name: codex\nstart:\n    command: codex-acp\nmodes:\n    option: mode\n    read_only: { value: read-only, refuse_all: true }\n    ask: { value: read-only }\n";
+        let profile = parsed(text);
+        let modes = profile.modes.as_ref().unwrap();
+        assert_eq!(modes.option, "mode");
+        assert!(modes.value(PermissionMode::ReadOnly).unwrap().refuse_all);
+        assert!(!modes.value(PermissionMode::Ask).unwrap().refuse_all);
+        assert_eq!(
+            profile.offered_modes(),
+            [PermissionMode::ReadOnly, PermissionMode::Ask]
+        );
+    }
+
+    #[test]
+    fn a_profile_with_no_modes_offers_none() {
+        assert!(parsed(&npm_profile()).offered_modes().is_empty());
+    }
+
+    #[test]
+    fn reads_every_deny_pass_form() {
+        let passes = [
+            (
+                "meta: claudeCode.options.disallowedTools",
+                DenyPass::Meta("claudeCode.options.disallowedTools".to_string()),
+            ),
+            (
+                "arg: \"--deny-tool={rule}\"",
+                DenyPass::Arg("--deny-tool={rule}".to_string()),
+            ),
+            (
+                "env: { OPENCODE_CONFIG_CONTENT: \"{rules}\" }",
+                DenyPass::Env(BTreeMap::from([(
+                    "OPENCODE_CONFIG_CONTENT".to_string(),
+                    "{rules}".to_string(),
+                )])),
+            ),
+            (
+                "file: { text: \"{rules}\", arg: \"--policy={file}\" }",
+                DenyPass::File {
+                    text: "{rules}".to_string(),
+                    arg: "--policy={file}".to_string(),
+                },
+            ),
+        ];
+        for (yaml, expected) in passes {
+            let text = format!(
+                "name: a\nstart:\n    command: a\ndeny:\n    pass:\n        {yaml}\n    run: \"x({{cmd}})\"\n"
+            );
+            assert_eq!(parsed(&text).deny.unwrap().pass, expected, "{yaml}");
+        }
+    }
+
+    #[test]
+    fn reads_isolate_and_sandbox() {
+        let text = "name: a\nstart:\n    command: a\nisolate:\n    meta:\n        claudeCode.options.settingSources: []\nsandbox:\n    on:\n        env: { GROK_SANDBOX: workspace }\n    bot:\n        writes: [~/.codex]\n        use_own: true\n";
+        let profile = parsed(text);
+        assert_eq!(
+            profile.isolate.unwrap().meta["claudeCode.options.settingSources"],
+            json!([])
+        );
+        let sandbox = profile.sandbox.unwrap();
+        assert_eq!(sandbox.on.unwrap().env["GROK_SANDBOX"], "workspace");
+        assert!(sandbox.bot.use_own);
+        assert_eq!(sandbox.bot.writes, ["~/.codex"]);
+    }
+
+    #[test]
+    fn an_unknown_field_is_an_error_with_a_line() {
+        let error = error("name: a\nstart:\n    command: a\nmodels: [x]\nmodle: x\n");
+        assert_eq!(error.line, Some(5));
+    }
+
+    #[test]
+    fn start_needs_one_form() {
+        assert!(
+            error("name: a\nstart:\n    args: [x]\n")
+                .message
+                .contains("adapter or command")
+        );
+        let both = format!("{}    command: a\n", npm_profile());
+        assert!(error(&both).message.contains("both"));
+    }
+
+    #[test]
+    fn an_adapter_needs_a_version_and_a_checksum() {
+        let text = "name: a\nstart:\n    adapter: a\n    sha256: x\n";
+        assert!(error(text).message.contains("version"));
+        let text = "name: a\nstart:\n    adapter: a\n    version: 1.0.0\n";
+        assert!(error(text).message.contains("sha256"));
+    }
+
+    #[test]
+    fn an_adapter_version_must_be_exact() {
+        for version in ["^0.178.0", "latest", "1.0", "../1.0.0"] {
+            let text = npm_profile().replace("0.118.1", version);
+            assert!(error(&text).message.contains("exact"), "{version}");
+        }
+        let text = npm_profile().replace("0.118.1", "1.0.0-beta.2");
+        assert_eq!(
+            parsed(&text).start,
+            Start::Npm(NpmStart {
+                adapter: "@agentclientprotocol/claude-agent-acp".to_string(),
+                version: "1.0.0-beta.2".to_string(),
+                sha256: SHA.to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn an_adapter_must_be_a_package_name() {
+        for adapter in ["../evil", "@scope/../x", "@scope", "Big", "a/b"] {
+            let text = npm_profile().replace("@agentclientprotocol/claude-agent-acp", adapter);
+            assert!(error(&text).message.contains("npm package"), "{adapter}");
+        }
+    }
+
+    #[test]
+    fn a_checksum_must_be_hex() {
+        let text = npm_profile().replace(SHA, "abc");
+        assert!(error(&text).message.contains("64 hex"));
+    }
+
+    #[test]
+    fn a_name_cant_be_empty() {
+        let text = npm_profile().replace("claude-code", "\"\"");
+        assert!(error(&text).message.contains("empty"));
+    }
+}

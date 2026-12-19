@@ -22,6 +22,9 @@ pub const CODE_SEARCH: &str = "code.search";
 pub const INDEX_STATUS: &str = "index.status";
 pub const INDEX_REBUILD: &str = "index.rebuild";
 pub const INDEX_PROGRESS: &str = "index.progress";
+pub const AGENT_LIST: &str = "agent.list";
+pub const AGENT_FETCH: &str = "agent.fetch";
+pub const AGENT_CHANGED: &str = "agent.changed";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

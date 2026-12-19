@@ -1,0 +1,50 @@
+name: claude-code
+start:
+    adapter: "@agentclientprotocol/claude-agent-acp"
+    version: 0.118.1
+    sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
+lock: claude-code.lock.json
+attach: claude --resume {session}
+mcp_add: claude mcp add --scope user {name} -- {command}
+models: [opus, fable, sonnet, haiku]
+modes:
+    option: mode
+    read_only: { value: plan }
+    ask: { value: default }
+    accept_edits: { value: acceptEdits }
+    auto_review: { value: auto }
+    full_access: { value: bypassPermissions }
+isolate:
+    meta:
+        claudeCode.options.strictMcpConfig: true
+        claudeCode.options.settingSources: []
+search_tool_meta:
+    anthropic/alwaysLoad: true
+deny:
+    pass:
+        meta: claudeCode.options.disallowedTools
+    run: "Bash({cmd})"
+    edit: "Edit(/{path})"
+    read: "Read(/{path})"
+    fetch: "WebFetch(domain:{host})"
+    mcp: "mcp__{srv}__{tool}"
+sandbox:
+    on:
+        meta:
+            claudeCode.options.sandbox:
+                enabled: true
+                allowUnsandboxedCommands: false
+    off:
+        meta:
+            claudeCode.options.sandbox:
+                enabled: false
+    bot:
+        writes:
+            - ~/.claude
+            - ~/.claude.json*
+            - ~/Library/Caches/claude-cli-nodejs
+            - ~/Library/Keychains/login.keychain-db*
+        network: [api.anthropic.com, platform.claude.com]
+        env:
+            CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+            CLAUDE_CODE_TMPDIR: "{tmp}"

@@ -1,3 +1,4 @@
+use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -10,8 +11,12 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Error, ErrorCode};
 use serde_json::json;
 use tako_integration::WAIT;
+use tako_protocol::agent::AgentState;
 use tako_testkit::TempHome;
 use tako_testkit::fake_agent::{Answer, FakeAgentProfile, Turn, one_turn, script_path};
+use takod::agents::Agents;
+use takod::agents::env::AgentEnv;
+use takod::agents::start::{NotReady, StartPlan};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_fake-agent");
 
@@ -23,12 +28,40 @@ async fn run_through_profile(script: &str, answer: Answer) -> Turn {
 
 async fn connect_through_profile(script: &str, answer: Answer) -> Result<Turn, Error> {
     let home = TempHome::new();
-    let profile = FakeAgentProfile::write(home.path(), Path::new(PROGRAM), &script_path(script))
+    FakeAgentProfile::write(home.path(), Path::new(PROGRAM), &script_path(script))
         .expect("can't write the fake agent profile");
-    let agent = AcpAgent::new(AcpAgentConfig::new(profile.command).args(profile.args));
+    let plan = start_plan(home.path()).expect("takod didn't plan the fake agent's start");
+    let agent = AcpAgent::new(AcpAgentConfig::new(plan.program).args(plan.args));
     tokio::time::timeout(WAIT, one_turn(agent, answer))
         .await
         .expect("the fake agent still ran after 10 seconds")
+}
+
+fn start_plan(home: &Path) -> Result<StartPlan, NotReady> {
+    let agents = Agents::new(home, Vec::new());
+    agents.reload();
+    agents.start_plan("fake", &AgentEnv::default())
+}
+
+#[test]
+fn a_changed_program_doesnt_run() {
+    let home = TempHome::new();
+    let program = home.path().join("fake-agent");
+    fs::copy(PROGRAM, &program).unwrap();
+    FakeAgentProfile::write(home.path(), &program, &script_path("every-step.yaml")).unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&program)
+        .unwrap()
+        .write_all(b"changed")
+        .unwrap();
+    let not_ready = start_plan(home.path()).unwrap_err();
+    assert_eq!(not_ready.state, AgentState::Broken);
+    assert!(
+        not_ready.reason.contains("doesn't match its sha256"),
+        "{}",
+        not_ready.reason
+    );
 }
 
 async fn every_step() -> Turn {

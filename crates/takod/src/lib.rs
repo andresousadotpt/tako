@@ -1,3 +1,5 @@
+mod agent_methods;
+pub mod agents;
 mod atomic;
 mod clients;
 mod config;
