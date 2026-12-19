@@ -112,6 +112,7 @@ Some things need a signed build, a real agent, or a real `gh` or `glab` login, s
 6. A signed build stores a token through `takod`, and no Keychain access prompt shows ([0006](0006-system.md)).
 7. `make test-agents` passes with real agents, signed in. It checks that `tako attach` finds the session for each shipped agent profile ([0003](0003-agents.md#consequences)).
 8. `make test-hosts` passes with real `gh` and `glab`, signed in ([0009](0009-git-hosts.md#consequences)).
+9. After you log out and in, `takod` runs before you open the app. Cmd+Q quits the app and leaves `takod` running. **Stop all and quit** stops `takod`, then the app ([0002](0002-process-model.md)).
 
 If any check but 5 fails, the release waits. Check 5 records how often dictation misses, and blocks nothing.
 
