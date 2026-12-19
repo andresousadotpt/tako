@@ -6,7 +6,7 @@
 
 tako needs a license before anyone can use or build on the code. What limits the choice:
 
-- **What tako uses.** GPUI 0.3.0 is Apache-2.0 and lives in its own repo, outside Zed's GPL code ([0001](0001-app-shell.md)). gpui-component 1.0.0 is Apache-2.0, and its Lucide icons are ISC. Their dependency tree has no copyleft licenses. The Parakeet model is CC-BY-4.0 and needs credit ([0007](0007-dictation.md)). We already turned down Zed's editor because it's GPL ([0004](0004-code-views.md)).
+- **What tako uses.** GPUI 0.3.0 is Apache-2.0 and lives in its own repo, outside Zed's GPL code ([0001](0001-app-shell.md)). gpui-component 1.0.0 is Apache-2.0, and its Lucide icons are ISC. Their dependency tree has one copyleft license: `cbindgen` (MPL-2.0), a build tool that `gpui_platform_apple` runs at build time. It isn't in the app. The Parakeet model is CC-BY-4.0 and needs credit ([0007](0007-dictation.md)). We already turned down Zed's editor because it's GPL ([0004](0004-code-views.md)).
 - **Open standards.** tako works with any agent and reads open formats. Anyone should be free to reuse its parts.
 
 ## Decision
@@ -21,6 +21,7 @@ tako's code is under the **MIT License**. The text is in [LICENSE](../../LICENSE
 allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Zlib", "Unicode-3.0", "BSL-1.0", "CC0-1.0"]
 ```
 
+- One exception: `cbindgen` may be MPL-2.0. It only runs at build time, so none of its code ships. `deny.toml` allows it for that crate alone.
 - Apache-2.0 crates need their license text and NOTICE files in the app. tako ships them with the About window credits, and credits Lucide there too.
 
 ## Options

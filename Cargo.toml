@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+repository = "https://github.com/andresousadotpt/tako"
+publish = false
+
+[workspace.dependencies]
+tako-protocol = { path = "crates/protocol" }
+gpui = "=0.3.0"
+gpui-component = "=1.0.0"
+gpui_platform = { version = "=0.3.0", features = ["runtime_shaders"] }

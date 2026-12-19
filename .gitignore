@@ -11,3 +11,5 @@
 *.p12
 *.p8
 *.mobileprovision
+
+/target

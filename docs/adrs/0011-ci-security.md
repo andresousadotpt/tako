@@ -8,7 +8,7 @@ The tako repo is public. Anyone can open a pull request, and GitHub Actions runs
 
 Two pipelines are planned:
 
-- **PR checks.** `make check` today. Later the Rust build and the [speed budget](README.md#speed-budget).
+- **PR checks.** `make check`: Markdown, `cargo fmt`, `cargo clippy`, `cargo test`, and `cargo deny`. Later the [speed budget](README.md#speed-budget).
 - **The release job** from [0008](0008-release.md). It holds five secrets that can ship code as tako:
 
 | Secret                              | What someone could do with it                  |
