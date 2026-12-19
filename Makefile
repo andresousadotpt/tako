@@ -7,7 +7,7 @@ RELEASE_FOLDER := target/aarch64-apple-darwin/release
 MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac
+.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac test-e2e
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -26,6 +26,10 @@ check-rust:
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 	cargo test --workspace --locked
 	cargo deny check
+
+test-e2e:
+	cargo build --locked -p takod
+	cargo test --locked -p tako-integration --test e2e -- --ignored
 
 check-linux:
 	rustup target add $(LINUX_TARGET)

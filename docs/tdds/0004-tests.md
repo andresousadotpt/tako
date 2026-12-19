@@ -23,7 +23,7 @@ The M1 issues it must fit: the workspace (#2), PR checks (#3), `takod` and the s
 
 ## Goals
 
-- `cargo test --workspace --locked` runs every CI test on a clean Mac, with no network, no login, no Keychain, and no real `~/.tako`.
+- `cargo test --workspace --locked` runs every CI test on a clean Mac, with no network, no login, no Keychain, and no real `~/.tako`. The one exception is the end-to-end test, which `make test-e2e` runs.
 - No test reads or writes your real `~/.tako`, `~/Library/Caches/tako`, Keychain, or `gh` and `glab` logins.
 - Every test that waits on a socket or a process fails within 10 seconds instead of hanging.
 - The same seed gives the same result. No CI retries: a flaky test is a bug.
@@ -40,17 +40,18 @@ The M1 issues it must fit: the workspace (#2), PR checks (#3), `takod` and the s
 
 ## Design
 
-Five levels, from fast and many to slow and few. CI runs the first four on every PR. The owner runs the last one before a release.
+Six levels, from fast and many to slow and few. CI runs the first five on every PR. The owner runs the last one before a release.
 
 ### Levels
 
-| Level    | What it tests                                                                               | How                                                                                                    | Runs                  |
-| -------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------- |
-| Unit     | One function or module: parsing, the redaction rules, the model resolver, JSON-RPC messages | `#[test]` in the crate. Table tests                                                                    | CI, every PR          |
-| Socket   | `takod` as the app and the CLI see it: methods, notifications, errors, versions             | `takod` in the test process on a temp `~/.tako`. The real protocol client connects over the socket     | CI, every PR          |
-| UI       | App views: what shows for a state, keys, actions, empty states                              | `#[gpui::test]` with `TestAppContext` and a fake `takod`                                               | CI, every PR          |
-| Speed    | The [speed budget](../adrs/README.md#speed-budget) targets CI can measure                   | `make check-speed` on a release build                                                                  | CI, every PR          |
-| Real Mac | What only a signed build, a real agent, or a real git host shows                            | [Release checks](../adrs/0008-release.md#release-checks), plus ignored tests the owner runs by command | Owner, before release |
+| Level      | What it tests                                                                               | How                                                                                                    | Runs                  |
+| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------- |
+| Unit       | One function or module: parsing, the redaction rules, the model resolver, JSON-RPC messages | `#[test]` in the crate. Table tests                                                                    | CI, every PR          |
+| Socket     | `takod` as the app and the CLI see it: methods, notifications, errors, versions             | `takod` in the test process on a temp `~/.tako`. The real protocol client connects over the socket     | CI, every PR          |
+| End to end | A whole session through the `takod` program: open, an arm, a permission rule, and the stop  | The `takod` program on a temp `~/.tako` and a sample git repo. The fake agent runs the arm             | CI, every PR          |
+| UI         | App views: what shows for a state, keys, actions, empty states                              | `#[gpui::test]` with `TestAppContext` and a fake `takod`                                               | CI, every PR          |
+| Speed      | The [speed budget](../adrs/README.md#speed-budget) targets CI can measure                   | `make check-speed` on a release build                                                                  | CI, every PR          |
+| Real Mac   | What only a signed build, a real agent, or a real git host shows                            | [Release checks](../adrs/0008-release.md#release-checks), plus ignored tests the owner runs by command | Owner, before release |
 
 ### What each M1 issue gets
 
@@ -66,13 +67,13 @@ Five levels, from fast and many to slow and few. CI runs the first four on every
 
 ### Parts
 
-| Part               | Where                                   | Job                                                                                               |
-| ------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tako-testkit`     | `crates/testkit/`, a library            | The fakes as code: temp home, secret store, fake `takod` for UI tests, script and fixture formats |
-| `tako-integration` | `crates/integration/`, never shipped    | The socket tests in `tests/`, and the `fake-agent` and `fake-cli` programs they run               |
-| Fixtures           | `crates/testkit/fixtures/`              | Fake agent scripts in `fake-agent/`, recorded `gh` and `glab` output, sample `~/.tako` files      |
-| Golden files       | `crates/protocol/tests/golden/`         | One JSON file per protocol message, exactly as it goes on the wire                                |
-| UI tests           | `#[cfg(test)]` modules in `crates/app/` | `#[gpui::test]` tests next to the views they test                                                 |
+| Part               | Where                                   | Job                                                                                                         |
+| ------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `tako-testkit`     | `crates/testkit/`, a library            | The fakes as code: temp home, secret store, fake `takod` for UI tests, script and fixture formats           |
+| `tako-integration` | `crates/integration/`, never shipped    | The socket tests and the end-to-end test in `tests/`, and the `fake-agent` and `fake-cli` programs they run |
+| Fixtures           | `crates/testkit/fixtures/`              | Fake agent scripts in `fake-agent/`, recorded `gh` and `glab` output, sample `~/.tako` files                |
+| Golden files       | `crates/protocol/tests/golden/`         | One JSON file per protocol message, exactly as it goes on the wire                                          |
+| UI tests           | `#[cfg(test)]` modules in `crates/app/` | `#[gpui::test]` tests next to the views they test                                                           |
 
 Every other crate takes `tako-testkit` as a dev-dependency only. Release builds name the three programs with `-p`, so the fakes never reach `tako.app`.
 
@@ -199,6 +200,22 @@ steps:
 
 Zed does the same split: `StubAgentConnection` for its tests, and an `e2e` feature for tests with real agents.
 
+#### End-to-end test
+
+[integration/tests/e2e.rs](../../crates/integration/tests/e2e.rs) runs one whole session through the real `takod` program, as you run it (#91). `TakodProgram` starts it with `TAKO_HOME` and `HOME` both set to a temp home, so it reads none of your files.
+
+1. Write `settings.yaml` with an allow rule and a deny rule. Write the fake agent's profile.
+2. Make a sample git repo with an allow rule in `.tako/permissions.yaml`.
+3. Start `takod`, open a session on the repo, and trust the repo.
+4. Start an arm on the fake agent. Its script asks three permission prompts, one for each rule, and checks each answer.
+5. Check that the turn ends with `end_turn` and that no prompt reached you.
+6. Stop the arm, then the session, then `takod`. Check that `takod` exits with code 0.
+
+A broken rule fails it. A rule that no longer matches sends the prompt to you, so the turn never ends. A wrong answer makes the fake agent fail the turn.
+
+- **Why `#[ignore]`.** Cargo gives a test the path only to programs in its own package. So the test finds `takod` next to `fake-agent` in the target folder. Only `make test-e2e` builds `takod` first. Without it, the test could run an old `takod`.
+- **On failure,** the test prints `takod`'s log from the temp home.
+
 #### Recorded `gh` and `glab`
 
 `fake-cli` stands in for both CLIs. The test gives `takod` its path as the path to `gh` or `glab`, so `takod` runs it exactly as it runs the real one.
@@ -259,12 +276,13 @@ Some things only a signed build, a real agent, or a real login shows. They never
 
 Two jobs in the PR workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `pull_request`, `contents: read`, no secrets, only with the `run-ci` label.
 
-| Job   | Runner         | Steps                                                                                                                                                            |
-| ----- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS | `macos-15`     | `make check` (format, clippy, `cargo test --workspace --locked`, `cargo deny check`, Markdown). Then the other-user test. Then the speed step on a release build |
-| Linux | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                         |
+| Job   | Runner         | Steps                                                                                                                                                                                      |
+| ----- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS | `macos-15`     | `make check` (format, clippy, `cargo test --workspace --locked`, `cargo deny check`, Markdown). Then the end-to-end test. Then the other-user test. Then the speed step on a release build |
+| Linux | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                                                   |
 
 - **`macos-15`, not `macos-latest`.** macOS 15 is the oldest macOS tako runs on ([ADR 0008](../adrs/0008-release.md)). `macos-latest` points at macOS 26 today and moves without a change in the repo. It's an arm64 M1 with 3 CPUs and 7 GB.
+- **The end-to-end test** runs as its own step, `make test-e2e`, so its failure shows apart from the other tests. It runs only on macOS: the Linux job only checks the build until the Linux port starts ([Non-goals](#non-goals)). It needs no secret and no network, so it fits [ADR 0011](../adrs/0011-ci-security.md).
 - **The other-user test.** GitHub's macOS runners have passwordless sudo. The step runs the protocol client as `nobody` with `sudo -u nobody` and checks that the connection fails (#4). The `0700` folder refuses it before the peer check can, so a unit test covers the peer check itself. It's an ignored test that only this step runs.
 - **The speed step** comes last, as its own step, so a failed test and a missed target show apart. It runs `make check-speed MEASURE_START=--measure-start-window`: `scripts/check-speed.sh` on a `--release --locked` build. It starts `takod` on a temp home, opens one session, and checks the median of 10 starts against < 600 ms, after one warm-up run. Then it opens the app as usual, and checks memory against < 200 MB and the median of 10 `tako <folder>` runs against < 100 ms. A miss fails the PR, with no retry. Key to screen and scrolling stay release checks.
 - **A real window in CI.** The `macos-15` image logs its user in to a desktop at boot (`configure-autologin.sh`), so the runner has a display. GPUI also needs Metal in the runner's VM, and the first CI run (#106) drew a real window there. CI times a real window with `--measure-start-window`. On your Mac, `make check-speed` uses `--measure-start`: a hidden window, laid out but not drawn, so 11 windows don't flash on your screen.
@@ -277,6 +295,7 @@ Two jobs in the PR workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/
 | What fails                                     | What you see                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------------ |
 | A socket test waits more than 10 seconds       | It fails with the last message each side sent                      |
+| `takod` stops at start in the end-to-end test  | The test fails with the exit code and `takod`'s log                |
 | The fake agent gets a message its script lacks | The test fails with the script step and the message                |
 | `fake-cli` gets a command with no fixture      | Exit 99, and the test shows the arguments                          |
 | The temp socket path is longer than 104 bytes  | The test fails before `takod` starts, with the path and its length |
@@ -309,7 +328,7 @@ Two jobs in the PR workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/
 
 ## Checks
 
-- **Speed:** unit and UI tests need no process and no real clock. Socket tests start `takod` in the test process, not as a program. The speed step builds once in release and runs last.
+- **Speed:** unit and UI tests need no process and no real clock. Socket tests start `takod` in the test process, not as a program. Only the end-to-end test starts the program. The speed step builds once in release and runs last.
 - **Security and privacy:** CI tests need no secret and no login. No test touches your real `~/.tako`, cache, Keychain, or CLI logins. Fixtures hold sample data only, and sample tokens are built at run time. Real-agent tests run only on the owner's Mac.
 - **Tests:** the fakes get tests of their own: a fake agent script that doesn't match fails, `fake-cli` with no fixture exits 99, and `TempHome` cleans up after itself.
 
@@ -325,6 +344,7 @@ Each step ships on its own and leaves tako working.
 6. **Speed step.** The #11 checks as the last step of the macOS job. The macOS runner can open a window, so CI times a real one with `--measure-start-window`.
 7. **Fake agent.** `fake-agent`, its scripts, and `make test-agents` (M2).
 8. **Recorded git hosts.** `fake-cli`, the fixtures, `make record-fixtures`, and `make test-hosts` (M3). Pick the sample repos then: public repos that tako's owner controls, or well-known public repos. Fixtures hold no personal data.
+9. **End-to-end test.** `TakodProgram`, one whole session on the fake agent, and `make test-e2e` as its own step in the macOS job (#91).
 
 ## Sources
 

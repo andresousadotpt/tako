@@ -6497,6 +6497,7 @@ dependencies = [
  "tako-protocol",
  "tako-redact",
  "tako-testkit",
+ "tako-trace",
  "takod",
  "tempfile",
  "tokio",
