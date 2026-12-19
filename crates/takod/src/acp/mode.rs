@@ -1,7 +1,9 @@
 use agent_client_protocol::v1::schema::{
     SessionConfigKind, SessionConfigOption, SessionConfigSelectOptions,
 };
+use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
+use tako_protocol::mode::GrayedOutMode;
 
 use super::client::AgentSession;
 use crate::agents::profile::Modes;
@@ -31,6 +33,15 @@ impl ModeChoice {
             ModeChoice::SetByAgent => false,
         }
     }
+
+    pub fn value(&self) -> Option<&str> {
+        match self {
+            ModeChoice::ConfigOption { value, .. } | ModeChoice::SessionMode { value, .. } => {
+                Some(value)
+            }
+            ModeChoice::SetByAgent => None,
+        }
+    }
 }
 
 pub fn choose(
@@ -43,10 +54,7 @@ pub fn choose(
         return Ok(ModeChoice::SetByAgent);
     };
     let row = modes.value(mode).ok_or_else(|| {
-        ModeNotOffered(format!(
-            "{agent} doesn't offer the mode {}.",
-            mode_name(mode)
-        ))
+        ModeNotOffered(format!("{agent} doesn't offer the mode {}.", mode.name()))
     })?;
     let refuse_all = row.refuse_all;
     let value = row.value.clone();
@@ -106,21 +114,58 @@ fn not_listed(agent: &str, value: &str) -> ModeNotOffered {
     ModeNotOffered(format!("{agent} doesn't list `{value}`."))
 }
 
-fn mode_name(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::ReadOnly => "Read only",
-        PermissionMode::Ask => "Ask",
-        PermissionMode::AcceptEdits => "Accept edits",
-        PermissionMode::AutoReview => "Auto review",
-        PermissionMode::FullAccess => "Full access",
-    }
+pub fn grayed_out(agent: &str, modes: &Modes, session: &AgentSession) -> Vec<GrayedOutMode> {
+    PermissionMode::ALL
+        .into_iter()
+        .filter_map(|mode| {
+            choose(agent, Some(modes), mode, session)
+                .err()
+                .map(|not_offered| GrayedOutMode {
+                    mode,
+                    reason: not_offered.0,
+                })
+        })
+        .collect()
 }
+
+pub fn most_open_with_value(modes: &Modes, value: &str) -> Option<PermissionMode> {
+    PermissionMode::ALL
+        .into_iter()
+        .rev()
+        .find(|mode| modes.value(*mode).is_some_and(|row| row.value == value))
+}
+
+pub fn reported_value(update: &Value, option: &str) -> Option<String> {
+    let reported = match update.get("sessionUpdate")?.as_str()? {
+        CONFIG_OPTION_UPDATE => update
+            .get("configOptions")?
+            .as_array()?
+            .iter()
+            .find(|entry| entry.get("id").and_then(Value::as_str) == Some(option))?
+            .get("currentValue")?,
+        CURRENT_MODE_UPDATE => update.get("currentModeId")?,
+        _ => return None,
+    };
+    reported.as_str().map(str::to_string)
+}
+
+pub fn reported_options(update: &Value) -> Option<Vec<SessionConfigOption>> {
+    if update.get("sessionUpdate")?.as_str()? != CONFIG_OPTION_UPDATE {
+        return None;
+    }
+    serde_json::from_value(update.get("configOptions")?.clone()).ok()
+}
+
+const CONFIG_OPTION_UPDATE: &str = "config_option_update";
+const CURRENT_MODE_UPDATE: &str = "current_mode_update";
 
 #[cfg(test)]
 mod tests {
     use agent_client_protocol::v1::schema::{
         SessionConfigSelect, SessionConfigSelectOption, SessionId, SessionMode, SessionModeState,
     };
+
+    use serde_json::json;
 
     use super::*;
     use crate::agents::profile::ModeValue;
@@ -246,6 +291,76 @@ mod tests {
                 refuse_all: false,
             }
         );
+    }
+
+    #[test]
+    fn grays_out_each_mode_with_its_reason() {
+        let grayed = grayed_out(
+            "codex",
+            &modes(),
+            &session_with(&["agent", "workspace-write"]),
+        );
+        let reasons: Vec<(PermissionMode, &str)> = grayed
+            .iter()
+            .map(|grayed| (grayed.mode, grayed.reason.as_str()))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                (PermissionMode::ReadOnly, "codex doesn't list `read-only`."),
+                (PermissionMode::Ask, "codex doesn't offer the mode Ask."),
+                (
+                    PermissionMode::FullAccess,
+                    "codex doesn't offer the mode Full access."
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_maps_back_to_the_most_open_mode_with_it() {
+        let mut modes = modes();
+        modes.ask = modes.read_only.clone();
+        assert_eq!(
+            most_open_with_value(&modes, "read-only"),
+            Some(PermissionMode::Ask)
+        );
+        assert_eq!(most_open_with_value(&modes, "dontAsk"), None);
+    }
+
+    #[test]
+    fn reads_the_value_from_a_config_option_update() {
+        let update = json!({
+            "sessionUpdate": "config_option_update",
+            "configOptions": [
+                {"id": "model", "currentValue": "fast"},
+                {"id": "mode", "currentValue": "agent"}
+            ]
+        });
+        assert_eq!(reported_value(&update, "mode").as_deref(), Some("agent"));
+    }
+
+    #[test]
+    fn reads_the_value_from_a_current_mode_update() {
+        let update = json!({"sessionUpdate": "current_mode_update", "currentModeId": "plan"});
+        assert_eq!(reported_value(&update, "mode").as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn other_updates_report_no_value() {
+        let update = json!({"sessionUpdate": "plan", "entries": []});
+        assert_eq!(reported_value(&update, "mode"), None);
+        assert_eq!(reported_options(&update), None);
+    }
+
+    #[test]
+    fn reads_the_options_from_a_config_option_update() {
+        let update = json!({
+            "sessionUpdate": "config_option_update",
+            "configOptions": [{"id": "mode", "name": "Mode", "type": "select", "currentValue": "agent", "options": [{"value": "agent", "name": "Agent"}]}]
+        });
+        let options = reported_options(&update).unwrap();
+        assert_eq!(options[0].id.0.as_ref(), "mode");
     }
 
     #[test]

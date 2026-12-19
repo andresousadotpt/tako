@@ -4,6 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{
@@ -19,6 +20,7 @@ use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::mcp::Mcp;
+use crate::mode_methods;
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::{self, Sessions};
@@ -200,6 +202,14 @@ impl Daemon {
         }
     }
 
+    pub fn session_mode(&self, session: &SessionId) -> Result<PermissionMode, RpcError> {
+        self.session_file(session).map(|file| file.mode)
+    }
+
+    pub fn set_session_mode(&self, session: &SessionId, mode: PermissionMode) {
+        self.change_session(session, |file| file.mode = mode);
+    }
+
     pub fn turn_started(&self) {
         let mut shared = self.shared();
         shared.work.arms += 1;
@@ -269,11 +279,12 @@ impl Daemon {
 
     pub fn open_session(&self, folders: Vec<PathBuf>) -> Result<SessionId, RpcError> {
         sessions::check_folders(&folders)?;
+        let mode = mode_methods::default_mode(self);
         let mut shared = self.shared();
         if shared.draining {
             return Err(RpcError::draining(StopReason::Idle));
         }
-        let opened = shared.sessions.open(folders).map_err(|error| {
+        let opened = shared.sessions.open(folders, mode).map_err(|error| {
             RpcError::internal(format!("Can't write the session file: {error}"))
         })?;
         if opened.is_new {

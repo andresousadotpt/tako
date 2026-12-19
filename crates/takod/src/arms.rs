@@ -1,4 +1,5 @@
 pub mod batch;
+pub mod modes;
 pub mod pause;
 pub mod permissions;
 pub mod runner;
@@ -12,8 +13,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use serde_json::Value;
 use tako_protocol::RpcError;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmId, ArmParams, ArmPaused};
 use tako_protocol::method;
+use tako_protocol::mode::ArmModeOutcome;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
@@ -34,6 +37,7 @@ pub enum StopKind {
 pub enum Command {
     Prompt(String),
     Cancel,
+    SetMode(PermissionMode, oneshot::Sender<ArmModeOutcome>),
     Stop(StopKind, oneshot::Sender<()>),
 }
 

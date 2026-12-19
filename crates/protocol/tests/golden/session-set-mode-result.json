@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"arms":[{"arm":"claude-code-1","outcome":"not_offered","reason":"Claude Code doesn't list `default`."}]}}

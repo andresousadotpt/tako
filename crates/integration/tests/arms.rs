@@ -5,9 +5,11 @@ use serde_json::{Value, json};
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, arm_of, params, rpc_error, write_agents};
 use tako_integration::git::repo_with_readme;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmParams, ArmPaused, ArmTurnEnded, ArmUpdate,
 };
+use tako_protocol::mode::{ArmMode, ModeNotOfferedData, ModeOutcome};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::{code, method};
 use tako_testkit::TempHome;
@@ -19,6 +21,10 @@ const HANDSHAKE: &str = "steps:\n    - expect: initialize\n    - expect: session
 const MODES: &str = "modes:\n    option: mode\n    accept_edits: { value: workspace-write }\n";
 
 const MODE_OPTION: &str = "    - expect:\n          method: session/new\n          reply:\n              configOptions:\n                  - { id: mode, name: Mode, type: select, currentValue: agent, options: [{ value: agent, name: Agent }, { value: workspace-write, name: Write }] }\n";
+
+const CODEX_MODES: &str = "modes:\n    option: mode\n    ask: { value: read-only }\n    accept_edits: { value: workspace-write }\n    auto_review: { value: agent }\n";
+
+const CODEX_OPTION: &str = "    - expect:\n          method: session/new\n          reply:\n              configOptions:\n                  - { id: mode, name: Mode, type: select, currentValue: agent, options: [{ value: read-only, name: Read }, { value: workspace-write, name: Write }, { value: agent, name: Agent }] }\n";
 
 struct Running {
     arms: Arms,
@@ -34,7 +40,12 @@ impl std::ops::Deref for Running {
 }
 
 fn start_with(agents: &[(&str, &str, &str)]) -> Running {
+    start_with_settings(agents, "")
+}
+
+fn start_with_settings(agents: &[(&str, &str, &str)], settings: &str) -> Running {
     let home = TempHome::new();
+    std::fs::write(home.path().join("settings.yaml"), settings).unwrap();
     let agents: Vec<FakeAgent> = agents
         .iter()
         .map(|(name, script, extra)| FakeAgent {
@@ -267,4 +278,186 @@ fn stopping_one_arm_leaves_the_others_running() {
     assert_eq!(ended.stop_reason, "end_turn");
     let stopped = arms.app.stop_session(&arms.session).unwrap();
     assert_eq!(stopped.arms, [second]);
+}
+
+fn set_mode_to(value: &str) -> String {
+    format!(
+        "    - expect:\n          method: session/set_config_option\n          params: {{ configId: mode, value: {value} }}\n"
+    )
+}
+
+fn agent_sets(value: &str) -> String {
+    format!(
+        "    - send: {{ sessionUpdate: config_option_update, configOptions: [{{ id: mode, name: Mode, type: select, currentValue: {value}, options: [{{ value: read-only, name: Read }}, {{ value: workspace-write, name: Write }}, {{ value: agent, name: Agent }}] }}] }}\n"
+    )
+}
+
+fn codex_script(after_start: &str) -> String {
+    format!(
+        "steps:\n    - expect: initialize\n{CODEX_OPTION}{}{after_start}",
+        set_mode_to("workspace-write")
+    )
+}
+
+const ONE_TURN: &str = "    - expect: session/prompt\n    - end_turn\n";
+
+const ASK_IN_TURN: &str = "    - expect: session/prompt\n    - ask_permission:\n          tool_call: { toolCallId: run-1, title: Run npm test, kind: execute }\n          expect: allow_once\n";
+
+#[test]
+fn a_session_starts_its_arms_in_the_mode_from_settings() {
+    let script = format!(
+        "steps:\n    - expect: initialize\n{CODEX_OPTION}{}{ONE_TURN}",
+        set_mode_to("read-only")
+    );
+    let arms = start_with_settings(&[("fake", &script, CODEX_MODES)], "permission_mode: ask\n");
+    let arm = arms.start("fake", "Read the code");
+    let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
+    assert_eq!(mode.mode, Some(PermissionMode::Ask));
+    let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    assert_eq!(ended.stop_reason, "end_turn");
+}
+
+#[test]
+fn the_arm_mode_grays_out_each_mode_the_agent_doesnt_offer() {
+    let arms = start_with(&[("fake", &codex_script(ONE_TURN), CODEX_MODES)]);
+    let arm = arms.start("fake", "Fix the bug");
+    let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
+    assert_eq!(mode.mode, Some(PermissionMode::AcceptEdits));
+    let grayed: Vec<(PermissionMode, &str)> = mode
+        .grayed_out
+        .iter()
+        .map(|grayed| (grayed.mode, grayed.reason.as_str()))
+        .collect();
+    assert_eq!(
+        grayed,
+        [
+            (
+                PermissionMode::ReadOnly,
+                "fake doesn't offer the mode Read only."
+            ),
+            (
+                PermissionMode::FullAccess,
+                "fake doesn't offer the mode Full access."
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_header_switch_sets_the_mode_between_turns() {
+    let script = codex_script(&format!("{ONE_TURN}{}{ONE_TURN}", set_mode_to("agent")));
+    let arms = start_with(&[("fake", &script, CODEX_MODES)]);
+    let arm = arms.start("fake", "Fix the bug");
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let result = arms
+        .app
+        .set_session_mode(&arms.session, PermissionMode::AutoReview)
+        .unwrap();
+    assert_eq!(result.arms[0].arm, arm);
+    assert_eq!(result.arms[0].outcome, ModeOutcome::Set);
+    let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
+    assert_eq!(mode.mode, Some(PermissionMode::AutoReview));
+    arms.app.prompt_arm(&arm, "Go on").unwrap();
+    let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    assert_eq!(ended.stop_reason, "end_turn");
+}
+
+#[test]
+fn an_arm_in_a_turn_takes_the_new_mode_when_the_turn_ends() {
+    let script = codex_script(&format!(
+        "{ASK_IN_TURN}    - end_turn\n{}",
+        set_mode_to("read-only")
+    ));
+    let arms = start_with(&[("fake", &script, CODEX_MODES)]);
+    let arm = arms.start("fake", "Run the tests");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    let result = arms
+        .app
+        .set_session_mode(&arms.session, PermissionMode::Ask)
+        .unwrap();
+    assert_eq!(result.arms[0].outcome, ModeOutcome::AfterTurn);
+    arms.app
+        .answer_permission(&asked.permission, "allow_once")
+        .unwrap();
+    let seen = arms.until(|notification| {
+        notification.method == method::ARM_MODE && arm_of(notification) == Some(arm.0.as_str())
+    });
+    assert!(
+        seen.iter()
+            .any(|notification| notification.method == method::ARM_TURN_ENDED)
+    );
+    let mode: ArmMode = params(seen.last().unwrap());
+    assert_eq!(mode.mode, Some(PermissionMode::Ask));
+}
+
+#[test]
+fn a_mode_no_arm_offers_is_refused() {
+    let arms = start_with(&[("fake", &codex_script(ONE_TURN), CODEX_MODES)]);
+    let arm = arms.start("fake", "Fix the bug");
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let error = rpc_error(
+        arms.app
+            .set_session_mode(&arms.session, PermissionMode::FullAccess),
+    );
+    assert_eq!(error.code, code::MODE_NOT_OFFERED);
+    assert_eq!(
+        error.data_as::<ModeNotOfferedData>().unwrap().mode,
+        PermissionMode::FullAccess
+    );
+}
+
+#[test]
+fn follows_the_agent_to_a_stricter_mode() {
+    let script = codex_script(&format!(
+        "    - expect: session/prompt\n{}    - end_turn\n",
+        agent_sets("read-only")
+    ));
+    let arms = start_with(&[("fake", &script, CODEX_MODES)]);
+    let arm = arms.start("fake", "Plan it");
+    let _: ArmMode = arms.next_of(method::ARM_MODE, &arm);
+    let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
+    assert_eq!(mode.mode, Some(PermissionMode::Ask));
+}
+
+#[test]
+fn sets_a_more_open_agent_mode_back() {
+    let script = codex_script(&format!(
+        "    - expect: session/prompt\n{}    - ask_permission:\n          tool_call: {{ toolCallId: run-1, title: Run npm test, kind: execute }}\n          expect: allow_once\n{}    - end_turn\n",
+        agent_sets("agent"),
+        set_mode_to("workspace-write")
+    ));
+    let arms = start_with(&[("fake", &script, CODEX_MODES)]);
+    let arm = arms.start("fake", "Fix the bug");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    arms.app
+        .answer_permission(&asked.permission, "allow_once")
+        .unwrap();
+    let seen = arms.until(|notification| {
+        notification.method == method::ARM_TURN_ENDED
+            && arm_of(notification) == Some(arm.0.as_str())
+    });
+    assert!(
+        seen.iter()
+            .all(|notification| notification.method != method::ARM_MODE)
+    );
+    let ended: ArmTurnEnded = params(seen.last().unwrap());
+    assert_eq!(ended.stop_reason, "end_turn");
+}
+
+#[test]
+fn follows_a_more_open_agent_mode_after_your_answer() {
+    let script = codex_script(&format!(
+        "{ASK_IN_TURN}{}    - end_turn\n",
+        agent_sets("agent")
+    ));
+    let arms = start_with(&[("fake", &script, CODEX_MODES)]);
+    let arm = arms.start("fake", "Run the tests");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    arms.app
+        .answer_permission(&asked.permission, "allow_once")
+        .unwrap();
+    let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
+    assert_eq!(mode.mode, Some(PermissionMode::AutoReview));
+    let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    assert_eq!(ended.stop_reason, "end_turn");
 }

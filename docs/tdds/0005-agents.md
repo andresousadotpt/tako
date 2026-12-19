@@ -299,18 +299,21 @@ enum Decision {
 
 ### Modes
 
-The session holds one mode. The default comes from `permission_mode` in `settings.yaml`, which is Accept edits ([ADR 0013](../adrs/0013-permission-modes.md#modes)). Until sessions hold a mode (plan step 2), every arm starts in Accept edits.
+The session holds one mode. The default comes from `permission_mode` in `settings.yaml`, which is Accept edits ([ADR 0013](../adrs/0013-permission-modes.md#modes)). `session.open` reads it once, when the session starts. The session file keeps the mode, and `session.set_mode` writes it there. A new arm, and an arm that comes back after a restart, starts in the session's mode.
 
 A profile with no `modes` leaves the mode to the agent.
 
 1. **Before an agent session exists,** the mode picker grays out each mode with no row in the profile's `modes`.
 2. **After `session/new`,** `takod` finds the config option named by `modes.option`. It checks that the mapped value is in its list. If it isn't, the mode is grayed out for that arm, with "Claude Code 0.118.1 doesn't list `acceptEdits`", and the arm doesn't start.
 3. **Set it** with `session/set_config_option`, before the first prompt. The agent's own start mode is never kept: `codex-acp` starts in `agent` ([spike results](../adrs/0003-agents.md#spike-results)).
-4. **Header switch:** `session.set_mode` sets the new mode on every arm of the session, between turns. An arm in a turn gets it when the turn ends. An arm that can't take it keeps its mode, and its chip says why.
-5. **The agent changes its own mode** with `config_option_update`. The five modes go from strictest to most open: Read only, Ask, Accept edits, Auto review, Full access. `takod` maps the new value back to a mode with the profile's `modes`:
+4. **Header switch:** `session.set_mode` sets the new mode on every arm of the session, between turns. An arm in a turn gets it when the turn ends. An arm that can't take it keeps its mode, and its chip says why. Each arm's `outcome` is `set`, `after_turn`, `not_offered`, `failed`, or `set_by_agent`.
+5. **The agent changes its own mode** with `config_option_update`, or `current_mode_update` on an agent with only `modes`. The five modes go from strictest to most open: Read only, Ask, Accept edits, Auto review, Full access. `takod` maps the new value back to a mode with the profile's `modes`:
     - **The same or stricter:** `takod` follows it, and the arm's chip shows the new mode.
-    - **More open, after your answer:** `takod` follows it, like Claude Code leaving `plan` after you approve the plan.
+    - **More open, after your answer:** `takod` follows it, like Claude Code leaving `plan` after you approve the plan. Your answer counts when you allowed a request of that arm in the same turn.
     - **More open, and no answer from you caused it:** `takod` sets tako's mode back with `session/set_config_option`, and logs it.
+    - **A value two modes share,** like Codex's `read-only`, maps to the more open of them. A value with no row counts as more open.
+
+`arm.mode` tells the app the arm's mode and the modes it grays out, each with its reason. `takod` sends it after `arm.started`, and again when the mode or the agent's list changes. `mode` is `null` when the agent sets its own mode.
 
 An agent with no config options and no `modes` in ACP shows "Mode set by the agent" in the header, like a PTY arm.
 
@@ -438,7 +441,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `agent.changed`      | Notification |                                                     | One agent, in the `agent.list` shape                                                      |
 | `session.get`        | Request      | `session`                                           | Folders, repos, mode, and arms with their state                                           |
 | `session.add_folder` | Request      | `session`, `folder`                                 | `repo`: its repo ID, or `null`                                                            |
-| `session.set_mode`   | Request      | `session`, `mode`                                   | `arms`: each arm and whether it took the mode                                             |
+| `session.set_mode`   | Request      | `session`, `mode`                                   | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                     |
 | `session.stop`       | Request      | `session`                                           | `arms` stopped                                                                            |
 | `session.changed`    | Notification |                                                     | The `session.get` shape                                                                   |
 | `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of` | `arm`: its ID, like `claude-code-1`                                                       |
@@ -455,6 +458,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.paused`         | Notification |                                                     | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces)) |
 | `arm.resumed`        | Notification |                                                     | `arm`                                                                                     |
 | `arm.stopped`        | Notification |                                                     | `arm`                                                                                     |
+| `arm.mode`           | Notification |                                                     | `arm`, `mode`, `reason`, and `grayed_out`: each with `mode` and `reason`                  |
 | `permission.asked`   | Notification |                                                     | `permission`, `arm`, `tool_call`, `options`                                               |
 | `permission.answer`  | Request      | `permission`, `option`                              | `{}`, or `-32004` if it's already closed                                                  |
 | `permission.list`    | Request      | `session`                                           | `permissions`: the open ones                                                              |

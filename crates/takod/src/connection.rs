@@ -20,6 +20,7 @@ use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
 use crate::framing::read_frame;
 use crate::index_methods;
+use crate::mode_methods;
 use crate::params::field;
 use crate::peer;
 use crate::secrets::SecretCall;
@@ -191,6 +192,10 @@ impl Connection {
             method::SESSION_ADD_FOLDER => self.reply_later(
                 id,
                 session_methods::add_folder(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SESSION_SET_MODE => self.reply_later(
+                id,
+                mode_methods::set_session_mode(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::SESSION_STOP => self.reply_later(
                 id,

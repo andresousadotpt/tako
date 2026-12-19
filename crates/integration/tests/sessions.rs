@@ -8,7 +8,9 @@ use tako_integration::arms::{
     Arms, FakeAgent, arm_of, params, rpc_error, script_path, write_agents,
 };
 use tako_integration::git::{git, repo_with_readme};
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmFailed, ArmId, ArmPaused, ArmStartParams, ArmStarted, ArmTurnEnded};
+use tako_protocol::mode::ArmMode;
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::{code, method};
@@ -326,4 +328,38 @@ fn a_restart_restores_the_arm_and_its_pause_queue() {
     let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
     assert_eq!(ended.stop_reason, "end_turn");
     assert!(!session_file(&arms).contains("- Fix the bug"));
+}
+
+const CODEX_MODES: &str = "modes:\n    option: mode\n    ask: { value: read-only }\n    accept_edits: { value: workspace-write }\n";
+
+const MODE_OPTIONS: &str = "configOptions: [{ id: mode, name: Mode, type: select, currentValue: agent, options: [{ value: read-only, name: Read }, { value: workspace-write, name: Write }] }]";
+
+#[test]
+fn a_restored_arm_starts_in_the_saved_session_mode() {
+    let home = Arc::new(TempHome::new());
+    let api = repo_with_readme("# api\n");
+    let first = format!(
+        "steps:\n    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/new\n          reply: {{ {MODE_OPTIONS} }}\n    - expect:\n          method: session/set_config_option\n          params: {{ value: workspace-write }}\n    - expect: session/prompt\n    - end_turn\n    - expect:\n          method: session/set_config_option\n          params: {{ value: read-only }}\n"
+    );
+    let agent = FakeAgent {
+        name: "fake",
+        script: &first,
+        extra: CODEX_MODES,
+    };
+    let arms = start(Arc::clone(&home), &[agent], &[api.path()], |_| {});
+    let arm = arms.start("fake", "Fix the bug");
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    arms.app
+        .set_session_mode(&arms.session, PermissionMode::Ask)
+        .unwrap();
+    assert!(session_file(&arms).contains("mode: ask"));
+    drop(arms);
+    let restored = format!(
+        "steps:\n    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/load\n          reply: {{ {MODE_OPTIONS} }}\n    - expect:\n          method: session/set_config_option\n          params: {{ value: read-only }}\n"
+    );
+    fs::write(script_path(home.path(), "fake"), restored).unwrap();
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    let arms = Arms::open(takod, &[api.path()]);
+    let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
+    assert_eq!(mode.mode, Some(PermissionMode::Ask));
 }

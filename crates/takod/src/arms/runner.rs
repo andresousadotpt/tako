@@ -5,13 +5,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
-    AgentCapabilities, PromptResponse, RequestPermissionOutcome, RequestPermissionResponse,
+    AgentCapabilities, PermissionOptionId, PermissionOptionKind, PromptResponse,
+    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
     SelectedPermissionOutcome, SessionId,
 };
 use agent_client_protocol::{Error, is_connection_terminated, is_incoming_transport_closed};
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmFailed, ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate};
+use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId as TakoSessionId;
 use tako_protocol::{code, method};
@@ -20,13 +22,14 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::batch::{BATCH_GAP, Batch};
+use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, GO_ON, Waiting};
 use super::workplace::{self, Workplace};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
     self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, SessionSetup,
 };
-use crate::acp::mode::{self, ModeChoice};
+use crate::acp::mode::ModeChoice;
 use crate::acp::permission::{ArmContext, Decision, ModeGate, PermissionGate};
 use crate::acp::process::{self, AgentProcess};
 use crate::agents::profile::Modes;
@@ -38,6 +41,7 @@ use crate::mcp::entry::{SetupFor, TakoSetup};
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
 pub const CANCELLED: &str = "cancelled";
+pub const MODE_SET_WAIT: Duration = Duration::from_secs(10);
 
 pub struct ArmSpec {
     pub arm: ArmId,
@@ -85,7 +89,7 @@ struct Runner {
     capabilities: AgentCapabilities,
     session: SessionId,
     worktree: PathBuf,
-    context: ArmContext,
+    modes: ArmModes,
     events: mpsc::UnboundedReceiver<AgentEvent>,
     batch: Batch,
     flush_at: Option<Instant>,
@@ -125,12 +129,8 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
         }
     };
     match set_up(&daemon, &client, &spec, &worktree).await {
-        Ok((capabilities, session, choice)) => {
-            workplace::remember_agent_session(&daemon, &spec.arm, &session.id);
-            let context = ArmContext {
-                arm: spec.arm.clone(),
-                refuse_all: choice.refuse_all(),
-            };
+        Ok((capabilities, session, modes)) => {
+            workplace::remember_agent_session(&daemon, &spec.arm, &session);
             let runner = Runner {
                 daemon,
                 spec,
@@ -138,9 +138,9 @@ pub async fn run(daemon: Arc<Daemon>, spec: ArmSpec, commands: Commands) {
                 driver: Some(driver),
                 process,
                 capabilities,
-                session: session.id,
+                session,
                 worktree,
-                context,
+                modes,
                 events,
                 batch: Batch::default(),
                 flush_at: None,
@@ -173,7 +173,7 @@ async fn set_up(
     client: &AcpClient,
     spec: &ArmSpec,
     worktree: &Path,
-) -> Result<(AgentCapabilities, AgentSession, ModeChoice), Failure> {
+) -> Result<(AgentCapabilities, SessionId, ArmModes), Failure> {
     let capabilities = client
         .initialize()
         .await
@@ -184,16 +184,17 @@ async fn set_up(
     if let Some(context) = tako.context {
         workplace::remember_context(daemon, &spec.arm, context);
     }
-    let choice = mode::choose(&spec.agent, spec.modes.as_ref(), spec.mode, &session).map_err(
+    let id = session.id.clone();
+    let modes = ArmModes::start(&spec.agent, spec.modes.clone(), session, spec.mode).map_err(
         |not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
             message: not_offered.0,
         },
     )?;
-    set_mode(client, &session.id, &choice)
+    set_mode(client, &id, modes.choice())
         .await
         .map_err(|error| agent_failure(&error))?;
-    Ok((capabilities, session, choice))
+    Ok((capabilities, id, modes))
 }
 
 fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities) -> TakoSetup {
@@ -290,6 +291,7 @@ impl Runner {
     async fn live(mut self, mut commands: Commands) {
         self.notify_started();
         loop {
+            self.apply_pending_mode().await;
             self.start_next_turn();
             let flow = tokio::select! {
                 command = commands.recv() => match command {
@@ -299,6 +301,11 @@ impl Runner {
                     }
                     Some(Command::Cancel) => {
                         self.cancel();
+                        Flow::Go
+                    }
+                    Some(Command::SetMode(mode, reply)) => {
+                        let outcome = self.switch_mode(mode).await;
+                        let _ = reply.send(outcome);
                         Flow::Go
                     }
                     Some(Command::Stop(kind, done)) => {
@@ -312,7 +319,7 @@ impl Runner {
                     }
                 },
                 Some(event) = self.events.recv() => {
-                    self.handle(event);
+                    self.handle(event).await;
                     Flow::Go
                 }
                 ended = turn_end(&mut self.turn), if self.turn.is_some() => self.end_turn(ended),
@@ -337,6 +344,83 @@ impl Runner {
             worktree: self.worktree.clone(),
         };
         self.daemon.notify_apps(method::ARM_STARTED, started);
+        self.notify_mode(None);
+    }
+
+    fn notify_mode(&self, reason: Option<String>) {
+        let notice = self.modes.notice(&self.spec.arm, reason);
+        self.daemon.notify_apps(method::ARM_MODE, notice);
+    }
+
+    async fn switch_mode(&mut self, mode: PermissionMode) -> ArmModeOutcome {
+        let (outcome, reason) = match self.modes.switch(mode) {
+            Switch::Same => (ModeOutcome::Set, None),
+            Switch::SetByAgent => (ModeOutcome::SetByAgent, None),
+            Switch::NotOffered(reason) => (ModeOutcome::NotOffered, Some(reason)),
+            Switch::Set(_) if self.turn.is_some() => {
+                self.modes.defer(mode);
+                (ModeOutcome::AfterTurn, None)
+            }
+            Switch::Set(choice) => self.take_mode(mode, choice).await,
+        };
+        ArmModeOutcome {
+            arm: self.spec.arm.clone(),
+            outcome,
+            reason,
+        }
+    }
+
+    async fn take_mode(
+        &mut self,
+        mode: PermissionMode,
+        choice: ModeChoice,
+    ) -> (ModeOutcome, Option<String>) {
+        match self.send_mode(&choice).await {
+            Ok(()) => {
+                self.modes.took(mode, choice);
+                self.notify_mode(None);
+                (ModeOutcome::Set, None)
+            }
+            Err(reason) => (ModeOutcome::Failed, Some(reason)),
+        }
+    }
+
+    async fn send_mode(&self, choice: &ModeChoice) -> Result<(), String> {
+        match timeout(MODE_SET_WAIT, set_mode(&self.client, &self.session, choice)).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(error.message),
+            Err(_) => Err(format!("{} didn't answer in time.", self.spec.agent)),
+        }
+    }
+
+    async fn apply_pending_mode(&mut self) {
+        if self.turn.is_some() {
+            return;
+        }
+        let Some(mode) = self.modes.take_pending() else {
+            return;
+        };
+        let reason = match self.modes.switch(mode) {
+            Switch::Same | Switch::SetByAgent => None,
+            Switch::NotOffered(reason) => Some(reason),
+            Switch::Set(choice) => self.take_mode(mode, choice).await.1,
+        };
+        if reason.is_some() {
+            self.notify_mode(reason);
+        }
+    }
+
+    async fn follow_agent_mode(&mut self, update: &Value) {
+        match self.modes.react(update) {
+            Reaction::Nothing => {}
+            Reaction::Changed => self.notify_mode(None),
+            Reaction::SetBack => {
+                let choice = self.modes.choice().clone();
+                if let Err(reason) = self.send_mode(&choice).await {
+                    tracing::warn!(agent = self.spec.agent, reason, "can't set the mode back");
+                }
+            }
+        }
     }
 
     fn start_next_turn(&mut self) {
@@ -347,6 +431,7 @@ impl Runner {
             return;
         };
         self.daemon.turn_started();
+        self.modes.turn_started();
         let client = self.client.clone();
         let session = self.session.clone();
         let text = prompt.clone();
@@ -374,9 +459,12 @@ impl Runner {
         turn
     }
 
-    fn handle(&mut self, event: AgentEvent) {
+    async fn handle(&mut self, event: AgentEvent) {
         match event {
-            AgentEvent::Update(update) => self.handle_update(update),
+            AgentEvent::Update(update) => {
+                self.follow_agent_mode(&update).await;
+                self.handle_update(update);
+            }
             AgentEvent::Permission(request) => self.handle_permission(*request),
         }
     }
@@ -396,14 +484,21 @@ impl Runner {
 
     fn handle_permission(&self, asked: PermissionRequest) {
         let PermissionRequest { request, responder } = asked;
-        match ModeGate.decide(&self.context, &request) {
+        let context = ArmContext {
+            arm: self.spec.arm.clone(),
+            refuse_all: self.modes.refuse_all(),
+        };
+        match ModeGate.decide(&context, &request) {
             Decision::Answer(option) => {
                 let selected = SelectedPermissionOutcome::new(option);
                 let outcome = RequestPermissionOutcome::Selected(selected);
                 let _ = responder.respond(RequestPermissionResponse::new(outcome));
             }
             Decision::Ask => {
+                let answered = self.modes.answered_flag();
+                let allows = allow_options(&request);
                 let reply = Box::new(move |outcome| {
+                    note_allow(&answered, &allows, &outcome);
                     let _ = responder.respond(RequestPermissionResponse::new(outcome));
                 });
                 let opened = self
@@ -590,6 +685,32 @@ impl Runner {
         forget_arm(&self.daemon, &self.spec.arm);
         workplace::forget_agent_session(&self.daemon, &self.spec.arm);
         temp::remove(&self.spec.temp);
+    }
+}
+
+fn allow_options(request: &RequestPermissionRequest) -> Vec<PermissionOptionId> {
+    request
+        .options
+        .iter()
+        .filter(|option| {
+            matches!(
+                option.kind,
+                PermissionOptionKind::AllowOnce | PermissionOptionKind::AllowAlways
+            )
+        })
+        .map(|option| option.option_id.clone())
+        .collect()
+}
+
+fn note_allow(
+    answered: &AtomicBool,
+    allows: &[PermissionOptionId],
+    outcome: &RequestPermissionOutcome,
+) {
+    if let RequestPermissionOutcome::Selected(selected) = outcome
+        && allows.contains(&selected.option_id)
+    {
+        answered.store(true, Ordering::SeqCst);
     }
 }
 

@@ -16,6 +16,7 @@ mod index;
 mod index_methods;
 mod layout;
 mod mcp;
+mod mode_methods;
 mod params;
 mod peer;
 mod repo_id;

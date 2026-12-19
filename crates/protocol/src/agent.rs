@@ -32,6 +32,26 @@ pub enum PermissionMode {
     FullAccess,
 }
 
+impl PermissionMode {
+    pub const ALL: [PermissionMode; 5] = [
+        PermissionMode::ReadOnly,
+        PermissionMode::Ask,
+        PermissionMode::AcceptEdits,
+        PermissionMode::AutoReview,
+        PermissionMode::FullAccess,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            PermissionMode::ReadOnly => "Read only",
+            PermissionMode::Ask => "Ask",
+            PermissionMode::AcceptEdits => "Accept edits",
+            PermissionMode::AutoReview => "Auto review",
+            PermissionMode::FullAccess => "Full access",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agent {
     pub name: String,

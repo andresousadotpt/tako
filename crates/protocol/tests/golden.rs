@@ -15,6 +15,9 @@ use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
+use tako_protocol::mode::{
+    ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
+};
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
@@ -233,7 +236,52 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(arm_messages());
     all.extend(permission_messages());
     all.extend(session_messages());
+    all.extend(mode_messages());
     all
+}
+
+fn mode_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "session-set-mode-request",
+            request(
+                method::SESSION_SET_MODE,
+                Some(value(SessionSetModeParams {
+                    session: session(),
+                    mode: PermissionMode::Ask,
+                })),
+            ),
+        ),
+        (
+            "session-set-mode-result",
+            result(SessionSetModeResult {
+                arms: vec![ArmModeOutcome {
+                    arm: arm(),
+                    outcome: ModeOutcome::NotOffered,
+                    reason: Some("Claude Code doesn't list `default`.".to_string()),
+                }],
+            }),
+        ),
+        (
+            "arm-mode",
+            notification(
+                method::ARM_MODE,
+                ArmMode {
+                    arm: arm(),
+                    mode: Some(PermissionMode::AcceptEdits),
+                    grayed_out: vec![GrayedOutMode {
+                        mode: PermissionMode::AutoReview,
+                        reason: "Claude Code doesn't list `auto`.".to_string(),
+                    }],
+                    reason: None,
+                },
+            ),
+        ),
+        (
+            "error-mode-not-offered",
+            error(RpcError::mode_not_offered(PermissionMode::FullAccess)),
+        ),
+    ]
 }
 
 fn claude_code() -> Agent {

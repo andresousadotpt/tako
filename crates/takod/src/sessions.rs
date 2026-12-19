@@ -41,10 +41,10 @@ impl Sessions {
         self.newest_first = read.into_iter().map(|(session, _)| session).collect();
     }
 
-    pub fn open(&mut self, folders: Vec<PathBuf>) -> io::Result<Opened> {
+    pub fn open(&mut self, folders: Vec<PathBuf>, mode: PermissionMode) -> io::Result<Opened> {
         match self.position_of(&folders) {
             Some(position) => Ok(self.bring_to_front(position)),
-            None => self.add(folders),
+            None => self.add(folders, mode),
         }
     }
 
@@ -117,9 +117,9 @@ impl Sessions {
         }
     }
 
-    fn add(&mut self, folders: Vec<PathBuf>) -> io::Result<Opened> {
+    fn add(&mut self, folders: Vec<PathBuf>, mode: PermissionMode) -> io::Result<Opened> {
         let session = SessionId(self.free_name(&folders));
-        let new = SessionFile::new(session.clone(), DEFAULT_MODE, folders);
+        let new = SessionFile::new(session.clone(), mode, folders);
         file::write(&self.folder, &new)?;
         self.newest_first.insert(0, new);
         Ok(Opened {
@@ -171,7 +171,7 @@ mod tests {
     }
 
     fn open(sessions: &mut Sessions, paths: &[&str]) -> Opened {
-        sessions.open(folders(paths)).unwrap()
+        sessions.open(folders(paths), DEFAULT_MODE).unwrap()
     }
 
     #[test]
@@ -182,6 +182,18 @@ mod tests {
         let web = open(&mut sessions, &["/repos/web"]);
         let ids: Vec<SessionId> = sessions.list().into_iter().map(|s| s.session).collect();
         assert_eq!(ids, vec![web.session, api.session]);
+    }
+
+    #[test]
+    fn a_new_session_keeps_its_mode_in_its_file() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = sessions
+            .open(folders(&["/repos/api"]), PermissionMode::Ask)
+            .unwrap();
+        let mut again = Sessions::new(home.path());
+        again.load();
+        assert_eq!(again.get(&api.session).unwrap().mode, PermissionMode::Ask);
     }
 
     #[test]

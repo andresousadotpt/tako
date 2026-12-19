@@ -50,6 +50,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `arms`            | Each running arm, its history, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                                          |
 | `arm_methods`     | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                   |
 | `mcp`             | tako's MCP server, MCP tokens, and the context text. See [tako's MCP server](#takos-mcp-server)                                                                                                                          |
+| `mode_methods`    | Answer `session.set_mode`. Read `permission_mode` from `settings.yaml` for a new session, and keep the mode in its session file                                                                                          |
 
 ## Indexes
 
@@ -105,9 +106,10 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `acp/process.rs`      | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it  |
 | `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes             |
 | `acp/client.rs`       | `initialize`, the agent session calls, cancel, close, load or resume. Pass each update on as raw JSON    |
-| `acp/mode.rs`         | Map the arm's permission mode to the agent's config option or session mode, and check the agent lists it |
+| `acp/mode.rs`         | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes   |
 | `acp/permission.rs`   | The `PermissionGate` trait. `ModeGate` rejects with `refuse_all` and asks you about the rest             |
 | `arms/runner.rs`      | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash     |
+| `arms/modes.rs`       | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes         |
 | `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                              |
 | `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                       |
 | `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart |
