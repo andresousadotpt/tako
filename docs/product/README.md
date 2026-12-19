@@ -5,7 +5,7 @@ What tako is.
 | Page                            | What's in it                                                                                |
 | ------------------------------- | ------------------------------------------------------------------------------------------- |
 | [Workspace](workspace.md)       | The harness: CLI, editor, dictation, skills, gates, git, plans, knowledge, schedules        |
-| [Onboarding](onboarding.md)     | The first-run tour of every feature. Skippable                                              |
+| [Onboarding](onboarding.md)     | The first-run tour, and how tako asks for macOS permissions                                 |
 | [Sessions](sessions.md)         | No projects: sessions in one or more folders, tasks across repos                            |
 | [Arms](arms.md)                 | The default agents, the writing rule, custom arms                                           |
 | [Bots](bots/README.md)          | Assistants you give a goal or a task, and what other products do                            |

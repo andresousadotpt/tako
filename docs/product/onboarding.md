@@ -27,3 +27,18 @@ You see the whole UI right away: the sidebar, sessions, the brain map, bots, eve
 8. **Bots and schedules.** Give a bot a small task. See [Bots](bots/README.md).
 9. **Ask an agent.** Where to find the button when something fails. See [Ask an agent](workspace.md#ask-an-agent).
 10. **The learning dial.** Pick Learn, Balanced, or Ship.
+
+## Permissions
+
+tako asks for a macOS permission the first time a feature needs it, never at first run.
+
+| Permission    | Needed for                                 | How you give it                  |
+| ------------- | ------------------------------------------ | -------------------------------- |
+| Microphone    | [Dictation](settings.md#dictation)         | macOS asks: Allow or Don't Allow |
+| Notifications | [Notifications](settings.md#notifications) | macOS asks: Allow or Don't Allow |
+
+tako needs no Accessibility, Input Monitoring, Screen Recording, or Full Disk Access. For these, macOS shows no Allow button: you add the app to a list in System Settings yourself.
+
+- **No list permissions.** Design features so they don't need one. The dictation key works only while tako is in front ([ADR 0007](../adrs/0007-dictation.md)), and the "Open from any app" key is a normal shortcut, not a media key.
+- **If a feature needs one later,** tako opens the right pane in System Settings and shows a short animation of dragging tako into the list.
+- **If you said Don't Allow,** macOS doesn't ask again. The feature shows **Open System Settings**, which opens the right pane.
