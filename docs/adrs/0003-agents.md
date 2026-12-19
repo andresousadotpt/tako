@@ -72,6 +72,7 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | `name`             | The name arms use to pick this agent                                                                                 |
 | `start`            | The command or adapter that starts the agent in ACP mode, with an exact version and its SHA-256 checksum             |
+| `lock`             | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours  |
 | `attach`           | The command that opens an agent session in the agent's own CLI. Optional                                             |
 | `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)             |
 | `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                          |
@@ -81,7 +82,7 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | `deny`             | How tako's deny rules reach the agent in Auto review and Full access. See [Deny](#deny). Optional                    |
 | `sandbox`          | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional |
 
-- **Pinned adapters.** A profile names an exact adapter version and its checksum. tako checks the checksum before it runs the adapter. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter.
+- **Pinned adapters.** A profile names an exact adapter version, its checksum, and a lockfile. tako checks the checksum, then installs the adapter's dependencies from the lockfile, into `~/.tako/adapters/`. It records a hash of every installed file, and checks them all before each start. The checksum alone pins only the adapter's own files: its dependencies would float. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter. See [TDD 0005](../tdds/0005-agents.md#adapters).
 - **Isolate.** `isolate` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). `{servers}` stands for the names of the MCP servers tako sends. For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
 
 #### Deny
@@ -139,8 +140,9 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 
 - **Login rule.** tako never offers a login for an agent and never reads its tokens. Each agent signs in on its own, with its own CLI. Claude Code is no exception: it runs over ACP like every other agent.
 - **Risk: Anthropic's terms.** The Agent SDK overview says: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods described in the Quickstart instead." `claude-agent-acp` is built on the Agent SDK. tako still treats Claude Code like any other agent: ACP, with Claude Code's own login. If Anthropic enforces the rule, you set an API key in Claude Code itself, not in tako.
-- **Usage.** Arms and bots draw from each agent's own plan or API key. tako shows tokens per agent, per bot, and per session. It shows no "% of plan". Both shipped adapters do report plan use, through ACP's unstable `quota/status` ([spike results](#spike-results)).
-- **Fast changes.** ACP has a new release every few days, and v2 is in beta. Pin the schema. Use only stable features. Check what each agent supports in `initialize`.
+- **Usage.** Arms and bots draw from each agent's own plan or API key. tako shows tokens per agent, per bot, and per session. It shows no "% of plan". Both shipped adapters do report plan use, through ACP's unstable `quota/status` ([spike results](#spike-results)). tako doesn't use it: see Stable features only.
+- **Fast changes.** ACP has a new release every few days, and v2 is in beta. Pin the schema. Check what each agent supports in `initialize`.
+- **Stable features only.** tako turns on no `unstable_*` feature of `agent-client-protocol`, and uses no unstable method, field, or notification. It reads the `-32003` rate-limit error's `code` and `data` as raw JSON, which needs no unstable feature. So tako doesn't use `session/options`, `configOptions` on `session/new`, `quota/status`, or the per-turn `usage` on the `session/prompt` result. [TDD 0005](../tdds/0005-agents.md#acp-client) says what it does instead.
 - **Adapters fall behind.** An adapter can miss features from a new agent release. You can point your own profile at a newer adapter. tako's shipped profiles move in tako releases.
 - **Session IDs.** `tako attach` needs the agent session ID to match the one the agent's CLI knows. It does for Claude Code and Codex ([spike results](#spike-results)). Test it for each other shipped profile.
 
@@ -148,7 +150,7 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 
 A throwaway spike on 2026-12-19 ran both shipped adapters over ACP ([#72](https://github.com/andresousadotpt/tako/issues/72)). Its code isn't in the repo.
 
-- **Client:** `agent-client-protocol` 5.9.0, with schema crate 1.25.0 and the `unstable` feature. ACP protocol version 1.
+- **Client:** `agent-client-protocol` 5.9.0, with schema crate 1.25.0 and the `unstable` feature. ACP protocol version 1. Some rows below use unstable ACP: `session/options`, `configOptions` on `session/new`, the `usage` on the result, plan use, and the `-32003` type. tako itself turns on no unstable feature (see [Consequences](#consequences)).
 - **Adapters, from npm:** `@agentclientprotocol/claude-agent-acp` 0.118.1. It runs the Claude Code that comes with it, 2.1.347. `@agentclientprotocol/codex-acp` 2.16.1. It runs the Codex that comes with it, 0.178.0.
 - **Prompts:** one short prompt per check, on the cheapest model each agent listed: Claude Code on `haiku` at `low` effort, Codex on `gpt-5.6-luna` at `low`.
 - **How:** "Ran" means the spike saw it over ACP. File paths point to the adapter's source at its release tag.

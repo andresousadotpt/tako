@@ -69,7 +69,7 @@ side_effects: [src/sync.rs, tests/retry.rs]
 
 ### Worktrees
 
-tako removes a session's worktree when its branch merges, or when you delete the session. If the worktree has changes that aren't committed, tako asks first.
+tako removes an arm's worktree when its branch merges, or when you delete the session. If the worktree has changes that aren't committed, tako asks first.
 
 ### File watching on Linux
 

@@ -97,7 +97,7 @@ deny:
 
 The examples show one or two rule types each. [0019](0019-shipped-agents.md#deny-rules-and-isolation) holds every agent's syntax.
 
-- **The file** lives in a folder tako owns, never in an agent folder or a repo. tako deletes it when the arm stops.
+- **The file** lives in the arm's temp folder, `$TMPDIR/tako/arms/<arm>/` ([TDD 0005](../tdds/0005-agents.md#start-plan)), never in an agent folder or a repo. tako deletes it when the arm stops.
 - **No `pass`, no rules.** A profile with no `deny` gets none, and tako warns, like today ([0013](0013-permission-modes.md#how-tako-applies-rules)).
 
 ## Options
@@ -115,10 +115,6 @@ The examples show one or two rule types each. [0019](0019-shipped-agents.md#deny
 - **Good:** a new agent with any of these four ways needs a profile, not code.
 - **Cost:** templates for JSON and TOML are harder to read than one line. A bad template breaks the agent's start. tako checks each shipped profile in CI with a sample rule of each type.
 - **Risk:** a rule value with quotes or new lines could break out of its template. `escape` covers JSON and TOML. tako refuses a value with a new line when `escape` is none.
-
-## Open
-
-- **Where the file lives.** The `~/.tako` layout in [TDD 0003](../tdds/0003-storage.md#tako) has no folder for files that last as long as one arm. The agent profile TDD picks one, and TDD 0003 adds it.
 
 ## Sources
 

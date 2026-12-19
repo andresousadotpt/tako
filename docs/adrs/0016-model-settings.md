@@ -15,7 +15,7 @@ ADR 0003 already holds the `models` field of an [agent profile](0003-agents.md#a
 
 What limits the choice:
 
-- **ACP sets the model and the effort as config options.** ACP schema v1.39.0 has the categories `model` and `thought_level`. A client sets them with `session/set_config_option`, or sends them in `configOptions` on `session/new`. The agent ignores a value it doesn't offer, without an error. `session/options` lists the options before a session starts.
+- **ACP sets the model and the effort as config options.** ACP schema v1.39.0 has the categories `model` and `thought_level`. A client sets them with `session/set_config_option`, or sends them in `configOptions` on `session/new`. The agent ignores a value it doesn't offer, without an error. `session/options` lists the options before a session starts. In schema crate 1.25.0, which tako pins, `configOptions` on `session/new` and `session/options` are unstable. tako uses only stable ACP ([0003](0003-agents.md#consequences)).
 - **Effort names differ per agent and per model.** `claude-agent-acp` v0.118.1 lists Claude Code's levels, from `low` to `max`, and only for models that support effort. `codex-acp` v2.16.1 lists the reasoning efforts Codex reports for each model.
 - **Others use the same pattern.** Claude Code subagents take a `model` and an `effort` field, and use the first source that sets one: the call, the subagent file, an environment variable, then the main conversation.
 
@@ -61,9 +61,9 @@ For each arm, tako uses the first level that sets `model`:
 
 ### How tako applies it
 
-- tako sends the model and the effort in `configOptions` on `session/new`, so the arm runs on the right model from its first turn. For an agent without `session/options` support, it calls `session/set_config_option` before the first prompt.
+- tako sets the model and the effort with `session/set_config_option`, after `session/new` and before the first prompt, so the arm runs on the right model from its first turn.
 - tako reads the values back from the agent's answer. The agent ignores values it doesn't offer, so tako never assumes they took.
-- **Only real models.** tako shows the models in the profile's `models` list that the agent also lists in its `model` option. A model the agent doesn't offer is grayed out, with the reason. tako never swaps it for another model.
+- **Only real models.** tako shows the models in the profile's `models` list that the agent also lists in its `model` option. Before an agent's first agent session, tako knows only the profile's list. A model the agent doesn't offer is grayed out, with the reason. tako never swaps it for another model.
 - **A model the agent doesn't offer:** the arm fails. Its chip shows the error with the model's name. tako doesn't pick another model.
 - **An effort the model doesn't offer:** the arm runs with the agent's default effort, and its chip says so.
 

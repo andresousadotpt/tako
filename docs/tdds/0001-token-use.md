@@ -25,7 +25,7 @@ It follows these ADRs:
 - In Auto, a small, low-stakes task starts one or two arms. The Skeptic and the Researcher start only when the stakes or the task call for them.
 - No handoff is longer than 8,000 characters ([ADR 0017](../adrs/0017-handoffs.md)).
 - In one session, arms with the same agent, model, effort, and permission rules get a byte-for-byte equal start of tako's part of the prompt.
-- Each arm shows its context ("84k / 200k"). Each session shows its total tokens. Settings shows tokens per agent and per bot this week.
+- Each arm shows its context ("84k / 200k").
 - When an agent hits a rate limit, its arms pause and say when they go on ([ADR 0003](../adrs/0003-agents.md)).
 
 ## Non-goals
@@ -36,6 +36,7 @@ It follows these ADRs:
 - **Model per repo.** Not now ([RFC 0001](../rfcs/0001-token-use.md#decisions-so-far)).
 - **Model API calls.** tako never calls a model API itself, so it doesn't set prompt caching or thinking budgets ([ADR 0003](../adrs/0003-agents.md)).
 - **A tokenizer.** tako counts characters, not tokens, where it needs a size. Token counts come only from the agent.
+- **Tokens used, for now.** No session total, and no tokens per arm, agent, or bot. Stable ACP doesn't report them. See [Usage meter](#usage-meter).
 
 ## Design
 
@@ -67,7 +68,7 @@ It follows these ADRs:
 | Prompt builder   | Writes tako's part of each arm's prompt in a fixed order                                                  |
 | Launcher         | Starts the arms. Staggers arms that share a cache                                                         |
 | Handoffs         | Reads each arm's last message, applies the limit, and passes it on ([ADR 0017](../adrs/0017-handoffs.md)) |
-| Usage meter      | Reads `usage_update`, keeps totals, and sends them to the app                                             |
+| Usage meter      | Reads `usage_update` and sends each arm's context to the app                                              |
 | Rate-limit queue | Pauses an agent's arms on a rate limit, and starts them again ([ADR 0003](../adrs/0003-agents.md))        |
 
 ### Planner
@@ -101,7 +102,7 @@ For each arm, take the first `model` set, in this order ([ADR 0016](../adrs/0016
 
 It returns the setting and its source, like `{agent: claude-code, name: sonnet, effort: low, from: loop}`. The chip turns `from` into "from the loop".
 
-Before the plan shows, `takod` calls `session/options` once per agent and keeps the answer for the session. It grays out models and efforts the agent doesn't list.
+Before the plan shows, tako grays out models that aren't in the profile's `models` list. It also grays out models and efforts the agent didn't list in its last agent session, when there was one: `takod` keeps the `model` and `thought_level` options from each agent's last `session/new` result. `session/options` would list them before any agent session, but it's unstable ACP, so tako doesn't call it.
 
 ### Prompt builder
 
@@ -138,17 +139,14 @@ The launcher staggers only while you predict, when the result is hidden anyway. 
 
 ### Usage meter
 
-ACP schema v1.39.0 sends `usage_update` with `used` (tokens in context), `size` (the context window), and an optional `cost`. The unstable schema adds `cumulativeUsage` with `totalTokens` ([ACP schema][acp-schema]).
+The usage meter reads stable ACP only. There, `usage_update` sends `used` (tokens in context), `size` (the context window), and an optional `cost` (schema crate 1.25.0).
 
-| Shows                      | Comes from                                             |
-| -------------------------- | ------------------------------------------------------ |
-| Arm context, "84k / 200k"  | The last `used` and `size` of the arm's agent session  |
-| Tokens the arm used        | `cumulativeUsage.totalTokens`, when the agent sends it |
-| Session total              | The sum of its arms' totals                            |
-| Per agent, per bot, a week | The usage log                                          |
+| Shows                     | Comes from                                            |
+| ------------------------- | ----------------------------------------------------- |
+| Arm context, "84k / 200k" | The last `used` and `size` of the arm's agent session |
 
-- An agent that sends no `cumulativeUsage` shows the context only. The hover card says "This agent doesn't report tokens used".
-- Checked on 2026-12-19 ([ADR 0003](../adrs/0003-agents.md#spike-results)): neither shipped adapter sends `cumulativeUsage`. Both put `usage` with `totalTokens` for one turn on the `session/prompt` result.
+- **No tokens used, for now.** Stable ACP has no count of tokens used. Per-turn `usage` on the `session/prompt` result is unstable (`unstable_end_turn_token_usage`). `cumulativeUsage` is in the draft schema only ([ACP schema][acp-schema]), not in schema crate 1.25.0. So tako shows no tokens the arm used, no session total, and no tokens per agent or per bot.
+- Checked on 2026-12-19 ([ADR 0003](../adrs/0003-agents.md#spike-results)): neither shipped adapter sends `cumulativeUsage`. Both put the unstable `usage` with `totalTokens` for one turn on the `session/prompt` result.
 - tako ignores `cost`.
 
 ### Rate-limit queue
@@ -162,9 +160,9 @@ Both shipped adapters report rate limits the same way, by their source ([ADR 000
 | `-32003` | The plan or a spend limit is used up                 | `data.resetsAt`, RFC 3339, when the agent knows it |
 | `-32603` | Too many requests at once, with the plan not used up | None: back off                                     |
 
-- `-32003` is ACP's Quota exceeded, from the unstable `quota` feature. `data` also names the `poolId` and `meterId`.
+- `-32003` is ACP's Quota exceeded, from the unstable `quota` feature. `data` also names the `poolId` and `meterId`. tako doesn't turn the feature on: it reads the error's `code` and `data` as raw JSON ([TDD 0005](0005-agents.md#pause-queue)).
 - Claude's adapter adds `errorKind: "rate_limit"` to `data` in both cases. Codex's adapter sends only Codex's message, so its `-32603` looks like any other failure.
-- Before the error, both send `quota/status_update` with the pool's `resetsAt`.
+- Before the error, both send `quota/status_update` with the pool's `resetsAt`. tako doesn't use it: it's unstable ACP.
 
 ### Data
 
@@ -180,15 +178,14 @@ A usage log line holds no prompt text:
 ```json
 {
     "at": "2026-12-18T14:02:11Z",
-    "session": "add-retry",
+    "session": "api-2",
     "arm": "reader",
     "agent": "claude-code",
     "model": "sonnet",
     "effort": "low",
     "bot": null,
     "used": 84210,
-    "size": 200000,
-    "total": 131072
+    "size": 200000
 }
 ```
 
@@ -196,20 +193,18 @@ A usage log line holds no prompt text:
 
 `takod` adds these JSON-RPC methods and notifications ([ADR 0002](../adrs/0002-process-model.md)):
 
-| Name         | Kind         | What                                                           |
-| ------------ | ------------ | -------------------------------------------------------------- |
-| `task.plan`  | Request      | Returns the arms, each with its model setting and source       |
-| `task.start` | Request      | Starts the plan, with your changes to arms and models          |
-| `arm.usage`  | Notification | An arm's `used`, `size`, and `total`, at most 4 times a second |
-| `arm.paused` | Notification | An arm paused for a rate limit, with the time it goes on       |
-| `usage.sum`  | Request      | Tokens per agent and per bot, for a date range                 |
+| Name         | Kind         | What                                                     |
+| ------------ | ------------ | -------------------------------------------------------- |
+| `task.plan`  | Request      | Returns the arms, each with its model setting and source |
+| `task.start` | Request      | Starts the plan, with your changes to arms and models    |
+| `arm.usage`  | Notification | An arm's `used` and `size`, at most 4 times a second     |
+| `arm.paused` | Notification | An arm paused for a rate limit, with the time it goes on |
 
 ### UI
 
 - **Plan preview:** each arm with "Sonnet 5.5 · low · from the loop". Click to change.
-- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k" and "Used in this task".
-- **Top bar:** "412k tokens used" for the session.
-- **Settings › Agents and models:** tokens per agent and per bot this week ([Settings](../product/settings.md#agents-and-models)).
+- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k".
+- **No token totals for now:** no "Used in this task", no session total in the top bar, and no tokens per agent and per bot in Settings. See [Usage meter](#usage-meter).
 - **Paused arm:** "Paused: Claude limit. Resumes at 14:00".
 
 ### Errors
@@ -247,16 +242,16 @@ A usage log line holds no prompt text:
     - Prompt builder: for each shipped agent profile, two arms with the same group key get the same bytes in parts 1 and 2.
     - Cache: run two arms on each shipped profile and check the second arm's cache reads, where the agent reports them.
     - Handoffs: messages under, at, and over the limit. Decisions never cut. Handoff files never show in `git status`.
-    - Usage: a fake agent that sends `usage_update`, with and without `cumulativeUsage`.
+    - Usage: a fake agent that sends `usage_update`, and one that sends none.
     - Rate limits: a fake agent that returns a rate-limit error, with and without a reset time.
 
 ## Plan
 
 Each step ships on its own and leaves tako working.
 
-1. **Model settings.** Parse the `model` block in arm, loop, and settings files. Resolve it, send it in `configOptions` on `session/new`, and show it on the chip.
+1. **Model settings.** Parse the `model` block in arm, loop, and settings files. Resolve it, set it with `session/set_config_option` after `session/new` and before the first prompt, and show it on the chip.
 2. **Plan preview.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
-3. **Usage meter.** Read `usage_update`, write the usage log, and show the ring, the top bar total, and the totals in Settings.
+3. **Usage meter.** Read `usage_update`, write the usage log, and show the ring.
 4. **Rate-limit queue.** Pause and start again an agent's arms.
 5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files.
 6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile.
@@ -266,6 +261,7 @@ Each step ships on its own and leaves tako working.
 
 ## Open
 
+- **Token totals that RFC 0001 and ADR 0003 promise.** [RFC 0001](../rfcs/0001-token-use.md) and [ADR 0003](../adrs/0003-agents.md#consequences) say tako shows tokens per agent, per bot, and per session. Stable ACP has no source for them, so this TDD shows the context only. The user decides whether those docs change, or the totals wait for a stable token count.
 - **Rate limits, live.** The spike got the error shapes from the adapters' source, not from a real limit ([ADR 0003](../adrs/0003-agents.md#spike-results)). Step 4 of the plan checks them on the first real limit. Until then, a fake agent tests both errors.
 
 ## Sources
@@ -275,6 +271,7 @@ Read on 2026-12-18.
 - RFC 0001, Use fewer tokens: [0001-token-use.md](../rfcs/0001-token-use.md)
 - ACP schema v1.39.0 and the unstable schema, `usage_update` and `cumulativeUsage`: https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.39.0
 - ACP session config options: https://agentclientprotocol.com/protocol/session-config-options
+- `agent-client-protocol-schema` 1.25.0, read 2026-12-19: `UsageUpdate`, and the unstable `PromptResponse.usage`, `session/options`, and quota types: https://docs.rs/agent-client-protocol-schema/1.25.0
 - ACP token usage RFD (draft): https://agentclientprotocol.com/rfds/end-turn-token-usage
 - claude-agent-acp v0.118.1 and codex-acp v2.16.1, run and read on 2026-12-19: [ADR 0003 spike results](../adrs/0003-agents.md#spike-results)
 - Anthropic prompt caching: https://platform.claude.com/docs/en/build-with-claude/prompt-caching

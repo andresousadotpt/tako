@@ -37,7 +37,7 @@ The agent's own CLI doesn't get tako's MCP server. Some agents, like Claude Code
 
 When a session has several repos:
 
-- **Worktrees.** Each repo gets its own worktree and branch. Arms never touch your working tree.
+- **Worktrees.** Each arm gets its own worktree and branch in the repo it edits. Arms never touch your working tree.
 - **Rules.** An arm follows the `AGENTS.md` and skills of the repo it's editing.
 - **Splitter.** Splits the work by repo, in order: "API change first, then the client".
 - **Reader.** Looks across every repo in the session.

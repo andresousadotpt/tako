@@ -38,7 +38,7 @@ It follows these docs:
 - **Vectors and embeddings.** Search by meaning is off by default ([ADR 0005](../adrs/0005-storage-search.md#grep-first-embeddings-second)). Its index gets its own TDD. This one keeps chunk IDs stable, so vectors can key on them later.
 - **The learning data formats.** The learner model, practice items, and review logs get their file names here, but the fields come with the learning TDD.
 - **Repo files.** `.tako/` and `.agents/` in a repo belong to the repo and the team. This TDD only says how `takod` watches them.
-- **Worktrees and session state.** Where arms' worktrees and open sessions live is for TDD 0002 and the sessions TDD.
+- **Worktrees, session files, and adapters.** [TDD 0005](0005-agents.md) plans them. This TDD only lists their folders.
 - **Sync.** tako doesn't sync `~/.tako` between Macs. You can put it in git or a sync tool yourself.
 - **Encryption.** FileVault covers it ([ADR 0006](../adrs/0006-system.md)).
 
@@ -101,6 +101,9 @@ It follows these docs:
 ├── learner/                     the learner model, not tied to one repo
 ├── repos/<repo ID>/             everything tako keeps about one repo
 ├── usage/YYYY-MM.jsonl          the usage log
+├── sessions/<session>.yaml      session files
+├── adapters/                    npm adapters, in <package>@<version>/
+├── worktrees/                   one per arm, in <repo ID>/<session>/<arm>/
 └── crashes/                     crash reports
 ```
 
@@ -122,6 +125,9 @@ Each file, its format, and who writes it:
 | `practice/reviews.jsonl`       | JSONL, append only: the FSRS review log for practice items with no repo, like one about OAuth ([ADR 0005](../adrs/0005-storage-search.md)) | `takod`                                  | Learning           |
 | `repos/<repo ID>/`             | See below                                                                                                                                  | You and `takod`                          | See below          |
 | `usage/`                       | JSONL, append only ([TDD 0001](0001-token-use.md#data))                                                                                    | `takod`                                  | Usage totals       |
+| `sessions/`                    | YAML: a session's folders, repos, mode, and arms ([TDD 0005](0005-agents.md#sessions))                                                     | `takod`                                  | Sessions           |
+| `adapters/`                    | An npm install, with a `blake3` hash of every file ([TDD 0005](0005-agents.md#adapters))                                                   | `takod`                                  | Adapters           |
+| `worktrees/`                   | Git worktrees, one per arm ([TDD 0005](0005-agents.md#worktrees))                                                                          | `git`, and the arms                      | Arms, code views   |
 | `crashes/<time>-<program>.txt` | Plain text: a stack trace with secrets removed ([ADR 0006](../adrs/0006-system.md)). See [crates/](../../crates/README.md#crash-reports)   | The crash handler                        | Settings › Privacy |
 
 A repo's folder, `~/.tako/repos/github.com/acme/api/`:
@@ -135,6 +141,7 @@ A repo's folder, `~/.tako/repos/github.com/acme/api/`:
 | `areas.json`    | JSON: the learner model for the repo's code areas, and its ledgers                                          | `takod`                              |
 
 - **Shipped files.** Default arms, loops, and agent profiles ship inside `tako.app`, read only. A file in `~/.tako` with the same name wins. A repo file wins over both, after you trust the repo.
+- **Outside `~/.tako`.** An arm's temp files, like a `deny` file, go in `$TMPDIR/tako/arms/<arm>/`, mode `0700`. `takod` deletes the folder when the arm stops ([TDD 0005](0005-agents.md#start-plan)).
 - **Writes are atomic.** `takod` writes to a temp file in the same folder, syncs it, and renames it over the old one. A crash leaves the old file or the new one, never half of each.
 - **JSONL appends** add one whole line per write. A reader skips a last line with no newline: it's a write still in progress.
 - **Only `takod` writes** for the app and the CLI. They ask over the socket. You, your editor, and agents you approve write files directly. `takod` treats that as a hand edit.
@@ -226,14 +233,15 @@ This keeps your comments, your order, and every other line. A new list or block 
 - **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It sends `settings.yaml` to the settings store, and every path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions, the review logs, and repo trust come with their features.
 - **Router.**
 
-    | Path                                                            | Goes to                                        |
-    | --------------------------------------------------------------- | ---------------------------------------------- |
-    | `settings.yaml`, `repos/*/settings.yaml`                        | Settings store                                 |
-    | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/` | Definitions: reload, then `tako check`         |
-    | `notes/`, `memory/`, `repos/*/knowledge.md`                     | Indexer, FTS5                                  |
-    | `repos/*/reviews.jsonl`, `practice/reviews.jsonl`, `usage/`     | Their owners, which copy new lines into SQLite |
-    | A library root                                                  | Indexer, tantivy                               |
-    | A repo's `.tako/` or `.agents/`                                 | Repo trust                                     |
+    | Path                                                            | Goes to                                               |
+    | --------------------------------------------------------------- | ----------------------------------------------------- |
+    | `settings.yaml`, `repos/*/settings.yaml`                        | Settings store                                        |
+    | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/` | Definitions: reload, then `tako check`                |
+    | `notes/`, `memory/`, `repos/*/knowledge.md`                     | Indexer, FTS5                                         |
+    | `repos/*/reviews.jsonl`, `practice/reviews.jsonl`, `usage/`     | Their owners, which copy new lines into SQLite        |
+    | A library root                                                  | Indexer, tantivy                                      |
+    | A repo's `.tako/` or `.agents/`                                 | Repo trust                                            |
+    | `sessions/`, `adapters/`, `worktrees/`                          | Nothing: the router drops them, and a walk skips them |
 
 ### The cache
 
