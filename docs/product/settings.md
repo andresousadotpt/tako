@@ -74,7 +74,7 @@ Add a server once, and every arm gets it, on any agent. tako sends the list over
 
 - **Yours (global)** in `~/.tako/mcp.json`, and **the repo's** in `.agents/mcp.json`, shared with the team.
 - Each row shows which agents get the server. If an agent can't take it, the row says why.
-- **Add to an agent** also writes the server into that agent's own config, through its own CLI. You only need it when you use the agent outside tako.
+- **Add to an agent** also writes the server into that agent's own config, through its own CLI. You only need it when you use the agent outside tako. It's off for a server with a Keychain value: the agent would save the secret in plain text.
 - **Sign in** shows when an agent needs you to sign in to a server. tako opens the agent's sign-in link in your browser. The agent keeps the token.
 - **Add with an agent** opens a session that writes the entry for you. You approve it, like a new arm. A token you paste goes to the Keychain.
 - **Found in your agents' own configs** lists servers only one agent sees, with **Copy to tako**. It warns when a name clashes with yours.

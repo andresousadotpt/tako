@@ -61,15 +61,15 @@ It follows these ADRs:
 
 ### Parts
 
-| Part             | Job                                                                                                       |
-| ---------------- | --------------------------------------------------------------------------------------------------------- |
-| Planner          | Picks the arms a task needs from the loop, the intent, and the stakes                                     |
-| Model resolver   | Finds each arm's model setting and the level it came from ([ADR 0016](../adrs/0016-model-settings.md))    |
-| Prompt builder   | Writes tako's part of each arm's prompt in a fixed order                                                  |
-| Launcher         | Starts the arms. Staggers arms that share a cache                                                         |
-| Handoffs         | Reads each arm's last message, applies the limit, and passes it on ([ADR 0017](../adrs/0017-handoffs.md)) |
-| Usage meter      | Reads each arm's context and tokens used, sends them to the app, and writes the usage log                 |
-| Rate-limit queue | Pauses an agent's arms on a rate limit, and starts them again ([ADR 0003](../adrs/0003-agents.md))        |
+| Part           | Job                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| Planner        | Picks the arms a task needs from the loop, the intent, and the stakes                                     |
+| Model resolver | Finds each arm's model setting and the level it came from ([ADR 0016](../adrs/0016-model-settings.md))    |
+| Prompt builder | Writes tako's part of each arm's prompt in a fixed order                                                  |
+| Launcher       | Starts the arms. Staggers arms that share a cache                                                         |
+| Handoffs       | Reads each arm's last message, applies the limit, and passes it on ([ADR 0017](../adrs/0017-handoffs.md)) |
+| Usage meter    | Reads each arm's context and tokens used, sends them to the app, and writes the usage log                 |
+| Pause queue    | Pauses an agent's arms on a rate limit, and starts them again ([TDD 0005](0005-agents.md#pause-queue))    |
 
 ### Planner
 
@@ -159,7 +159,7 @@ tako turns on that one unstable feature for the token totals ([ADR 0003](../adrs
 - **No per-turn `usage`:** an agent that doesn't send it shows the context only. The hover card shows "Context 84k / 200k" and no "Used in this task". The session total and the totals in Settings leave that agent's turns out.
 - **A turn that fails** returns an error, not a result, so it adds no tokens.
 
-### Rate-limit queue
+### Pause queue
 
 When a turn ends with a rate-limit error, `takod` marks every arm of that agent as paused. It starts them again at the reset time, or tries again with backoff when the agent gives none.
 
@@ -220,7 +220,7 @@ A usage log line holds no prompt text:
 - **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k" and "Used in this task 31k".
 - **Top bar:** the session total, "412k tokens used".
 - **Settings › Agents and models:** tokens per agent and per bot this week, from `usage_log.sum`.
-- **Paused arm:** "Paused: Claude limit. Resumes at 14:00".
+- **Paused arm:** "Paused: Claude Code limit. Resumes at 14:00".
 
 ### Errors
 
@@ -268,7 +268,7 @@ Each step ships on its own and leaves tako working.
 1. **Model settings.** Parse the `model` block in arm, loop, and settings files. Resolve it, set it with `session/set_config_option` after `session/new` and before the first prompt, and show it on the chip.
 2. **Plan preview.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
 3. **Usage meter.** Turn on `unstable_end_turn_token_usage`. Read `usage_update` and the per-turn `usage`, write the usage log, and show the ring and the totals.
-4. **Rate-limit queue.** Pause and start again an agent's arms.
+4. **Pause queue.** Pause and start again an agent's arms.
 5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files.
 6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile.
 7. **Cache warm.** Stagger arms that share a group, only while you predict.

@@ -41,15 +41,16 @@ Global or repo, like skills, arms, loops, and bots ([Global or repo](../product/
 - **Format:** the common `mcpServers` JSON object: `command`, `args`, and `env` for stdio, or `url` and `headers` for http.
 - **Secrets:** a value can point at the Keychain, like `"${keychain:linear-token}"`. tako fills it in only when it starts the agent session. The file never holds the secret.
 - **Trust.** A repo's file runs only after you trust the repo, and `${keychain:…}` works only in global files. See [0014](0014-trust-sandbox.md).
-- **Read, don't move.** tako also reads the files in the table above, and shows what it found. It can offer to copy a server into its own list.
+- **Read, don't move.** tako also reads the files in the table above, from each profile's `mcp_config`, and shows what it found. It can offer to copy a server into its own list.
 
 ### How the list reaches an agent
 
 1. **Over ACP (always).** On `session/new`, `session/load`, and `session/resume`, `takod` sends the global list, plus the repo's list for each repo in the session.
 2. **Only what the agent takes.** tako checks `mcpCapabilities` from `initialize`. It turns a stdio command into an absolute path.
-    - **sse servers:** when the agent doesn't take sse, tako sends the server as stdio instead: `tako mcp bridge {url}`. The bridge is part of tako, and passes messages between stdio and sse. Every agent gets every server. `mcp-remote` does the same as a separate npm package.
-    - **http servers:** every adapter tako ships takes http. If an agent doesn't, tako leaves the server out, and says so on the server's row.
-3. **To the agent's own config (when you ask).** A server row has **Add to Claude Code**, **Add to Codex**, and so on. tako runs the command from the [agent profile](0003-agents.md#agent-profiles). It never edits the agent's file itself. Use this when you also run the agent outside tako, or for an agent without ACP.
+    - **sse servers:** when the agent doesn't take sse, tako sends the server as stdio instead: `tako mcp relay {url}`. The MCP relay is part of tako, and passes messages between stdio and sse. `mcp-remote` does the same as a separate npm package.
+    - **http servers:** every adapter tako ships takes http. When an agent doesn't, tako sends the server through the MCP relay in http mode: `tako mcp relay --http {url}` ([TDD 0007](../tdds/0007-mcp.md#mcp-relay)).
+    - Every agent gets every server. The agent sees a relayed server as stdio, so it can't sign in to it. tako doesn't sign in either: the server's row says it needs sign-in.
+3. **To the agent's own config (when you ask).** A server row has **Add to Claude Code**, **Add to Codex**, and so on. tako runs the command from the [agent profile](0003-agents.md#agent-profiles): `mcp_add` for a stdio server, `mcp_add_http` for an http server. It refuses a server with a `${keychain:…}` value, because the agent would write the secret into its file in plain text. It never edits the agent's file itself. Use this when you also run the agent outside tako, or for an agent without ACP.
 
 Profile fields it adds. The full schema is in [0003](0003-agents.md#agent-profiles):
 
@@ -61,7 +62,10 @@ start:
     sha256: 47decb2b1871bac53a3605c386e38a056850c010656f56a19e7668ee87f0eb81
 attach: codex resume {session}
 mcp_add: codex mcp add {name} -- {command}
+mcp_add_http: codex mcp add {name} --url {url}
 mcp_reconnect: /mcp reconnect
+mcp_config:
+    - { path: ~/.codex/config.toml, format: toml, pointer: /mcp_servers }
 ```
 
 ### Sign in to a server
@@ -101,6 +105,7 @@ A bot gets only the servers its file names. Bots run while you're away, so they 
 | Use `.agents/mcp_config.json` as the repo file               | No: one product's file, with its own field names, like `serverUrl`                                          |
 | tako signs in once, and sends the token in `headers`         | No: tako would hold and refresh every token. The token would sit in each agent process                      |
 | Leave sse servers out for agents that don't take sse         | No: the same server works on one agent and not on another. sse is deprecated, but some servers still use it |
+| Leave http servers out for agents that don't take http       | No: the same server works on one agent and not on another                                                   |
 
 ## Consequences
 
@@ -131,7 +136,7 @@ Read on 2026-12-18. The doc pages show no version, so the date is the only marke
 - Antigravity CLI MCP: https://antigravity.google/docs/cli/mcp
 - Grok Build MCP servers, Cursor's docs: https://docs.grok.com/build/features/mcp-servers.md
 - MCP transports, sse replaced by Streamable HTTP in 2025-03-26: https://modelcontextprotocol.io/specification/2025-03-26/basic/transports
-- mcp-remote, a stdio bridge to remote servers: https://github.com/geelen/mcp-remote
+- mcp-remote, a stdio relay to remote servers: https://github.com/geelen/mcp-remote
 - MCP Registry: https://modelcontextprotocol.io/registry/about
 - AGENTS.md: https://agents.md/
 - Agent Skills spec: https://agentskills.io/specification

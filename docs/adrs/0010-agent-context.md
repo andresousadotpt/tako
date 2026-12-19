@@ -58,7 +58,7 @@ Details:
 - **Cost:** tokens in every session. Keep the text short, and measure it.
 - **Risk:** each agent treats server instructions its own way. Codex may show only the first line of a deferred server's instructions, cut at 250 characters. Put the key line first and keep it under that. `[AI INFERRED]` from Context7's source, not found in Codex's source.
 - **Risk:** the agent still skips the search. Test each shipped [agent profile](0003-agents.md#agent-profiles) with a question only the library can answer.
-- **Change:** MCP 2026-07-28 moves `instructions` from the `initialize` result to `server/discover`. `rmcp` must send both while agents move to the new version. `[AI INFERRED]`
+- **Change:** MCP 2026-07-28 moves `instructions` from the `initialize` result to `server/discover`. `rmcp` must send both while agents move to the new version. `rmcp` 3.16.0 does: `initialize` and `server/discover` both return the `instructions` from the handler's `get_info`.
 
 ## Open
 
@@ -77,4 +77,5 @@ Read on 2026-12-18.
 - MCP transports, `Origin` check and authentication, 2025-11-25: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports
 - Codex rust-v0.179.0, `codex-rs/codex-mcp/src/rmcp_client.rs`: https://github.com/openai/codex
 - Gemini CLI v0.74.1, `packages/core/src/tools/mcp-client-manager.ts`: https://github.com/google-gemini/gemini-cli
+- `rmcp` 3.16.0, `ServerHandler::initialize` and `discover` in `src/handler/server.rs`, and `DiscoverResult::from_server_info` in `src/model.rs`, read on 2026-12-19: https://crates.io/crates/rmcp/3.16.0
 - Context7 server instructions, mcp v4.9.15: https://github.com/upstash/context7/blob/master/packages/mcp/src/lib/server-instructions.ts

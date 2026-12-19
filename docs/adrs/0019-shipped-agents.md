@@ -34,6 +34,15 @@ tako ships a profile for eight agents: Claude Code, Codex, Gemini CLI, Antigravi
 - **Gemini attach** must run in the arm's worktree. Gemini keeps sessions per project.
 - **Session IDs.** The code shows the ACP session ID is the CLI's ID for Claude Code, Codex, Gemini CLI, and OpenCode. For the others, it's `[AI INFERRED]`. [0003](0003-agents.md) already says to test each profile.
 
+For an http server and the agent's own server list ([TDD 0007](../tdds/0007-mcp.md#agents-own-configs)), known so far:
+
+| Agent       | `mcp_add_http`                                              | `mcp_config`                                   |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------------- |
+| Claude Code | `claude mcp add --transport http --scope user {name} {url}` | `~/.claude.json`, `json`, `/mcpServers`        |
+| Codex       | `codex mcp add {name} --url {url}`                          | `~/.codex/config.toml`, `toml`, `/mcp_servers` |
+
+Both `mcp_add_http` values come from `--help` in Claude Code 2.1.353 and Codex 0.162.1.
+
 ### Login
 
 tako never offers a login and never reads a token ([0003](0003-agents.md#consequences)).
@@ -138,6 +147,7 @@ The [sandbox spike](0014-trust-sandbox.md#spike-results) checked the `writes` fo
 - **Copilot.** Whether `--deny-tool` holds in ACP mode. Its terminal login method ID.
 - **Kiro.** Which MCP transports it takes. Check `mcpCapabilities` in `initialize`.
 - **Session IDs** for Antigravity, Kiro, Copilot, and Grok Build. Test `attach` on each.
+- **`mcp_add_http` and `mcp_config`** for the six other agents. [0012](0012-mcp-servers.md#context) lists the user files of Antigravity and Grok Build.
 
 ## Sources
 

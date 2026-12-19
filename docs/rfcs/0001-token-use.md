@@ -105,7 +105,7 @@ Tool definitions are part of every prompt. Five MCP servers with 58 tools took a
 - **Each arm** has a small ring on its chip that fills as its context fills. Hover shows the numbers: "Context 84k / 200k" and "Used in this task". Each arm has its own context, so each gets its own ring.
 - **The session** shows its total in the top bar: "412k tokens used".
 - At 80% full, the ring turns amber. The agent compacts its context on its own.
-- **Rate limits.** When an agent hits a rate limit (HTTP 429) or a plan limit, `takod` pauses that agent's arms and queues them. Each paused arm shows when it goes on, like "Paused: Claude limit. Resumes at 14:00" ([ADR 0003](../adrs/0003-agents.md)).
+- **Rate limits.** When an agent hits a rate limit (HTTP 429) or a plan limit, `takod` pauses that agent's arms and queues them. Each paused arm shows when it goes on, like "Paused: Claude Code limit. Resumes at 14:00" ([ADR 0003](../adrs/0003-agents.md)).
 - Cursor, Cline, Codex, and Zed show context in similar places. See [Design research](../../design/research.md).
 
 ## Options

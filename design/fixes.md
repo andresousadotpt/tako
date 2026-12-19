@@ -56,6 +56,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Should fix, [33-privacy-and-data](previews/repos-and-settings/33-privacy-and-data.png).** Add **Disk encryption** (FileVault on or off) and a **Cloud** list of what leaves your Mac. Crash reports are stack traces; **Send** opens a GitHub issue draft.
 - **Should fix, [9-repos](previews/repos-and-settings/9-repos.png).** Add the git host (GitHub, GitLab, or unknown, with `gh` or `glab` signed in), the base remote, the repo's MCP servers, and its trust state.
 - **Should fix, [35-mcp-servers](previews/repos-and-settings/35-mcp-servers.png).** "Add with an agent", not "Ask an agent to add it". Repo servers show "Not trusted" until you trust the repo.
+- **Must fix, [35-mcp-servers](previews/repos-and-settings/35-mcp-servers.png).** `sentry` reaches Codex through the MCP relay, so drop "Codex can't take sse servers, so Codex arms don't get it". `linear` holds a Keychain value, so **Add to an agent** is off, with the reason, not "Added". See [TDD 0007](../docs/tdds/0007-mcp.md#deliver).
 
 ## Onboarding
 
@@ -65,7 +66,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 
 1. **Trust this repo?** Lists what the repo would run (MCP server commands, bots, arms and their tools, rules). **Trust** or **Not now**. A second state shows the diff when those files change. See [0014](../docs/adrs/0014-trust-sandbox.md).
 2. **Update waits.** "Update ready. Installs when 3 arms finish", with **Stop and update now**.
-3. **Rate limit.** An arm paused: "Paused: Claude limit. Resumes at 14:00".
+3. **Rate limit.** An arm paused: "Paused: Claude Code limit. Resumes at 14:00".
 4. **Push and PR approval** in a session: tako pushes, not the arm.
 5. **No agent found**, and **`gh` or `glab` missing or signed out** at "Open 3 PRs".
 6. **GitLab** version of [11-diff-story](previews/ship-a-feature/11-diff-story.png): "pull request (merge request)" once.
