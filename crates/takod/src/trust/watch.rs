@@ -1,0 +1,115 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use notify_debouncer_full::notify::{self, RecommendedWatcher, RecursiveMode};
+use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::files::is_config_path;
+use crate::watcher::DEBOUNCE;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Watched {
+    folder: PathBuf,
+    real: PathBuf,
+}
+
+impl Watched {
+    fn is_touched_by(&self, path: &Path) -> bool {
+        is_config_path(&self.real, path) || is_config_path(&self.folder, path)
+    }
+}
+
+pub struct FolderWatcher {
+    debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    watched: Arc<Mutex<Vec<Watched>>>,
+}
+
+impl FolderWatcher {
+    pub fn start(changed: UnboundedSender<PathBuf>) -> notify::Result<FolderWatcher> {
+        let watched: Arc<Mutex<Vec<Watched>>> = Arc::default();
+        let seen = Arc::clone(&watched);
+        let debouncer = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
+            for folder in touched(&locked(&seen), &result) {
+                let _ = changed.send(folder);
+            }
+        })?;
+        Ok(FolderWatcher { debouncer, watched })
+    }
+
+    pub fn add(&mut self, folder: &Path) {
+        let Ok(real) = fs::canonicalize(folder) else {
+            return;
+        };
+        if locked(&self.watched)
+            .iter()
+            .any(|watched| watched.real == real)
+        {
+            return;
+        }
+        if let Err(error) = self.debouncer.watch(&real, RecursiveMode::Recursive) {
+            tracing::warn!(folder = %folder.display(), %error, "can't watch the repo's config");
+            return;
+        }
+        locked(&self.watched).push(Watched {
+            folder: folder.to_path_buf(),
+            real,
+        });
+    }
+}
+
+fn touched(watched: &[Watched], result: &DebounceEventResult) -> Vec<PathBuf> {
+    let events = match result {
+        Ok(events) if !events.iter().any(|event| event.need_rescan()) => events,
+        _ => {
+            return watched
+                .iter()
+                .map(|watched| watched.folder.clone())
+                .collect();
+        }
+    };
+    watched
+        .iter()
+        .filter(|watched| {
+            events
+                .iter()
+                .flat_map(|event| event.paths.iter())
+                .any(|path| watched.is_touched_by(path))
+        })
+        .map(|watched| watched.folder.clone())
+        .collect()
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn watched() -> Watched {
+        Watched {
+            folder: PathBuf::from("/var/repos/api"),
+            real: PathBuf::from("/private/var/repos/api"),
+        }
+    }
+
+    #[test]
+    fn a_change_in_tako_or_the_mcp_list_touches_the_folder() {
+        let watched = watched();
+        assert!(watched.is_touched_by(Path::new("/private/var/repos/api/.tako/bots/a.md")));
+        assert!(watched.is_touched_by(Path::new("/var/repos/api/.agents/mcp.json")));
+        assert!(watched.is_touched_by(Path::new("/private/var/repos/api/.agents")));
+    }
+
+    #[test]
+    fn a_change_in_the_code_doesnt_touch_the_folder() {
+        let watched = watched();
+        assert!(!watched.is_touched_by(Path::new("/private/var/repos/api/src/main.rs")));
+        assert!(!watched.is_touched_by(Path::new(
+            "/private/var/repos/api/.agents/skills/a/SKILL.md"
+        )));
+    }
+}

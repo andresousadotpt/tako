@@ -1,7 +1,10 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value};
 use tako_protocol::storage::{SettingsGetResult, SettingsSetParams};
+use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, SessionListResult, SessionSummary, Status, StopAllResult,
 };
@@ -22,6 +25,9 @@ struct State {
     hello_error: Option<RpcError>,
     listener: Option<Listener>,
     responses: Vec<(u64, Outcome)>,
+    repo_trust: HashMap<PathBuf, RepoTrust>,
+    trust_writes: Vec<RepoTrustSetParams>,
+    trust_error: Option<RpcError>,
 }
 
 #[derive(Default)]
@@ -48,6 +54,20 @@ impl FakeTakod {
 
     pub fn settings_writes(&self) -> Vec<SettingsSetParams> {
         self.state().settings_writes.clone()
+    }
+
+    pub fn set_repo_trust_report(&self, report: RepoTrust) {
+        self.state()
+            .repo_trust
+            .insert(report.folder.clone(), report);
+    }
+
+    pub fn trust_writes(&self) -> Vec<RepoTrustSetParams> {
+        self.state().trust_writes.clone()
+    }
+
+    pub fn fail_next_trust_with(&self, error: RpcError) {
+        self.state().trust_error = Some(error);
     }
 
     pub fn fail_hello_with(&self, error: RpcError) {
@@ -144,6 +164,29 @@ impl Takod for FakeTakod {
         }
         state.settings_writes.push(params.clone());
         Ok(Empty {})
+    }
+
+    fn get_repo_trust(&self, folder: &Path) -> Result<RepoTrust, CallError> {
+        self.record(method::REPO_TRUST_GET);
+        self.state().repo_trust.get(folder).cloned().ok_or_else(|| {
+            CallError::Rpc(RpcError::not_found(
+                "session folder",
+                &folder.display().to_string(),
+            ))
+        })
+    }
+
+    fn set_repo_trust(&self, folder: &Path, digest: &str) -> Result<Empty, CallError> {
+        self.record(method::REPO_TRUST_SET);
+        let mut state = self.state();
+        state.trust_writes.push(RepoTrustSetParams {
+            folder: folder.to_path_buf(),
+            digest: digest.to_string(),
+        });
+        match state.trust_error.take() {
+            Some(error) => Err(CallError::Rpc(error)),
+            None => Ok(Empty {}),
+        }
     }
 
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {

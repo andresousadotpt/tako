@@ -226,6 +226,7 @@ fn session_setup(
         additional_directories,
         mcp_servers: tako.mcp_servers.clone(),
         system_prompt: tako.system_prompt.clone(),
+        meta: spec.plan.meta.clone(),
     }
 }
 

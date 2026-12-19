@@ -16,6 +16,7 @@ use crate::params::field;
 use crate::repo_id;
 use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::trust_methods;
 
 pub type Identified = Vec<(PathBuf, Option<RepoId>)>;
 
@@ -71,6 +72,7 @@ pub async fn add_folder(
     daemon.session_file(&params.session)?;
     let identified = identify_folders(&daemon, vec![params.folder.clone()]).await;
     let repo = identified.first().and_then(|(_, repo)| repo.clone());
+    trust_methods::check_folders(&daemon, &identified);
     daemon.change_session(&params.session, |file| {
         if !file.folders.contains(&params.folder) {
             file.folders.push(params.folder.clone());
@@ -88,6 +90,7 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
         };
         let identified = identify_folders(&daemon, file.folders.clone()).await;
         daemon.add_repos(&session, &identified);
+        trust_methods::check_all(Arc::clone(&daemon), identified.clone()).await;
         arm_methods::restore_arms(&daemon, &file, &identified).await;
     });
 }

@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use serde_json::{Map, Value};
 use tako_protocol::agent::AgentState;
 
 use super::adapter::{self, CheckError};
@@ -15,6 +16,7 @@ pub struct StartPlan {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, OsString)>,
+    pub meta: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +55,7 @@ fn plan_adapter(
         program: node,
         args: vec![entry.to_string_lossy().into_owned()],
         env: path_env(env),
+        meta: Map::new(),
     })
 }
 
@@ -65,6 +68,7 @@ fn plan_command(command: &CommandStart, env: &AgentEnv) -> Result<StartPlan, Not
         program,
         args: command.args.clone(),
         env: path_env(env),
+        meta: Map::new(),
     })
 }
 

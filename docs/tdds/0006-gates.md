@@ -348,6 +348,17 @@ files:
 
 **The agent's own repo config** isn't in tako's trust. `codex-acp` loads a repo's `.codex/config.toml` before you trust the repo in tako ([ADR 0014](../adrs/0014-trust-sandbox.md#codex-bots)). So the profile's [`untrusted`](../adrs/0003-agents.md#untrusted) field tells the agent not to trust the repo either. It takes the `meta`, `args`, or `env` form, and the start plan adds it only when a session folder isn't `trusted`. Kiro's `--workspace-trust=untrusted` fits here. An arm started before you trusted the repo keeps it until the arm starts again. A profile with no `untrusted`, like Codex today, shows a warning on the session: "Codex may load this repo's own config".
 
+**What #28 built.** The `trust` module in `takod`, `repo_trust.*`, and the prompt in the app. The build decided these points:
+
+- **A folder that isn't a repo** has no repo ID, so tako can't keep its trust. Its config stays off, and tako doesn't ask.
+- **Its own watcher.** A second `notify` watcher, on each session folder, keeps only paths in `.tako/` and `.agents/mcp.json`. The home watcher stays as it was.
+- **`repo_trust.changed`** comes after each check whose state or digest changed, the first check too. So the app knows when a check ends.
+- **Only open folders.** `repo_trust.get` and `repo_trust.set` take a folder of an open session. Any other folder gets `-32004`.
+- **The diff** shows 3 lines around each change.
+- **A file tako can't read** keeps the repo untrusted. `repo_trust.set` refuses with its path.
+- **Arms come back after the check.** When a session opens again, or an arm comes back after `arm.detach`, the arm starts after the trust check ends. So an arm in a trusted repo doesn't get `untrusted`.
+- **No reader yet.** Nothing reads a repo's config until #27 and [TDD 0007](0007-mcp.md#plan) step 2, which check the trust state first. For **Always allow** in a repo, `record_own_write` updates the record only when the file still matched it. `secrets::fill` waits for the server list too.
+
 ### Keychain values
 
 `${keychain:name}` works only in files under the tako home ([ADR 0014](../adrs/0014-trust-sandbox.md#secrets)).
@@ -356,7 +367,7 @@ files:
 fn fill(value: &str, origin: &Path, home: &Path, store: &dyn SecretStore) -> Result<String, FillError>;
 ```
 
-1. `origin` is the file the value came from. tako resolves its symlinks, and the home's. If the real path isn't inside the real home, any `${keychain:` in it fails with `FillError::RepoFile`. A symlink from `~/.tako/mcp.json` to a repo file doesn't pass.
+1. `origin` is the file the value came from. tako resolves its symlinks, and the home's. If the real path isn't inside the real home, or is inside `~/.tako/worktrees/`, any `${keychain:` in it fails with `FillError::RepoFile`. A symlink from `~/.tako/mcp.json` to a repo file doesn't pass, and neither does a file in an arm's worktree.
 2. Each `${keychain:name}` is replaced, anywhere in the string: `"Bearer ${keychain:linear-token}"` works. `name` follows [TDD 0002's rule](0002-takod.md#methods-in-m1).
 3. `takod` fills every string in a server entry, `command`, `args`, `env`, `url`, and `headers`, just before `session/new`, `session/load`, or `session/resume`. Never earlier.
 
@@ -493,7 +504,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `permission_rule.list`   | Request      | `session`, or none for global only                                                          | `rules`: each with `scope`, `list`, `rule`, `file`. `errors`: rules that don't parse |
 | `permission_rule.add`    | Request      | `scope` (`global`, `repo`, `bot`), `repo` or `bot`, `list` (`allow`, `ask`, `deny`), `rule` | `{}`                                                                                 |
 | `permission_rule.remove` | Request      | The same                                                                                    | `{}`, or `-32004` if no such rule                                                    |
-| `repo_trust.get`         | Request      | `folder`                                                                                    | `repo`, `state`, `digest`, `items`, `changes`: a diff per changed file               |
+| `repo_trust.get`         | Request      | `folder`                                                                                    | `folder`, `repo`, `state`, `digest`, `items`, `changes`: a diff per file, `warnings` |
 | `repo_trust.set`         | Request      | `folder`, `digest`                                                                          | `{}`                                                                                 |
 | `repo_trust.asked`       | Notification |                                                                                             | `folder`, `repo`, `state`                                                            |
 | `repo_trust.changed`     | Notification |                                                                                             | `folder`, `repo`, `state`                                                            |

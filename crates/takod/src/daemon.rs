@@ -25,6 +25,7 @@ use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::{self, Sessions};
 use crate::storage::Storage;
+use crate::trust::Trust;
 
 pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -78,6 +79,7 @@ pub struct Daemon {
     agents: Agents,
     arms: Arms,
     mcp: Mcp,
+    trust: Trust,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -90,6 +92,7 @@ impl Daemon {
             agents: Agents::new(&config.home, config.shipped_agents.clone()),
             arms: Arms::default(),
             mcp: Mcp::default(),
+            trust: Trust::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 ..Shared::default()
@@ -118,6 +121,10 @@ impl Daemon {
 
     pub fn mcp(&self) -> &Mcp {
         &self.mcp
+    }
+
+    pub fn trust(&self) -> &Trust {
+        &self.trust
     }
 
     pub fn notify_apps(&self, method: &str, params: impl Serialize) {

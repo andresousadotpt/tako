@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,6 +8,7 @@ use gpui::{AppContext, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
+use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
     ClientKind, HelloResult, MismatchData, SessionId, SessionSummary, ShowSessionParams, Status,
     StopAllResult, StopReason, Stopping, Terminal,
@@ -19,6 +21,7 @@ use crate::appearance::{self, Appearance};
 use crate::connector::{Connector, StartError};
 use crate::link_state::LinkState;
 use crate::menus;
+use crate::repo_trust::TrustPrompts;
 use crate::retry::RetryPlan;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +48,7 @@ pub struct Connection {
     stop_reason: Option<StopReason>,
     restart_after_stop: bool,
     appearance_shown: Value,
+    trust: TrustPrompts,
     connecting: Option<Task<()>>,
     incoming: Option<Task<()>>,
 }
@@ -65,6 +69,7 @@ impl Connection {
             stop_reason: None,
             restart_after_stop: false,
             appearance_shown: Value::Null,
+            trust: TrustPrompts::default(),
             connecting: None,
             incoming: None,
         };
@@ -90,6 +95,61 @@ impl Connection {
 
     pub fn session(&self, id: &SessionId) -> Option<&SessionSummary> {
         self.sessions.iter().find(|summary| &summary.session == id)
+    }
+
+    pub fn trust_views(&self) -> &TrustPrompts {
+        &self.trust
+    }
+
+    pub fn trust_repo(&mut self, folder: PathBuf, cx: &mut Context<Connection>) {
+        let Some(digest) = self.trust.digest(&folder) else {
+            return;
+        };
+        let trusting = folder.clone();
+        let setting = self.call(cx, move |takod| takod.set_repo_trust(&trusting, &digest));
+        cx.spawn(async move |this, cx| {
+            let set = setting.await;
+            this.update(cx, |connection, cx| match set {
+                Ok(_) => {
+                    connection.trust.forget(&folder);
+                    cx.notify();
+                }
+                Err(_) => connection.load_trust(folder, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn put_off_trust(&mut self, folder: &Path, cx: &mut Context<Connection>) {
+        self.trust.not_now(folder);
+        cx.notify();
+    }
+
+    pub fn review_trust(&mut self, folder: &Path, cx: &mut Context<Connection>) {
+        self.trust.review(folder);
+        cx.notify();
+    }
+
+    fn load_trust(&mut self, folder: PathBuf, cx: &mut Context<Connection>) {
+        let loading = self.call(cx, move |takod| takod.get_repo_trust(&folder));
+        cx.spawn(async move |this, cx| {
+            if let Ok(report) = loading.await {
+                this.update(cx, |connection, cx| {
+                    connection.trust.ask(report);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn note_trust_changed(&mut self, notice: RepoTrustNotice, cx: &mut Context<Connection>) {
+        if !notice.state.needs_an_answer() {
+            self.trust.forget(&notice.folder);
+            cx.notify();
+        }
     }
 
     pub fn try_again(&mut self, cx: &mut Context<Connection>) {
@@ -338,6 +398,16 @@ impl Connection {
                     .is_some_and(|changed| touches_appearance(&changed))
                 {
                     self.load_settings(cx);
+                }
+            }
+            method::REPO_TRUST_ASKED => {
+                if let Some(notice) = read_params::<RepoTrustNotice>(notification.params) {
+                    self.load_trust(notice.folder, cx);
+                }
+            }
+            method::REPO_TRUST_CHANGED => {
+                if let Some(notice) = read_params::<RepoTrustNotice>(notification.params) {
+                    self.note_trust_changed(notice, cx);
                 }
             }
             method::STOPPING => {

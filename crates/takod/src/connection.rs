@@ -27,6 +27,7 @@ use crate::peer;
 use crate::secrets::SecretCall;
 use crate::session_methods;
 use crate::storage;
+use crate::trust_methods;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -219,6 +220,14 @@ impl Connection {
             method::PERMISSION_LIST => {
                 self.reply(id, arm_methods::list_permissions(&self.daemon, params))
             }
+            method::REPO_TRUST_GET => self.reply_later(
+                id,
+                trust_methods::get(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::REPO_TRUST_SET => self.reply_later(
+                id,
+                trust_methods::set(Arc::clone(&self.daemon), params.cloned()),
+            ),
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }

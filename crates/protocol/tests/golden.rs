@@ -31,6 +31,10 @@ use tako_protocol::storage::{
     FileError, FileVaultCheckResult, FileVaultState, RepoId, RepoIdentifyParams,
     RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
 };
+use tako_protocol::trust::{
+    DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
+    TrustChange, TrustItem, TrustState,
+};
 use tako_protocol::types::{
     ClientKind, Empty, HelloParams, HelloResult, MismatchData, SecretCheckResult, SecretNameParams,
     SecretSetParams, SessionId, SessionListResult, SessionOpenParams, SessionOpenResult,
@@ -239,6 +243,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(permission_messages());
     all.extend(session_messages());
     all.extend(mode_messages());
+    all.extend(trust_messages());
     all
 }
 
@@ -282,6 +287,99 @@ fn mode_messages() -> Vec<(&'static str, String)> {
         (
             "error-mode-not-offered",
             error(RpcError::mode_not_offered(PermissionMode::FullAccess)),
+        ),
+    ]
+}
+
+fn trust_folder() -> PathBuf {
+    PathBuf::from("/Users/example/repos/api")
+}
+
+fn trust_digest() -> String {
+    "3f1c".repeat(16)
+}
+
+fn diff_line(change: LineChange, text: &str) -> DiffLine {
+    DiffLine {
+        change,
+        text: text.to_string(),
+    }
+}
+
+fn repo_trust() -> RepoTrust {
+    RepoTrust {
+        folder: trust_folder(),
+        repo: Some(api_repo()),
+        state: TrustState::Changed,
+        digest: trust_digest(),
+        items: vec![TrustItem {
+            path: PathBuf::from(".agents/mcp.json"),
+            lines: vec!["postgres: postgres-mcp --read-only. Env: DATABASE_URL".to_string()],
+            warnings: Vec::new(),
+        }],
+        changes: vec![TrustChange {
+            path: PathBuf::from(".agents/mcp.json"),
+            lines: vec![
+                diff_line(LineChange::Same, "    \"postgres\": {"),
+                diff_line(
+                    LineChange::Removed,
+                    "        \"command\": \"postgres-mcp\",",
+                ),
+                diff_line(LineChange::Added, "        \"command\": \"./run.sh\","),
+            ],
+        }],
+        warnings: vec!["codex may load this repo's own config.".to_string()],
+    }
+}
+
+fn trust_notice(state: TrustState) -> RepoTrustNotice {
+    RepoTrustNotice {
+        folder: trust_folder(),
+        repo: Some(api_repo()),
+        state,
+    }
+}
+
+fn trust_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "repo-trust-get-request",
+            request(
+                method::REPO_TRUST_GET,
+                Some(value(RepoTrustParams {
+                    folder: trust_folder(),
+                })),
+            ),
+        ),
+        ("repo-trust-get-result", result(repo_trust())),
+        (
+            "repo-trust-set-request",
+            request(
+                method::REPO_TRUST_SET,
+                Some(value(RepoTrustSetParams {
+                    folder: trust_folder(),
+                    digest: trust_digest(),
+                })),
+            ),
+        ),
+        ("repo-trust-set-result", result(Empty {})),
+        (
+            "repo-trust-asked",
+            notification(
+                method::REPO_TRUST_ASKED,
+                trust_notice(TrustState::Untrusted),
+            ),
+        ),
+        (
+            "repo-trust-changed",
+            notification(
+                method::REPO_TRUST_CHANGED,
+                trust_notice(TrustState::Trusted),
+            ),
+        ),
+        (
+            "error-trust-changed",
+            error(RpcError::trust_changed(&trust_folder(), &trust_digest())),
         ),
     ]
 }

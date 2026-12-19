@@ -31,7 +31,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `session_methods` | Answer `session.get` and `session.add_folder`, send `session.changed`, and find each folder's repo ID after `session.open`                                                                                               |
 | `framing`         | Read one line, with the 8 MiB limit                                                                                                                                                                                      |
 | `params`          | Read one param, and name it in the `-32602` error                                                                                                                                                                        |
-| `secrets`         | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread                                                                                                                                                  |
+| `secrets`         | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread. `secrets::fill` fills `${keychain:…}` only in files in the tako home                                                                            |
 | `layout`          | The folders and files of `~/.tako` that are missing. Never overwrites a file                                                                                                                                             |
 | `atomic`          | Write a file atomically: a temp file in the same folder, synced, then renamed or linked                                                                                                                                  |
 | `yaml`            | The YAML loader: the frontmatter split, `serde-saphyr` with budgets, and errors with line and column                                                                                                                     |
@@ -52,6 +52,8 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `attach_methods`  | Answer `arm.attach` and `arm.detach`. Unlock a connection's arms when it closes. Bring back an arm on its next prompt. See [Arms](#arms)                                                                                 |
 | `mcp`             | tako's MCP server, MCP tokens, and the context text. See [tako's MCP server](#takos-mcp-server)                                                                                                                          |
 | `mode_methods`    | Answer `session.set_mode`. Read `permission_mode` from `settings.yaml` for a new session, and keep the mode in its session file                                                                                          |
+| `trust`           | Repo trust: hash a session folder's config, compare it with the trust record, and watch it. See [Repo trust](#repo-trust)                                                                                                |
+| `trust_methods`   | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`                                                                                      |
 
 ## Indexes
 
@@ -82,14 +84,14 @@ The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-pro
 
 | File           | Job                                                                                                      |
 | -------------- | -------------------------------------------------------------------------------------------------------- |
-| `profile.rs`   | Parse one profile: both `start` forms, `lock`, `version_args`, `modes`, `isolate`, `deny`, and `sandbox` |
+| `profile.rs`   | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `deny`, `sandbox`, and `untrusted` |
 | `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)          |
 | `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name                 |
 | `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                      |
 | `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it     |
 | `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`          |
 | `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start         |
-| `start.rs`     | The start plan: the program, its args, and `PATH`. It runs the checks first                              |
+| `start.rs`     | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first                     |
 | `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit           |
 | `run.rs`       | Run a program with a time limit, and keep what it printed                                                |
 
@@ -146,6 +148,25 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 - **When a token ends.** When the agent process ends: the arm stops, crashes, or fails to start, or `takod` quits. A later request with it gets 401.
 - **Tests.** Unit tests call the checks and the whole pipeline on in-memory requests. [integration/tests/mcp.rs](integration/tests/mcp.rs) reads the token the `fake-agent` got from its request log, calls `search` over HTTP, stops the arm, and gets 401.
 
+## Repo trust
+
+A repo's config runs only after you trust it ([TDD 0006](../docs/tdds/0006-gates.md#repo-trust)). The config is `.agents/mcp.json` and every file in `.tako/`, read from the session folder, never from a worktree.
+
+| File                 | Job                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `trust/files.rs`     | Find the config files. Skip a link out of the repo, a link to a folder, and a file over 1 MiB               |
+| `trust/digest.rs`    | The `blake3` hash of each file, and the digest of the sorted paths and hashes                               |
+| `trust/record.rs`    | `repos/<repo ID>/trust.yaml` and the copies in `trusted/`. `record_own_write` for a file tako wrote for you |
+| `trust/check.rs`     | The state, `none`, `untrusted`, `trusted`, or `changed`, and what `repo_trust.get` returns                  |
+| `trust/summary.rs`   | What each file would run, for the prompt                                                                    |
+| `trust/diff.rs`      | The line diff against the trusted copy, with 3 lines around each change                                     |
+| `trust/watch.rs`     | Watch each session folder, and pass on changes in `.tako/` and `.agents/mcp.json`                           |
+| `trust/untrusted.rs` | Add the profile's `untrusted` args, env, and `_meta` to a start plan                                        |
+
+- **When.** After `session.open` and `session.add_folder` return, on a blocking thread. An arm that comes back, when its session opens again or after `arm.detach`, waits for the check.
+- **Untrusted.** An arm starts with the profile's `untrusted` when any folder of its session isn't `trusted`.
+- **Tests.** Unit tests in each file use temp folders and the memory secret store. [integration/tests/trust.rs](integration/tests/trust.rs) opens a temp repo with a stdio server: the prompt, the `untrusted` `_meta` on `session/new`, trust, a changed file with its diff, and a refused digest.
+
 ## Secrets
 
 Only `takod` uses the secret store ([ADR 0006](../docs/adrs/0006-system.md)). Its config holds an `Arc<dyn SecretStore>`.
@@ -180,6 +201,8 @@ The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for th
 | `connector`   | The socket connector. In `tako.app`, it registers `takod` with `SMAppService` and kickstarts it              |
 | `retry`       | When to try again: every 50 ms for 3 s at start, then up to 1 s apart after a close                          |
 | `link_state`  | The state of the link to `takod`, and the banner each state shows                                            |
+| `repo_trust`  | The repos that wait for your answer on repo trust, and the ones you put off with **Not now**                 |
+| `trust_view`  | The trust prompt in a session: what would run, the diff, **Trust**, **Not now**, and **Review**              |
 | `workspace`   | The window's root view. Cmd+W closes it                                                                      |
 | `sidebar`     | The pages and the open sessions                                                                              |
 | `main_area`   | The banner, and the empty state of the page or session you picked                                            |

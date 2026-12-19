@@ -25,6 +25,7 @@ pub struct Profile {
     pub search_tool_meta: Map<String, Value>,
     pub deny: Option<Deny>,
     pub sandbox: Option<Sandbox>,
+    pub untrusted: Option<Delivery>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +149,7 @@ struct ProfileFile {
     search_tool_meta: Map<String, Value>,
     deny: Option<Deny>,
     sandbox: Option<Sandbox>,
+    untrusted: Option<Delivery>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -215,6 +217,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         search_tool_meta: file.search_tool_meta,
         deny: file.deny,
         sandbox: file.sandbox,
+        untrusted: file.untrusted,
     })
 }
 
@@ -444,6 +447,15 @@ mod tests {
         assert_eq!(sandbox.on.unwrap().env["GROK_SANDBOX"], "workspace");
         assert!(sandbox.bot.use_own);
         assert_eq!(sandbox.bot.writes, ["~/.codex"]);
+    }
+
+    #[test]
+    fn reads_untrusted() {
+        let text = "name: kiro\nstart:\n    command: kiro-cli\nuntrusted:\n    args: [\"--workspace-trust=untrusted\"]\n";
+        assert_eq!(
+            parsed(text).untrusted.unwrap().args,
+            ["--workspace-trust=untrusted"]
+        );
     }
 
     #[test]

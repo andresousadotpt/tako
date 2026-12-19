@@ -10,11 +10,13 @@ mod main_area;
 mod measure;
 mod menus;
 mod pages;
+mod repo_trust;
 mod retry;
 mod sessions;
 mod shell;
 mod sidebar;
 mod tray;
+mod trust_view;
 mod workspace;
 
 #[cfg(test)]

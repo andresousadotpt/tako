@@ -20,7 +20,7 @@ use tokio::sync::watch;
 use self::env::AgentEnv;
 use self::load::{Loaded, Profiles};
 use self::manifest::HashCache;
-use self::profile::Modes;
+use self::profile::{Delivery, Modes};
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
@@ -151,6 +151,26 @@ impl Agents {
             Loaded::Usable(definition) => definition.profile.attach.clone(),
             Loaded::Broken { .. } => None,
         }
+    }
+
+    pub fn untrusted(&self, name: &str) -> Option<Delivery> {
+        match self.registry().profiles.get(name)? {
+            Loaded::Usable(definition) => definition.profile.untrusted.clone(),
+            Loaded::Broken { .. } => None,
+        }
+    }
+
+    pub fn without_untrusted(&self) -> Vec<String> {
+        self.registry()
+            .profiles
+            .iter()
+            .filter_map(|(name, loaded)| match loaded {
+                Loaded::Usable(definition) if definition.profile.untrusted.is_none() => {
+                    Some(name.clone())
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn search_tool_meta(&self, name: &str) -> Map<String, Value> {

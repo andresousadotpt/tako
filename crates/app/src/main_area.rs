@@ -8,12 +8,14 @@ use tako_protocol::types::{SessionId, SessionSummary};
 use crate::link_state::{Banner, BannerAction};
 use crate::pages::{EmptyState, NO_SESSION};
 use crate::sessions;
+use crate::trust_view::{self, SessionTrust};
 use crate::workspace::{Selection, Workspace};
 
 pub fn render(
     selection: &Selection,
     sessions: &[SessionSummary],
     banner: Option<Banner>,
+    trust: Option<&SessionTrust>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
     div()
@@ -24,7 +26,32 @@ pub fn render(
         .flex_1()
         .h_full()
         .children(banner.map(|banner| banner_bar(banner, cx)))
-        .child(content(selection, sessions, cx))
+        .child(trusted_content(trust, selection, sessions, cx))
+}
+
+fn trusted_content(
+    trust: Option<&SessionTrust>,
+    selection: &Selection,
+    sessions: &[SessionSummary],
+    cx: &Context<Workspace>,
+) -> gpui::AnyElement {
+    match trust {
+        Some(SessionTrust::Prompt(report)) => div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .items_center()
+            .child(trust_view::prompt(report, cx))
+            .into_any_element(),
+        Some(SessionTrust::PutOff(report)) => div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .child(trust_view::banner(report, cx))
+            .child(content(selection, sessions, cx))
+            .into_any_element(),
+        None => content(selection, sessions, cx).into_any_element(),
+    }
 }
 
 fn content(

@@ -10,7 +10,7 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error, UntypedMessage};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -51,6 +51,13 @@ pub struct SessionSetup {
     pub additional_directories: Vec<PathBuf>,
     pub mcp_servers: Vec<McpServer>,
     pub system_prompt: Option<SystemPrompt>,
+    pub meta: Map<String, Value>,
+}
+
+impl SessionSetup {
+    fn meta_to_send(&self) -> Option<Map<String, Value>> {
+        (!self.meta.is_empty()).then(|| self.meta.clone())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,7 +152,8 @@ impl AcpClient {
         let request = NewSessionRequest::new(setup.cwd.clone())
             .additional_directories(setup.additional_directories.clone())
             .mcp_servers(setup.mcp_servers.clone())
-            .system_prompt(setup.system_prompt.clone());
+            .system_prompt(setup.system_prompt.clone())
+            .meta(setup.meta_to_send());
         let response = self.connection.send_request(request).block_task().await?;
         Ok(AgentSession {
             id: response.session_id,
@@ -208,7 +216,8 @@ impl AcpClient {
         let request = LoadSessionRequest::new(session.clone(), setup.cwd.clone())
             .additional_directories(setup.additional_directories.clone())
             .mcp_servers(setup.mcp_servers.clone())
-            .system_prompt(setup.system_prompt.clone());
+            .system_prompt(setup.system_prompt.clone())
+            .meta(setup.meta_to_send());
         let response = self.connection.send_request(request).block_task().await?;
         Ok(AgentSession {
             id: session.clone(),
@@ -225,7 +234,8 @@ impl AcpClient {
         let request = ResumeSessionRequest::new(session.clone(), setup.cwd.clone())
             .additional_directories(setup.additional_directories.clone())
             .mcp_servers(setup.mcp_servers.clone())
-            .system_prompt(setup.system_prompt.clone());
+            .system_prompt(setup.system_prompt.clone())
+            .meta(setup.meta_to_send());
         let response = self.connection.send_request(request).block_task().await?;
         Ok(AgentSession {
             id: session.clone(),
@@ -302,6 +312,7 @@ mod tests {
             additional_directories: Vec::new(),
             mcp_servers: Vec::new(),
             system_prompt: None,
+            meta: Map::new(),
         }
     }
 
@@ -316,6 +327,7 @@ mod tests {
         SessionSetup {
             mcp_servers: vec![crate::mcp::entry::http_entry(address, "token")],
             system_prompt: Some(prompt),
+            meta: Map::new(),
             ..setup()
         }
     }

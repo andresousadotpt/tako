@@ -15,3 +15,4 @@ pub const AGENT_NOT_READY: i32 = -32009;
 pub const ARM_BUSY: i32 = -32010;
 pub const NO_ATTACH: i32 = -32011;
 pub const MODE_NOT_OFFERED: i32 = -32012;
+pub const TRUST_CHANGED: i32 = -32014;

@@ -1,0 +1,98 @@
+pub mod check;
+pub mod diff;
+pub mod digest;
+pub mod files;
+pub mod record;
+pub mod summary;
+pub mod untrusted;
+pub mod watch;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use tako_protocol::storage::RepoId;
+use tako_protocol::trust::TrustState;
+
+use self::watch::FolderWatcher;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Known {
+    pub repo: Option<RepoId>,
+    pub state: TrustState,
+    pub digest: String,
+}
+
+#[derive(Default)]
+pub struct Trust {
+    known: Mutex<HashMap<PathBuf, Known>>,
+    watcher: Mutex<Option<FolderWatcher>>,
+}
+
+impl Trust {
+    pub fn known(&self, folder: &Path) -> Option<Known> {
+        locked(&self.known).get(folder).cloned()
+    }
+
+    pub fn remember(&self, folder: &Path, known: Known) -> Option<Known> {
+        locked(&self.known).insert(folder.to_path_buf(), known)
+    }
+
+    pub fn is_trusted(&self, folder: &Path) -> bool {
+        self.known(folder)
+            .is_some_and(|known| known.state == TrustState::Trusted)
+    }
+
+    pub fn are_all_trusted(&self, folders: &[PathBuf]) -> bool {
+        folders.iter().all(|folder| self.is_trusted(folder))
+    }
+
+    pub fn watch(&self, folder: &Path, start: impl FnOnce() -> Option<FolderWatcher>) {
+        let mut watcher = locked(&self.watcher);
+        if watcher.is_none() {
+            *watcher = start();
+        }
+        if let Some(watcher) = watcher.as_mut() {
+            watcher.add(folder);
+        }
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn known(state: TrustState) -> Known {
+        Known {
+            repo: Some(RepoId("github.com/acme/api".to_string())),
+            state,
+            digest: "3f1c".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_folder_is_trusted_only_after_a_check_says_so() {
+        let trust = Trust::default();
+        let folder = Path::new("/repos/api");
+        assert!(!trust.is_trusted(folder));
+        trust.remember(folder, known(TrustState::Changed));
+        assert!(!trust.is_trusted(folder));
+        trust.remember(folder, known(TrustState::Trusted));
+        assert!(trust.is_trusted(folder));
+    }
+
+    #[test]
+    fn a_session_is_trusted_only_when_every_folder_is() {
+        let trust = Trust::default();
+        let api = PathBuf::from("/repos/api");
+        let web = PathBuf::from("/repos/web");
+        trust.remember(&api, known(TrustState::Trusted));
+        assert!(!trust.are_all_trusted(&[api.clone(), web.clone()]));
+        trust.remember(&web, known(TrustState::Trusted));
+        assert!(trust.are_all_trusted(&[api, web]));
+    }
+}

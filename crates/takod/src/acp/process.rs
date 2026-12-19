@@ -161,6 +161,7 @@ mod tests {
             program: PathBuf::from("/bin/sh"),
             args: vec!["-c".to_string(), script.to_string()],
             env: vec![("PATH".to_string(), OsString::from("/usr/bin:/bin"))],
+            meta: serde_json::Map::new(),
         }
     }
 

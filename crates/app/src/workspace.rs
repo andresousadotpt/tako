@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use gpui::{
     Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, Styled,
     Subscription, Window, div,
@@ -10,6 +12,7 @@ use crate::actions::CloseWindow;
 use crate::connection::Connection;
 use crate::link_state::BannerAction;
 use crate::pages::Page;
+use crate::trust_view::{self, SessionTrust};
 use crate::{appearance, main_area, sidebar};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +74,30 @@ impl Workspace {
         }
     }
 
+    pub fn trust_repo(&mut self, folder: PathBuf, cx: &mut Context<Workspace>) {
+        self.connection
+            .update(cx, |connection, cx| connection.trust_repo(folder, cx));
+    }
+
+    pub fn put_off_trust(&mut self, folder: &Path, cx: &mut Context<Workspace>) {
+        self.connection
+            .update(cx, |connection, cx| connection.put_off_trust(folder, cx));
+    }
+
+    pub fn review_trust(&mut self, folder: &Path, cx: &mut Context<Workspace>) {
+        self.connection
+            .update(cx, |connection, cx| connection.review_trust(folder, cx));
+    }
+
+    fn session_trust(&self, cx: &Context<Workspace>) -> Option<SessionTrust> {
+        let Selection::Session(session) = &self.selection else {
+            return None;
+        };
+        let connection = self.connection.read(cx);
+        let folders = &connection.session(session)?.folders;
+        trust_view::session_trust(connection.trust_views(), folders)
+    }
+
     fn close_window(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Workspace>) {
         window.remove_window();
     }
@@ -82,6 +109,7 @@ impl Render for Workspace {
         let sessions = connection.sessions().to_vec();
         let arms = connection.status().arms;
         let banner = connection.state().banner();
+        let trust = self.session_trust(cx);
         let theme = cx.theme();
         div()
             .id("workspace")
@@ -93,6 +121,12 @@ impl Render for Workspace {
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(sidebar::render(&self.selection, &sessions, arms, cx))
-            .child(main_area::render(&self.selection, &sessions, banner, cx))
+            .child(main_area::render(
+                &self.selection,
+                &sessions,
+                banner,
+                trust.as_ref(),
+                cx,
+            ))
     }
 }
