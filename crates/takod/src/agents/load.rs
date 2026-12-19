@@ -236,6 +236,15 @@ mod tests {
     }
 
     #[test]
+    fn claude_code_protects_its_config_and_watches_its_servers() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        let claude = &definition(&profiles["claude-code"]).profile;
+        let protect = &claude.sandbox.as_ref().unwrap().bot.protect;
+        assert!(protect.paths.contains(&"~/.claude/hooks".to_string()));
+        assert_eq!(protect.watch["~/.claude.json"], ["/mcpServers"]);
+    }
+
+    #[test]
     fn your_profile_wins_over_a_shipped_one() {
         let home = home_with(&[(
             "mine.yaml",

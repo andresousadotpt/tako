@@ -1,0 +1,193 @@
+use std::path::PathBuf;
+
+use super::{PathRule, SandboxError, SandboxPolicy, checked_path};
+
+const HEADER: [&str; 3] = ["(version 1)", "(allow default)", "(deny file-write*)"];
+const REGEX_SPECIAL: &str = "\\.^$|?*+()[]{}";
+const INDENT: &str = "    ";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rendered {
+    pub text: String,
+    pub params: Vec<(String, String)>,
+}
+
+#[derive(Default)]
+struct Builder {
+    lines: Vec<String>,
+    params: Vec<(String, String)>,
+}
+
+pub fn render(policy: &SandboxPolicy) -> Result<Rendered, SandboxError> {
+    let mut builder = Builder::default();
+    builder.lines.extend(HEADER.map(String::from));
+    builder.block("allow file-write*", &policy.writes)?;
+    builder.block("deny file-write*", &policy.protect)?;
+    builder.block("allow file-write*", &policy.except)?;
+    builder.block("deny file-read*", &folders(&policy.hidden))?;
+    builder.block("allow file-read*", &folders(&policy.readable))?;
+    builder.block("allow file-read-metadata", &files(&policy.folders))?;
+    Ok(Rendered {
+        text: builder.lines.join("\n") + "\n",
+        params: builder.params,
+    })
+}
+
+pub fn escape_regex(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if REGEX_SPECIAL.contains(character) {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
+impl Builder {
+    fn block(&mut self, operation: &str, rules: &[PathRule]) -> Result<(), SandboxError> {
+        if rules.is_empty() {
+            return Ok(());
+        }
+        let filters = rules
+            .iter()
+            .map(|rule| self.filter(rule))
+            .collect::<Result<Vec<_>, _>>()?;
+        let body = filters
+            .iter()
+            .map(|filter| format!("{INDENT}{filter}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.lines.push(format!("({operation}\n{body})"));
+        Ok(())
+    }
+
+    fn filter(&mut self, rule: &PathRule) -> Result<String, SandboxError> {
+        let path = checked_path(rule.path())?;
+        let (value, filter) = match rule {
+            PathRule::Folder(_) => (path.to_string(), "(subpath {param})"),
+            PathRule::File(_) => (path.to_string(), "(literal {param})"),
+            PathRule::Prefix(_) => (escape_regex(path), "(regex (string-append \"^\" {param}))"),
+        };
+        let name = format!("P{}", self.params.len());
+        let param = format!("(param \"{name}\")");
+        self.params.push((name, value));
+        Ok(filter.replace("{param}", &param))
+    }
+}
+
+fn folders(paths: &[PathBuf]) -> Vec<PathRule> {
+    paths.iter().cloned().map(PathRule::Folder).collect()
+}
+
+fn files(paths: &[PathBuf]) -> Vec<PathRule> {
+    paths.iter().cloned().map(PathRule::File).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(path: &str) -> PathRule {
+        PathRule::Folder(PathBuf::from(path))
+    }
+
+    fn policy() -> SandboxPolicy {
+        SandboxPolicy {
+            profile_file: PathBuf::from("/private/var/t/sandbox.sb"),
+            writes: vec![
+                folder("/private/var/t/worktree"),
+                PathRule::Prefix(PathBuf::from("/Users/a/.claude.json")),
+                PathRule::File(PathBuf::from("/dev/null")),
+            ],
+            protect: vec![folder("/Users/a/.claude/hooks")],
+            except: vec![folder("/Users/a/.claude/projects/-a")],
+            hidden: vec![PathBuf::from("/Users/a/.ssh")],
+            readable: vec![PathBuf::from("/Users/a/.tako/adapters/x")],
+            folders: vec![PathBuf::from("/Users/a/.tako")],
+            env: Vec::new(),
+        }
+    }
+
+    const EXPECTED: &str = r#"(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write*
+    (subpath (param "P0"))
+    (regex (string-append "^" (param "P1")))
+    (literal (param "P2")))
+(deny file-write*
+    (subpath (param "P3")))
+(allow file-write*
+    (subpath (param "P4")))
+(deny file-read*
+    (subpath (param "P5")))
+(allow file-read*
+    (subpath (param "P6")))
+(allow file-read-metadata
+    (literal (param "P7")))
+"#;
+
+    #[test]
+    fn renders_the_blocks_in_order() {
+        assert_eq!(render(&policy()).unwrap().text, EXPECTED);
+    }
+
+    #[test]
+    fn passes_each_path_as_a_param() {
+        let params = render(&policy()).unwrap().params;
+        assert_eq!(
+            params,
+            [
+                ("P0", "/private/var/t/worktree"),
+                ("P1", "/Users/a/\\.claude\\.json"),
+                ("P2", "/dev/null"),
+                ("P3", "/Users/a/.claude/hooks"),
+                ("P4", "/Users/a/.claude/projects/-a"),
+                ("P5", "/Users/a/.ssh"),
+                ("P6", "/Users/a/.tako/adapters/x"),
+                ("P7", "/Users/a/.tako"),
+            ]
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+        );
+    }
+
+    #[test]
+    fn a_path_that_could_break_the_profile_stays_a_param() {
+        let hostile = "/Users/a/x\")(allow file-write* (subpath \"/\"))\n.";
+        let mut policy = policy();
+        policy.writes = vec![folder(hostile)];
+        policy.protect = vec![PathRule::Prefix(PathBuf::from(hostile))];
+        let rendered = render(&policy).unwrap();
+        assert!(!rendered.text.contains('/'));
+        assert!(!rendered.text.contains("x\""));
+        assert_eq!(rendered.params[0].1, hostile);
+    }
+
+    #[test]
+    fn no_path_ever_reaches_the_text() {
+        assert!(!render(&policy()).unwrap().text.contains('/'));
+    }
+
+    #[test]
+    fn an_empty_list_leaves_out_its_block() {
+        let rendered = render(&SandboxPolicy::default()).unwrap();
+        assert_eq!(rendered.text, HEADER.join("\n") + "\n");
+        assert!(rendered.params.is_empty());
+    }
+
+    #[test]
+    fn escapes_every_regex_character() {
+        assert_eq!(
+            escape_regex("/a.b+c(d)[e]{f}^$|?*\\"),
+            "/a\\.b\\+c\\(d\\)\\[e\\]\\{f\\}\\^\\$\\|\\?\\*\\\\"
+        );
+    }
+
+    #[test]
+    fn a_relative_path_is_refused() {
+        let mut policy = policy();
+        policy.hidden = vec![PathBuf::from(".ssh")];
+        assert!(matches!(render(&policy), Err(SandboxError::BadPath(_))));
+    }
+}

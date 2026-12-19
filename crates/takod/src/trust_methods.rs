@@ -8,6 +8,7 @@ use tako_protocol::types::Empty;
 use tako_protocol::{RpcError, method};
 use tokio::sync::mpsc;
 
+use crate::agents::delivery;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 use crate::params::field;
@@ -16,7 +17,7 @@ use crate::session_methods::Identified;
 use crate::trust::check::{self, Look, Snapshot};
 use crate::trust::files::AgentConfig;
 use crate::trust::watch::FolderWatcher;
-use crate::trust::{Known, lets_config_run, record, untrusted};
+use crate::trust::{Known, lets_config_run, record};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -158,7 +159,7 @@ pub fn fit_plan(daemon: &Daemon, folders: &[PathBuf], agent: &str, plan: StartPl
         return plan;
     }
     match daemon.agents().untrusted(agent) {
-        Some(delivery) => untrusted::apply(plan, &delivery),
+        Some(delivery) => delivery::apply(plan, &delivery),
         None => plan,
     }
 }

@@ -149,6 +149,19 @@ pub struct BotNeeds {
     pub env: BTreeMap<String, String>,
     #[serde(default)]
     pub use_own: bool,
+    #[serde(default)]
+    pub protect: Protect,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Protect {
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub except: Vec<String>,
+    #[serde(default)]
+    pub watch: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -231,6 +244,9 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         requests::check(requests).map_err(|message| yaml::file_error(path, message))?;
     }
     check_repo_config(&file.repo_config).map_err(|message| yaml::file_error(path, message))?;
+    if let Some(sandbox) = &file.sandbox {
+        check_watch(&sandbox.bot.protect).map_err(|message| yaml::file_error(path, message))?;
+    }
     Ok(Profile {
         name: file.name,
         start,
@@ -270,6 +286,19 @@ fn is_repo_path(path: &str) -> bool {
         && components
             .iter()
             .all(|component| matches!(component, Component::Normal(_)))
+}
+
+fn check_watch(protect: &Protect) -> Result<(), String> {
+    let pointers = protect.watch.values().flatten();
+    match pointers
+        .into_iter()
+        .find(|pointer| !pointer.starts_with('/'))
+    {
+        Some(pointer) => Err(format!(
+            "sandbox.bot.protect.watch holds {pointer:?}. A JSON Pointer starts with /, like /mcpServers."
+        )),
+        None => Ok(()),
+    }
 }
 
 fn check_name(name: &str) -> Result<(), String> {
@@ -498,6 +527,27 @@ mod tests {
         assert_eq!(sandbox.on.unwrap().env["GROK_SANDBOX"], "workspace");
         assert!(sandbox.bot.use_own);
         assert_eq!(sandbox.bot.writes, ["~/.codex"]);
+    }
+
+    #[test]
+    fn reads_protect() {
+        let text = "name: a\nstart:\n    command: a\nsandbox:\n    bot:\n        protect:\n            paths: [~/.a/hooks]\n            except: [\"~/.a/projects/{worktree_dashed}\"]\n            watch:\n                ~/.a.json: [/mcpServers]\n";
+        let protect = parsed(text).sandbox.unwrap().bot.protect;
+        assert_eq!(protect.paths, ["~/.a/hooks"]);
+        assert_eq!(protect.except, ["~/.a/projects/{worktree_dashed}"]);
+        assert_eq!(protect.watch["~/.a.json"], ["/mcpServers"]);
+    }
+
+    #[test]
+    fn a_bad_watch_pointer_is_an_error() {
+        let text = "name: a\nstart:\n    command: a\nsandbox:\n    bot:\n        protect:\n            watch:\n                ~/.a.json: [mcpServers]\n";
+        assert!(error(text).message.contains("JSON Pointer"));
+    }
+
+    #[test]
+    fn an_unknown_protect_field_is_an_error() {
+        let text = "name: a\nstart:\n    command: a\nsandbox:\n    bot:\n        protect:\n            path: [x]\n";
+        assert!(parse(Path::new("agents/test.yaml"), text).is_err());
     }
 
     #[test]

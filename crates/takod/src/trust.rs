@@ -4,7 +4,6 @@ pub mod digest;
 pub mod files;
 pub mod record;
 pub mod summary;
-pub mod untrusted;
 pub mod watch;
 
 use std::collections::HashMap;

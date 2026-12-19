@@ -99,7 +99,7 @@ sandbox:
                 - ~/.claude/skills
                 - ~/.claude/plugins
                 - ~/.claude/projects
-            except: [~/.claude/projects/{worktree_dashed}]
+            except: ["~/.claude/projects/{worktree_dashed}"]
             watch:
                 ~/.claude.json: [/mcpServers]
 repo_config:
@@ -234,7 +234,7 @@ See [0020](0020-profile-delivery.md) for why, and for examples of each form.
 | `bot.network`        | Hosts the agent needs for its API and login. A bot's `fetch()` deny rules never block them                                                                                         |
 | `bot.env`            | Environment variables tako sets for the agent in a bot. `{tmp}` is the bot's temp folder                                                                                           |
 | `bot.use_own`        | `true` when the agent can't turn its sandbox off and still ask. Its bots then run in the agent's own sandbox, not in tako's. Optional                                              |
-| `bot.protect.paths`  | Agent files a bot can't write, after `bot.writes`, like settings, hooks, and instructions. Optional                                                                                |
+| `bot.protect.paths`  | Agent files a bot can't write, after `bot.writes`, like settings, hooks, and instructions. A bot can't move the folders above them either. Optional                                |
 | `bot.protect.except` | Paths under `bot.protect.paths` a bot may still write. `{worktree_dashed}` is the worktree's real path with every character that isn't a letter or digit turned into `-`. Optional |
 | `bot.protect.watch`  | Files, each with JSON Pointers that `takod` compares before and after each bot run. A change pauses the bot. Optional                                                              |
 

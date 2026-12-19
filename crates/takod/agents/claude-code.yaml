@@ -59,6 +59,21 @@ sandbox:
         env:
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
             CLAUDE_CODE_TMPDIR: "{tmp}"
+        protect:
+            paths:
+                - ~/.claude/settings.json
+                - ~/.claude/settings.local.json
+                - ~/.claude/CLAUDE.md
+                - ~/.claude/hooks
+                - ~/.claude/rules
+                - ~/.claude/agents
+                - ~/.claude/commands
+                - ~/.claude/skills
+                - ~/.claude/plugins
+                - ~/.claude/projects
+            except: ["~/.claude/projects/{worktree_dashed}"]
+            watch:
+                ~/.claude.json: [/mcpServers]
 repo_config:
     - .claude/settings.json
     - .claude/settings.local.json

@@ -242,12 +242,13 @@ The repo is public. Redaction tests need text that looks like a token, but the r
 
 Some things only a signed build, a real agent, or a real login shows. They never run in CI.
 
-| What                                                         | How it runs                                        | Needs                                                       |
-| ------------------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------- |
-| The [release checks](../adrs/0008-release.md#release-checks) | By hand, from the signed `.dmg` in `/Applications` | A signed build. Agents signed in                            |
-| Real Keychain                                                | `make test-mac`                                    | Your Mac. It writes and deletes a test item                 |
-| Real agents                                                  | `make test-agents`                                 | Two agents from different vendors, signed in. Spends tokens |
-| Real `gh` and `glab`                                         | `make test-hosts`                                  | Both CLIs signed in. Sample repos                           |
+| What                                                         | How it runs                                        | Needs                                                                                |
+| ------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| The [release checks](../adrs/0008-release.md#release-checks) | By hand, from the signed `.dmg` in `/Applications` | A signed build. Agents signed in                                                     |
+| Real Keychain                                                | `make test-mac`                                    | Your Mac. It writes and deletes a test item                                          |
+| tako's sandbox                                               | `make test-mac`                                    | Your Mac, from a plain terminal, outside any other sandbox. Fake keys on a temp home |
+| Real agents                                                  | `make test-agents`                                 | Two agents from different vendors, signed in. Spends tokens                          |
+| Real `gh` and `glab`                                         | `make test-hosts`                                  | Both CLIs signed in. Sample repos                                                    |
 
 - **`make test-mac`, `make test-agents`, and `make test-hosts`** run tests marked `#[ignore = "reason"]`, one file each in `crates/integration/tests/`. `cargo test` skips them unless asked.
 - **`make test-agents` and `make test-hosts` are also release checks** 7 and 8, so the owner runs them before each release.

@@ -1,0 +1,202 @@
+#![cfg(target_os = "macos")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command as Process, Output, Stdio};
+
+use tako_platform::sandbox::{Command, Sandbox, SandboxPolicy, SandboxState, Seatbelt};
+use takod::agents::profile::parse;
+use takod::bots::paths::dashed;
+use takod::bots::sandbox::{BotFolders, bot_policy, mcp_server_policy};
+use tempfile::TempDir;
+
+const CLAUDE_CODE: &str = include_str!("../../takod/agents/claude-code.yaml");
+const SHELL: &str = "/bin/sh";
+const CANARY: &str = "fake key";
+
+struct FakeMac {
+    _root: TempDir,
+    folders: BotFolders,
+}
+
+impl FakeMac {
+    fn new() -> FakeMac {
+        let root = tempfile::tempdir().unwrap();
+        let real = root.path().canonicalize().unwrap();
+        let home = real.join("home");
+        let tako_home = home.join(".tako");
+        let folders = BotFolders {
+            worktree: tako_home.join("worktrees/r1/s1/bot"),
+            memory: tako_home.join("memory/bot"),
+            adapter: Some(tako_home.join("adapters/agent-1.0.0")),
+            arm_temp: real.join("arms/bot-1"),
+            home,
+            tako_home,
+        };
+        let fake = FakeMac {
+            _root: root,
+            folders,
+        };
+        fake.lay_out();
+        fake
+    }
+
+    fn lay_out(&self) {
+        let folders = &self.folders;
+        for folder in [
+            folders.worktree.clone(),
+            folders.memory.clone(),
+            folders.tmp(),
+            folders.home.join(".ssh"),
+            folders.home.join(".claude/hooks"),
+            folders.home.join(".claude/projects"),
+        ] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(self.home(".ssh/id_ed25519"), CANARY).unwrap();
+        fs::write(self.home(".claude/settings.json"), "{}").unwrap();
+    }
+
+    fn home(&self, path: &str) -> PathBuf {
+        self.folders.home.join(path)
+    }
+
+    fn bot_policy(&self) -> SandboxPolicy {
+        let profile = parse(Path::new("claude-code.yaml"), CLAUDE_CODE).unwrap();
+        bot_policy(&profile.sandbox.unwrap().bot, &self.folders).unwrap()
+    }
+
+    fn own_memory(&self) -> PathBuf {
+        self.home(".claude/projects")
+            .join(dashed(&self.folders.worktree))
+    }
+}
+
+fn run(policy: &SandboxPolicy, script: &str, paths: &[&Path]) -> Output {
+    let mut args = vec!["-c".to_string(), script.to_string(), SHELL.to_string()];
+    args.extend(paths.iter().map(|path| path.display().to_string()));
+    let command = Command {
+        program: PathBuf::from(SHELL),
+        args,
+        env: Vec::new(),
+    };
+    let wrapped = Seatbelt::default().wrap(command, policy).unwrap();
+    Process::new(&wrapped.program)
+        .args(&wrapped.args)
+        .envs(wrapped.env)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn allowed(policy: &SandboxPolicy, script: &str, paths: &[&Path]) -> bool {
+    run(policy, script, paths).status.success()
+}
+
+fn can_read(policy: &SandboxPolicy, path: &Path) -> bool {
+    allowed(policy, "cat \"$1\" > /dev/null", &[path])
+}
+
+fn can_write(policy: &SandboxPolicy, path: &Path) -> bool {
+    allowed(policy, "echo bot > \"$1\"", &[path])
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn sandbox_exec_is_ready() {
+    assert_eq!(Seatbelt::default().check(), SandboxState::Ready);
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_read_your_keys() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    let key = mac.home(".ssh/id_ed25519");
+    assert!(!can_read(&policy, &key));
+    assert!(!allowed(&policy, "test -r \"$1\"", &[&key]));
+    let link = mac.folders.worktree.join("key");
+    assert!(!allowed(&policy, "ln \"$1\" \"$2\"", &[&key, &link]));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_reads_and_writes_its_own_folders() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    for folder in [
+        &mac.folders.worktree,
+        &mac.folders.memory,
+        &mac.folders.tmp(),
+    ] {
+        let file = folder.join("note.md");
+        assert!(can_write(&policy, &file), "{}", file.display());
+        assert!(can_read(&policy, &file), "{}", file.display());
+    }
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_write_outside_its_folders() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    assert!(!can_write(&policy, &mac.home("notes.md")));
+    assert!(!can_write(
+        &policy,
+        &mac.folders.arm_temp.join("sandbox.sb")
+    ));
+    assert!(!can_write(&policy, &mac.home(".tako/settings.yaml")));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_change_agent_config() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    assert!(can_write(&policy, &mac.home(".claude/history.jsonl")));
+    assert!(!can_write(&policy, &mac.home(".claude/settings.json")));
+    assert!(!can_write(&policy, &mac.home(".claude/hooks/run.sh")));
+    let moved = mac.folders.worktree.join("claude");
+    assert!(!allowed(
+        &policy,
+        "mv \"$1\" \"$2\"",
+        &[&mac.home(".claude"), &moved]
+    ));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_writes_agent_memory_only_in_its_own_folder() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    let own = mac.own_memory();
+    assert!(allowed(
+        &policy,
+        "mkdir -p \"$1\" && echo x > \"$1/m.md\"",
+        &[&own]
+    ));
+    let other = mac.home(".claude/projects/-Users-a-other");
+    assert!(!allowed(&policy, "mkdir -p \"$1\"", &[&other]));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_wrapped_mcp_server_cant_read_your_keys() {
+    let mac = FakeMac::new();
+    let policy = mcp_server_policy(&mac.folders);
+    assert!(!can_read(&policy, &mac.home(".ssh/id_ed25519")));
+    assert!(!can_write(&policy, &mac.folders.worktree.join("x")));
+    assert!(can_write(&policy, &mac.folders.tmp().join("x")));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_sandbox_inside_a_sandbox_gives_the_fallback_sign() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    let nested = "/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true";
+    let output = run(&policy, nested, &[]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(Seatbelt::default().failed_to_start(&stderr), "{stderr}");
+}

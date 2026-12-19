@@ -5,6 +5,7 @@ mod arm_methods;
 mod arms;
 mod atomic;
 mod attach_methods;
+pub mod bots;
 mod clients;
 mod config;
 mod connection;

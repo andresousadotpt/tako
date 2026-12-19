@@ -8,7 +8,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                                         |
 | [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                                                                        |
 | [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                                           |
-| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md))                                                                                |
+| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md)) and the bot sandbox                                                            |
 | [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                                       |
 | [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                             |
 | [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                  |
@@ -56,6 +56,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `trust`           | Repo trust: hash a session folder's config, compare it with the trust record, and watch it. See [Repo trust](#repo-trust)                                                                                                |
 | `trust_methods`   | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`                                                                                      |
 | `rules`           | Permission rules: parse, merge the scopes, split shell commands, and match an action. See [Permission rules](#permission-rules)                                                                                          |
+| `bots`            | tako's sandbox for bots: the policy, the fallback, the wrap, and the watched agent files. See [Bot sandbox](#bot-sandbox)                                                                                                |
 | `rule_methods`    | Answer `permission_rule.list`, `permission_rule.add`, and `permission_rule.remove`. Run the gate again on open requests after a change                                                                                   |
 | `model_settings`  | Find each arm's model setting: the first level that sets `model`, then the agent check. Read `model` from `settings.yaml`. `offer.rs` splits a profile's `models` into offered and grayed out                            |
 
@@ -86,24 +87,24 @@ Tests point the cache at a temp folder with `config.cache`, or leave it in the t
 
 The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-profiles) and gets each agent ready to start ([TDD 0005](../docs/tdds/0005-agents.md#agent-profiles)). tako's code never names an agent.
 
-| File          | Job                                                                                                                                 |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `profile.rs`  | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, `untrusted`, and `repo_config` |
-| `requests.rs` | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                                       |
-| `deny.rs`     | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                                     |
-
-> > > > > > > 509eac7 (feat(takod): answer permission prompts from allow, ask, and deny rules)
-> > > > > > > | `shipped.rs` | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents) |
-> > > > > > > | `load.rs` | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name |
-> > > > > > > | `env.rs` | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it |
-> > > > > > > | `adapter.rs` | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it |
-> > > > > > > | `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts` |
-> > > > > > > | `manifest.rs` | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start |
-> > > > > > > | `start.rs` | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first |
-> > > > > > > | `status.rs` | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit |
-> > > > > > > | `run.rs` | Run a program with a time limit, and keep what it printed |
+| File           | Job                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `profile.rs`   | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, `untrusted`, and `repo_config` |
+| `requests.rs`  | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                                       |
+| `deny.rs`      | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                                     |
+| `delivery.rs`  | Add a profile's `meta`, `args`, and `env`, like `sandbox.on` or `untrusted`, to a start plan                                        |
+| `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)                                     |
+| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name                                            |
+| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                                                 |
+| `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it                                |
+| `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`                                     |
+| `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start                                    |
+| `start.rs`     | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first                                                |
+| `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit                                      |
+| `run.rs`       | Run a program with a time limit, and keep what it printed                                                                           |
 
 - **Your files.** A profile that doesn't parse, or two files with one `name`, show as `broken` with the reason. An unknown field is an error, so a typo shows its line. `lock` names a file next to the profile, like `codex.lock.json`.
+- **The agent's own sandbox.** Every arm starts with the profile's `sandbox.on`, through `arm_methods`. With no `sandbox` field, tako sends nothing.
 - **The check at each start.** `Agents::start_plan` hashes the installed files and compares them with the manifest. A command with `sha256` gets the same check. A failed check marks the agent `broken` until a later check passes, its profile changes, or a new fetch passes.
 - **Speed.** `codex-acp` 2.16.1 installs about 380 MB, and a full check takes about 210 ms in a release build. So `takod` keeps each file's hash in memory, by size and modified time. The first check after `takod` starts hashes every file.
 - **Tests.** No test calls npm or the network. Unit tests and socket tests pass their own `Installer`, which writes a tarball fixture. `config.agent_env` and `config.shipped_agents` set the `PATH` and the shipped profiles.
@@ -205,21 +206,38 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 
 A repo's config runs only after you trust it ([TDD 0006](../docs/tdds/0006-gates.md#repo-trust)). The config is `.agents/mcp.json`, every file in `.tako/`, and the paths in each profile's `repo_config`, read from the session folder, never from a worktree.
 
-| File                 | Job                                                                                                                                                            |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trust/files.rs`     | Find the config files, tako's and each agent's, and name the agents that load each one. Skip a link out of the repo, a link to a folder, and a file over 1 MiB |
-| `trust/digest.rs`    | The `blake3` hash of each file, and the digest of the sorted paths and hashes                                                                                  |
-| `trust/record.rs`    | `repos/<repo ID>/trust.yaml` and the copies in `trusted/`. `record_own_write` for a file tako wrote for you                                                    |
-| `trust/check.rs`     | The state, `none`, `untrusted`, `trusted`, or `changed`, and what `repo_trust.get` returns                                                                     |
-| `trust/summary.rs`   | What each tako file would run, for the prompt. An agent's file shows as text                                                                                   |
-| `trust/diff.rs`      | The line diff against the trusted copy, with 3 lines around each change                                                                                        |
-| `trust/watch.rs`     | Watch each session folder, and pass on changes in `.tako/`, `.agents/mcp.json`, and each profile's `repo_config`                                               |
-| `trust/untrusted.rs` | Add the profile's `untrusted` args, env, and `_meta` to a start plan                                                                                           |
+| File               | Job                                                                                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trust/files.rs`   | Find the config files, tako's and each agent's, and name the agents that load each one. Skip a link out of the repo, a link to a folder, and a file over 1 MiB |
+| `trust/digest.rs`  | The `blake3` hash of each file, and the digest of the sorted paths and hashes                                                                                  |
+| `trust/record.rs`  | `repos/<repo ID>/trust.yaml` and the copies in `trusted/`. `record_own_write` for a file tako wrote for you                                                    |
+| `trust/check.rs`   | The state, `none`, `untrusted`, `trusted`, or `changed`, and what `repo_trust.get` returns                                                                     |
+| `trust/summary.rs` | What each tako file would run, for the prompt. An agent's file shows as text                                                                                   |
+| `trust/diff.rs`    | The line diff against the trusted copy, with 3 lines around each change                                                                                        |
+| `trust/watch.rs`   | Watch each session folder, and pass on changes in `.tako/`, `.agents/mcp.json`, and each profile's `repo_config`                                               |
 
 - **When.** After `session.open` and `session.add_folder` return, on a blocking thread. An arm that comes back, when its session opens again or after `arm.detach`, waits for the check.
-- **Untrusted.** An arm starts with the profile's `untrusted` when any folder of its session is `untrusted` or `changed`, or not checked yet. A folder with no config at all, `none`, counts as trusted.
+- **Untrusted.** An arm starts with the profile's `untrusted` when any folder of its session is `untrusted` or `changed`, or not checked yet. A folder with no config at all, `none`, counts as trusted. `agents/delivery.rs` adds it.
 - **Profiles change.** When a profile changes, `trust_methods::check_known` checks every known folder again, since its `repo_config` may have changed.
 - **Tests.** Unit tests in each file use temp folders and the memory secret store. [integration/tests/trust.rs](integration/tests/trust.rs) opens a temp repo with a stdio server: the prompt, the `untrusted` `_meta` on `session/new`, trust, a changed file with its diff, and a refused digest. It also opens a repo with only `.claude/settings.json` in the fake profile's `repo_config`, and a repo with no config, which gets no prompt and no `untrusted`.
+
+## Bot sandbox
+
+tako's sandbox runs a bot's agent under `sandbox-exec` ([TDD 0006](../docs/tdds/0006-gates.md#sandbox)). The bot runner doesn't exist yet, so nothing calls it so far.
+
+| File                               | Job                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `platform/src/sandbox.rs`          | The `Sandbox` trait, `SandboxPolicy`, `PathRule`, and the `/dev` files every policy writes                 |
+| `platform/src/sandbox/render.rs`   | Render the Seatbelt profile. Each path is a `-D` parameter, never profile text. macOS only                 |
+| `platform/src/sandbox/seatbelt.rs` | The `Seatbelt` backend: `check`, `wrap`, and the two signs that `sandbox-exec` failed to start. macOS only |
+| `takod/src/bots/paths.rs`          | Expand a profile path: `~/`, `{tmp}`, `{worktree_dashed}`, and a `*` prefix                                |
+| `takod/src/bots/sandbox.rs`        | Build a bot's policy, and the smaller one for a `use_own` bot's stdio MCP servers. No I/O                  |
+| `takod/src/bots/fallback.rs`       | Pick tako's sandbox, the agent's own, or no start, from the profile and the sandbox state                  |
+| `takod/src/bots/wrap.rs`           | Wrap a start plan or a stdio MCP server, with the profile's `sandbox.off` or `sandbox.on`                  |
+| `takod/src/bots/watch.rs`          | Read the profile's `protect.watch` values before and after a run, and list what changed                    |
+
+- **Agent folders stay in place.** The policy denies writes to each folder above a `protect` path, like `~/.claude`. Files in it stay writable, but a bot can't move the folder and put a new one in its place.
+- **Tests.** Unit tests render the profile, check the escaping, the policy, the fallback table, and the watch. `takod/src/bots/claude-code-bot.golden` holds the Claude Code bot's profile and parameters. [integration/tests/sandbox.rs](integration/tests/sandbox.rs) checks that an arm gets the profile's `sandbox.on`. [integration/tests/mac.rs](integration/tests/mac.rs) runs `sandbox-exec` on a fake home: see `make test-mac`.
 
 ## Secrets
 
@@ -398,6 +416,7 @@ make check
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
 - **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
+- **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
 - **`make check-speed`** builds release and checks the [speed budget](../docs/adrs/README.md#speed-budget) with `scripts/check-speed.sh`: start, the CLI to a session, and memory. It starts its own `takod` on a temp home. It opens the app's window once, for the CLI and memory. `tako-app --measure-start` and `--measure-start-window` print the start time and quit.
 - **CI** runs the same checks on each PR with the `run-ci` label. See [.github/](../.github/about.md#pr-checks).

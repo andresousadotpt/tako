@@ -1,0 +1,88 @@
+(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write*
+    (subpath (param "P0"))
+    (subpath (param "P1"))
+    (subpath (param "P2"))
+    (literal (param "P3"))
+    (literal (param "P4"))
+    (literal (param "P5"))
+    (literal (param "P6"))
+    (regex (string-append "^" (param "P7")))
+    (regex (string-append "^" (param "P8")))
+    (subpath (param "P9"))
+    (regex (string-append "^" (param "P10")))
+    (subpath (param "P11"))
+    (regex (string-append "^" (param "P12"))))
+(deny file-write*
+    (subpath (param "P13"))
+    (subpath (param "P14"))
+    (subpath (param "P15"))
+    (subpath (param "P16"))
+    (subpath (param "P17"))
+    (subpath (param "P18"))
+    (subpath (param "P19"))
+    (subpath (param "P20"))
+    (subpath (param "P21"))
+    (subpath (param "P22"))
+    (literal (param "P23")))
+(allow file-write*
+    (subpath (param "P24")))
+(deny file-read*
+    (subpath (param "P25"))
+    (subpath (param "P26"))
+    (subpath (param "P27"))
+    (subpath (param "P28"))
+    (subpath (param "P29")))
+(allow file-read*
+    (subpath (param "P30"))
+    (subpath (param "P31"))
+    (subpath (param "P32")))
+(allow file-read-metadata
+    (literal (param "P33"))
+    (literal (param "P34"))
+    (literal (param "P35"))
+    (literal (param "P36"))
+    (literal (param "P37"))
+    (literal (param "P38")))
+
+P0=/Users/a/.tako/worktrees/r1/s1/bot
+P1=/Users/a/.tako/memory/bot
+P2=/private/var/t/tako/arms/bot-1/tmp
+P3=/dev/null
+P4=/dev/zero
+P5=/dev/dtracehelper
+P6=/dev/tty
+P7=/dev/ttys
+P8=/dev/fd/
+P9=/Users/a/.claude
+P10=/Users/a/\.claude\.json
+P11=/Users/a/Library/Caches/claude-cli-nodejs
+P12=/Users/a/Library/Keychains/login\.keychain-db
+P13=/Users/a/.claude/settings.json
+P14=/Users/a/.claude/settings.local.json
+P15=/Users/a/.claude/CLAUDE.md
+P16=/Users/a/.claude/hooks
+P17=/Users/a/.claude/rules
+P18=/Users/a/.claude/agents
+P19=/Users/a/.claude/commands
+P20=/Users/a/.claude/skills
+P21=/Users/a/.claude/plugins
+P22=/Users/a/.claude/projects
+P23=/Users/a/.claude
+P24=/Users/a/.claude/projects/-Users-a--tako-worktrees-r1-s1-bot
+P25=/Users/a/.ssh
+P26=/Users/a/.aws
+P27=/Users/a/.config/gh
+P28=/Users/a/.gnupg
+P29=/Users/a/.tako
+P30=/Users/a/.tako/adapters/claude-agent-acp-0.118.1
+P31=/Users/a/.tako/worktrees/r1/s1/bot
+P32=/Users/a/.tako/memory/bot
+P33=/Users/a/.tako
+P34=/Users/a/.tako/adapters
+P35=/Users/a/.tako/memory
+P36=/Users/a/.tako/worktrees
+P37=/Users/a/.tako/worktrees/r1
+P38=/Users/a/.tako/worktrees/r1/s1

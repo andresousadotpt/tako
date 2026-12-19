@@ -107,7 +107,7 @@ Every shipped agent but Codex can turn its own sandbox off and still ask. So the
 
 #### The profile
 
-tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> -D HOME=… -D WORKTREE=… -D MEMORY=… -D BOT_TMP=… -D ADAPTER=… <agent>`. Here it's a Claude Code bot. The second block comes from the agent profile's `sandbox.bot.writes`. The third makes Claude Code's config read-only, and now comes from `sandbox.bot.protect`. The [spike](#spike-results) passed with this profile. [TDD 0006](../tdds/0006-gates.md#agent-config) adds `~/.claude/projects` to the third block, then allows the bot's own folder in it again.
+tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> -D HOME=… -D WORKTREE=… -D MEMORY=… -D BOT_TMP=… -D ADAPTER=… <agent>`. Here it's a Claude Code bot. The second block comes from the agent profile's `sandbox.bot.writes`. The third makes Claude Code's config read-only, and now comes from `sandbox.bot.protect`. The [spike](#spike-results) passed with this profile. [TDD 0006](../tdds/0006-gates.md#agent-config) adds `~/.claude/projects` to the third block, then allows the bot's own folder in it again. It also passes each path as its own parameter, and denies writes to `~/.claude` itself, so a bot can't move the folder.
 
 ```scheme
 (version 1)

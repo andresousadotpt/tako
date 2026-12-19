@@ -7,7 +7,7 @@ RELEASE_FOLDER := target/aarch64-apple-darwin/release
 MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows
+.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -34,6 +34,9 @@ check-linux:
 check-speed:
 	cargo build --release --locked -p tako-app -p takod -p tako
 	START_LIMIT_MS=$(START_LIMIT_MS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START)
+
+test-mac:
+	cargo test --locked -p tako-integration --test mac -- --ignored
 
 check-workflows:
 	@test -n "$$GH_TOKEN" || { echo "Set GH_TOKEN so zizmor runs its online audits." >&2; exit 1; }

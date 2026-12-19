@@ -97,7 +97,7 @@ Facts this design starts from, read on 2026-12-19:
 | Repo trust      | `trust`                      | Hash repo config, compare with what you trusted, build the summary and the diff  |
 | Keychain values | `secrets::fill`              | Fill `${keychain:…}` in a global file. Refuse in any other file                  |
 | Sandbox         | `sandbox` in `tako-platform` | The `Sandbox` trait and its Seatbelt backend                                     |
-| Sandbox policy  | `bots::sandbox` in `takod`   | Build a bot's policy from the profile, the bot, and its folders. No I/O          |
+| Sandbox policy  | `bots` in `takod`            | Build a bot's policy from the profile, the bot, and its folders. No I/O          |
 
 ### Rules
 
@@ -403,7 +403,14 @@ Two layers ([ADR 0014](../adrs/0014-trust-sandbox.md#sandbox)). Layer 1, the age
 ```rust
 pub trait Sandbox: Send + Sync {
     fn check(&self) -> SandboxState;
-    fn wrap(&self, plan: StartPlan, policy: &SandboxPolicy) -> Result<StartPlan, SandboxError>;
+    fn wrap(&self, command: Command, policy: &SandboxPolicy) -> Result<Command, SandboxError>;
+    fn failed_to_start(&self, stderr: &str) -> bool;
+}
+
+pub struct Command {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, OsString)>,
 }
 
 pub enum SandboxState {
@@ -412,7 +419,7 @@ pub enum SandboxState {
 }
 
 pub struct SandboxPolicy {
-    pub home: PathBuf,
+    pub profile_file: PathBuf,
     pub writes: Vec<PathRule>,
     pub protect: Vec<PathRule>,
     pub except: Vec<PathRule>,
@@ -429,21 +436,22 @@ pub enum PathRule {
 }
 ```
 
-- `wrap` takes TDD 0005's start plan and returns a new one. It's the one place the runner wraps a bot's command ([TDD 0005](0005-agents.md#start-plan)).
+- `wrap` takes the program, args, and env of TDD 0005's start plan, and returns new ones. `tako-platform` can't see `takod`'s `StartPlan`, so `bots::wrap` takes the plan apart and puts it back. It's the one place the runner wraps a bot's command ([TDD 0005](0005-agents.md#start-plan)).
+- `failed_to_start` reads the agent's stderr for the backend's own start errors. The [fallback](#fallback) uses it.
 - Backends: `Seatbelt` now. bubblewrap, and Endpoint Security if Apple removes `sandbox-exec`, later.
 - **No I/O in the policy.** `bots::sandbox` builds it from the profile, the bot, and its folders, so a unit test checks it with no Mac.
 
 **The policy for a bot:**
 
-| Field      | Holds                                                                                                                                                           |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `writes`   | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`      |
-| `protect`  | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions. See [Agent config](#agent-config) |
-| `except`   | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                               |
-| `hidden`   | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, and `~/.tako`                                                                                                   |
-| `readable` | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                          |
-| `folders`  | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                 |
-| `env`      | `TMPDIR` and `TMPPREFIX` set to the bot's temp, then `sandbox.bot.env` with `{tmp}` filled                                                                      |
+| Field      | Holds                                                                                                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writes`   | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                  |
+| `protect`  | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config) |
+| `except`   | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                           |
+| `hidden`   | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, and `~/.tako`                                                                                                                               |
+| `readable` | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                      |
+| `folders`  | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                             |
+| `env`      | `TMPDIR` set to the bot's temp, and `TMPPREFIX` to `zsh` inside it. Then `sandbox.bot.env` with `{tmp}` filled                                                                              |
 
 Every path is a real path: `/private/var/…`, not `/var/…` ([ADR 0014](../adrs/0014-trust-sandbox.md#the-profile)).
 
@@ -466,7 +474,7 @@ protect:
         - ~/.claude/skills
         - ~/.claude/plugins
         - ~/.claude/projects
-    except: [~/.claude/projects/{worktree_dashed}]
+    except: ["~/.claude/projects/{worktree_dashed}"]
     watch:
         ~/.claude.json: [/mcpServers]
 ```
@@ -477,7 +485,8 @@ protect:
 | `except` | Allows writes again, after `paths`. `{worktree_dashed}` is the worktree's real path with every character that isn't a letter or digit turned into `-` |
 | `watch`  | `takod` reads these JSON Pointers in each file before and after each bot run                                                                          |
 
-- **Memory.** With `except`, a bot writes agent memory only in its own project folder. Claude Code names that folder from the worktree path. The rule above is `[AI INFERRED]`, so a spike checks it before the build.
+- **Memory.** With `except`, a bot writes agent memory only in its own project folder. Claude Code names that folder from the worktree path. Checked on 2026-12-19 against the folder names in `~/.claude/projects`: `/` and `.` both turn into `-`.
+- **Agent folders stay in place.** `protect` also denies writes to each folder above a protected path, like `~/.claude`. Seatbelt checks only the two paths of a move, so without it a bot could move `~/.claude` away and put a new one, with its own hooks, in its place. Files in the folder stay writable.
 - **After each run.** When a watched value changed, `takod` pauses the bot and shows you the diff. The bot doesn't run again until you've seen it. `takod` never writes the file back: tako doesn't write agent folders.
 
 #### Seatbelt backend
@@ -485,24 +494,26 @@ protect:
 1. **Render** ADR 0014's [profile](../adrs/0014-trust-sandbox.md#the-profile) from the policy, in its order: `(allow default)`, deny writes, allow `writes`, deny `protect`, allow `except`, deny reads of `hidden`, allow `readable`, allow metadata of `folders`.
 2. **No path in the text.** Each path goes in as a parameter, `-D P0=/Users/…`, and the profile names `(param "P0")`. A `Prefix` becomes `(regex (string-append "^" (param "P3")))`, so `takod` escapes regex characters in that value: `.` becomes `\.`.
 3. **Write** the profile to `sandbox.sb` in the arm's temp folder, mode `0600`.
-4. **Wrap:** the program becomes `/usr/bin/sandbox-exec`, with `-f sandbox.sb`, the `-D` values, then the old program and its args. The start plan's env gets `policy.env`. The agent's own sandbox goes off with the profile's `sandbox.off`, since a sandbox can't start inside another.
+4. **Wrap:** the program becomes `/usr/bin/sandbox-exec`, with `-f sandbox.sb`, the `-D` values, `--`, then the old program and its args. The start plan's env gets `policy.env`. The agent's own sandbox goes off with the profile's `sandbox.off`, since a sandbox can't start inside another.
 
 **`check`** runs `/usr/bin/sandbox-exec -p "(version 1)(allow default)" /usr/bin/true` once when `takod` starts, on a blocking thread, with a 2-second limit. A missing file, a time-out, or a non-zero exit gives `Missing` with the reason. Settings › Agents shows it.
 
 #### Fallback
 
-| When                                                                                                          | What tako does                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `check` says `Missing`                                                                                        | Start the bot with no wrap, its own sandbox on with `sandbox.on`, and your rules. It shows "Agent sandbox only" |
-| The wrapped agent exits before `initialize` answers, and its stderr holds `sandbox-exec:` or `sandbox_apply`  | The same, once for this run. The log keeps the stderr                                                           |
-| It exits early for any other reason                                                                           | The bot run fails, like an arm, with its last stderr lines. No fallback                                         |
-| One of the first two, and the profile has no `sandbox.on`: the agent has no sandbox of its own, like OpenCode | Don't start the bot. It shows "tako's sandbox isn't available, and OpenCode has none of its own"                |
+| When                                                                                                                                                            | What tako does                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `check` says `Missing`                                                                                                                                          | Start the bot with no wrap, its own sandbox on with `sandbox.on`, the policy's `env`, and your rules. It shows "Agent sandbox only" |
+| The wrapped agent exits before `initialize` answers, and a stderr line starts with `sandbox-exec:`, like `sandbox-exec: sandbox_apply: Operation not permitted` | The same, once for this run. The log keeps the stderr                                                                               |
+| It exits early for any other reason                                                                                                                             | The bot run fails, like an arm, with its last stderr lines. No fallback                                                             |
+| One of the first two, and the profile has no `sandbox.on`: the agent has no sandbox of its own, like OpenCode                                                   | Don't start the bot. It shows "tako's sandbox isn't available, and OpenCode has none of its own"                                    |
 
 A fallback only on these two signs means a broken profile can't quietly drop a bot to a weaker sandbox.
 
 #### `use_own` bots
 
 With `sandbox.bot.use_own: true`, like Codex, tako doesn't wrap the agent ([ADR 0014](../adrs/0014-trust-sandbox.md#codex-bots)). It keeps the agent's sandbox on, sets the bot's mode, and answers every request through the gate. The bot shows "Agent sandbox only".
+
+The agent still gets the policy's `env`, so its `TMPDIR` is the bot's `tmp/`. Codex's `workspace-write` lets commands write to `TMPDIR` `[AI INFERRED]`. With your own `TMPDIR`, they could change the MCP servers' profile file next to `tmp/`.
 
 The agent's sandbox covers only its commands, so its stdio MCP servers would run outside any sandbox. tako wraps each stdio server it sends instead: the server's command becomes `sandbox-exec` with a small profile. No reads of `hidden`, writes only to the bot's temp, network open. The agent starts the server outside its own sandbox, so the two don't nest `[AI INFERRED]`. Servers from the agent's own config stay outside, and the bot shows that.
 
@@ -647,6 +658,13 @@ Each step ships on its own and leaves tako working.
 8. **Sandbox.** The `Sandbox` trait, the Seatbelt backend, `check`, `sandbox.check`, the policy with `protect` and `except`, the wrap, the fallback, and the refusal with no sandbox at all. Needs the bot runner. First, a spike checks Claude Code's memory folder name.
 9. **Watched agent config.** The check before and after each bot run, and the pause with the diff.
 10. **`use_own` bots.** No wrap, the agent's sandbox on, every request through the gate, and each stdio MCP server tako sends wrapped in `sandbox-exec`.
+
+**What #29 built.** The bot runner doesn't exist yet, so steps 8 to 10 are a library with tests, and nothing calls it so far:
+
+- Built: the `Sandbox` trait and the Seatbelt backend with `check`, the policy with `protect` and `except`, the wrap of a start plan and of a stdio MCP server, the fallback table, the watched values and their changes, `protect` in the profile, and `sandbox.on` for every arm. `make test-mac` runs `sandbox-exec` on a fake home.
+- Left for the bots work: `check` when `takod` starts, `sandbox.check`, the wrap in the bot runner, the MCP server wrap in `mcp/deliver.rs` once it knows a bot, the second start after a fallback, the pause with the diff, the bot scope with `run(git commit *)`, and `takod`'s commit for bots.
+- The runner must pass real paths, made with `canonicalize`, and create the bot's `tmp/`. A path through a link, like a `TAKO_HOME` link, doesn't match, so a hidden folder would stay readable.
+- The runner must stop every process the bot started before it reads the watched values again. A process left running could change `~/.claude.json` after the check.
 
 The network proxy gets its own ADR and plan.
 

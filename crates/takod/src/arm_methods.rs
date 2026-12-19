@@ -16,6 +16,7 @@ use tako_protocol::{RpcError, method};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use crate::agents::delivery;
 use crate::agents::start::StartPlan;
 use crate::arms::model::ModelPlan;
 use crate::arms::runner::{self, ArmSpec};
@@ -249,13 +250,27 @@ async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> 
     let planned = tokio::task::spawn_blocking(move || planner.agents().start_plan(&name, &env))
         .await
         .map_err(|error| RpcError::internal(error.to_string()))?;
-    planned.map_err(|not_ready| {
-        RpcError::agent_not_ready(AgentNotReadyData {
-            agent: agent.to_string(),
-            state: not_ready.state,
-            reason: not_ready.reason,
+    planned
+        .map(|plan| with_own_sandbox(daemon, agent, plan))
+        .map_err(|not_ready| {
+            RpcError::agent_not_ready(AgentNotReadyData {
+                agent: agent.to_string(),
+                state: not_ready.state,
+                reason: not_ready.reason,
+            })
         })
-    })
+}
+
+fn with_own_sandbox(daemon: &Daemon, agent: &str, plan: StartPlan) -> StartPlan {
+    let on = daemon
+        .agents()
+        .profile(agent)
+        .and_then(|profile| profile.sandbox)
+        .and_then(|sandbox| sandbox.on);
+    match on {
+        Some(on) => delivery::apply(plan, &on),
+        None => plan,
+    }
 }
 
 pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {

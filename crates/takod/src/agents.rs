@@ -1,4 +1,5 @@
 pub mod adapter;
+pub mod delivery;
 pub mod deny;
 pub mod env;
 pub mod installer;
