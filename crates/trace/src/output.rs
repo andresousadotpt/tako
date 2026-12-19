@@ -1,8 +1,10 @@
+use std::error::Error;
+use std::fs;
 use std::io;
 use std::path::Path;
 
 use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
-use tracing_appender::rolling::{InitError, RollingFileAppender, Rotation};
+use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt;
 use tracing_subscriber::prelude::*;
@@ -49,12 +51,14 @@ fn filter() -> EnvFilter {
     EnvFilter::try_from_env(FILTER_VARIABLE).unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER))
 }
 
-fn stderr_writer() -> (NonBlocking, WorkerGuard, Option<InitError>) {
+type FolderError = Box<dyn Error>;
+
+fn stderr_writer() -> (NonBlocking, WorkerGuard, Option<FolderError>) {
     let (writer, guard) = tracing_appender::non_blocking(io::stderr());
     (writer, guard, None)
 }
 
-fn logs_folder_writer(program: &str) -> (NonBlocking, WorkerGuard, Option<InitError>) {
+fn logs_folder_writer(program: &str) -> (NonBlocking, WorkerGuard, Option<FolderError>) {
     let Some(folder) = folder::logs_folder() else {
         return stderr_writer();
     };
@@ -70,19 +74,19 @@ fn logs_folder_writer(program: &str) -> (NonBlocking, WorkerGuard, Option<InitEr
     }
 }
 
-fn daily_log_files(program: &str, folder: &Path) -> Result<RollingFileAppender, InitError> {
-    RollingFileAppender::builder()
+fn daily_log_files(program: &str, folder: &Path) -> Result<RollingFileAppender, FolderError> {
+    fs::create_dir_all(folder)?;
+    let files = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
         .filename_prefix(program)
         .filename_suffix(LOG_SUFFIX)
         .max_log_files(KEPT_LOG_FILES)
-        .build(folder)
+        .build(folder)?;
+    Ok(files)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use tako_testkit::TempHome;
 
     use super::*;
