@@ -69,18 +69,18 @@ Watch my open PRs until each one is merged.
 When CI fails, find out why. Fix it on a `tako/` branch and tell me what you changed. If you can't find the log, ask me where it is.
 ```
 
-| Field         | What it holds                                                                                                         | If you leave it out                                |
-| ------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `name`        | The bot's name, in kebab-case. Must match the file name                                                               | Required                                           |
-| `face`        | `robot`, `cat`, `ghost`, `frog`, `initials`, or the path of an image, relative to the bot's file                      | `initials`                                         |
-| `trigger`     | One of `cron`, `heartbeat`, or `webhook`. See [Triggers](#triggers)                                                   | Manual: the bot starts when you chat with it       |
-| `repos`       | Global bots only. Paths of the repos it works in, like `~/repos/api`. Each gets a worktree                            | A repo bot works in its repo. A global bot in none |
-| `loop`        | The name of the loop its arms run in                                                                                  | Auto: tako picks a loop from the goal              |
-| `knowledge`   | `library` for the [knowledge library](../product/workspace.md#knowledge-library), plus paths of its own files         | `[library]`                                        |
-| `mcp`         | Names of servers in your global or repo MCP list                                                                      | No MCP servers, except tako's own                  |
-| `mode`        | A [permission mode](0013-permission-modes.md#modes): `read-only`, `ask`, `accept-edits`, `auto-review`, `full-access` | `ask`                                              |
-| `permissions` | `allow`, `ask`, and `deny` rules, in the [0013 format](0013-permission-modes.md#rules)                                | Only your global and repo rules                    |
-| `reports`     | Where the bot's "done" report goes: `notification` or `tako`                                                          | Your setting for "A bot is done"                   |
+| Field         | What it holds                                                                                                                                                | If you leave it out                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `name`        | The bot's name, in kebab-case. Must match the file name. Can't be `local`, which would clash with memory paths ([TDD 0003](../tdds/0003-storage.md#repo-id)) | Required                                           |
+| `face`        | `robot`, `cat`, `ghost`, `frog`, `initials`, or the path of an image, relative to the bot's file                                                             | `initials`                                         |
+| `trigger`     | One of `cron`, `heartbeat`, or `webhook`. See [Triggers](#triggers)                                                                                          | Manual: the bot starts when you chat with it       |
+| `repos`       | Global bots only. Paths of the repos it works in, like `~/repos/api`. Each gets a worktree                                                                   | A repo bot works in its repo. A global bot in none |
+| `loop`        | The name of the loop its arms run in                                                                                                                         | Auto: tako picks a loop from the goal              |
+| `knowledge`   | `library` for the [knowledge library](../product/workspace.md#knowledge-library), plus paths of its own files                                                | `[library]`                                        |
+| `mcp`         | Names of servers in your global or repo MCP list                                                                                                             | No MCP servers, except tako's own                  |
+| `mode`        | A [permission mode](0013-permission-modes.md#modes): `read-only`, `ask`, `accept-edits`, `auto-review`, `full-access`                                        | `ask`                                              |
+| `permissions` | `allow`, `ask`, and `deny` rules, in the [0013 format](0013-permission-modes.md#rules)                                                                       | Only your global and repo rules                    |
+| `reports`     | Where the bot's "done" report goes: `notification` or `tako`                                                                                                 | Your setting for "A bot is done"                   |
 
 - **Body.** The goal or task, in plain words. tako sends it to the bot at the start of each run, with its memory index.
 - **Rules add up.** tako merges the bot's rules with your global and repo rules. Deny beats ask, and ask beats allow.

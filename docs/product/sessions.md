@@ -49,13 +49,16 @@ When a session has several repos:
 
 `~/.tako` is the one source of truth. tako knows a repo by its git remote, so the same repo in two folders is one repo.
 
-| Thing                                                    | Where                                  |
-| -------------------------------------------------------- | -------------------------------------- |
-| [Learner model](../learning/model.md), notes, bot memory | `~/.tako`                              |
-| Brain map, business knowledge, learning debt             | `~/.tako`, per repo                    |
-| Repo settings: learning dial, default loop               | `~/.tako`, per repo                    |
-| Skills, arms, loops, bots                                | `~/.tako` (yours) or the repo (team's) |
-| Agent profiles                                           | `~/.tako/agents/`                      |
+| Thing                                                                    | Where                                  |
+| ------------------------------------------------------------------------ | -------------------------------------- |
+| [Learner model](../learning/model.md), practice items, notes, bot memory | `~/.tako`                              |
+| Brain map, business knowledge, learning debt                             | `~/.tako`, per repo                    |
+| Repo settings: learning dial, default loop                               | `~/.tako`, per repo                    |
+| Skills, arms, loops, bots, schedules                                     | `~/.tako` (yours) or the repo (team's) |
+| Agent profiles                                                           | `~/.tako/agents/`                      |
+| Usage log                                                                | `~/.tako/usage/`                       |
+
+See [TDD 0003](../tdds/0003-storage.md#tako) for every file and folder.
 
 tako writes to a repo only when you ask it to.
 

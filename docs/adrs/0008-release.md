@@ -72,6 +72,7 @@ cask "tako" do
 
   zap trash: [
     "~/Library/Caches/tako",
+    "~/Library/Logs/tako",
     "~/Library/Caches/io.github.andresousadotpt.tako",
     "~/Library/Preferences/io.github.andresousadotpt.tako.plist",
   ]
@@ -80,7 +81,7 @@ end
 
 - `auto_updates true`: Sparkle updates the app, so `brew upgrade` leaves it alone.
 - `binary` puts the `tako` CLI on your `PATH`. The `.dmg` install gets the same from the menu: **Install CLI** links `/usr/local/bin/tako`, after an admin prompt. VS Code's "Install 'code' command" works the same way.
-- `zap` removes the index cache, `~/Library/Caches/tako` ([0005](0005-storage-search.md)), and the cache macOS and Sparkle keep under the bundle ID. It never deletes `~/.tako`. Your notes, learner model, and bot memory are yours, even after you uninstall.
+- `zap` removes the index cache, `~/Library/Caches/tako` ([0005](0005-storage-search.md)), `takod`'s logs in `~/Library/Logs/tako`, and the cache macOS and Sparkle keep under the bundle ID. It never deletes `~/.tako`. Your notes, learner model, and bot memory are yours, even after you uninstall.
 - `uninstall` quits the app and stops `takod`.
 
 ### Names

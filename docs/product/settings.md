@@ -21,6 +21,8 @@ permissions:
         - run(npm test *)
 ```
 
+A new file holds only a link to the docs. A setting that isn't in the file uses tako's default, so new defaults reach you.
+
 ## Sections
 
 The list on the left shows the sections, with a search field on top.

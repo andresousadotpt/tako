@@ -26,6 +26,7 @@ It also schedules [practice items](../learning/practice.md#scheduling) with FSRS
 | SQLite, tantivy, and vector indexes | `~/Library/Caches/tako`, `$XDG_CACHE_HOME/tako` | Cache  |
 
 - Review logs are source data. FSRS needs the full history to schedule your practice, so they never live only in SQLite.
+- A practice item with no repo, like one about OAuth, logs its reviews in `~/.tako/practice/reviews.jsonl` ([TDD 0003](../tdds/0003-storage.md#tako)).
 - Indexes sit in the OS cache folder. Backups and sync tools skip them, and a synced SQLite file can't break.
 - The folder is named `tako`, not the bundle ID, so it has the same name on macOS and Linux. The cask's `zap` removes it ([0008](0008-release.md#the-cask)).
 
