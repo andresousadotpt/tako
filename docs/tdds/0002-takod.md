@@ -146,12 +146,12 @@ No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name
 
 **Later methods follow the rule.** Examples, so the issues that add them don't pick new names:
 
-| Issue or doc                  | Names                                                                                                                                             |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #7, `~/.tako`                 | `settings.get`, `settings.set`, `settings.changed`, `file.failed`, `repo.identify`, `filevault.check`. See [TDD 0003](0003-storage.md#interfaces) |
-| #8, indexes                   | `index.rebuild` returns at once. `index.progress` reports it                                                                                      |
-| #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited`                                                        |
-| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                                                                                 |
+| Issue or doc                  | Names                                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #7, `~/.tako`                 | `settings.get`, `settings.set`, `settings.changed`, `file.failed`, `repo.identify`, `filevault.check`. See [TDD 0003](0003-storage.md#interfaces)            |
+| #8, indexes                   | `docs.search`, `code.search`, `index.status`, `index.rebuild`, `index.progress`. `index.rebuild` returns at once. See [TDD 0003](0003-storage.md#interfaces) |
+| #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited`                                                                   |
+| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                                                                                            |
 
 ### Errors
 

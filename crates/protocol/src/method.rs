@@ -17,6 +17,11 @@ pub const SETTINGS_CHANGED: &str = "settings.changed";
 pub const FILE_FAILED: &str = "file.failed";
 pub const REPO_IDENTIFY: &str = "repo.identify";
 pub const FILEVAULT_CHECK: &str = "filevault.check";
+pub const DOCS_SEARCH: &str = "docs.search";
+pub const CODE_SEARCH: &str = "code.search";
+pub const INDEX_STATUS: &str = "index.status";
+pub const INDEX_REBUILD: &str = "index.rebuild";
+pub const INDEX_PROGRESS: &str = "index.progress";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

@@ -38,6 +38,11 @@ tracing = "0.1.45"
 tracing-appender = "0.2.6"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["env-filter", "fmt", "std"] }
 tracing-tracy = "0.12.0"
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+rusqlite_migration = "=2.9.0"
+tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
+ignore = "0.4.35"
+blake3 = "1.8.9"
 gpui = "=0.3.0"
 gpui-component = "=1.0.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }

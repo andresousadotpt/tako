@@ -17,6 +17,7 @@ use tokio::time::{Instant, sleep_until};
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
 use crate::framing::read_frame;
+use crate::index_methods;
 use crate::params::field;
 use crate::peer;
 use crate::secrets::SecretCall;
@@ -155,6 +156,16 @@ impl Connection {
             method::FILEVAULT_CHECK => {
                 self.reply_later(id, storage::check_filevault(Arc::clone(&self.daemon)))
             }
+            method::DOCS_SEARCH => self.reply_later(
+                id,
+                index_methods::search_docs(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::CODE_SEARCH => self.reply_later(
+                id,
+                index_methods::search_code(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::INDEX_STATUS => self.reply(id, Ok(self.daemon.index_status())),
+            method::INDEX_REBUILD => self.reply(id, Ok(self.daemon.rebuild_index())),
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }

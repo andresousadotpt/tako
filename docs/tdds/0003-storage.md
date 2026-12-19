@@ -176,8 +176,9 @@ tako knows a repo by its remote, not its folder. The repo ID is the remote URL, 
 
 `repo.identify` returns the ID for a folder, or `null` when it isn't a repo yet.
 
-- **Folders.** SQLite keeps a table of folder → repo ID. `takod` works out the ID again when it opens a folder, since you can change a remote. The table needs the SQLite cache, so it comes with plan step 5.
-- **The ID changes** when you add a remote to a `local/` repo, or change `origin`. If `repos/<new ID>/` doesn't exist, `takod` moves `repos/<old ID>/` and `memory/<old ID>/` there. If it does, the app asks which one to keep. `takod` finds the old ID in the folders table, so the move also comes with plan step 5.
+- **Folders.** SQLite keeps a table of folder → repo ID. Each `repo.identify` works out the ID again, since you can change a remote, and saves it in the `folders` table.
+- **The ID changes** when you add a remote to a `local/` repo, or change `origin`. `takod` finds the old ID in the `folders` table. If `repos/<new ID>/` doesn't exist, `takod` moves `repos/<old ID>/` and `memory/<old ID>/` there. If it does, `takod` moves nothing and logs it. The app asks which one to keep when the Repos page comes.
+- **The `folders` table is a cache too.** A full rebuild copies it into the new cache. A lost cache loses it, so the next ID change of a folder moves nothing.
 - **Forks.** tako uses `origin` even when an `upstream` remote exists. A fork is your own repo, and one rule with no special cases is easy to predict. The cost: a fork and its source are two repos, with two brain maps.
 - **Ports.** Dropping the port merges a self-hosted server's SSH and HTTPS remotes, which is the aim. It also merges two servers on one host that differ only by port. That's rare, so tako accepts it.
 - **A bot can't be named `local`.** A global bot's memory is in `memory/<name>/`, and a repo bot's in `memory/<repo ID>/<name>/` ([ADR 0018](../adrs/0018-bot-files.md#where-they-live)). A global bot named `local` would clash with `memory/local/…`, so `tako check` refuses that name. A bot name can't hold a `.`, so hosts like `github.com` can't clash.
@@ -222,7 +223,7 @@ This keeps your comments, your order, and every other line. A new list or block 
 - **Roots.** `~/.tako`, each [knowledge library](../product/workspace.md#knowledge-library) root, and the `.tako/` and `.agents/` folders of each repo in an open session, for repo trust.
 - **Root limit.** `notify` allows at most a twelfth of the soft open-file limit in FSEvents roots per process: 21 at the macOS default of 256. `takod` raises its soft limit to the hard limit on start. When roots share a parent, it watches the parent once.
 - **Missed events.** On a `Rescan` flag, or an error from the watcher, `takod` walks that root again. It also walks every root on start, since nothing watched while it was off.
-- **What #7 built.** One watcher on `~/.tako`, recursive, that routes only `settings.yaml`. An error or a `Rescan` flag reads the file again. The other roots and routes come with #8.
+- **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It sends `settings.yaml` to the settings store, and every path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions, the review logs, and repo trust come with their features.
 - **Router.**
 
     | Path                                                            | Goes to                                        |
@@ -243,9 +244,10 @@ This keeps your comments, your order, and every other line. A new list or block 
 └── code/            the tantivy index
 ```
 
-On Linux the folder is `$XDG_CACHE_HOME/tako` ([ADR 0005](../adrs/0005-storage-search.md)). With `TAKO_HOME` set, the cache goes in `$TAKO_HOME/cache/`, so a CI run or a test home never touches your real cache.
+On Linux the folder is `$XDG_CACHE_HOME/tako`, or `~/.cache/tako` ([ADR 0005](../adrs/0005-storage-search.md)). With `TAKO_HOME` set, the cache goes in `$TAKO_HOME/cache/`, so a CI run or a test home never touches your real cache. `takod`'s config holds the cache folder, so tests pass a temp folder.
 
-- **`version`.** `takod` has one index format number. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and rebuilds.
+- **`version`.** `takod` has one index format number, now `1`. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and starts a new one.
+- **A new cache starts empty.** The walk on start fills it, the same walk that catches changes made while `takod` was off. Search finds each file as soon as it's indexed.
 - **Nothing in the cache is source.** Every row comes from a file. Lose it, and you lose only time.
 
 ### Logs
@@ -258,10 +260,12 @@ On Linux the folder is `$XDG_CACHE_HOME/tako` ([ADR 0005](../adrs/0005-storage-s
 
 **Pin `rusqlite` 0.43.** `rusqlite_migration` 2.9.0 needs it. `rusqlite` 0.44.0 came out on 2026-12-10. Move to it when `rusqlite_migration` supports it.
 
+**Linux check.** The bundled build compiles SQLite's C code, which needs a C compiler for the target. `make check-linux` only type-checks, so it sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, and the build script skips the C code.
+
 **One writer, many readers.** All in `takod`. The app and the CLI never open the database.
 
-- **Writer.** One thread owns the only read-write connection. Other parts send it jobs on a channel. It runs them in batches, one transaction per batch, so a big re-index doesn't hold the lock for long.
-- **Readers.** A small pool of read-only connections, one per search at a time, on tokio's blocking threads.
+- **Writer.** One thread, `takod-index`, owns the only read-write connection and the tantivy writer. The indexer runs on it too. Other parts send it jobs on a channel: changed paths, a rescan, the library list, a folder's repo ID, and a rebuild. It joins the jobs waiting in the queue into one batch. A walk commits every 200 files, so a big re-index doesn't hold the lock for long.
+- **Readers.** A pool of read-only connections, one per search at a time, on tokio's blocking threads. It keeps up to 4 idle ones.
 - **Pragmas** on every connection, outside migrations:
 
     | Pragma               | Why                                                                                       |
@@ -271,7 +275,7 @@ On Linux the folder is `$XDG_CACHE_HOME/tako` ([ADR 0005](../adrs/0005-storage-s
     | `busy_timeout=5000`  | A reader waits for a checkpoint instead of failing                                        |
     | `foreign_keys=ON`    | The bundled build already turns it on. Set it anyway, so the code says it                 |
 
-**Migrations.** `rusqlite_migration`, with every migration in `takod` as SQL text. It keeps its place in `user_version`, not in a table.
+**Migrations.** `rusqlite_migration`, with every migration in `takod` as SQL text, in `crates/takod/src/index/migrations/`. It keeps its place in `user_version`, not in a table.
 
 - A migration runs in one transaction on start, before the writer takes jobs.
 - **Down** means a newer tako made the file. `takod` deletes the cache and rebuilds. It never runs a down migration.
@@ -354,7 +358,9 @@ CREATE TABLE chunks (
 - **Keep FTS5 in step** with triggers on `docs`, as the FTS5 docs show: insert after insert, `'delete'` then insert after update, `'delete'` after delete.
 - **Ranking.** `ORDER BY bm25(docs_fts, 5.0, 1.0)`, so a hit in the title counts 5 times a hit in the body `[AI INFERRED]` weights.
 - **Tokenizer.** `unicode61` with `remove_diacritics 2`, so "café" finds "cafe" in any Latin script. `prefix = '2 3'` makes search as you type fast.
-- **No stemmer to start.** Notes aren't all in English, and FTS5's `porter` stems English only. Without one, "retries" doesn't find "retry". Plan step 6 tries `porter` on real notes, and switches only if it helps.
+- **No stemmer.** Notes aren't all in English, and FTS5's `porter` stems English only. Without one, "retries" doesn't find "retry". The trial in plan step 6 found no clear gain, so tako keeps `unicode61`.
+- **Query.** `docs.search` keeps only the words of your query, quotes each one, and matches the last one as a prefix: `oauth refr` becomes `"oauth" "refr"*`. So FTS5 syntax in a query can't fail, and search as you type works.
+- **Snippets** mark each hit with `**`, as Markdown bold.
 - **Bot memory `recall`** is a `docs_fts` query with `bot` and `repo_id` set, and `kind` in `fact` or `episode`. "By date" filters on `created`.
 
 ### tantivy
@@ -371,18 +377,22 @@ One index for all code, in `code/`. tantivy 0.27.
 | `body`     | `TEXT`, with the code tokenizer, not stored | The chunk's code. Results read the file for the snippet |
 
 - **Code tokenizer.** tantivy's simple tokenizer, then a filter that also splits `camelCase` and `snake_case`, then lowercase. So `getUserName` matches "user name".
-- **One writer.** tantivy allows one `IndexWriter` per index, with a lock file. The indexer opens it when it has work, and drops it when the queue is empty. That frees its memory, which matters for the 200 MB [speed budget](../adrs/README.md#speed-budget). Commit after each batch.
+- **Features.** No default features: only `mmap` and `lz4-compression`. That leaves out zstd, which is C code, and the stemmer and stop words, which code search doesn't use.
+- **One writer.** tantivy allows one `IndexWriter` per index, with a lock file. The indexer opens it when it has work, with 1 thread and a 20 MB budget, and drops it when the queue is empty. That frees its memory, which matters for the 200 MB [speed budget](../adrs/README.md#speed-budget). Commit after each batch.
 - **A stale lock** after a crash: only one `takod` runs, since it holds `takod.lock`. So at start, `takod` deletes the lock file, as tantivy's docs say is safe.
-- **Reader.** One `IndexReader`, `ReloadPolicy::OnCommitWithDelay`, so search sees a commit without a restart.
+- **Reader.** One `IndexReader`, with `ReloadPolicy::Manual`. The writer thread reloads it after each commit, so search sees the commit at once, with no file watch and no delay.
 - **Search** runs BM25 in tantivy, gets chunk IDs, and reads the path and lines from `chunks`.
 
 ### Chunks
 
-1. Walk the root with `ignore`. It skips what `.gitignore`, `.ignore`, and `.git/info/exclude` skip. Skip binary files, and files over 1 MB `[AI INFERRED]` limit.
+1. Walk the root with `ignore`. It skips what `.gitignore`, `.ignore`, and `.git/info/exclude` skip, and hidden files. Skip binary files (a NUL byte in the first 8 KB), and files over 1 MB `[AI INFERRED]` limit.
 2. Parse the file with tree-sitter, and cut it at functions and classes ([ADR 0005](../adrs/0005-storage-search.md)). Each chunk keeps its symbol name. A language with no grammar is cut into 60-line windows `[AI INFERRED]` size.
-3. A chunk's ID is `blake3(repo ID, path, chunk text)`.
+3. A chunk's ID is `blake3(repo ID, path, chunk text)`, with each part's length before it, so parts can't run into each other. The path is relative to the root. A library folder that isn't a repo uses its own path in place of the repo ID.
 
 The path is in the ID, so the same code in two files is two chunks. The line numbers aren't, so a chunk that only moved keeps its ID.
+
+- **What #8 built.** No grammars yet: every file is cut into 60-line windows, and `symbol` stays empty. Grammars are C code, and they'd need a C compiler for Linux in `make check-linux`. So tree-sitter comes in its own issue. With windows, an edit that keeps the line count changes one chunk. Code that moves by a whole window keeps its IDs, but most moves change every window after them.
+- **The same repo linked twice** gives the same chunk IDs. The second copy's chunks are skipped, so its hits point to the first copy.
 
 ### Re-index a changed file
 
@@ -406,21 +416,22 @@ cut into chunks, hash each one
 update files, commit SQLite, commit tantivy
 ```
 
-- A deleted file deletes its `files` row. The cascade removes its `docs` and `chunks` rows. The indexer deletes its chunks from tantivy.
+- **Commit order.** tantivy first, then SQLite. A crash between the two leaves the old hash in `files`, so the next start indexes the file again. Each add deletes its `chunk_id` first, so adding a chunk twice is safe.
+- A deleted file deletes its `files` row. The cascade removes its `docs` and `chunks` rows. The indexer deletes its chunks from tantivy. A deleted folder deletes every row under it.
 - Notes and memory files skip the chunk step: one file is one `docs` row.
 - **Order.** `~/.tako` first, since it's small and you search it most. Library roots after, at utility priority `[AI INFERRED]`, so indexing doesn't slow your work.
 
 ### Full rebuild
 
-**Rebuild** in Settings › Privacy and data calls `index.rebuild`. `takod` also rebuilds on its own when the cache is missing, its `version` doesn't match, or a migration fails.
+**Rebuild** in Settings › Privacy and data calls `index.rebuild`. When the cache is missing, its `version` doesn't match, or a migration fails, `takod` deletes the cache and starts a new one, which the walk on start fills (see [The cache](#the-cache)).
 
-1. Create `~/Library/Caches/tako/rebuild/`, with a new `tako.db` and `code/`.
+1. Create `~/Library/Caches/tako/rebuild/`, with a new `tako.db` and `code/`. Copy the `repos` and `folders` rows into it.
 2. Walk every root, and index every file into the new folder. Send `index.progress`: files done, and the total.
-3. Search keeps using the old cache. File changes during the rebuild queue their paths.
-4. When the walk ends, stop the writers, and swap the folders: rename the old cache to `old/`, then `rebuild/` to the live name. Delete `old/`.
-5. Re-index the queued paths. Open the new readers.
+3. Search keeps using the old cache. File changes during the rebuild wait in the writer's queue.
+4. When the walk ends, close the new writer. Take the readers' lock, so searches wait. Close the old readers and writer. Move the old `version`, `tako.db`, and `code/` into `old/`, then the new ones up from `rebuild/`, with `version` last. Delete `old/` and `rebuild/`.
+5. Open the new readers, and release the lock. Re-index the queued paths.
 
-A rebuild after a lost cache has no old cache, so search returns nothing until step 4. The app shows "Indexing…" with the progress.
+A crash in step 4 leaves no `version` file, so the next start makes a new cache. A rebuild that `takod` stops before step 4 deletes `rebuild/`.
 
 ### Interfaces
 
@@ -436,9 +447,22 @@ A rebuild after a lost cache has no old cache, so search returns nothing until s
 | `filevault.check`  | Request      | The FileVault state, and whether to show the first-run banner                  |
 | `docs.search`      | Request      | Query, and filters: kind, bot, repo, author, dates. Returns hits with snippets |
 | `code.search`      | Request      | Query, and filters: repo, language. Returns path, lines, symbol                |
-| `index.status`     | Request      | Each root: state, files indexed, total, error                                  |
+| `index.status`     | Request      | Each root: state, files indexed, total, error. Whether a rebuild runs          |
 | `index.rebuild`    | Request      | Starts a full rebuild. Returns at once                                         |
 | `index.progress`   | Notification | Root, files done, total, state                                                 |
+
+The fields, as #8 built them:
+
+| Name             | Params                                                                                                                                           | Result or payload                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `docs.search`    | `query`, and optional `kinds` (`note`, `memory`, `fact`, `episode`, `knowledge`), `bot`, `repo`, `author`, `created_from`, `created_to`, `limit` | `hits`: `path`, `kind`, `title`, `snippet`, `bot`, `repo`, `author`, `created`                         |
+| `code.search`    | `query`, and optional `repo`, `lang`, `limit`                                                                                                    | `hits`: `path`, `start_line`, `end_line`, `symbol`, `lang`, `repo`                                     |
+| `index.status`   | none                                                                                                                                             | `rebuilding`, and `roots`: `root`, `kind` (`tako` or `library`), `state`, `files`, `total`, `error`    |
+| `index.rebuild`  | none                                                                                                                                             | `{}`                                                                                                   |
+| `index.progress` |                                                                                                                                                  | `root`, `files`, `total`, `state` (`ready`, `indexing`, or `stopped`). Every 100 files, and at the end |
+
+- `limit` is 20 by default, and at most 200. Paths are absolute.
+- **Knowledge library roots** come from `knowledge_library` in `settings.yaml`: a list of absolute folder paths. Change the list, and `takod` indexes the new folders and drops the ones you removed. A path that isn't absolute or can't be read shows as `stopped`, with the error.
 
 `takod`'s MCP server uses the same two searches for arms, and the memory search for `recall` ([Bot memory](../product/bots/memory.md#what-a-bot-can-do)).
 
@@ -509,8 +533,9 @@ Each step ships on its own and leaves tako working.
 4. **Repo ID** (#7). The rule and `repo.identify`.
 5. **SQLite** (#8). The cache folder, `version`, the writer thread, the reader pool, pragmas, migrations, and `repos`, `folders`, `roots`, and `files`. The `folders` table, and the move when a repo ID changes.
 6. **Notes and memory search** (#8). `docs`, `docs_fts`, the triggers, the watcher route, and the search request. Try FTS5's `porter` on real notes, and switch to it only if it helps.
-7. **Code search** (#8). Chunks, the tantivy index, the code tokenizer, and incremental re-index for library roots.
-8. **Rebuild** (#8). The side folder and swap, progress notifications, and **Rebuild** in Settings.
+    - **Stemming trial.** 10 sample notes, in English and Portuguese, and 14 one-word queries, with `porter unicode61` against `unicode61`. Whole words: `porter` found more in 7 queries, like "retries" → "Retrying uploads". One was an accident: "test" found the Portuguese "Testes". It stemmed no Portuguese word. With the prefix match `docs.search` puts on the last word, `porter` found more in only 2 queries ("retries", "migrate"). No clear gain, so tako keeps `unicode61`. Try again on real notes when tako has users.
+7. **Code search** (#8). Chunks, the tantivy index, the code tokenizer, and incremental re-index for library roots. #8 cuts every file into windows: see [Chunks](#chunks).
+8. **Rebuild** (#8). The side folder and swap, and progress notifications. The **Rebuild** button comes with the Settings page.
 
 ## Sources
 
@@ -531,5 +556,7 @@ Read on 2026-12-18 and 2026-12-19.
 - serde-saphyr 3.1.0 source, `Span::byte_offset` and `byte_len`, read in the spike: https://github.com/bourumir-wyngs/serde-saphyr
 - gix-url 0.41.0, `parse` for URLs, SCP-like SSH, and local paths: https://docs.rs/gix-url/0.41.0/gix_url/fn.parse.html
 - ignore 0.4.35, `WalkBuilder` and its ignore rules: https://docs.rs/ignore/0.4.35/ignore/struct.WalkBuilder.html
+- tantivy 0.27.0 source, its features, `INDEX_WRITER_LOCK`, and the `TokenFilter` trait, read in the build: https://github.com/quickwit-oss/tantivy/tree/0.27.0
+- libsqlite3-sys 0.40.0 `build.rs`, `LIBSQLITE3_SYS_USE_PKG_CONFIG`, read in the build: https://github.com/rusqlite/rusqlite/blob/v0.43.0/libsqlite3-sys/build.rs
 - blake3 1.8.9: https://crates.io/crates/blake3
 - `fdesetup` man page, macOS 26: `man fdesetup`. `fdesetup status` run as a normal user on macOS 26.5.1

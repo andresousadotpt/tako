@@ -31,6 +31,11 @@ yaml-edit.workspace = true
 gix-url.workspace = true
 notify-debouncer-full.workspace = true
 tracing.workspace = true
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
+tantivy.workspace = true
+ignore.workspace = true
+blake3.workspace = true
 
 [dev-dependencies]
 tako-redact.workspace = true

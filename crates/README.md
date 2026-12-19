@@ -17,28 +17,53 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 
 ## takod
 
-`takod::run(config)` runs the daemon until a client calls `takod.stop_all` or `takod.quit_when_idle`. The `main` reads the tako home from `TAKO_HOME`, or uses `~/.tako`.
+`takod::run(config)` runs the daemon until a client calls `takod.stop_all` or `takod.quit_when_idle`. The `main` reads the tako home from `TAKO_HOME`, or uses `~/.tako`. The index cache is `~/Library/Caches/tako`, or `$TAKO_HOME/cache/` when `TAKO_HOME` is set.
 
-| Module       | Job                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------ |
-| `serve`      | Set up the home, take the lock, create the layout, bind the socket, and accept connections             |
-| `start`      | The home folder `0700`, the lock `takod.lock`, the socket `takod.sock` `0600`                          |
-| `peer`       | The peer check: refuse a connection from another user ID                                               |
-| `connection` | One connection: read lines, check the hello, answer each method                                        |
-| `daemon`     | What all connections share: sessions, clients, the drain, and the stop                                 |
-| `clients`    | Each client that said hello. Notifications and `app.*` requests go to apps                             |
-| `sessions`   | Open sessions, newest first, and the folder check for `session.open`                                   |
-| `framing`    | Read one line, with the 8 MiB limit                                                                    |
-| `params`     | Read one param, and name it in the `-32602` error                                                      |
-| `secrets`    | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread                                |
-| `layout`     | The folders and files of `~/.tako` that are missing. Never overwrites a file                           |
-| `atomic`     | Write a file atomically: a temp file in the same folder, synced, then renamed or linked                |
-| `yaml`       | The YAML loader: the frontmatter split, `serde-saphyr` with budgets, and errors with line and column   |
-| `settings`   | The settings store: read `settings.yaml`, list the changed keys, and write one key with `yaml-edit`    |
-| `watcher`    | Watch `~/.tako` with `notify`, debounced 250 ms, and report changes to `settings.yaml`                 |
-| `storage`    | Start the watcher and the FileVault check. Answer `settings.*`, `repo.identify`, and `filevault.check` |
-| `repo_id`    | Turn a folder into its repo ID from the git remote, with `gix-url`                                     |
-| `filevault`  | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                   |
+| Module          | Job                                                                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serve`         | Set up the home, take the lock, create the layout, bind the socket, and accept connections                                                               |
+| `start`         | The home folder `0700`, the lock `takod.lock`, the socket `takod.sock` `0600`                                                                            |
+| `peer`          | The peer check: refuse a connection from another user ID                                                                                                 |
+| `connection`    | One connection: read lines, check the hello, answer each method                                                                                          |
+| `daemon`        | What all connections share: sessions, clients, the drain, and the stop                                                                                   |
+| `clients`       | Each client that said hello. Notifications and `app.*` requests go to apps                                                                               |
+| `sessions`      | Open sessions, newest first, and the folder check for `session.open`                                                                                     |
+| `framing`       | Read one line, with the 8 MiB limit                                                                                                                      |
+| `params`        | Read one param, and name it in the `-32602` error                                                                                                        |
+| `secrets`       | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread                                                                                  |
+| `layout`        | The folders and files of `~/.tako` that are missing. Never overwrites a file                                                                             |
+| `atomic`        | Write a file atomically: a temp file in the same folder, synced, then renamed or linked                                                                  |
+| `yaml`          | The YAML loader: the frontmatter split, `serde-saphyr` with budgets, and errors with line and column                                                     |
+| `settings`      | The settings store: read `settings.yaml`, list the changed keys, and write one key with `yaml-edit`                                                      |
+| `watcher`       | Watch `~/.tako` and the library roots with `notify`, debounced 250 ms. Send `settings.yaml` changes to the settings store, and every path to the indexer |
+| `storage`       | Start the watcher, the indexer, and the FileVault check. Answer `settings.*`, `repo.identify`, and `filevault.check`                                     |
+| `index`         | The index cache, SQLite and FTS5, tantivy, and the `takod-index` thread. See [Indexes](#indexes)                                                         |
+| `index_methods` | Answer `docs.search`, `code.search`, `index.status`, and `index.rebuild`. Send the knowledge library list to the indexer                                 |
+| `repo_id`       | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                       |
+| `filevault`     | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                     |
+
+## Indexes
+
+The `index` module builds the search indexes in the index cache ([TDD 0003](../docs/tdds/0003-storage.md#the-cache)). Every row comes from a file, so `takod` can always build them again.
+
+| File           | Job                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| `cache.rs`     | The cache folder, its `version` file, and the swap after a rebuild                                |
+| `database.rs`  | Open SQLite with the pragmas, and run the migrations in `migrations/`                             |
+| `store.rs`     | The writer side: every SQLite write, and the tantivy writer                                       |
+| `live.rs`      | The search side: a pool of read-only connections and the tantivy reader                           |
+| `worker.rs`    | The `takod-index` thread: jobs in batches, walks, the library list, folder moves, and the rebuild |
+| `indexer.rs`   | Index one path: skip it, update it, or remove it, by size, modified time, and `blake3` hash       |
+| `docs.rs`      | Which files under `~/.tako` are docs, and their kind, bot, repo, title, and frontmatter fields    |
+| `chunks.rs`    | Cut code into 60-line chunks, with their `blake3` IDs and language                                |
+| `code.rs`      | The tantivy schema, writer, reader, and query                                                     |
+| `tokenizer.rs` | The code tokenizer: words, then `camelCase` parts, then lowercase                                 |
+| `search.rs`    | The `docs.search` and `code.search` queries                                                       |
+| `walk.rs`      | List a root's files with `ignore`                                                                 |
+| `folders.rs`   | Move `repos/<ID>/` and `memory/<ID>/` when a folder's repo ID changes                             |
+| `report.rs`    | Each root's state for `index.status`, and the `index.progress` notifications                      |
+
+Tests point the cache at a temp folder with `config.cache`, or leave it in the temp home.
 
 ## Secrets
 
@@ -198,6 +223,6 @@ make check
 - **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.0.0`, and yaml-edit `=0.3.6`, in the root `Cargo.toml`.
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
-- **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time.
+- **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
 - **CI** runs the same checks on each PR with the `run-ci` label. See [.github/](../.github/README.md#pr-checks).

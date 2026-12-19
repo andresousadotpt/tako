@@ -13,14 +13,16 @@ use tokio::sync::{mpsc, watch};
 
 use crate::daemon::Daemon;
 use crate::filevault;
+use crate::index::{self, Index, IndexSetup, Job, KNOWLEDGE_LIBRARY_KEY};
 use crate::layout;
 use crate::params::field;
 use crate::repo_id;
 use crate::settings::{self, Reload, SetError, SettingsStore};
-use crate::watcher::{self, HomeWatcher};
+use crate::watcher::{self, Change, HomeWatcher};
 
 pub struct Storage {
     settings: Mutex<SettingsStore>,
+    index: Index,
     filevault: watch::Sender<Option<FileVaultCheckResult>>,
 }
 
@@ -28,8 +30,13 @@ impl Storage {
     pub fn new(home: &Path) -> Storage {
         Storage {
             settings: Mutex::new(SettingsStore::new(layout::settings_path(home))),
+            index: Index::default(),
             filevault: watch::Sender::new(None),
         }
+    }
+
+    pub fn index(&self) -> &Index {
+        &self.index
     }
 
     fn settings(&self) -> MutexGuard<'_, SettingsStore> {
@@ -37,11 +44,15 @@ impl Storage {
     }
 }
 
-pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> Option<HomeWatcher> {
+pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> index::Running {
     start_filevault_check(daemon, is_new_home);
-    let watcher = start_watcher(daemon);
+    let running = start_index(daemon);
+    if let Some(watcher) = start_watcher(daemon, &running) {
+        running.keep_watcher(watcher);
+    }
     daemon.reload_settings();
-    watcher
+    daemon.link_knowledge_library();
+    running
 }
 
 fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
@@ -56,9 +67,31 @@ fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
     });
 }
 
-fn start_watcher(daemon: &Arc<Daemon>) -> Option<HomeWatcher> {
+fn start_index(daemon: &Arc<Daemon>) -> index::Running {
+    let config = daemon.config();
+    let weak = Arc::downgrade(daemon);
+    daemon.storage().index.start(IndexSetup {
+        home: config.home.clone(),
+        cache: config.cache.clone(),
+        git: config.git.clone(),
+        progress: Box::new(move |progress| {
+            if let Some(daemon) = weak.upgrade() {
+                daemon.notify_apps(method::INDEX_PROGRESS, progress);
+            }
+        }),
+    })
+}
+
+fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeWatcher> {
     let (settings_changed, mut changes) = mpsc::unbounded_channel();
-    let watcher = watcher::watch_settings(&daemon.config().home, settings_changed)
+    let jobs = running.jobs()?;
+    let files_changed = move |change| {
+        let _ = jobs.send(match change {
+            Change::Paths(paths) => Job::Changed(paths),
+            Change::Rescan => Job::Rescan,
+        });
+    };
+    let watcher = watcher::watch_home(&daemon.config().home, settings_changed, files_changed)
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
         .ok()?;
     let daemon = Arc::clone(daemon);
@@ -113,6 +146,12 @@ impl Daemon {
     }
 
     fn notify_settings_changed(&self, keys: Vec<KeyPath>) {
+        if keys
+            .iter()
+            .any(|key| key.first().map(String::as_str) == Some(KNOWLEDGE_LIBRARY_KEY))
+        {
+            self.link_knowledge_library();
+        }
         self.notify_apps(method::SETTINGS_CHANGED, SettingsChanged { keys });
     }
 }
@@ -135,9 +174,15 @@ pub async fn identify_repo(
         return Err(RpcError::bad_folder(&path));
     }
     let git = daemon.config().git.clone();
-    let identified = tokio::task::spawn_blocking(move || repo_id::identify(&git, &path)).await;
+    let folder = path.clone();
+    let identified = tokio::task::spawn_blocking(move || repo_id::identify(&git, &folder)).await;
     match identified {
-        Ok(Ok(repo)) => Ok(RepoIdentifyResult { repo }),
+        Ok(Ok(repo)) => {
+            if let Some(repo) = repo.clone() {
+                daemon.storage().index().send(Job::Folder { path, repo });
+            }
+            Ok(RepoIdentifyResult { repo })
+        }
         Ok(Err(error)) => Err(RpcError::internal(format!("Can't run git: {error}"))),
         Err(error) => Err(RpcError::internal(error.to_string())),
     }

@@ -1,0 +1,350 @@
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tako_integration::{TestTakod, WAIT, next_notification_named};
+use tako_protocol::Client;
+use tako_protocol::index::{
+    CodeSearchParams, DocKind, DocsSearchParams, IndexProgress, RootKind, RootState,
+};
+use tako_protocol::method;
+use tako_protocol::storage::RepoId;
+use tako_protocol::types::ClientKind;
+use tako_testkit::TempHome;
+use tempfile::TempDir;
+
+const POLL: Duration = Duration::from_millis(20);
+const OAUTH_NOTE: &str = "---\nauthor: you\ncreated: 2026-12-15\n---\n# OAuth refresh\n\nRefresh tokens expire after thirty days.\n";
+const EMAIL_FACT: &str =
+    "---\ntype: preference\ncreated: 2026-12-15\n---\n\nOnly emails from people need an answer.\n";
+const USER_CODE: &str = "pub fn getUserName(id: u32) -> String {\n    format!(\"user {id}\")\n}\n";
+
+struct Setup {
+    library: TempDir,
+    cache: TempDir,
+}
+
+impl Setup {
+    fn new() -> Setup {
+        let library = tempfile::tempdir().unwrap();
+        fs::create_dir_all(library.path().join("src")).unwrap();
+        fs::write(library.path().join("src/user.rs"), USER_CODE).unwrap();
+        Setup {
+            library,
+            cache: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn home(&self) -> TempHome {
+        let home = TempHome::new();
+        write(home.path(), "notes/oauth.md", OAUTH_NOTE);
+        write(home.path(), "memory/inbox/facts/emails.md", EMAIL_FACT);
+        let settings = format!(
+            "knowledge_library:\n  - {}\n",
+            self.library.path().display()
+        );
+        write(home.path(), takod::SETTINGS_FILE, &settings);
+        home
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.cache.path().join("tako")
+    }
+
+    fn start(&self) -> TestTakod {
+        self.start_in(Arc::new(self.home()))
+    }
+
+    fn start_in(&self, home: Arc<TempHome>) -> TestTakod {
+        let cache = self.cache();
+        let takod = TestTakod::start_shared(home, move |config| config.cache = cache);
+        wait_until_ready(&takod.connect_as(ClientKind::Test));
+        takod
+    }
+}
+
+fn write(home: &Path, relative: &str, text: &str) {
+    let path = home.join(relative);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn wait_for<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
+    let started = Instant::now();
+    loop {
+        if let Some(value) = found() {
+            return value;
+        }
+        assert!(started.elapsed() < WAIT, "{what} didn't happen in time");
+        thread::sleep(POLL);
+    }
+}
+
+fn wait_until_ready(client: &Client) {
+    wait_for("indexing", || {
+        let status = client.index_status().unwrap();
+        let ready = status.roots.len() == 2
+            && status
+                .roots
+                .iter()
+                .all(|root| root.state == RootState::Ready);
+        ready.then_some(())
+    });
+}
+
+fn docs(query: &str) -> DocsSearchParams {
+    DocsSearchParams {
+        query: query.to_string(),
+        ..DocsSearchParams::default()
+    }
+}
+
+fn code(query: &str) -> CodeSearchParams {
+    CodeSearchParams {
+        query: query.to_string(),
+        ..CodeSearchParams::default()
+    }
+}
+
+fn doc_titles(client: &Client, params: &DocsSearchParams) -> Vec<String> {
+    let result = client.search_docs(params).unwrap();
+    result.hits.into_iter().map(|hit| hit.title).collect()
+}
+
+fn code_paths(client: &Client, query: &str) -> Vec<PathBuf> {
+    let result = client.search_code(&code(query)).unwrap();
+    result.hits.into_iter().map(|hit| hit.path).collect()
+}
+
+fn database_inode(cache: &Path) -> u64 {
+    fs::metadata(cache.join("tako.db")).unwrap().ino()
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap()
+}
+
+#[test]
+fn search_finds_notes_and_bot_memory() {
+    let setup = Setup::new();
+    let takod = setup.start();
+    let client = takod.connect_as(ClientKind::Test);
+    let hits = client.search_docs(&docs("refresh tokens")).unwrap().hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].kind, DocKind::Note);
+    assert_eq!(hits[0].title, "OAuth refresh");
+    assert_eq!(hits[0].author.as_deref(), Some("you"));
+    assert!(
+        hits[0].snippet.contains("**tokens**"),
+        "{}",
+        hits[0].snippet
+    );
+    assert_eq!(hits[0].path, canonical(takod.home()).join("notes/oauth.md"));
+    let recall = DocsSearchParams {
+        kinds: vec![DocKind::Fact, DocKind::Episode],
+        bot: Some("inbox".to_string()),
+        ..docs("emai")
+    };
+    assert_eq!(doc_titles(&client, &recall), ["emails"]);
+    let other_bot = DocsSearchParams {
+        bot: Some("triage".to_string()),
+        ..recall
+    };
+    assert!(doc_titles(&client, &other_bot).is_empty());
+}
+
+#[test]
+fn search_finds_code_in_the_knowledge_library() {
+    let setup = Setup::new();
+    let takod = setup.start();
+    let client = takod.connect_as(ClientKind::Test);
+    let hits = client.search_code(&code("user name")).unwrap().hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        hits[0].path,
+        canonical(setup.library.path()).join("src/user.rs")
+    );
+    assert_eq!((hits[0].start_line, hits[0].end_line), (1, 3));
+    assert_eq!(hits[0].lang.as_deref(), Some("rust"));
+    let status = client.index_status().unwrap();
+    let library = status
+        .roots
+        .iter()
+        .find(|root| root.kind == RootKind::Library)
+        .unwrap();
+    assert_eq!((library.files, library.total), (1, 1));
+}
+
+#[test]
+fn a_changed_file_updates_its_index_without_a_rebuild() {
+    let setup = Setup::new();
+    let takod = setup.start();
+    let client = takod.connect_as(ClientKind::Test);
+    let inode = database_inode(&setup.cache());
+    write(
+        takod.home(),
+        "notes/oauth.md",
+        "# OAuth refresh\n\nRotate the signing keys.\n",
+    );
+    wait_for("the note to update", || {
+        (!doc_titles(&client, &docs("rotate")).is_empty()).then_some(())
+    });
+    assert!(doc_titles(&client, &docs("thirty")).is_empty());
+    let code_file = setup.library.path().join("src/user.rs");
+    fs::write(&code_file, "pub fn deleteAccount() {}\n").unwrap();
+    wait_for("the code to update", || {
+        (!code_paths(&client, "delete account").is_empty()).then_some(())
+    });
+    assert!(code_paths(&client, "format").is_empty());
+    fs::remove_file(takod.home().join("notes/oauth.md")).unwrap();
+    wait_for("the note to go", || {
+        doc_titles(&client, &docs("rotate"))
+            .is_empty()
+            .then_some(())
+    });
+    assert_eq!(database_inode(&setup.cache()), inode);
+    assert!(!client.index_status().unwrap().rebuilding);
+}
+
+#[test]
+fn a_deleted_cache_is_rebuilt_from_the_files() {
+    let setup = Setup::new();
+    let home = Arc::new(setup.home());
+    drop(setup.start_in(Arc::clone(&home)));
+    fs::remove_dir_all(setup.cache()).unwrap();
+    let takod = setup.start_in(home);
+    let client = takod.connect_as(ClientKind::Test);
+    assert_eq!(doc_titles(&client, &docs("refresh")), ["OAuth refresh"]);
+    assert_eq!(doc_titles(&client, &docs("emails")), ["emails"]);
+    assert_eq!(code_paths(&client, "getUserName").len(), 1);
+}
+
+#[test]
+fn a_cache_from_a_newer_tako_is_rebuilt() {
+    let setup = Setup::new();
+    let home = Arc::new(setup.home());
+    drop(setup.start_in(Arc::clone(&home)));
+    fs::write(setup.cache().join("version"), "999\n").unwrap();
+    let takod = setup.start_in(home);
+    let client = takod.connect_as(ClientKind::Test);
+    let version = fs::read_to_string(setup.cache().join("version")).unwrap();
+    assert_ne!(version.trim(), "999");
+    assert_eq!(doc_titles(&client, &docs("refresh")), ["OAuth refresh"]);
+}
+
+#[test]
+fn the_cache_goes_in_the_home_when_tako_home_is_set() {
+    let home = TempHome::new();
+    write(home.path(), "notes/oauth.md", OAUTH_NOTE);
+    let takod = TestTakod::start_in(home, |_| {});
+    let client = takod.connect_as(ClientKind::Test);
+    wait_for("the note", || {
+        (!doc_titles(&client, &docs("refresh")).is_empty()).then_some(())
+    });
+    assert!(takod.home().join("cache/tako.db").is_file());
+}
+
+#[test]
+fn a_rebuild_swaps_in_without_breaking_search() {
+    let setup = Setup::new();
+    let takod = setup.start();
+    let app = takod.connect_as(ClientKind::App);
+    let client = takod.connect_as(ClientKind::Test);
+    let inode = database_inode(&setup.cache());
+    client.rebuild_index().unwrap();
+    wait_for("the swap", || {
+        assert_eq!(doc_titles(&client, &docs("refresh")), ["OAuth refresh"]);
+        assert_eq!(code_paths(&client, "getUserName").len(), 1);
+        let swapped =
+            setup.cache().join("tako.db").is_file() && database_inode(&setup.cache()) != inode;
+        (swapped && !client.index_status().unwrap().rebuilding).then_some(())
+    });
+    let notification = next_notification_named(&app, method::INDEX_PROGRESS);
+    let progress: IndexProgress = serde_json::from_value(notification.params.unwrap()).unwrap();
+    assert!(progress.total >= 1);
+    assert!(!setup.cache().join("rebuild").exists());
+}
+
+#[test]
+fn an_unlinked_library_folder_leaves_the_index() {
+    let setup = Setup::new();
+    let takod = setup.start();
+    let client = takod.connect_as(ClientKind::Test);
+    write(
+        takod.home(),
+        takod::SETTINGS_FILE,
+        "knowledge_library: []\n",
+    );
+    wait_for("the folder to leave", || {
+        code_paths(&client, "getUserName").is_empty().then_some(())
+    });
+    assert_eq!(client.index_status().unwrap().roots.len(), 1);
+}
+
+fn git(folder: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args([
+            "-c",
+            "user.name=Example",
+            "-c",
+            "user.email=example@example.com",
+        ])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("can't run git");
+    assert!(output.status.success(), "git {args:?} failed");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn a_new_repo_id_moves_the_repo_folder() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "--quiet"]);
+    git(
+        repo.path(),
+        &["commit", "--quiet", "--allow-empty", "-m", "first"],
+    );
+    let first_commit = git(repo.path(), &["rev-parse", "HEAD"]);
+    let local = client
+        .identify_repo(repo.path().to_path_buf())
+        .unwrap()
+        .repo;
+    assert_eq!(local, Some(RepoId(format!("local/{first_commit}"))));
+    let knowledge = format!("repos/local/{first_commit}/knowledge.md");
+    write(
+        takod.home(),
+        &knowledge,
+        "# Rules\n\nInvoices close on the fifth.\n",
+    );
+    git(
+        repo.path(),
+        &["remote", "add", "origin", "git@github.com:acme/api.git"],
+    );
+    client.identify_repo(repo.path().to_path_buf()).unwrap();
+    let moved = takod.home().join("repos/github.com/acme/api/knowledge.md");
+    wait_for("the move", || moved.is_file().then_some(()));
+    assert!(!takod.home().join(&knowledge).exists());
+    let scoped = DocsSearchParams {
+        repo: Some(RepoId("github.com/acme/api".to_string())),
+        ..docs("invoices")
+    };
+    wait_for("the knowledge to move", || {
+        (doc_titles(&client, &scoped) == ["Rules"]).then_some(())
+    });
+}

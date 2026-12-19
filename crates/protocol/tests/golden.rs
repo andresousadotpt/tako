@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tako_protocol::index::{
+    CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
+    DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
+};
 use tako_protocol::storage::{
     FileError, FileVaultCheckResult, FileVaultState, RepoId, RepoIdentifyParams,
     RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
@@ -208,7 +212,111 @@ fn storage_messages() -> Vec<(&'static str, String)> {
 fn messages() -> Vec<(&'static str, String)> {
     let mut all = core_messages();
     all.extend(storage_messages());
+    all.extend(index_messages());
     all
+}
+
+fn api_repo() -> RepoId {
+    RepoId("github.com/acme/api".to_string())
+}
+
+fn library_root() -> PathBuf {
+    PathBuf::from("/Users/example/repos/api")
+}
+
+fn index_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "docs-search-request",
+            request(
+                method::DOCS_SEARCH,
+                Some(value(DocsSearchParams {
+                    query: "oauth refresh".to_string(),
+                    kinds: vec![DocKind::Fact, DocKind::Episode],
+                    bot: Some("triage".to_string()),
+                    repo: Some(api_repo()),
+                    author: None,
+                    created_from: Some("2026-12-01".to_string()),
+                    created_to: None,
+                    limit: Some(20),
+                })),
+            ),
+        ),
+        (
+            "docs-search-result",
+            result(DocsSearchResult {
+                hits: vec![DocHit {
+                    path: PathBuf::from(
+                        "/Users/example/.tako/memory/github.com/acme/api/triage/facts/oauth.md",
+                    ),
+                    kind: DocKind::Fact,
+                    title: "OAuth refresh".to_string(),
+                    snippet: "**Refresh** tokens expire after thirty days".to_string(),
+                    bot: Some("triage".to_string()),
+                    repo: Some(api_repo()),
+                    author: None,
+                    created: Some("2026-12-15".to_string()),
+                }],
+            }),
+        ),
+        (
+            "code-search-request",
+            request(
+                method::CODE_SEARCH,
+                Some(value(CodeSearchParams {
+                    query: "user name".to_string(),
+                    repo: Some(api_repo()),
+                    lang: Some("rust".to_string()),
+                    limit: None,
+                })),
+            ),
+        ),
+        (
+            "code-search-result",
+            result(CodeSearchResult {
+                hits: vec![CodeHit {
+                    path: library_root().join("src/user.rs"),
+                    start_line: 61,
+                    end_line: 120,
+                    symbol: None,
+                    lang: Some("rust".to_string()),
+                    repo: Some(api_repo()),
+                }],
+            }),
+        ),
+        ("index-status-request", request(method::INDEX_STATUS, None)),
+        (
+            "index-status-result",
+            result(IndexStatusResult {
+                rebuilding: false,
+                roots: vec![RootStatus {
+                    root: library_root(),
+                    kind: RootKind::Library,
+                    state: RootState::Indexing,
+                    files: 120,
+                    total: 480,
+                    error: None,
+                }],
+            }),
+        ),
+        (
+            "index-rebuild-request",
+            request(method::INDEX_REBUILD, None),
+        ),
+        ("index-rebuild-result", result(Empty {})),
+        (
+            "index-progress",
+            notification(
+                method::INDEX_PROGRESS,
+                IndexProgress {
+                    root: library_root(),
+                    files: 120,
+                    total: 480,
+                    state: RootState::Indexing,
+                },
+            ),
+        ),
+    ]
 }
 
 fn core_messages() -> Vec<(&'static str, String)> {

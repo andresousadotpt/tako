@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"hits":[{"author":null,"bot":"triage","created":"2026-12-15","kind":"fact","path":"/Users/example/.tako/memory/github.com/acme/api/triage/facts/oauth.md","repo":"github.com/acme/api","snippet":"**Refresh** tokens expire after thirty days","title":"OAuth refresh"}]}}

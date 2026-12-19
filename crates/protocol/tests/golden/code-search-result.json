@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"hits":[{"end_line":120,"lang":"rust","path":"/Users/example/repos/api/src/user.rs","repo":"github.com/acme/api","start_line":61,"symbol":null}]}}

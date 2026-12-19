@@ -41,7 +41,7 @@ pub async fn serve(
     layout::create(&home)?;
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
-    let _watcher = storage::start(&daemon, is_new_home);
+    let _storage = storage::start(&daemon, is_new_home);
     let mut connections = JoinSet::new();
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);

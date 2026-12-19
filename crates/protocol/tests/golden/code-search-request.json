@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"code.search","params":{"lang":"rust","limit":null,"query":"user name","repo":"github.com/acme/api"}}

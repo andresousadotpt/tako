@@ -26,7 +26,7 @@ check-rust:
 
 check-linux:
 	rustup target add $(LINUX_TARGET)
-	cargo check --locked --target $(LINUX_TARGET) $(LINUX_CRATES)
+	LIBSQLITE3_SYS_USE_PKG_CONFIG=1 cargo check --locked --target $(LINUX_TARGET) $(LINUX_CRATES)
 
 check-workflows:
 	@test -n "$$GH_TOKEN" || { echo "Set GH_TOKEN so zizmor runs its online audits." >&2; exit 1; }

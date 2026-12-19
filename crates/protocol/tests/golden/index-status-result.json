@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"rebuilding":false,"roots":[{"error":null,"files":120,"kind":"library","root":"/Users/example/repos/api","state":"indexing","total":480}]}}
