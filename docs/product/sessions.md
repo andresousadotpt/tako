@@ -31,7 +31,7 @@ tako attach add-retry   # picks an arm in the session "add-retry" and opens it i
 
 A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
 
-The agent's own CLI doesn't get tako's MCP server or tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.
+The agent's own CLI doesn't get tako's MCP server. Some agents, like Claude Code and Codex, keep tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.
 
 ## A task across repos
 

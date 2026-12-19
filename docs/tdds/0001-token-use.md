@@ -148,11 +148,23 @@ ACP schema v1.39.0 sends `usage_update` with `used` (tokens in context), `size` 
 | Per agent, per bot, a week | The usage log                                          |
 
 - An agent that sends no `cumulativeUsage` shows the context only. The hover card says "This agent doesn't report tokens used".
+- Checked on 2026-12-19 ([ADR 0003](../adrs/0003-agents.md#spike-results)): neither shipped adapter sends `cumulativeUsage`. Both put `usage` with `totalTokens` for one turn on the `session/prompt` result.
 - tako ignores `cost`.
 
 ### Rate-limit queue
 
-When a turn ends with a rate-limit error, `takod` marks every arm of that agent as paused. It starts them again at the reset time, or tries again with backoff when the agent gives none. How each adapter reports the error and the reset time is open.
+When a turn ends with a rate-limit error, `takod` marks every arm of that agent as paused. It starts them again at the reset time, or tries again with backoff when the agent gives none.
+
+Both shipped adapters report rate limits the same way, by their source ([ADR 0003](../adrs/0003-agents.md#spike-results)):
+
+| Error    | When                                                 | Reset time                                         |
+| -------- | ---------------------------------------------------- | -------------------------------------------------- |
+| `-32003` | The plan or a spend limit is used up                 | `data.resetsAt`, RFC 3339, when the agent knows it |
+| `-32603` | Too many requests at once, with the plan not used up | None: back off                                     |
+
+- `-32003` is ACP's Quota exceeded, from the unstable `quota` feature. `data` also names the `poolId` and `meterId`.
+- Claude's adapter adds `errorKind: "rate_limit"` to `data` in both cases. Codex's adapter sends only Codex's message, so its `-32603` looks like any other failure.
+- Before the error, both send `quota/status_update` with the pool's `resetsAt`.
 
 ### Data
 
@@ -254,7 +266,7 @@ Each step ships on its own and leaves tako working.
 
 ## Open
 
-- How each shipped adapter reports a rate limit and its reset time. Step 4 of the plan tests each adapter to find out.
+- **Rate limits, live.** The spike got the error shapes from the adapters' source, not from a real limit ([ADR 0003](../adrs/0003-agents.md#spike-results)). Step 4 of the plan checks them on the first real limit. Until then, a fake agent tests both errors.
 
 ## Sources
 
@@ -264,6 +276,7 @@ Read on 2026-12-18.
 - ACP schema v1.39.0 and the unstable schema, `usage_update` and `cumulativeUsage`: https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.39.0
 - ACP session config options: https://agentclientprotocol.com/protocol/session-config-options
 - ACP token usage RFD (draft): https://agentclientprotocol.com/rfds/end-turn-token-usage
+- claude-agent-acp v0.118.1 and codex-acp v2.16.1, run and read on 2026-12-19: [ADR 0003 spike results](../adrs/0003-agents.md#spike-results)
 - Anthropic prompt caching: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
 - Code execution with MCP, short tool output: https://www.anthropic.com/engineering/code-execution-with-mcp
 - Zed compacts at 90% of the context: https://zed.dev/docs/ai/agent-panel

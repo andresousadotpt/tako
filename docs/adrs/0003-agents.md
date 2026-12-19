@@ -31,10 +31,10 @@ name: claude-code
 start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1
-    sha256: "..."
+    sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
 attach: claude --resume {session}
 mcp_add: claude mcp add --scope user {name} -- {command}
-models: [opus, sonnet, haiku]
+models: [opus, fable, sonnet, haiku]
 isolate:
     meta:
         claudeCode.options.strictMcpConfig: true
@@ -66,7 +66,7 @@ sandbox:
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
 ```
 
-The values above are Claude Code's, checked against `claude-agent-acp` v0.118.1. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
+The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.1 on 2026-12-19 ([spike results](#spike-results)). `sha256` is the npm tarball's. `models` are the short names the `model` config option listed for the account in the spike. Another plan can list others. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
 
 | Field              | What it holds                                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -119,7 +119,7 @@ With no `sandbox` field, tako sends nothing to turn the agent's sandbox on or of
 
 Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, like `codex-acp` or `claude-agent-acp`. The profile hides the difference.
 
-- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server or system prompt ([0010](0010-agent-context.md)).
+- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server ([0010](0010-agent-context.md)). Claude Code and Codex keep the system prompt the session got over ACP ([spike results](#spike-results)).
 - **No ACP at all:** tako runs the agent's terminal UI in a PTY (a pseudo-terminal). You get raw output, with no structure and no permission prompts in tako's UI.
 - **tako's MCP server:** one server, built with `rmcp`, the official Rust SDK ([0010](0010-agent-context.md)). `takod` serves it over streamable HTTP on localhost. A stdio launcher covers agents without HTTP support.
 - **Telling agents about tako's data:** see [ADR 0010](0010-agent-context.md).
@@ -139,10 +139,49 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 
 - **Login rule.** tako never offers a login for an agent and never reads its tokens. Each agent signs in on its own, with its own CLI. Claude Code is no exception: it runs over ACP like every other agent.
 - **Risk: Anthropic's terms.** The Agent SDK overview says: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods described in the Quickstart instead." `claude-agent-acp` is built on the Agent SDK. tako still treats Claude Code like any other agent: ACP, with Claude Code's own login. If Anthropic enforces the rule, you set an API key in Claude Code itself, not in tako.
-- **Usage.** Arms and bots draw from each agent's own plan or API key. tako shows tokens per agent, per bot, and per session. It shows no "% of plan": no agent reports plan limits over ACP.
+- **Usage.** Arms and bots draw from each agent's own plan or API key. tako shows tokens per agent, per bot, and per session. It shows no "% of plan". Both shipped adapters do report plan use, through ACP's unstable `quota/status` ([spike results](#spike-results)).
 - **Fast changes.** ACP has a new release every few days, and v2 is in beta. Pin the schema. Use only stable features. Check what each agent supports in `initialize`.
 - **Adapters fall behind.** An adapter can miss features from a new agent release. You can point your own profile at a newer adapter. tako's shipped profiles move in tako releases.
-- **Session IDs.** `tako attach` needs the agent session ID to match the one the agent's CLI knows. Test this for each shipped profile. `[AI INFERRED]`
+- **Session IDs.** `tako attach` needs the agent session ID to match the one the agent's CLI knows. It does for Claude Code and Codex ([spike results](#spike-results)). Test it for each other shipped profile.
+
+### Spike results
+
+A throwaway spike on 2026-12-19 ran both shipped adapters over ACP ([#72](https://github.com/andresousadotpt/tako/issues/72)). Its code isn't in the repo.
+
+- **Client:** `agent-client-protocol` 5.9.0, with schema crate 1.25.0 and the `unstable` feature. ACP protocol version 1.
+- **Adapters, from npm:** `@agentclientprotocol/claude-agent-acp` 0.118.1. It runs the Claude Code that comes with it, 2.1.347. `@agentclientprotocol/codex-acp` 2.16.1. It runs the Codex that comes with it, 0.178.0.
+- **Prompts:** one short prompt per check, on the cheapest model each agent listed: Claude Code on `haiku` at `low` effort, Codex on `gpt-5.6-luna` at `low`.
+- **How:** "Ran" means the spike saw it over ACP. File paths point to the adapter's source at its release tag.
+
+| Check                              | `claude-agent-acp` 0.118.1                                                                                                                             | `codex-acp` 2.16.1                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `mcpCapabilities`                  | `http`, `sse`, and `acp`. Ran                                                                                                                          | `http` and `acp`. No `sse`. Ran                                                                                  |
+| `systemPrompt`                     | `append` and `override`. An `append` reached the model. Ran                                                                                            | `append` only. An `append` reached the model. Ran                                                                |
+| Config options                     | `session/options`, and `configOptions` on `session/new`, both worked. Ran                                                                              | The same. Ran                                                                                                    |
+| `model`                            | `default`, `opus`, `fable`, `sonnet`, `haiku`, and full model IDs. Ran                                                                                 | `gpt-6-luna` and `gpt-5.6-luna`, for the account in the spike. Ran                                               |
+| Effort, category `thought_level`   | ID `effort`: `default`, `low`, `medium`, `high`, `xhigh`, `max`. Ran                                                                                   | ID `reasoning_effort`: `low`, `medium`, `high`, `xhigh`, `max`. Ran                                              |
+| `mode`                             | `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Ran                                                                                     | `read-only`, `workspace-write`, `agent`, `agent-full-access`. Ran                                                |
+| Other options                      | `fast` (category `speed`) and `ultracode`. Ran                                                                                                         | `collaboration_mode`: `default` or `plan`. Ran                                                                   |
+| `_meta` deny rules                 | `claudeCode.options.disallowedTools: ["Bash(echo *)"]` refused `echo tako-spike` in `default` mode, with no permission request. Ran                    | None. It ignored `claudeCode` keys, with no error. Ran                                                           |
+| `_meta` sandbox                    | With `sandbox.enabled: true`, `curl` sent a second permission request, `SandboxNetworkAccess` for `example.com`. With `enabled: false`, it didn't. Ran | Not used: its sandbox follows its mode ([0019](0019-shipped-agents.md#sandbox))                                  |
+| `attach` with the agent session ID | `claude --resume {session} -p` found it, in Claude Code 2.1.353. Ran                                                                                   | `codex exec resume {session}` found it, in Codex 0.162.1. Ran. `codex resume` takes the same ID, by its `--help` |
+| Usage                              | `usage_update` with `used`, `size`, and `cost`. The `session/prompt` result adds `usage` with `totalTokens` for the turn. Ran                          | `usage_update` with `used` and `size`. The same `usage` on the result. Ran                                       |
+| Plan use                           | `quota/status` and `quota/status_update`: pools with `usedPercent` and `resetsAt`. Ran                                                                 | The same. Ran                                                                                                    |
+
+What else the spike found:
+
+- **The system prompt stays on attach.** After `claude --resume` and `codex exec resume`, both CLIs still followed the `systemPrompt` text sent over ACP. Claude's adapter says why, in `src/client-system-prompt.ts`: Claude Code records the system prompt on the first request and reuses it on resume.
+- **Start mode.** Claude Code started in `auto`, with its own settings loaded, and Codex in `agent`. So tako must set the mode, as [0013](0013-permission-modes.md#modes) says.
+
+Rate limits weren't reached: a cheap prompt can't reach one. The shapes come from the source:
+
+| What                      | `claude-agent-acp` 0.118.1                                                                                                     | `codex-acp` 2.16.1                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Plan limit reached        | The turn fails with error `-32003`, ACP's unstable Quota exceeded. `data` holds `poolId`, `meterId`, and `resetsAt` (RFC 3339) | The same `-32003` and `data`                                                                 |
+| When                      | Claude Code reports `rate_limit` and its `rate_limit_event` says `rejected`. `src/quota-status.ts:206`, `:296`                 | Codex reports `usageLimitExceeded` or a spend limit. `src/AccountQuota.ts:138`, `:250`       |
+| Extra keys in `data`      | `errorKind: "rate_limit"`, and Claude Code's `rateLimit` event                                                                 | None                                                                                         |
+| Too many requests at once | Error `-32603`, with `errorKind: "rate_limit"` in `data`. `src/v1/acp-agent.ts:4168`                                           | Error `-32603` for `rateLimitExceeded`, with Codex's message. `src/CodexEventHandler.ts:302` |
+| Before the error          | `quota/status_update` with the pool's new state and `resetsAt`                                                                 | The same                                                                                     |
 
 ## Build first
 
@@ -159,8 +198,9 @@ Prove tako is agent-agnostic from the first build: do every step with two agents
 - ACP protocol: https://agentclientprotocol.com/protocol/overview
 - ACP agents and registry: https://agentclientprotocol.com/overview/agents
 - ACP Rust library: https://agentclientprotocol.com/libraries/rust
-- claude-agent-acp: https://github.com/agentclientprotocol/claude-agent-acp
-- codex-acp: https://github.com/agentclientprotocol/codex-acp
+- claude-agent-acp v0.118.1, run and read 2026-12-19: https://github.com/agentclientprotocol/claude-agent-acp/tree/v0.118.1
+- codex-acp v2.16.1, run and read 2026-12-19: https://github.com/agentclientprotocol/codex-acp/tree/v2.16.1
+- `agent-client-protocol` 5.9.0 and schema crate 1.25.0, quota types and error `-32003`: https://crates.io/crates/agent-client-protocol/5.9.0
 - Claude Code login rules, read 2026-12-18: https://code.claude.com/docs/en/legal-and-compliance
 - Agent SDK overview, login rule, read 2026-12-18: https://code.claude.com/docs/en/agent-sdk/overview.md
 - Agent SDK options `strictMcpConfig` and `settingSources`, read 2026-12-18: https://code.claude.com/docs/en/agent-sdk/typescript.md

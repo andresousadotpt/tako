@@ -22,6 +22,7 @@ What limits the choice:
 - **What every tool agrees on.** Three to five modes. Rules at global and project scope. Deny beats allow.
 - **ACP.** A client sets the mode with `session/set_config_option` (category `mode`). `session/set_mode` is the older call. Before the agent acts, it sends `session/request_permission`, and the client answers `allow_once`, `allow_always`, `reject_once`, or `reject_always`. The agent keeps "always" answers.
 - **Adapters.** `claude-agent-acp` v0.118.1 offers `default`, `acceptEdits`, `plan`, `auto` (only on models that support it), and `bypassPermissions`. `codex-acp` v2.16.1 offers `read-only`, `workspace-write`, `agent` (Auto review), and `agent-full-access`, plus your own Codex permission profiles. It starts in Auto review unless the client picks a mode.
+- **Checked by running both adapters** on 2026-12-19 ([0003](0003-agents.md#spike-results)). Both list their modes in the `mode` config option, with the IDs above. Claude Code started in `auto`, and Codex in `agent`. `claude-agent-acp` refused a command in `_meta` `claudeCode.options.disallowedTools` without a permission request. `codex-acp` also has a `collaboration_mode` option, `default` or `plan`, apart from `mode`.
 - **Unattended runs.** Claude Code's `dontAsk` refuses anything that would prompt. Antigravity's headless mode does the same and keeps going. Copilot's coding agent never prompts: a blocked action becomes a warning in the PR.
 - **tako's rules.** tako never writes into agent folders on its own ([0012](0012-mcp-servers.md)). Today tako shows the agent's prompts and adds no gates of its own ([Workspace](../product/workspace.md#bring-your-own-agents)).
 
@@ -119,6 +120,7 @@ Read on 2026-12-18.
 - ACP schema v1.39.0, session config options and `request_permission`: https://github.com/agentclientprotocol/agent-client-protocol
 - claude-agent-acp v0.118.1, `src/session-mode.ts`: https://github.com/agentclientprotocol/claude-agent-acp
 - codex-acp v2.16.1, `src/AgentMode.ts` and `docs/permission-profiles.md`: https://github.com/agentclientprotocol/codex-acp
+- Both adapters run over ACP on 2026-12-19: [ADR 0003 spike results](0003-agents.md#spike-results)
 - Claude Code permission modes: https://code.claude.com/docs/en/permission-modes
 - Claude Code permission rules: https://code.claude.com/docs/en/permissions
 - Codex approvals and security: https://learn.chatgpt.com/docs/agent-approvals-security
