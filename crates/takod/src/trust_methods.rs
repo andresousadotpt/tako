@@ -14,8 +14,9 @@ use crate::params::field;
 use crate::repo_id;
 use crate::session_methods::Identified;
 use crate::trust::check::{self, Look, Snapshot};
+use crate::trust::files::AgentConfig;
 use crate::trust::watch::FolderWatcher;
-use crate::trust::{Known, record, untrusted};
+use crate::trust::{Known, lets_config_run, record, untrusted};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -28,9 +29,18 @@ pub fn check_folders(daemon: &Arc<Daemon>, identified: &Identified) {
 }
 
 pub async fn check_all(daemon: Arc<Daemon>, identified: Identified) {
+    check_each(daemon, identified, Reason::Opened).await;
+}
+
+pub fn check_known(daemon: &Arc<Daemon>) {
+    let known = daemon.trust().known_folders();
+    tokio::spawn(check_each(Arc::clone(daemon), known, Reason::FilesChanged));
+}
+
+async fn check_each(daemon: Arc<Daemon>, identified: Identified, reason: Reason) {
     let checks = identified
         .into_iter()
-        .map(|(folder, repo)| check_folder(Arc::clone(&daemon), folder, repo, Reason::Opened));
+        .map(|(folder, repo)| check_folder(Arc::clone(&daemon), folder, repo, reason));
     futures::future::join_all(checks).await;
 }
 
@@ -49,12 +59,14 @@ pub async fn check_folder(
     repo: Option<RepoId>,
     reason: Reason,
 ) {
-    watch(&daemon, &folder);
+    let agents = daemon.agents().repo_config();
+    watch(&daemon, &folder, &agents);
     let home = daemon.config().home.clone();
     let (looking_in, looking_for) = (folder.clone(), repo.clone());
-    let looked =
-        tokio::task::spawn_blocking(move || check::look(&home, &looking_in, looking_for.as_ref()))
-            .await;
+    let looked = tokio::task::spawn_blocking(move || {
+        check::look(&home, &looking_in, looking_for.as_ref(), &agents)
+    })
+    .await;
     if let Ok(looked) = looked {
         note(&daemon, &folder, repo, &looked, reason);
     }
@@ -62,7 +74,8 @@ pub async fn check_folder(
 
 pub fn check_now(daemon: &Daemon, folder: &Path) {
     let repo = daemon.trust().known(folder).and_then(|known| known.repo);
-    let looked = check::look(&daemon.config().home, folder, repo.as_ref());
+    let agents = daemon.agents().repo_config();
+    let looked = check::look(&daemon.config().home, folder, repo.as_ref(), &agents);
     note(daemon, folder, repo, &looked, Reason::FilesChanged);
 }
 
@@ -94,9 +107,10 @@ pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<RepoTrust
     let repo = repo_of(&daemon, &folder).await;
     let home = daemon.config().home.clone();
     let without_untrusted = daemon.agents().without_untrusted();
+    let agents = daemon.agents().repo_config();
     let (looking_in, looking_for) = (folder.clone(), repo.clone());
     let (looked, report) = tokio::task::spawn_blocking(move || {
-        let looked = check::look(&home, &looking_in, looking_for.as_ref());
+        let looked = check::look(&home, &looking_in, looking_for.as_ref(), &agents);
         let warnings = warnings(&without_untrusted, looked.state);
         let report = check::report(&home, &looking_in, looking_for.as_ref(), &looked, warnings);
         (looked, report)
@@ -115,11 +129,13 @@ pub async fn set(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, Rp
         .await
         .ok_or_else(|| RpcError::not_found("repo", &folder.display().to_string()))?;
     let home = daemon.config().home.clone();
+    let agents = daemon.agents().repo_config();
     let (trusting, trusted_repo) = (folder.clone(), repo.clone());
-    let written =
-        tokio::task::spawn_blocking(move || trust_files(&home, &trusting, &trusted_repo, &digest))
-            .await
-            .map_err(|error| RpcError::internal(error.to_string()))?;
+    let written = tokio::task::spawn_blocking(move || {
+        trust_files(&home, &trusting, &trusted_repo, &agents, &digest)
+    })
+    .await
+    .map_err(|error| RpcError::internal(error.to_string()))?;
     match written {
         Ok(snapshot) => {
             let trusted = Known {
@@ -151,9 +167,10 @@ fn trust_files(
     home: &Path,
     folder: &Path,
     repo: &RepoId,
+    agents: &[AgentConfig],
     digest: &str,
 ) -> Result<Snapshot, RpcError> {
-    let snapshot = Snapshot::take(folder);
+    let snapshot = Snapshot::take(folder, agents);
     if snapshot.digest != digest {
         return Err(RpcError::trust_changed(folder, &snapshot.digest));
     }
@@ -179,7 +196,7 @@ fn remember_trusted(daemon: &Daemon, folder: &Path, trusted: Known) {
 }
 
 fn warnings(without_untrusted: &[String], state: TrustState) -> Vec<String> {
-    if state == TrustState::Trusted {
+    if lets_config_run(state) {
         return Vec::new();
     }
     without_untrusted
@@ -216,10 +233,14 @@ async fn repo_of(daemon: &Daemon, folder: &Path) -> Option<RepoId> {
         .flatten()
 }
 
-fn watch(daemon: &Arc<Daemon>, folder: &Path) {
-    daemon
-        .trust()
-        .watch(folder, || start_watcher(Arc::downgrade(daemon)));
+fn watch(daemon: &Arc<Daemon>, folder: &Path, agents: &[AgentConfig]) {
+    let agent_paths: Vec<String> = agents
+        .iter()
+        .flat_map(|agent| agent.paths.iter().cloned())
+        .collect();
+    daemon.trust().watch(folder, &agent_paths, || {
+        start_watcher(Arc::downgrade(daemon))
+    });
 }
 
 fn start_watcher(daemon: std::sync::Weak<Daemon>) -> Option<FolderWatcher> {
@@ -251,5 +272,6 @@ mod tests {
             ["codex may load this repo's own config."]
         );
         assert!(warnings(&agents, TrustState::Trusted).is_empty());
+        assert!(warnings(&agents, TrustState::None).is_empty());
     }
 }

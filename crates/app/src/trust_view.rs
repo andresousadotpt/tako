@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -64,7 +65,11 @@ pub fn prompt(report: &RepoTrust, cx: &Context<Workspace>) -> AnyElement {
                 .child(title(report)),
         )
         .child(div().text_sm().child(body(report)))
-        .children(report.items.iter().map(|item| item_view(item, cx)))
+        .children(
+            groups(&report.items)
+                .into_iter()
+                .map(|group| group_view(group, cx)),
+        )
         .children(report.changes.iter().map(|change| change_view(change, cx)))
         .children(
             report
@@ -98,6 +103,47 @@ pub fn banner(report: &RepoTrust, cx: &Context<Workspace>) -> AnyElement {
             ),
         )
         .into_any_element()
+}
+
+pub struct ItemGroup<'a> {
+    pub heading: String,
+    pub items: Vec<&'a TrustItem>,
+}
+
+pub fn groups(items: &[TrustItem]) -> Vec<ItemGroup<'_>> {
+    let mut by_heading: BTreeMap<Option<&str>, Vec<&TrustItem>> = BTreeMap::new();
+    for item in items {
+        if item.agents.is_empty() {
+            by_heading.entry(None).or_default().push(item);
+        }
+        for agent in &item.agents {
+            by_heading.entry(Some(agent)).or_default().push(item);
+        }
+    }
+    by_heading
+        .into_iter()
+        .map(|(agent, items)| ItemGroup {
+            heading: agent.map_or_else(
+                || "What tako runs".to_string(),
+                |agent| format!("What {agent} loads"),
+            ),
+            items,
+        })
+        .collect()
+}
+
+fn group_view(group: ItemGroup<'_>, cx: &Context<Workspace>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(group.heading),
+        )
+        .children(group.items.into_iter().map(|item| item_view(item, cx)))
 }
 
 fn item_view(item: &TrustItem, cx: &Context<Workspace>) -> impl IntoElement {
@@ -245,6 +291,51 @@ mod tests {
         assert_eq!(
             body(&untrusted),
             "tako runs nothing from api's config until you trust it. The code still works."
+        );
+    }
+
+    fn item(path: &str, agents: &[&str]) -> TrustItem {
+        TrustItem {
+            path: PathBuf::from(path),
+            lines: Vec::new(),
+            warnings: Vec::new(),
+            agents: agents.iter().map(|agent| agent.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn groups_files_by_who_loads_them_with_tako_first() {
+        let items = [
+            item(".claude/settings.json", &["claude-code"]),
+            item(".agents/mcp.json", &[]),
+            item(".mcp.json", &["claude-code", "opencode"]),
+        ];
+        let found: Vec<(String, Vec<PathBuf>)> = groups(&items)
+            .into_iter()
+            .map(|group| {
+                let paths = group.items.iter().map(|item| item.path.clone()).collect();
+                (group.heading, paths)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    "What tako runs".to_string(),
+                    vec![PathBuf::from(".agents/mcp.json")]
+                ),
+                (
+                    "What claude-code loads".to_string(),
+                    vec![
+                        PathBuf::from(".claude/settings.json"),
+                        PathBuf::from(".mcp.json")
+                    ]
+                ),
+                (
+                    "What opencode loads".to_string(),
+                    vec![PathBuf::from(".mcp.json")]
+                ),
+            ]
         );
     }
 

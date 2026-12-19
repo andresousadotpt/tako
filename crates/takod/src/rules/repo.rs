@@ -53,6 +53,7 @@ pub fn record_own_file(
             let first = ConfigFile {
                 path,
                 content: Content::Text(edit.after.clone()),
+                agents: Vec::new(),
             };
             record::write(home, &repo, &[first]).map(|()| true)
         }

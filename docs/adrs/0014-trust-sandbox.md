@@ -174,7 +174,7 @@ Codex can't turn its sandbox off and still ask. Its docs pair no sandbox (`dange
 - **Gap:** Codex's sandbox doesn't cover the agent process or its MCP servers. Its commands and its MCP servers can read `~/.ssh` ([spike results](#spike-results)). Its commands have no network unless your rules allow it, so they can't send a key out. Its MCP servers run outside Codex's sandbox, so they likely have network `[AI INFERRED]`.
 - **MCP servers wrapped.** So tako wraps each stdio MCP server it sends to a `use_own` bot in `sandbox-exec`, with a small profile: no reads of `~/.ssh` and the other hidden folders, writes only to the bot's temp, network open. Servers from Codex's own config stay outside, and the bot shows that ([TDD 0006](../tdds/0006-gates.md#use_own-bots)).
 - **Change:** when a Codex release lets a mode with no sandbox still ask, remove `use_own` from its profile, and its bots move into tako's sandbox. Test `untrusted` with no sandbox first.
-- **Repo config:** `codex-acp` v2.16.1 trusts a folder that has no trust record. So a repo's `.codex/config.toml` loads in a Codex arm, even before you trust the repo in tako. A profile's [`untrusted`](0003-agents.md#untrusted) field tells an agent not to trust such a repo. Codex has none yet, so tako warns.
+- **Repo config:** `codex-acp` v2.16.1 trusts a folder that has no trust record. So a repo's `.codex/config.toml` loads in a Codex arm, even before you trust the repo in tako. A profile's [`untrusted`](0003-agents.md#untrusted) field tells an agent not to trust such a repo. Codex has none yet, so tako warns. Since 2026-12-19, repo trust covers `.codex/config.toml` too, through the profile's [`repo_config`](0003-agents.md#repo-config): see [Changes](#changes).
 
 #### Bot logins
 
@@ -258,6 +258,10 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 
 - **Token refresh.** Not seen for either agent. Run the release check step 2 once by hand.
 - **macOS 26.6.** Not tested. Run the release check on it.
+
+## Changes
+
+- **2026-12-19:** Repo trust also covers each agent's own repo config, the files in each profile's [`repo_config`](0003-agents.md#repo-config), like `.claude/settings.json`. The prompt lists them under the agent's name, and a change asks again. A repo with no config at all, tako's or any agent's, needs no trust: tako doesn't ask, and the agent starts without `untrusted` ([TDD 0006](../tdds/0006-gates.md#the-agents-own-repo-config)).
 
 ## Sources
 

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -30,6 +30,7 @@ pub struct Profile {
     pub deny: Option<Deny>,
     pub sandbox: Option<Sandbox>,
     pub untrusted: Option<Delivery>,
+    pub repo_config: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,6 +174,8 @@ struct ProfileFile {
     deny: Option<Deny>,
     sandbox: Option<Sandbox>,
     untrusted: Option<Delivery>,
+    #[serde(default)]
+    repo_config: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -227,6 +230,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
     if let Some(requests) = &file.requests {
         requests::check(requests).map_err(|message| yaml::file_error(path, message))?;
     }
+    check_repo_config(&file.repo_config).map_err(|message| yaml::file_error(path, message))?;
     Ok(Profile {
         name: file.name,
         start,
@@ -247,7 +251,25 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         deny: file.deny,
         sandbox: file.sandbox,
         untrusted: file.untrusted,
+        repo_config: file.repo_config,
     })
+}
+
+fn check_repo_config(paths: &[String]) -> Result<(), String> {
+    match paths.iter().find(|path| !is_repo_path(path)) {
+        Some(path) => Err(format!(
+            "repo_config takes paths inside the repo, like .claude/settings.json, but one is {path:?}."
+        )),
+        None => Ok(()),
+    }
+}
+
+fn is_repo_path(path: &str) -> bool {
+    let components: Vec<Component> = Path::new(path).components().collect();
+    !components.is_empty()
+        && components
+            .iter()
+            .all(|component| matches!(component, Component::Normal(_)))
 }
 
 fn check_name(name: &str) -> Result<(), String> {
@@ -485,6 +507,28 @@ mod tests {
             parsed(text).untrusted.unwrap().args,
             ["--workspace-trust=untrusted"]
         );
+    }
+
+    #[test]
+    fn reads_repo_config() {
+        let text = "name: a\nstart:\n    command: a\nrepo_config: [.claude/settings.json, .claude/agents]\n";
+        assert_eq!(
+            parsed(text).repo_config,
+            [".claude/settings.json", ".claude/agents"]
+        );
+    }
+
+    #[test]
+    fn repo_config_defaults_to_none() {
+        assert!(parsed(&npm_profile()).repo_config.is_empty());
+    }
+
+    #[test]
+    fn a_repo_config_path_must_stay_in_the_repo() {
+        for path in ["/etc/hosts", "../x", ".claude/../../x", "", "./"] {
+            let text = format!("name: a\nstart:\n    command: a\nrepo_config: [{path:?}]\n");
+            assert!(error(&text).message.contains("inside the repo"), "{path}");
+        }
     }
 
     #[test]

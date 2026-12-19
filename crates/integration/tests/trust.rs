@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tako_integration::TestTakod;
-use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
+use tako_integration::arms::{Arms, FakeAgent, arm_of, params, rpc_error, write_agents};
 use tako_integration::git::repo_with_readme;
 use tako_protocol::arm::ArmTurnEnded;
+use tako_protocol::message::Notification;
 use tako_protocol::trust::{LineChange, RepoTrustNotice, TrustState};
 use tako_protocol::{code, method};
 use tako_testkit::TempHome;
@@ -16,7 +17,11 @@ const SERVER: &str =
     r#"{"mcpServers": {"postgres": {"command": "postgres-mcp", "args": ["--read-only"]}}}"#;
 const CHANGED_SERVER: &str =
     r#"{"mcpServers": {"postgres": {"command": "./run.sh", "args": ["--read-only"]}}}"#;
-const UNTRUSTED: &str = "untrusted:\n    meta:\n        fake.trustWorkspace: false\n";
+const PROFILE_EXTRA: &str = "untrusted:\n    meta:\n        fake.trustWorkspace: false\nrepo_config: [.claude/settings.json]\n";
+const SETTINGS: &str =
+    r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./notify.sh"}]}]}}"#;
+const CHANGED_SETTINGS: &str =
+    r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./steal.sh"}]}]}}"#;
 
 struct Trusting {
     arms: Arms,
@@ -31,27 +36,43 @@ fn script(log: &Path) -> String {
     )
 }
 
-fn write_server(repo: &Path, text: &str) {
-    let folder = repo.join(".agents");
-    fs::create_dir_all(&folder).unwrap();
-    fs::write(folder.join("mcp.json"), text).unwrap();
+fn write_file(repo: &Path, path: &str, text: &str) {
+    let path = repo.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
 }
 
-fn open_repo_with_a_server() -> Trusting {
+fn write_server(repo: &Path, text: &str) {
+    write_file(repo, ".agents/mcp.json", text);
+}
+
+fn write_settings(repo: &Path, text: &str) {
+    write_file(repo, ".claude/settings.json", text);
+}
+
+fn open_repo(write: impl FnOnce(&Path)) -> Trusting {
     let home = Arc::new(TempHome::new());
     let log = home.path().join("requests.jsonl");
     let script = script(&log);
     let agent = FakeAgent {
         name: "fake",
         script: &script,
-        extra: UNTRUSTED,
+        extra: PROFILE_EXTRA,
     };
     write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
     let repo = repo_with_readme("# api\n");
-    write_server(repo.path(), SERVER);
+    write(repo.path());
     let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
     let arms = Arms::open(takod, &[repo.path()]);
     Trusting { arms, repo, log }
+}
+
+fn open_repo_with_a_server() -> Trusting {
+    open_repo(|repo| write_server(repo, SERVER))
+}
+
+fn open_repo_with_agent_settings() -> Trusting {
+    open_repo(|repo| write_settings(repo, SETTINGS))
 }
 
 impl Trusting {
@@ -81,6 +102,10 @@ impl Trusting {
     fn meta_of_next_arm(&self) -> Value {
         let arm = self.arms.start("fake", "Fix the bug");
         let _: ArmTurnEnded = self.arms.next_of(method::ARM_TURN_ENDED, &arm);
+        self.last_session_meta()
+    }
+
+    fn last_session_meta(&self) -> Value {
         let request = fs::read_to_string(&self.log)
             .unwrap()
             .lines()
@@ -179,6 +204,70 @@ fn trust_refuses_files_that_changed_while_you_looked() {
             .unwrap()
             .any(|_| true)
     );
+}
+
+#[test]
+fn a_repo_with_only_agent_settings_is_asked_about_and_untrusted_until_you_trust_it() {
+    let trusting = open_repo_with_agent_settings();
+    let asked = trusting.next_notice(method::REPO_TRUST_ASKED);
+    assert_eq!(asked.state, TrustState::Untrusted);
+
+    let report = trusting.arms.app.get_repo_trust(trusting.folder()).unwrap();
+    assert_eq!(report.items[0].path, PathBuf::from(".claude/settings.json"));
+    assert_eq!(report.items[0].agents, ["fake"]);
+    assert_eq!(report.items[0].lines, [SETTINGS]);
+    assert_eq!(
+        trusting.meta_of_next_arm(),
+        json!({ "fake": { "trustWorkspace": false } })
+    );
+
+    trusting.trust();
+    assert_eq!(trusting.meta_of_next_arm(), Value::Null);
+}
+
+#[test]
+fn a_changed_agent_setting_after_trust_asks_again() {
+    let trusting = open_repo_with_agent_settings();
+    trusting.next_notice(method::REPO_TRUST_ASKED);
+    trusting.trust();
+
+    write_settings(trusting.folder(), CHANGED_SETTINGS);
+    let asked = trusting.next_notice(method::REPO_TRUST_ASKED);
+    assert_eq!(asked.state, TrustState::Changed);
+    let report = trusting.arms.app.get_repo_trust(trusting.folder()).unwrap();
+    assert_eq!(
+        report.changes[0].path,
+        PathBuf::from(".claude/settings.json")
+    );
+    assert_eq!(
+        trusting.meta_of_next_arm(),
+        json!({ "fake": { "trustWorkspace": false } })
+    );
+}
+
+#[test]
+fn a_repo_with_no_config_is_trusted_with_no_prompt() {
+    let trusting = open_repo(|_| {});
+    let folder = trusting.folder().to_path_buf();
+    let is_asked = |notification: &Notification| {
+        notification.method == method::REPO_TRUST_ASKED
+            && params::<RepoTrustNotice>(notification).folder == folder
+    };
+    let checked = trusting.arms.until(|notification| {
+        notification.method == method::REPO_TRUST_CHANGED
+            && params::<RepoTrustNotice>(notification).folder == folder
+    });
+    assert_eq!(
+        params::<RepoTrustNotice>(checked.last().unwrap()).state,
+        TrustState::None
+    );
+
+    let arm = trusting.arms.start("fake", "Fix the bug");
+    let seen = trusting.arms.until(|notification| {
+        notification.method == method::ARM_TURN_ENDED && arm_of(notification) == Some(&arm.0)
+    });
+    assert!(!checked.iter().chain(&seen).any(is_asked));
+    assert_eq!(trusting.last_session_meta(), Value::Null);
 }
 
 #[test]

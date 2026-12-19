@@ -27,3 +27,7 @@ sandbox:
         writes: [~/.codex]
         network: [auth.openai.com, chatgpt.com, api.openai.com]
         use_own: true
+repo_config:
+    - .codex/config.toml
+    - .codex/hooks.json
+    - .codex/rules

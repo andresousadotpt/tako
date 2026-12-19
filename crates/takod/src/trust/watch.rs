@@ -13,11 +13,13 @@ use crate::watcher::DEBOUNCE;
 struct Watched {
     folder: PathBuf,
     real: PathBuf,
+    agent_paths: Vec<String>,
 }
 
 impl Watched {
     fn is_touched_by(&self, path: &Path) -> bool {
-        is_config_path(&self.real, path) || is_config_path(&self.folder, path)
+        is_config_path(&self.real, path, &self.agent_paths)
+            || is_config_path(&self.folder, path, &self.agent_paths)
     }
 }
 
@@ -38,14 +40,15 @@ impl FolderWatcher {
         Ok(FolderWatcher { debouncer, watched })
     }
 
-    pub fn add(&mut self, folder: &Path) {
+    pub fn add(&mut self, folder: &Path, agent_paths: &[String]) {
         let Ok(real) = fs::canonicalize(folder) else {
             return;
         };
-        if locked(&self.watched)
-            .iter()
-            .any(|watched| watched.real == real)
+        if let Some(watched) = locked(&self.watched)
+            .iter_mut()
+            .find(|watched| watched.real == real)
         {
+            watched.agent_paths = agent_paths.to_vec();
             return;
         }
         if let Err(error) = self.debouncer.watch(&real, RecursiveMode::Recursive) {
@@ -55,6 +58,7 @@ impl FolderWatcher {
         locked(&self.watched).push(Watched {
             folder: folder.to_path_buf(),
             real,
+            agent_paths: agent_paths.to_vec(),
         });
     }
 }
@@ -93,6 +97,7 @@ mod tests {
         Watched {
             folder: PathBuf::from("/var/repos/api"),
             real: PathBuf::from("/private/var/repos/api"),
+            agent_paths: vec![".claude/settings.json".to_string()],
         }
     }
 
@@ -102,6 +107,13 @@ mod tests {
         assert!(watched.is_touched_by(Path::new("/private/var/repos/api/.tako/bots/a.md")));
         assert!(watched.is_touched_by(Path::new("/var/repos/api/.agents/mcp.json")));
         assert!(watched.is_touched_by(Path::new("/private/var/repos/api/.agents")));
+    }
+
+    #[test]
+    fn a_change_in_an_agents_config_touches_the_folder() {
+        let watched = watched();
+        assert!(watched.is_touched_by(Path::new("/private/var/repos/api/.claude/settings.json")));
+        assert!(!watched.is_touched_by(Path::new("/private/var/repos/api/.claude/rules/style.md")));
     }
 
     #[test]

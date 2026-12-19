@@ -15,6 +15,7 @@ use crate::agents::start::NotReady;
 use crate::agents::{Agents, Snapshot};
 use crate::daemon::Daemon;
 use crate::params::field;
+use crate::trust_methods;
 
 pub fn start(daemon: &Arc<Daemon>) {
     daemon.agents().reload();
@@ -30,6 +31,7 @@ pub fn reload(daemon: &Arc<Daemon>) {
     if changed.is_empty() {
         return;
     }
+    trust_methods::check_known(daemon);
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         for name in changed {

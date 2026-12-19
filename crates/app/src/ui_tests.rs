@@ -462,6 +462,7 @@ fn trust_report(state: TrustState) -> RepoTrust {
             path: PathBuf::from(".agents/mcp.json"),
             lines: vec!["postgres: postgres-mcp --read-only".to_string()],
             warnings: Vec::new(),
+            agents: Vec::new(),
         }],
         changes: Vec::new(),
         warnings: Vec::new(),

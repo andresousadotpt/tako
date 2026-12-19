@@ -38,24 +38,40 @@ impl Trust {
         locked(&self.known).insert(folder.to_path_buf(), known)
     }
 
+    pub fn known_folders(&self) -> Vec<(PathBuf, Option<RepoId>)> {
+        locked(&self.known)
+            .iter()
+            .map(|(folder, known)| (folder.clone(), known.repo.clone()))
+            .collect()
+    }
+
     pub fn is_trusted(&self, folder: &Path) -> bool {
         self.known(folder)
-            .is_some_and(|known| known.state == TrustState::Trusted)
+            .is_some_and(|known| lets_config_run(known.state))
     }
 
     pub fn are_all_trusted(&self, folders: &[PathBuf]) -> bool {
         folders.iter().all(|folder| self.is_trusted(folder))
     }
 
-    pub fn watch(&self, folder: &Path, start: impl FnOnce() -> Option<FolderWatcher>) {
+    pub fn watch(
+        &self,
+        folder: &Path,
+        agent_paths: &[String],
+        start: impl FnOnce() -> Option<FolderWatcher>,
+    ) {
         let mut watcher = locked(&self.watcher);
         if watcher.is_none() {
             *watcher = start();
         }
         if let Some(watcher) = watcher.as_mut() {
-            watcher.add(folder);
+            watcher.add(folder, agent_paths);
         }
     }
+}
+
+pub fn lets_config_run(state: TrustState) -> bool {
+    matches!(state, TrustState::Trusted | TrustState::None)
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -83,6 +99,16 @@ mod tests {
         assert!(!trust.is_trusted(folder));
         trust.remember(folder, known(TrustState::Trusted));
         assert!(trust.is_trusted(folder));
+    }
+
+    #[test]
+    fn a_folder_with_no_config_counts_as_trusted() {
+        let trust = Trust::default();
+        let folder = Path::new("/repos/api");
+        trust.remember(folder, known(TrustState::None));
+        assert!(trust.is_trusted(folder));
+        trust.remember(folder, known(TrustState::Untrusted));
+        assert!(!trust.is_trusted(folder));
     }
 
     #[test]

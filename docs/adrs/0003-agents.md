@@ -102,6 +102,14 @@ sandbox:
             except: [~/.claude/projects/{worktree_dashed}]
             watch:
                 ~/.claude.json: [/mcpServers]
+repo_config:
+    - .claude/settings.json
+    - .claude/settings.local.json
+    - .mcp.json
+    - .claude/agents
+    - .claude/commands
+    - .claude/skills
+    - .claude/workflows
 ```
 
 The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.1 on 2026-12-19 ([spike results](#spike-results)). The `sandbox.bot` values come from the [sandbox spike](0014-trust-sandbox.md#spike-results), and `protect` from [TDD 0006](../tdds/0006-gates.md#agent-config). The `requests` values come from the adapter's source ([TDD 0006](../tdds/0006-gates.md#requests)). `sha256` is the npm tarball's. `mcp_add_http` comes from `claude mcp add --help` in Claude Code 2.1.353. `models` are the short names the `model` config option listed for the account in the spike. Another plan can list others. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
@@ -125,6 +133,7 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | `deny`             | How tako's deny rules reach the agent at the start. See [Deny](#deny). Optional                                                                                                              |
 | `sandbox`          | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional                                                                         |
 | `untrusted`        | What tells the agent not to trust a repo you haven't trusted in tako. See [Untrusted](#untrusted). Optional                                                                                  |
+| `repo_config`      | The repo files and folders the agent loads as its own config. Repo trust covers them. See [Repo config](#repo-config). Optional                                                              |
 
 - **Pinned adapters.** A profile names an exact adapter version, its checksum, and a lockfile. tako checks the checksum, then installs the adapter's dependencies from the lockfile, into `~/.tako/adapters/`. It records a hash of every installed file, and checks them all before each start. The checksum alone pins only the adapter's own files: its dependencies would float. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter. See [TDD 0005](../tdds/0005-agents.md#adapters).
 - **Isolate.** `isolate` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). `{servers}` stands for the names of the MCP servers tako sends. For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
@@ -242,6 +251,22 @@ untrusted:
 
 A profile with no `untrusted` shows a warning in such a repo: the agent may load the repo's own config. See [TDD 0006](../tdds/0006-gates.md#repo-trust).
 
+#### Repo config
+
+`repo_config` lists the paths, relative to the repo, of the files and folders the agent loads as its own config. [Repo trust](0014-trust-sandbox.md#repo-trust) hashes them with tako's own files, shows them in the prompt under the agent's name, and asks again when one changes. A folder covers every file in it. A path that leaves the repo, like `../x` or `/etc/hosts`, breaks the profile.
+
+List only files that run or allow something: settings, hooks, MCP lists, rules, skills, commands, and subagents. Leave out instruction files, like `CLAUDE.md` and `AGENTS.md`: the agent reads them as guidance, and they don't run code. A repo with none of these files and no tako files needs no trust, so the agent loads them without `untrusted`.
+
+| Agent       | `repo_config`                                                                                                                                    | Source                                                                                                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.claude/agents`, `.claude/commands`, `.claude/skills`, `.claude/workflows` | Settings hold permissions, hooks, and env. `.mcp.json` lists servers. Subagent and skill frontmatter can set `hooks`, `mcpServers`, and `allowed-tools`. Workflows are scripts the runtime runs. Claude Code's `.claude` directory reference |
+| Codex       | `.codex/config.toml`, `.codex/hooks.json`, `.codex/rules`                                                                                        | The project `.codex/` layer Codex loads only in a trusted project: config, hooks, and rules. Codex's advanced config and rules docs                                                                                                          |
+
+Left out, with the reason:
+
+- **Claude Code:** `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, and `.claude/rules/`: the docs call them guidance that Claude Code doesn't enforce. `.claude/output-styles/`: instructions only. `.worktreeinclude`: only for Claude Code's own `--worktree`, which tako doesn't use. `.claude/agent-memory/`: the agent writes it.
+- **Codex:** `AGENTS.md`: guidance in the first turn. `.agents/skills/`: the docs don't say whether Codex loads them in a project it doesn't trust, and their `agents/openai.yaml` can list MCP servers. tako leaves them out, like [TDD 0006](../tdds/0006-gates.md#non-goals) does for skills.
+
 Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, like `codex-acp` or `claude-agent-acp`. The profile hides the difference.
 
 - **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server ([0010](0010-agent-context.md)). Claude Code and Codex keep the system prompt the session got over ACP ([spike results](#spike-results)).
@@ -310,6 +335,10 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 | Too many requests at once | Error `-32603`, with `errorKind: "rate_limit"` in `data`. `src/v1/acp-agent.ts:4168`                                           | Error `-32603` for `rateLimitExceeded`, with Codex's message. `src/CodexEventHandler.ts:302` |
 | Before the error          | `quota/status_update` with the pool's new state and `resetsAt`                                                                 | The same                                                                                     |
 
+## Changes
+
+- **2026-12-19:** Added the [`repo_config`](#repo-config) profile field. Repo trust only covered tako's own files, so a repo with only `.claude/settings.json` was never asked about, yet always got `untrusted`. Now trust covers each profile's own repo config too, and a repo with no config at all needs no trust ([#28](https://github.com/andresousadotpt/tako/issues/28)).
+
 ## Build first
 
 Prove tako is agent-agnostic from the first build: do every step with two agents from different vendors.
@@ -331,6 +360,12 @@ Prove tako is agent-agnostic from the first build: do every step with two agents
 - Claude Code login rules, read 2026-12-18: https://code.claude.com/docs/en/legal-and-compliance
 - Agent SDK overview, login rule, read 2026-12-18: https://code.claude.com/docs/en/agent-sdk/overview.md
 - Agent SDK options `strictMcpConfig` and `settingSources`, read 2026-12-18: https://code.claude.com/docs/en/agent-sdk/typescript.md
+- Claude Code `.claude` directory reference, every repo file it reads and the frontmatter fields, read 2026-12-19: https://code.claude.com/docs/en/claude-directory
+- Claude Code settings files, read 2026-12-19: https://code.claude.com/docs/en/settings
+- Agent SDK, what each `settingSources` value loads, read 2026-12-19: https://code.claude.com/docs/en/agent-sdk/claude-code-features
+- Codex project config and trust, read 2026-12-19: https://learn.chatgpt.com/docs/config-file/config-advanced
+- Codex rules, `<repo>/.codex/rules/`, read 2026-12-19: https://learn.chatgpt.com/docs/agent-configuration/rules
+- Codex skills, `.agents/skills` and `agents/openai.yaml`, read 2026-12-19: https://learn.chatgpt.com/codex/build-skills
 - Codex app-server: https://learn.chatgpt.com/docs/app-server
 - MCP versions (current: 2026-07-28): https://modelcontextprotocol.io/specification/versioning
 - rmcp: https://github.com/modelcontextprotocol/rust-sdk/releases

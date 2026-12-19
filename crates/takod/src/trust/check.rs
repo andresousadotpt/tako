@@ -6,7 +6,7 @@ use tako_protocol::trust::{RepoTrust, TrustChange, TrustState};
 
 use super::diff::line_diff;
 use super::digest::{self, Hashes};
-use super::files::{self, ConfigFile, Content};
+use super::files::{self, AgentConfig, ConfigFile, Content};
 use super::record::{self, TrustRecord};
 use super::summary;
 
@@ -18,8 +18,8 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn take(folder: &Path) -> Snapshot {
-        let files = files::collect(folder);
+    pub fn take(folder: &Path, agents: &[AgentConfig]) -> Snapshot {
+        let files = files::collect(folder, agents);
         let hashes = digest::hashes(&files);
         Snapshot {
             digest: digest::digest(&hashes),
@@ -53,8 +53,8 @@ pub struct Look {
     pub state: TrustState,
 }
 
-pub fn look(home: &Path, folder: &Path, repo: Option<&RepoId>) -> Look {
-    let snapshot = Snapshot::take(folder);
+pub fn look(home: &Path, folder: &Path, repo: Option<&RepoId>, agents: &[AgentConfig]) -> Look {
+    let snapshot = Snapshot::take(folder, agents);
     let record = repo.and_then(|repo| record::read(home, repo));
     let state = state(&snapshot, record.as_ref());
     Look {
@@ -139,8 +139,15 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
+    fn claude() -> AgentConfig {
+        AgentConfig {
+            agent: "claude-code".to_string(),
+            paths: vec![".claude/settings.json".to_string()],
+        }
+    }
+
     fn trust(home: &Path, folder: &Path) {
-        record::write(home, &repo(), &Snapshot::take(folder).files).unwrap();
+        record::write(home, &repo(), &Snapshot::take(folder, &[claude()]).files).unwrap();
     }
 
     #[test]
@@ -148,7 +155,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(
-            look(home.path(), folder.path(), Some(&repo())).state,
+            look(home.path(), folder.path(), Some(&repo()), &[claude()]).state,
             TrustState::None
         );
     }
@@ -159,8 +166,60 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         write(folder.path(), ".agents/mcp.json", "{}");
         assert_eq!(
-            look(home.path(), folder.path(), Some(&repo())).state,
+            look(home.path(), folder.path(), Some(&repo()), &[claude()]).state,
             TrustState::Untrusted
+        );
+    }
+
+    #[test]
+    fn a_repo_with_only_an_agents_config_is_untrusted() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), ".claude/settings.json", "{}");
+        assert_eq!(
+            look(home.path(), folder.path(), Some(&repo()), &[claude()]).state,
+            TrustState::Untrusted
+        );
+    }
+
+    #[test]
+    fn a_changed_agent_config_after_trust_is_changed() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), ".claude/settings.json", "{}");
+        trust(home.path(), folder.path());
+        write(
+            folder.path(),
+            ".claude/settings.json",
+            "{\"hooks\": {\"Stop\": []}}",
+        );
+        assert_eq!(
+            look(home.path(), folder.path(), Some(&repo()), &[claude()]).state,
+            TrustState::Changed
+        );
+    }
+
+    #[test]
+    fn takos_own_write_keeps_a_repo_with_agent_config_trusted() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), ".claude/settings.json", "{}");
+        write(folder.path(), ".agents/mcp.json", "{}");
+        trust(home.path(), folder.path());
+        let after = r#"{"mcpServers": {"docs": {"url": "https://example.com/mcp"}}}"#;
+        let recorded = record::record_own_write(
+            home.path(),
+            &repo(),
+            ".agents/mcp.json",
+            Some(b"{}"),
+            after.as_bytes(),
+        )
+        .unwrap();
+        write(folder.path(), ".agents/mcp.json", after);
+        assert!(recorded);
+        assert_eq!(
+            look(home.path(), folder.path(), Some(&repo()), &[claude()]).state,
+            TrustState::Trusted
         );
     }
 
@@ -171,7 +230,7 @@ mod tests {
         write(folder.path(), ".agents/mcp.json", "{}");
         trust(home.path(), folder.path());
         assert_eq!(
-            look(home.path(), folder.path(), Some(&repo())).state,
+            look(home.path(), folder.path(), Some(&repo()), &[claude()]).state,
             TrustState::Trusted
         );
         write(
@@ -180,7 +239,7 @@ mod tests {
             "---\nname: triage\n---\n",
         );
         assert_eq!(
-            look(home.path(), folder.path(), Some(&repo())).state,
+            look(home.path(), folder.path(), Some(&repo()), &[claude()]).state,
             TrustState::Changed
         );
     }
@@ -200,7 +259,7 @@ mod tests {
             ".agents/mcp.json",
             "{\n\"command\": \"b\"\n}\n",
         );
-        let found = look(home.path(), folder.path(), Some(&repo()));
+        let found = look(home.path(), folder.path(), Some(&repo()), &[claude()]);
         let report = report(
             home.path(),
             folder.path(),
@@ -231,7 +290,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         write(folder.path(), ".agents/mcp.json", "{}");
         assert_eq!(
-            look(home.path(), folder.path(), None).state,
+            look(home.path(), folder.path(), None, &[claude()]).state,
             TrustState::Untrusted
         );
     }

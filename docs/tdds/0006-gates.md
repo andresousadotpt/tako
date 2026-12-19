@@ -63,7 +63,7 @@ Facts this design starts from, read on 2026-12-19:
 - **Linux.** bubblewrap comes later. The interface is ready for it.
 - **Host rules inside tako's sandbox.** Seatbelt can't match a host, so tako warns instead ([Gate](#gate)). A local network proxy comes later. It needs its own ADR first.
 - **Rules for the agent's own built-in tools tako never sees.** tako can't remove a tool over ACP. A deny rule holds on those only through the profile's `deny`.
-- **Skills in `.agents/skills/`.** The agent reads them, not tako. Repo trust covers what tako runs.
+- **Skills in `.agents/skills/`.** The agent reads them, not tako. No shipped profile lists them in `repo_config`, so repo trust leaves them out ([ADR 0003](../adrs/0003-agents.md#repo-config)).
 - **Defense against your own user.** As in [TDD 0002](0002-takod.md#checks), a program that runs as you can change any of these files.
 
 ## Design
@@ -303,7 +303,12 @@ TDD 0005's [start plan](0005-agents.md#start-plan) already places the result. Th
 
 ### Repo trust
 
-Trust covers the files that make tako run something: `.agents/mcp.json` and every file in `.tako/` ([ADR 0014](../adrs/0014-trust-sandbox.md#repo-trust)). tako reads them only from your session folder, never from an arm's worktree. So an arm that edits `.tako/permissions.yaml` in its worktree changes nothing until you merge it, and then tako asks.
+Trust covers the repo files that run something ([ADR 0014](../adrs/0014-trust-sandbox.md#repo-trust)):
+
+- **tako's:** `.agents/mcp.json` and every file in `.tako/`.
+- **Each agent's:** the paths in each profile's [`repo_config`](../adrs/0003-agents.md#repo-config), like Claude Code's `.claude/settings.json`. See [The agent's own repo config](#the-agents-own-repo-config).
+
+tako reads them only from your session folder, never from an arm's worktree. So an arm that edits `.tako/permissions.yaml` in its worktree changes nothing until you merge it, and then tako asks.
 
 **Data.** In `~/.tako/repos/<repo ID>/` ([TDD 0003](0003-storage.md#tako)):
 
@@ -321,46 +326,55 @@ files:
 - `trusted/` next to it holds a copy of each file you trusted. That's what the diff compares with. TDD 0003 lists `trust.yaml` only, so this adds one folder there.
 - **Not now** writes nothing. tako asks again the next time you open the repo. The session shows a banner with **Review**.
 
-**States.** `none`: the repo has no such files. `untrusted`: never trusted. `trusted`: every file matches. `changed`: a file was added, removed, or edited since you trusted it.
+**States.** `none`: the repo has no such files, neither tako's nor any agent's. It counts as trusted, and tako doesn't ask. `untrusted`: never trusted. `trusted`: every file matches. `changed`: a file was added, removed, or edited since you trusted it.
 
 **Flow.**
 
 1. `session.open` or `session.add_folder` returns at once. Then, off the fast path, `trust` hashes the folder's config files.
-2. Until the check ends, and whenever the state isn't `trusted`, tako uses none of the repo's config: no servers in `session/new`, no repo rules, arms, loops, bots, or schedules. The code still works.
+2. Until the check ends, and whenever the state is `untrusted` or `changed`, tako uses none of the repo's config: no servers in `session/new`, no repo rules, arms, loops, bots, or schedules. The code still works.
 3. For `untrusted` or `changed`, `takod` sends `repo_trust.asked`. The app shows the prompt in the session. It lists what would run, parsed from each file:
 
-    | From                     | What the prompt lists                                                         |
-    | ------------------------ | ----------------------------------------------------------------------------- |
-    | `.agents/mcp.json`       | Each stdio server's full command, args, and env names. Each http server's URL |
-    | `.tako/bots/`            | Each bot: trigger, mode, MCP servers, and rules                               |
-    | `.tako/schedules/`       | Each schedule: when, and its command                                          |
-    | `.tako/arms/`            | Each arm: agent, tools, and rules                                             |
-    | `.tako/loops/`           | Each loop and its stages                                                      |
-    | `.tako/permissions.yaml` | Every rule. Allow rules first                                                 |
-    | Any other file           | Its path, and "tako will read this"                                           |
+    | From                      | What the prompt lists                                                         |
+    | ------------------------- | ----------------------------------------------------------------------------- |
+    | `.agents/mcp.json`        | Each stdio server's full command, args, and env names. Each http server's URL |
+    | `.tako/bots/`             | Each bot: trigger, mode, MCP servers, and rules                               |
+    | `.tako/schedules/`        | Each schedule: when, and its command                                          |
+    | `.tako/arms/`             | Each arm: agent, tools, and rules                                             |
+    | `.tako/loops/`            | Each loop and its stages                                                      |
+    | `.tako/permissions.yaml`  | Every rule. Allow rules first                                                 |
+    | Any other file            | Its path, and "tako will read this"                                           |
+    | A profile's `repo_config` | The file's text, up to 200 lines, under "What claude-code loads"              |
 
-    A `${keychain:…}` value shows as a warning: "Repo files can't use Keychain values". A file that doesn't parse shows as text. For `changed`, each changed file shows a line diff against `trusted/`.
+    tako's files show under "What tako runs", and each agent's under its profile name. A file two agents load shows under both. A `${keychain:…}` value shows as a warning: "Repo files can't use Keychain values". A file that doesn't parse shows as text. For `changed`, each changed file shows a line diff against `trusted/`.
 
 4. **Trust** calls `repo_trust.set` with the `digest` the prompt showed. If the files changed while it was open, `takod` refuses with `-32014`, and a new prompt shows. Otherwise it writes `trust.yaml` and `trusted/`, then turns the repo's config on.
-5. **The watcher** routes changes in `.tako/` and `.agents/` to `trust` ([TDD 0003](0003-storage.md#watcher)). A changed hash turns the repo's config off at once for new arms and bot runs. Running ones keep what they loaded.
+5. **The watcher** routes changes in `.tako/`, `.agents/`, and each profile's `repo_config` to `trust` ([TDD 0003](0003-storage.md#watcher)). A changed hash turns the repo's config off at once for new arms and bot runs. Running ones keep what they loaded.
 
 **Repo bots and schedules start off.** After you trust a repo, each of its bots and schedules stays off until you turn it on ([ADR 0018](../adrs/0018-bot-files.md#where-they-live)). The repo's settings file, `repos/<repo ID>/settings.yaml`, keeps the names under `on`. The bots work adds the switch. Each stays on after you trust a later change: you saw the diff.
 
-**Files that aren't plain.** A symlink in `.tako/` that points outside the repo isn't followed. The prompt lists it, and tako ignores it even after trust. A file over 1 MiB isn't read, like every tako file ([TDD 0003](0003-storage.md#yaml-and-frontmatter)).
+**Files that aren't plain.** A symlink that points outside the repo isn't followed. The prompt lists it, and tako ignores it even after trust. A symlink to a folder isn't followed either: the prompt lists it with "tako doesn't check what's in it". A file over 1 MiB isn't read, like every tako file ([TDD 0003](0003-storage.md#yaml-and-frontmatter)).
 
-**The agent's own repo config** isn't in tako's trust. `codex-acp` loads a repo's `.codex/config.toml` before you trust the repo in tako ([ADR 0014](../adrs/0014-trust-sandbox.md#codex-bots)). So the profile's [`untrusted`](../adrs/0003-agents.md#untrusted) field tells the agent not to trust the repo either. It takes the `meta`, `args`, or `env` form, and the start plan adds it only when a session folder isn't `trusted`. Kiro's `--workspace-trust=untrusted` fits here. An arm started before you trusted the repo keeps it until the arm starts again. A profile with no `untrusted`, like Codex today, shows a warning on the session: "Codex may load this repo's own config".
+#### The agent's own repo config
+
+An agent loads its own config from the repo, like Claude Code's `.claude/settings.json` hooks. `codex-acp` loads a repo's `.codex/config.toml` before you trust the repo in tako ([ADR 0014](../adrs/0014-trust-sandbox.md#codex-bots)). So trust covers these files too:
+
+- **Which files.** Each profile lists them in [`repo_config`](../adrs/0003-agents.md#repo-config). The trust check reads them for every profile tako loaded, shipped or yours, and hashes them with tako's files. tako's code names no agent file.
+- **Only files that run or allow something.** Settings, hooks, MCP lists, rules, skills, commands, and subagents. Not instruction files, like `CLAUDE.md` and `AGENTS.md`: the agent reads them as guidance, and they don't run code.
+- **A profile change checks again.** When a profile changes, tako checks every open folder again. A new `repo_config` file asks only if the digest changed.
+- **Untrusted.** The profile's [`untrusted`](../adrs/0003-agents.md#untrusted) field tells the agent not to trust the repo either. It takes the `meta`, `args`, or `env` form, and the start plan adds it only when a session folder is `untrusted` or `changed`. Kiro's `--workspace-trust=untrusted` fits here. An arm started before you trusted the repo keeps it until the arm starts again. A profile with no `untrusted`, like Codex today, shows a warning on the session: "Codex may load this repo's own config".
+- **A repo with no config at all** is `none`. Its arms start without `untrusted`, so the agent loads its own settings as usual.
 
 **What #28 built.** The `trust` module in `takod`, `repo_trust.*`, and the prompt in the app. The build decided these points:
 
 - **A folder that isn't a repo** has no repo ID, so tako can't keep its trust. Its config stays off, and tako doesn't ask.
-- **Its own watcher.** A second `notify` watcher, on each session folder, keeps only paths in `.tako/` and `.agents/mcp.json`. The home watcher stays as it was.
+- **Its own watcher.** A second `notify` watcher, on each session folder, keeps only paths in `.tako/`, `.agents/mcp.json`, and each profile's `repo_config`. The home watcher stays as it was.
 - **`repo_trust.changed`** comes after each check whose state or digest changed, the first check too. So the app knows when a check ends.
 - **Only open folders.** `repo_trust.get` and `repo_trust.set` take a folder of an open session. Any other folder gets `-32004`.
 - **The diff** shows 3 lines around each change.
 - **A file tako can't read** keeps the repo untrusted. `repo_trust.set` refuses with its path.
 - **Arms come back after the check.** When a session opens again, or an arm comes back after `arm.detach`, the arm starts after the trust check ends. So an arm in a trusted repo doesn't get `untrusted`.
 - **Readers check trust first.** The gate reads `.tako/permissions.yaml` only from `trusted` folders (#27). [TDD 0007](0007-mcp.md#plan) step 2 does the same for servers, and `secrets::fill` waits for the server list too.
-- **Always allow in a repo** keeps the repo trusted. In a `trusted` repo, `record_own_write` updates the record only when the file still matched it. In a repo with no config (`none`), tako writes a first record that holds only the new file. In an `untrusted` or `changed` repo, tako refuses with `-32015` and writes nothing.
+- **Always allow in a repo** keeps the repo trusted. In a `trusted` repo, `record_own_write` updates the record only when the file still matched it. In a repo with no config (`none`), tako's or any agent's, tako writes a first record that holds only the new file. In an `untrusted` or `changed` repo, tako refuses with `-32015` and writes nothing.
 
 ### Keychain values
 
@@ -502,16 +516,16 @@ So `takod` commits for bots. The bot leaves its changes. When its run ends, `tak
 
 New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md#names):
 
-| Name                     | Kind         | Params                                                                                      | Result or payload                                                                    |
-| ------------------------ | ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `permission_rule.list`   | Request      | `session`, or none for global only                                                          | `rules`: each with `scope`, `list`, `rule`, `file`. `errors`: rules that don't parse |
-| `permission_rule.add`    | Request      | `scope` (`global`, `repo`, `bot`), `folder` (repo), `list` (`allow`, `ask`, `deny`), `rule` | `{}`                                                                                 |
-| `permission_rule.remove` | Request      | The same                                                                                    | `{}`, or `-32004` if no such rule                                                    |
-| `repo_trust.get`         | Request      | `folder`                                                                                    | `folder`, `repo`, `state`, `digest`, `items`, `changes`: a diff per file, `warnings` |
-| `repo_trust.set`         | Request      | `folder`, `digest`                                                                          | `{}`                                                                                 |
-| `repo_trust.asked`       | Notification |                                                                                             | `folder`, `repo`, `state`                                                            |
-| `repo_trust.changed`     | Notification |                                                                                             | `folder`, `repo`, `state`                                                            |
-| `sandbox.check`          | Request      | none                                                                                        | `state`: `ready` or `missing`, `reason`                                              |
+| Name                     | Kind         | Params                                                                                      | Result or payload                                                                                                         |
+| ------------------------ | ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `permission_rule.list`   | Request      | `session`, or none for global only                                                          | `rules`: each with `scope`, `list`, `rule`, `file`. `errors`: rules that don't parse                                      |
+| `permission_rule.add`    | Request      | `scope` (`global`, `repo`, `bot`), `folder` (repo), `list` (`allow`, `ask`, `deny`), `rule` | `{}`                                                                                                                      |
+| `permission_rule.remove` | Request      | The same                                                                                    | `{}`, or `-32004` if no such rule                                                                                         |
+| `repo_trust.get`         | Request      | `folder`                                                                                    | `folder`, `repo`, `state`, `digest`, `items`: each with the `agents` that load it, `changes`: a diff per file, `warnings` |
+| `repo_trust.set`         | Request      | `folder`, `digest`                                                                          | `{}`                                                                                                                      |
+| `repo_trust.asked`       | Notification |                                                                                             | `folder`, `repo`, `state`                                                                                                 |
+| `repo_trust.changed`     | Notification |                                                                                             | `folder`, `repo`, `state`                                                                                                 |
+| `sandbox.check`          | Request      | none                                                                                        | `state`: `ready` or `missing`, `reason`                                                                                   |
 
 - `permission_rule` is the glossary's "Permission rule". `permission.*` from TDD 0005 stays the name for one open request.
 - **Not now** calls nothing. It only closes the prompt.
@@ -549,6 +563,7 @@ New error codes, after TDD 0005's:
 | A watched agent file changed in a bot run         | The bot pauses. Its report shows the diff                                                                                           |
 | A profile has no `deny` field                     | The mode picker: "No deny rules reach Codex in Auto review"                                                                         |
 | A profile has no `untrusted` field                | The session, in a repo you don't trust: "Codex may load this repo's own config"                                                     |
+| A `repo_config` path leaves the repo              | The profile is broken: "repo_config takes paths inside the repo, like .claude/settings.json"                                        |
 
 ## Options
 
@@ -568,6 +583,9 @@ New error codes, after TDD 0005's:
 | Write them into `settings.yaml` at first run                             | No: tako never writes a full settings file ([TDD 0003](0003-storage.md#first-run)), and a new shipped rule wouldn't reach you       |
 | **A profile field, `untrusted`, sent only in an untrusted repo**         | **Chosen.** The agent doesn't trust a repo tako doesn't trust. Your own settings still load                                         |
 | The profile's `isolate` in an untrusted repo                             | No: it also drops your own settings, like Claude Code's `settingSources: []`                                                        |
+| **Each profile's `repo_config` in the trust set**                        | **Chosen.** A repo with only `.claude/settings.json` gets a prompt, and you can trust it. A repo with no config at all needs none   |
+| Trust only tako's files                                                  | No: a repo with only agent config is never asked about, yet always gets `untrusted`, and you can never trust it                     |
+| Instruction files, like `CLAUDE.md`, in `repo_config`                    | No: the agent reads them as guidance. They don't run code, and they change often                                                    |
 | **A copy of each trusted file, for the diff**                            | **Chosen.** A real line diff, even for files git doesn't track. The files are small                                                 |
 | Hashes only                                                              | No: tako could say what changed, not how                                                                                            |
 | The diff from git, at the commit you trusted                             | No: misses changes that aren't committed, and a branch switch confuses it                                                           |
@@ -607,10 +625,10 @@ New error codes, after TDD 0005's:
     - **Unit, rules:** table tests for every rule type, bad rules, and the path bases. Scope merge: a repo allow can't lift a global deny. Every row of the [shell table](#shell-commands), plus wrappers, quotes, and each construct the splitter gives up on.
     - **Unit, requests:** JSON fixtures of real requests from both shipped adapters, read through their `requests`. A request with no match is unknown.
     - **Unit, gate:** each mode, for a session and a bot. Option IDs by `kind`, with and without `reject_once`. A bot never gets `Ask`. A refusal names its rule.
-    - **Unit, trust:** hashes, the digest, each state, a symlink out of the repo, a file over 1 MiB, the diff.
+    - **Unit, trust:** hashes, the digest, each state, a symlink out of the repo, a file over 1 MiB, the diff. Each profile's `repo_config` files, named by agent, and a change in one.
     - **Unit, Keychain values:** `fill` with the [memory secret store](0004-tests.md#memory-secret-store): global file, repo file, a symlink from the home to a repo, a missing secret.
     - **Unit, sandbox:** the policy for a Claude Code bot and a `use_own` bot, with `protect` and `except`. The rendered profile against a golden file. A path with `"`, `)`, and `.` stays a parameter. The wrapped command of a `use_own` bot's stdio server. A watched key that changed pauses the bot. A profile with no `sandbox.on` and `Missing` refuses the bot.
-    - **Socket:** the [fake agent](0004-tests.md#fake-agent) sends `ask_permission` with `kind: execute` and `rawInput.command`, through a fake profile with `requests`. `npm test` gets `allow_once` with no `permission.asked`. `git push` gets `reject_once`. `cargo fmt` gets `permission.asked`. **Always allow** writes the rule to `settings.yaml` and to `.tako/permissions.yaml` in a temp repo. A temp repo with a stdio server: `session/new` holds no servers until `repo_trust.set`. A changed file sends `repo_trust.asked` with a diff.
+    - **Socket:** the [fake agent](0004-tests.md#fake-agent) sends `ask_permission` with `kind: execute` and `rawInput.command`, through a fake profile with `requests`. `npm test` gets `allow_once` with no `permission.asked`. `git push` gets `reject_once`. `cargo fmt` gets `permission.asked`. **Always allow** writes the rule to `settings.yaml` and to `.tako/permissions.yaml` in a temp repo. A temp repo with a stdio server: `session/new` holds no servers until `repo_trust.set`. A changed file sends `repo_trust.asked` with a diff. A temp repo with only `.claude/settings.json` in the fake profile's `repo_config`: the prompt, `untrusted` until trust, and a change asks again. A temp repo with no config: no prompt and no `untrusted`.
     - **The fake agent needs** an `expect: session/new` that checks `mcpServers` and `_meta`, and an `ask_permission` with its own `options`. Add each when its test comes.
     - **Real Mac,** as ignored tests in `make test-mac`: `sandbox-exec` with the rendered profile on a temp home: a read of a fake `~/.ssh` fails, a write outside the worktree fails, `sandbox_apply` inside a second sandbox gives the fallback. These need a Mac outside any other sandbox, so they don't run from an agent ([ADR 0014](../adrs/0014-trust-sandbox.md#release-check)). GitHub's `macos-15` runner isn't inside another sandbox, so `sandbox-exec` may work there `[AI INFERRED]`. Try these tests in CI once. If they pass, move them into CI.
     - **Real agents:** `make test-agents` adds one deny rule through `deny` in Full access on Claude Code, and one request answered from rules on each shipped agent. ADR 0014's release check covers each profile in tako's sandbox.

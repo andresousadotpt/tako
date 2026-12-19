@@ -86,11 +86,11 @@ Tests point the cache at a temp folder with `config.cache`, or leave it in the t
 
 The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-profiles) and gets each agent ready to start ([TDD 0005](../docs/tdds/0005-agents.md#agent-profiles)). tako's code never names an agent.
 
-| File          | Job                                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `profile.rs`  | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, and `untrusted` |
-| `requests.rs` | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                        |
-| `deny.rs`     | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                      |
+| File          | Job                                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `profile.rs`  | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, `untrusted`, and `repo_config` |
+| `requests.rs` | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                                       |
+| `deny.rs`     | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                                     |
 
 > > > > > > > 509eac7 (feat(takod): answer permission prompts from allow, ask, and deny rules)
 > > > > > > > | `shipped.rs` | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents) |
@@ -203,22 +203,23 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 
 ## Repo trust
 
-A repo's config runs only after you trust it ([TDD 0006](../docs/tdds/0006-gates.md#repo-trust)). The config is `.agents/mcp.json` and every file in `.tako/`, read from the session folder, never from a worktree.
+A repo's config runs only after you trust it ([TDD 0006](../docs/tdds/0006-gates.md#repo-trust)). The config is `.agents/mcp.json`, every file in `.tako/`, and the paths in each profile's `repo_config`, read from the session folder, never from a worktree.
 
-| File                 | Job                                                                                                         |
-| -------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `trust/files.rs`     | Find the config files. Skip a link out of the repo, a link to a folder, and a file over 1 MiB               |
-| `trust/digest.rs`    | The `blake3` hash of each file, and the digest of the sorted paths and hashes                               |
-| `trust/record.rs`    | `repos/<repo ID>/trust.yaml` and the copies in `trusted/`. `record_own_write` for a file tako wrote for you |
-| `trust/check.rs`     | The state, `none`, `untrusted`, `trusted`, or `changed`, and what `repo_trust.get` returns                  |
-| `trust/summary.rs`   | What each file would run, for the prompt                                                                    |
-| `trust/diff.rs`      | The line diff against the trusted copy, with 3 lines around each change                                     |
-| `trust/watch.rs`     | Watch each session folder, and pass on changes in `.tako/` and `.agents/mcp.json`                           |
-| `trust/untrusted.rs` | Add the profile's `untrusted` args, env, and `_meta` to a start plan                                        |
+| File                 | Job                                                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trust/files.rs`     | Find the config files, tako's and each agent's, and name the agents that load each one. Skip a link out of the repo, a link to a folder, and a file over 1 MiB |
+| `trust/digest.rs`    | The `blake3` hash of each file, and the digest of the sorted paths and hashes                                                                                  |
+| `trust/record.rs`    | `repos/<repo ID>/trust.yaml` and the copies in `trusted/`. `record_own_write` for a file tako wrote for you                                                    |
+| `trust/check.rs`     | The state, `none`, `untrusted`, `trusted`, or `changed`, and what `repo_trust.get` returns                                                                     |
+| `trust/summary.rs`   | What each tako file would run, for the prompt. An agent's file shows as text                                                                                   |
+| `trust/diff.rs`      | The line diff against the trusted copy, with 3 lines around each change                                                                                        |
+| `trust/watch.rs`     | Watch each session folder, and pass on changes in `.tako/`, `.agents/mcp.json`, and each profile's `repo_config`                                               |
+| `trust/untrusted.rs` | Add the profile's `untrusted` args, env, and `_meta` to a start plan                                                                                           |
 
 - **When.** After `session.open` and `session.add_folder` return, on a blocking thread. An arm that comes back, when its session opens again or after `arm.detach`, waits for the check.
-- **Untrusted.** An arm starts with the profile's `untrusted` when any folder of its session isn't `trusted`.
-- **Tests.** Unit tests in each file use temp folders and the memory secret store. [integration/tests/trust.rs](integration/tests/trust.rs) opens a temp repo with a stdio server: the prompt, the `untrusted` `_meta` on `session/new`, trust, a changed file with its diff, and a refused digest.
+- **Untrusted.** An arm starts with the profile's `untrusted` when any folder of its session is `untrusted` or `changed`, or not checked yet. A folder with no config at all, `none`, counts as trusted.
+- **Profiles change.** When a profile changes, `trust_methods::check_known` checks every known folder again, since its `repo_config` may have changed.
+- **Tests.** Unit tests in each file use temp folders and the memory secret store. [integration/tests/trust.rs](integration/tests/trust.rs) opens a temp repo with a stdio server: the prompt, the `untrusted` `_meta` on `session/new`, trust, a changed file with its diff, and a refused digest. It also opens a repo with only `.claude/settings.json` in the fake profile's `repo_config`, and a repo with no config, which gets no prompt and no `untrusted`.
 
 ## Secrets
 
@@ -247,25 +248,25 @@ The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for th
 
 `tako-app` opens one window: the sidebar and the main area. It talks to `takod` only through the `Takod` trait in `tako-protocol`. The real `Client` implements it, and UI tests pass `FakeTakod` from `tako-testkit`. Calls run on GPUI's background executor. Requests and notifications from `takod` reach the app through `Client::listen`.
 
-| Module        | Job                                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| `shell`       | Start the app: theme, keys, menus, the connection, and the window. Cmd+Q, **Stop all and quit**, Install CLI |
-| `connection`  | Connect, say hello, list sessions, answer `app.show_session`, reconnect, and restart `takod` on a mismatch   |
-| `connector`   | The socket connector. In `tako.app`, it registers `takod` with `SMAppService` and kickstarts it              |
-| `retry`       | When to try again: every 50 ms for 3 s at start, then up to 1 s apart after a close                          |
-| `link_state`  | The state of the link to `takod`, and the banner each state shows                                            |
-| `repo_trust`  | The repos that wait for your answer on repo trust, and the ones you put off with **Not now**                 |
-| `trust_view`  | The trust prompt in a session: what would run, the diff, **Trust**, **Not now**, and **Review**              |
-| `workspace`   | The window's root view. Cmd+W closes it                                                                      |
-| `sidebar`     | The pages and the open sessions                                                                              |
-| `main_area`   | The banner, and the empty state of the page or session you picked                                            |
-| `pages`       | Each page in the sidebar, and its empty state                                                                |
-| `appearance`  | Light, dark, or the same as macOS, from `appearance` in `settings.yaml`                                      |
-| `menus`       | The app menu: Install CLI, Quit, Close Window, and View › Appearance                                         |
-| `tray`        | The menu bar item, with **Open tako** and **Stop all and quit**                                              |
-| `install_cli` | Link `/usr/local/bin/tako` to the CLI in the bundle, after an admin prompt                                   |
-| `bundle`      | Find `tako.app` from the running program                                                                     |
-| `launch`      | The dev-only flag `--quit-after <seconds>`                                                                   |
+| Module        | Job                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `shell`       | Start the app: theme, keys, menus, the connection, and the window. Cmd+Q, **Stop all and quit**, Install CLI                    |
+| `connection`  | Connect, say hello, list sessions, answer `app.show_session`, reconnect, and restart `takod` on a mismatch                      |
+| `connector`   | The socket connector. In `tako.app`, it registers `takod` with `SMAppService` and kickstarts it                                 |
+| `retry`       | When to try again: every 50 ms for 3 s at start, then up to 1 s apart after a close                                             |
+| `link_state`  | The state of the link to `takod`, and the banner each state shows                                                               |
+| `repo_trust`  | The repos that wait for your answer on repo trust, and the ones you put off with **Not now**                                    |
+| `trust_view`  | The trust prompt in a session: what would run, grouped by tako and each agent, the diff, **Trust**, **Not now**, and **Review** |
+| `workspace`   | The window's root view. Cmd+W closes it                                                                                         |
+| `sidebar`     | The pages and the open sessions                                                                                                 |
+| `main_area`   | The banner, and the empty state of the page or session you picked                                                               |
+| `pages`       | Each page in the sidebar, and its empty state                                                                                   |
+| `appearance`  | Light, dark, or the same as macOS, from `appearance` in `settings.yaml`                                                         |
+| `menus`       | The app menu: Install CLI, Quit, Close Window, and View › Appearance                                                            |
+| `tray`        | The menu bar item, with **Open tako** and **Stop all and quit**                                                                 |
+| `install_cli` | Link `/usr/local/bin/tako` to the CLI in the bundle, after an admin prompt                                                      |
+| `bundle`      | Find `tako.app` from the running program                                                                                        |
+| `launch`      | The dev-only flag `--quit-after <seconds>`                                                                                      |
 
 The LaunchAgent plist is in [app/bundle/LaunchAgents/](app/bundle/LaunchAgents). The release build copies it to `tako.app/Contents/Library/LaunchAgents/`. `tako_platform::launch_agent` registers it, runs `launchctl kickstart`, and opens the app with `open -b`.
 

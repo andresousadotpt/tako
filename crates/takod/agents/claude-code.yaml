@@ -59,3 +59,11 @@ sandbox:
         env:
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
             CLAUDE_CODE_TMPDIR: "{tmp}"
+repo_config:
+    - .claude/settings.json
+    - .claude/settings.local.json
+    - .mcp.json
+    - .claude/agents
+    - .claude/commands
+    - .claude/skills
+    - .claude/workflows

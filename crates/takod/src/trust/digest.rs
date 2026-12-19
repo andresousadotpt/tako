@@ -50,6 +50,7 @@ mod tests {
         ConfigFile {
             path: path.to_string(),
             content: Content::Text(text.as_bytes().to_vec()),
+            agents: Vec::new(),
         }
     }
 

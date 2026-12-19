@@ -1,16 +1,24 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use crate::yaml::MAX_YAML_BYTES;
 
-pub const AGENTS_FOLDER: &str = ".agents";
 pub const MCP_FILE: &str = ".agents/mcp.json";
 pub const TAKO_FOLDER: &str = ".tako";
+pub const TAKO_PATHS: [&str; 2] = [MCP_FILE, TAKO_FOLDER];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigFile {
     pub path: String,
     pub content: Content,
+    pub agents: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentConfig {
+    pub agent: String,
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,30 +39,71 @@ impl Ignored {
     pub fn reason(self) -> &'static str {
         match self {
             Ignored::LinkOutside => "This link points outside the repo. tako ignores it.",
-            Ignored::LinkToFolder => "This link points to a folder. tako ignores it.",
+            Ignored::LinkToFolder => {
+                "This link points to a folder. tako doesn't check what's in it."
+            }
             Ignored::TooBig => "This file is over 1 MiB. tako doesn't read it.",
         }
     }
 }
 
-pub fn collect(folder: &Path) -> Vec<ConfigFile> {
+pub fn collect(folder: &Path, agents: &[AgentConfig]) -> Vec<ConfigFile> {
     let Ok(real_folder) = fs::canonicalize(folder) else {
         return Vec::new();
     };
+    let mut found = BTreeMap::new();
+    for file in tako_files(folder, &real_folder) {
+        add(&mut found, file, None);
+    }
+    for agent in agents {
+        for path in &agent.paths {
+            let mut files = Vec::new();
+            walk(folder, &real_folder, &folder.join(path), &mut files);
+            for file in files {
+                add(&mut found, file, Some(&agent.agent));
+            }
+        }
+    }
+    found.into_values().collect()
+}
+
+pub fn is_tako_path(path: &str) -> bool {
+    TAKO_PATHS
+        .iter()
+        .any(|tako_path| Path::new(path).starts_with(tako_path))
+}
+
+pub fn is_config_path(folder: &Path, path: &Path, agent_paths: &[String]) -> bool {
+    let Ok(inside) = path.strip_prefix(folder) else {
+        return false;
+    };
+    if inside.as_os_str().is_empty() {
+        return false;
+    }
+    TAKO_PATHS
+        .iter()
+        .map(Path::new)
+        .chain(agent_paths.iter().map(Path::new))
+        .any(|config| inside.starts_with(config) || config.starts_with(inside))
+}
+
+fn tako_files(folder: &Path, real_folder: &Path) -> Vec<ConfigFile> {
     let mut found = Vec::new();
     let mcp = folder.join(MCP_FILE);
     if fs::symlink_metadata(&mcp).is_ok() {
-        found.push(read_one(folder, &real_folder, &mcp));
+        found.push(read_one(folder, real_folder, &mcp));
     }
-    walk(folder, &real_folder, &folder.join(TAKO_FOLDER), &mut found);
-    found.sort_by(|left, right| left.path.cmp(&right.path));
+    walk(folder, real_folder, &folder.join(TAKO_FOLDER), &mut found);
     found
 }
 
-pub fn is_config_path(folder: &Path, path: &Path) -> bool {
-    path.starts_with(folder.join(TAKO_FOLDER))
-        || path == folder.join(AGENTS_FOLDER)
-        || path == folder.join(MCP_FILE)
+fn add(found: &mut BTreeMap<String, ConfigFile>, file: ConfigFile, agent: Option<&str>) {
+    let kept = found.entry(file.path.clone()).or_insert(file);
+    if let Some(agent) = agent
+        && !kept.agents.iter().any(|known| known == agent)
+    {
+        kept.agents.push(agent.to_string());
+    }
 }
 
 fn walk(folder: &Path, real_folder: &Path, path: &Path, found: &mut Vec<ConfigFile>) {
@@ -78,6 +127,7 @@ fn read_one(folder: &Path, real_folder: &Path, path: &Path) -> ConfigFile {
     ConfigFile {
         path: relative(folder, path),
         content: content_of(real_folder, path),
+        agents: Vec::new(),
     }
 }
 
@@ -104,6 +154,7 @@ fn unreadable(folder: &Path, path: &Path, reason: &str) -> ConfigFile {
     ConfigFile {
         path: relative(folder, path),
         content: Content::Unreadable(reason.to_string()),
+        agents: Vec::new(),
     }
 }
 
@@ -142,7 +193,7 @@ mod tests {
             "---\nname: triage\n---\n",
         );
         write(repo.path(), "src/main.rs", "fn main() {}");
-        let found = collect(repo.path());
+        let found = collect(repo.path(), &[]);
         assert_eq!(
             paths(&found),
             [
@@ -154,11 +205,80 @@ mod tests {
         assert_eq!(found[0].content, Content::Text(b"{}".to_vec()));
     }
 
+    fn claude() -> AgentConfig {
+        AgentConfig {
+            agent: "claude-code".to_string(),
+            paths: vec![
+                ".claude/settings.json".to_string(),
+                ".mcp.json".to_string(),
+                ".claude/agents".to_string(),
+            ],
+        }
+    }
+
+    #[test]
+    fn finds_each_agents_repo_config_and_names_the_agent() {
+        let repo = tempfile::tempdir().unwrap();
+        write(repo.path(), ".claude/settings.json", "{}");
+        write(
+            repo.path(),
+            ".claude/agents/review.md",
+            "---\nname: review\n---\n",
+        );
+        write(repo.path(), ".claude/rules/style.md", "Use tabs.");
+        write(repo.path(), "CLAUDE.md", "# api");
+        let found = collect(repo.path(), &[claude()]);
+        assert_eq!(
+            paths(&found),
+            [".claude/agents/review.md", ".claude/settings.json"]
+        );
+        assert!(found.iter().all(|file| file.agents == ["claude-code"]));
+    }
+
+    #[test]
+    fn a_file_two_agents_load_is_listed_once_with_both() {
+        let repo = tempfile::tempdir().unwrap();
+        write(repo.path(), ".mcp.json", "{}");
+        let other = AgentConfig {
+            agent: "opencode".to_string(),
+            paths: vec![".mcp.json".to_string()],
+        };
+        let found = collect(repo.path(), &[claude(), other]);
+        assert_eq!(paths(&found), [".mcp.json"]);
+        assert_eq!(found[0].agents, ["claude-code", "opencode"]);
+    }
+
+    #[test]
+    fn a_tako_file_has_no_agent() {
+        let repo = tempfile::tempdir().unwrap();
+        write(repo.path(), ".agents/mcp.json", "{}");
+        write(repo.path(), ".claude/settings.json", "{}");
+        let found = collect(repo.path(), &[claude()]);
+        assert_eq!(paths(&found), [".agents/mcp.json", ".claude/settings.json"]);
+        assert!(found[0].agents.is_empty());
+    }
+
+    #[test]
+    fn a_change_in_tako_or_an_agents_config_counts() {
+        let folder = Path::new("/repos/api");
+        let agent_paths = [".claude/settings.json".to_string()];
+        let counts = |path: &str| is_config_path(folder, &folder.join(path), &agent_paths);
+        assert!(counts(".tako/bots/a.md"));
+        assert!(counts(".agents/mcp.json"));
+        assert!(counts(".agents"));
+        assert!(counts(".claude/settings.json"));
+        assert!(counts(".claude"));
+        assert!(!counts(".claude/rules/style.md"));
+        assert!(!counts(".agents/skills/a/SKILL.md"));
+        assert!(!counts("src/main.rs"));
+        assert!(!is_config_path(folder, folder, &agent_paths));
+    }
+
     #[test]
     fn a_repo_with_no_config_has_no_files() {
         let repo = tempfile::tempdir().unwrap();
         write(repo.path(), "README.md", "# api");
-        assert!(collect(repo.path()).is_empty());
+        assert!(collect(repo.path(), &[]).is_empty());
     }
 
     #[test]
@@ -172,7 +292,7 @@ mod tests {
             repo.path().join(".tako/evil.yaml"),
         )
         .unwrap();
-        let found = collect(repo.path());
+        let found = collect(repo.path(), &[]);
         assert_eq!(found[0].content, Content::Ignored(Ignored::LinkOutside));
     }
 
@@ -182,7 +302,7 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         write(outside.path(), "mcp.json", "{}");
         symlink(outside.path(), repo.path().join(".agents")).unwrap();
-        let found = collect(repo.path());
+        let found = collect(repo.path(), &[]);
         assert_eq!(found[0].content, Content::Ignored(Ignored::LinkOutside));
     }
 
@@ -196,7 +316,7 @@ mod tests {
             repo.path().join(".tako/permissions.yaml"),
         )
         .unwrap();
-        let found = collect(repo.path());
+        let found = collect(repo.path(), &[]);
         assert_eq!(found[0].content, Content::Text(b"allow: []".to_vec()));
     }
 
@@ -208,7 +328,7 @@ mod tests {
             ".tako/big.yaml",
             &"a".repeat(MAX_YAML_BYTES + 1),
         );
-        let found = collect(repo.path());
+        let found = collect(repo.path(), &[]);
         assert_eq!(found[0].content, Content::Ignored(Ignored::TooBig));
     }
 }

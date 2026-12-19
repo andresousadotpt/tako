@@ -402,11 +402,20 @@ fn repo_trust() -> RepoTrust {
         repo: Some(api_repo()),
         state: TrustState::Changed,
         digest: trust_digest(),
-        items: vec![TrustItem {
-            path: PathBuf::from(".agents/mcp.json"),
-            lines: vec!["postgres: postgres-mcp --read-only. Env: DATABASE_URL".to_string()],
-            warnings: Vec::new(),
-        }],
+        items: vec![
+            TrustItem {
+                path: PathBuf::from(".agents/mcp.json"),
+                lines: vec!["postgres: postgres-mcp --read-only. Env: DATABASE_URL".to_string()],
+                warnings: Vec::new(),
+                agents: Vec::new(),
+            },
+            TrustItem {
+                path: PathBuf::from(".claude/settings.json"),
+                lines: vec!["{\"hooks\": {}}".to_string()],
+                warnings: Vec::new(),
+                agents: vec!["claude-code".to_string()],
+            },
+        ],
         changes: vec![TrustChange {
             path: PathBuf::from(".agents/mcp.json"),
             lines: vec![

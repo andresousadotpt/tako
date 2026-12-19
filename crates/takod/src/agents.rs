@@ -27,6 +27,7 @@ use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
 use crate::model_settings::offer::{self, Offer};
+use crate::trust::files::AgentConfig;
 
 #[derive(Debug, Default)]
 struct Registry {
@@ -204,6 +205,22 @@ impl Agents {
             .collect()
     }
 
+    pub fn repo_config(&self) -> Vec<AgentConfig> {
+        self.registry()
+            .profiles
+            .iter()
+            .filter_map(|(name, loaded)| match loaded {
+                Loaded::Usable(definition) if !definition.profile.repo_config.is_empty() => {
+                    Some(AgentConfig {
+                        agent: name.clone(),
+                        paths: definition.profile.repo_config.clone(),
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn search_tool_meta(&self, name: &str) -> Map<String, Value> {
         match self.registry().profiles.get(name) {
             Some(Loaded::Usable(definition)) => definition.profile.search_tool_meta.clone(),
@@ -331,6 +348,34 @@ mod tests {
         .unwrap();
         agents.reload();
         assert!(agents.snapshot("a").unwrap().problem.is_none());
+    }
+
+    #[test]
+    fn lists_the_repo_config_of_each_profile_that_has_one() {
+        let (_home, agents) = agents_with(&[
+            (
+                "a.yaml",
+                "name: a\nstart:\n    command: a\nrepo_config: [.a/settings.json]\n",
+            ),
+            ("b.yaml", "name: b\nstart:\n    command: b\n"),
+            (
+                "c.yaml",
+                "name: c\nstart:\n    command: c\nrepo_config: [.c]\n",
+            ),
+        ]);
+        assert_eq!(
+            agents.repo_config(),
+            [
+                AgentConfig {
+                    agent: "a".to_string(),
+                    paths: vec![".a/settings.json".to_string()],
+                },
+                AgentConfig {
+                    agent: "c".to_string(),
+                    paths: vec![".c".to_string()],
+                },
+            ]
+        );
     }
 
     #[test]

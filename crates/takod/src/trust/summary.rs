@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 use tako_protocol::trust::TrustItem;
 
-use super::files::{ConfigFile, Content, MCP_FILE};
+use super::files::{self, ConfigFile, Content, MCP_FILE};
 use crate::secrets::fill::OPENING;
 use crate::yaml;
 
@@ -22,7 +22,10 @@ const KINDS: [(&str, &[&str]); 4] = [
 
 pub fn item(file: &ConfigFile) -> TrustItem {
     let (lines, warnings) = match &file.content {
-        Content::Text(bytes) => text_summary(&file.path, &String::from_utf8_lossy(bytes)),
+        Content::Text(bytes) if files::is_tako_path(&file.path) => {
+            text_summary(&file.path, &String::from_utf8_lossy(bytes))
+        }
+        Content::Text(bytes) => (text_lines(&String::from_utf8_lossy(bytes)), Vec::new()),
         Content::Ignored(ignored) => (Vec::new(), vec![ignored.reason().to_string()]),
         Content::Unreadable(error) => (Vec::new(), vec![format!("tako can't read it: {error}")]),
     };
@@ -30,6 +33,7 @@ pub fn item(file: &ConfigFile) -> TrustItem {
         path: PathBuf::from(&file.path),
         lines,
         warnings,
+        agents: file.agents.clone(),
     }
 }
 
@@ -182,6 +186,7 @@ mod tests {
         item(&ConfigFile {
             path: path.to_string(),
             content: Content::Text(text.as_bytes().to_vec()),
+            agents: Vec::new(),
         })
     }
 
@@ -244,6 +249,17 @@ mod tests {
     }
 
     #[test]
+    fn shows_an_agents_file_as_text_and_names_the_agent() {
+        let found = item(&ConfigFile {
+            path: ".claude/settings.json".to_string(),
+            content: Content::Text(b"{\n  \"hooks\": {}\n}\n".to_vec()),
+            agents: vec!["claude-code".to_string()],
+        });
+        assert_eq!(found.lines, ["{", "  \"hooks\": {}", "}"]);
+        assert_eq!(found.agents, ["claude-code"]);
+    }
+
+    #[test]
     fn says_tako_reads_any_other_file() {
         assert_eq!(summary(".tako/notes.txt", "hello").lines, [READ_ONLY]);
     }
@@ -260,6 +276,7 @@ mod tests {
         let found = item(&ConfigFile {
             path: ".tako/evil.yaml".to_string(),
             content: Content::Ignored(Ignored::LinkOutside),
+            agents: Vec::new(),
         });
         assert_eq!(found.warnings, [Ignored::LinkOutside.reason()]);
     }
