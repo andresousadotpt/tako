@@ -159,9 +159,9 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 
 [ADR 0006](../adrs/0006-system.md) says tako removes secrets before it shows text. So `takod` runs `tako_redact::redact` on every `arm.update` before it sends it to the app:
 
-- **What it redacts:** the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and each tool call's `title`, `rawInput`, `rawOutput`, and the text and terminal output in its `content`.
+- **What it redacts:** every text in the update except the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. That covers the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and each tool call's `title`, `rawInput`, `rawOutput`, `content`, and `_meta`.
 - **Permission prompts too:** the tool call in `permission.asked` and `permission.list` gets the same redaction, so a `curl` command with a token never shows in a prompt.
-- **Known values:** every value in the secret store, as for crash reports ([`crates/README.md`](../../crates/README.md#redaction)).
+- **Known values:** every value in the secret store, as for crash reports ([`crates/README.md`](../../crates/README.md#redaction)). `takod` reads them once and reads again after it sets or deletes a secret.
 - **Once:** `takod` redacts an update before it sends it and keeps it in the arm's history, so `arm.history` returns the same text.
 - **The app** gets each secret as `[REDACTED]`, and shows it as is.
 
@@ -331,7 +331,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
     - `takod` sends text at most every 50 ms per arm ([TDD 0005](0005-agents.md#interfaces)). The app parses Markdown again only for the entry that changed. Earlier entries keep their parsed form.
     - `MessageScroller` draws only the visible rows, so a long transcript scrolls at 120 fps `[AI INFERRED]`. The release check scrolls a 10,000-entry transcript.
     - Typing in the composer touches no `takod` call, so key to screen stays under 16 ms.
-    - Redaction adds work to each `arm.update` in `takod`. `make check-speed` gets a redaction measure: the median time to redact one 16 KB tool call output with 20 values in the secret store. It must stay under 2 ms, far inside the 50 ms batch `[AI INFERRED]`.
+    - Redaction adds work to each `arm.update` in `takod`. `make check-speed` gets a redaction measure: the median time to redact one 16 KB tool call output with 20 values in the secret store. It took 0.24 ms on an Apple M4 Pro. The limit is < 2 ms, so a slower CI runner still passes, and it stays far inside the 50 ms batch.
 - **Security and privacy:**
     - The app shows what the agent sent, minus secrets: `takod` redacts each `arm.update` first. A secret split across two updates can pass, since each update is checked alone.
     - The app writes no file. Rules go through `permission_rule.add`, so `takod` keeps the trust record right ([TDD 0006](0006-gates.md#always-allow)).
@@ -341,7 +341,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
     - **Unit, labels and gray-out:** each row of the label table, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off, and **Attach** copies the command.
-    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A fake agent update with a sample token reaches the app as `[REDACTED]`, in `arm.update` and in `arm.history`.
+    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode switches, and `tako attach` from the copied command opens the arm.
 
 ## Plan

@@ -8,6 +8,8 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::permission::{CANCELLED, PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::types::SessionId;
 
+use super::redaction::redact_shown;
+
 pub type Reply = Box<dyn FnOnce(RequestPermissionOutcome) + Send>;
 
 struct OpenPermission {
@@ -30,13 +32,15 @@ impl Permissions {
         arm: &ArmId,
         session: &SessionId,
         request: &RequestPermissionRequest,
+        known_values: &[String],
         reply: Reply,
     ) -> PermissionAsked {
         self.last_id += 1;
+        let tool_call = serde_json::to_value(&request.tool_call).unwrap_or_default();
         let asked = PermissionAsked {
             permission: PermissionId(self.last_id.to_string()),
             arm: arm.clone(),
-            tool_call: serde_json::to_value(&request.tool_call).unwrap_or_default(),
+            tool_call: redact_shown(tool_call, known_values),
             options: serde_json::to_value(&request.options).unwrap_or_default(),
         };
         let option_ids = request
@@ -165,6 +169,7 @@ mod tests {
             &arm(arm_name),
             &session("api"),
             &request(),
+            &[],
             recorder(answers),
         )
     }
@@ -243,5 +248,30 @@ mod tests {
         let answers = Answers::default();
         open_one(&mut permissions, &answers, "a");
         assert!(permissions.list(&session("web")).is_empty());
+    }
+
+    #[test]
+    fn shows_the_tool_call_redacted_and_keeps_the_real_one_for_the_gate() {
+        let mut permissions = Permissions::default();
+        let answers = Answers::default();
+        let value = tako_testkit::sample::password();
+        let fields = ToolCallUpdateFields::new().title(format!("curl -u {value}"));
+        let mut asking = request();
+        asking.tool_call = ToolCallUpdate::new("run-1", fields);
+        let known_values = [value.clone()];
+        let asked = permissions.open(
+            &arm("a"),
+            &session("api"),
+            &asking,
+            &known_values,
+            recorder(&answers),
+        );
+        assert_eq!(asked.tool_call["title"], "curl -u [REDACTED]");
+        assert_eq!(permissions.list(&session("api")), [asked]);
+        let (_, kept) = &permissions.open_requests(&arm("a"))[0];
+        assert_eq!(
+            kept.tool_call.fields.title,
+            Some(format!("curl -u {value}"))
+        );
     }
 }

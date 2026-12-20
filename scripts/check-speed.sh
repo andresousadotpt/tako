@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly BIN=${1:?Give the folder with the release build of tako-app, takod, and tako.}
+readonly BIN=${1:?Give the folder with the release build of tako-app, takod, tako, and the redaction example.}
 readonly START_FLAG=${2:---measure-start}
 readonly RUNS=10
 readonly START_LIMIT_MS=${START_LIMIT_MS:-300}
 readonly CLI_LIMIT_MS=100
 readonly MEMORY_LIMIT_MB=200
+readonly REDACT_LIMIT_MS=2
 readonly IDLE_SECONDS=5
 readonly RUN_TIMEOUT=20
 
@@ -122,6 +123,8 @@ memory_mb() {
     awk -v app="$app" -v takod="$takod" 'BEGIN { printf "%.1f\n", (app + takod) / 1048576 }'
 }
 
+redaction=$(with_timeout "$BIN/examples/speed")
+check "Redact a 16 KB tool call output, 20 values in the secret store" ms "$REDACT_LIMIT_MS" "$redaction"
 start_takod
 open_session >/dev/null
 start=$(start_times)

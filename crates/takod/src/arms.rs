@@ -5,6 +5,7 @@ pub mod model;
 pub mod modes;
 pub mod pause;
 pub mod permissions;
+pub mod redaction;
 pub mod runner;
 pub mod temp;
 pub mod workplace;
@@ -177,11 +178,16 @@ impl Arms {
         &self,
         arm: &ArmId,
         request: &RequestPermissionRequest,
+        known_values: &[String],
         reply: Reply,
     ) -> Option<PermissionAsked> {
         let mut registry = self.registry();
         let session = registry.arms.get(arm)?.session.clone();
-        Some(registry.permissions.open(arm, &session, request, reply))
+        Some(
+            registry
+                .permissions
+                .open(arm, &session, request, known_values, reply),
+        )
     }
 
     pub fn answer_permission(

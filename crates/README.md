@@ -31,7 +31,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `session_methods` | Answer `session.get` and `session.add_folder`, send `session.changed`, and find each folder's repo ID after `session.open`                                                                                               |
 | `framing`         | Read one line, with the 8 MiB limit                                                                                                                                                                                      |
 | `params`          | Read one param, and name it in the `-32602` error                                                                                                                                                                        |
-| `secrets`         | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread. `secrets::fill` fills `${keychain:…}` only in files in the tako home                                                                            |
+| `secrets`         | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread. `secrets::fill` fills `${keychain:…}` only in files in the tako home. `secrets::cache` keeps the store's values for redaction                   |
 | `layout`          | The folders and files of `~/.tako` that are missing. Never overwrites a file                                                                                                                                             |
 | `atomic`          | Write a file atomically: a temp file in the same folder, synced, then renamed or linked                                                                                                                                  |
 | `yaml`            | The YAML loader: the frontmatter split, `serde-saphyr` with budgets, and errors with line and column                                                                                                                     |
@@ -129,6 +129,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `arms/model.rs`       | Set the arm's model, then its effort, read both back, and build `arm.model`                              |
 | `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                              |
 | `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                       |
+| `arms/redaction.rs`   | Redact each `arm.update` and each permission prompt's tool call before the app gets it                   |
 | `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart |
 | `arms/workplace.rs`   | Create or join the arm's worktree, and keep its entry and agent session ID in the session file           |
 | `arms/temp.rs`        | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops               |
@@ -262,7 +263,7 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 
 ## Redaction
 
-`tako_redact::redact(text, known_values)` returns the text with each secret replaced by `[REDACTED]`. It is the one redaction function for crash reports, Ask an agent, and bot episodes. `known_values` holds every value in the secret store: `tako_platform::secrets::values(store)`.
+`tako_redact::redact(text, known_values)` returns the text with each secret replaced by `[REDACTED]`. It is the one redaction function for crash reports, `arm.update`, permission prompts, Ask an agent, and bot episodes. `known_values` holds every value in the secret store: `tako_platform::secrets::values(store)`.
 
 1. **Keywords.** An `aho-corasick` search finds each rule's keywords. Text with none skips the regexes.
 2. **Regexes.** A `RegexSet` finds the rules that match.
@@ -270,6 +271,11 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 4. **Store values.** Every known value is replaced, rule or not.
 
 The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for the version and how to update them.
+
+- **`arm.update`.** `takod` redacts each update before the arm's history keeps it and the app gets it, so `arm.history` returns the same text. It redacts every text but the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. See [TDD 0008](../docs/tdds/0008-session-view.md#redaction).
+- **Permission prompts.** The tool call in `permission.asked` and `permission.list` gets the same redaction. The gate still reads the request as the agent sent it.
+- **Store values in `takod`.** `secrets::cache` reads the values once, and again after `takod` sets or deletes a secret. A store error gives no values, and the next update tries again.
+- **Speed.** `make check-speed` runs [redact/examples/speed.rs](redact/examples/speed.rs): the median time to redact one 16 KB tool call output with 20 values in the secret store.
 
 ## App
 
@@ -436,5 +442,5 @@ make check
 - **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
 - **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
-- **`make check-speed`** builds release and checks the [speed budget](../docs/adrs/README.md#speed-budget) with `scripts/check-speed.sh`: start, the CLI to a session, and memory. It starts its own `takod` on a temp home. It opens the app's window once, for the CLI and memory. `tako-app --measure-start` and `--measure-start-window` print the start time and quit.
+- **`make check-speed`** builds release and checks the [speed budget](../docs/adrs/README.md#speed-budget) with `scripts/check-speed.sh`: redaction, start, the CLI to a session, and memory. It starts its own `takod` on a temp home. It opens the app's window once, for the CLI and memory. `tako-app --measure-start` and `--measure-start-window` print the start time and quit.
 - **CI** runs the same checks on each PR with the `run-ci` label. See [.github/](../.github/about.md#pr-checks).

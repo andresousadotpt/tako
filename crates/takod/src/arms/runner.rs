@@ -26,6 +26,7 @@ use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, GO_ON, Waiting};
+use super::redaction::redact_shown;
 use super::workplace::{self, Workplace};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
@@ -613,10 +614,13 @@ impl Runner {
                     note_allow(&answered, &allows, &outcome);
                     let _ = responder.respond(RequestPermissionResponse::new(outcome));
                 });
-                let opened = self
-                    .daemon
-                    .arms()
-                    .open_permission(&self.spec.arm, &request, reply);
+                let known_values = self.daemon.secret_values();
+                let opened = self.daemon.arms().open_permission(
+                    &self.spec.arm,
+                    &request,
+                    &known_values,
+                    reply,
+                );
                 if let Some(asked) = opened {
                     self.daemon.notify_apps(method::PERMISSION_ASKED, asked);
                 }
@@ -638,6 +642,7 @@ impl Runner {
     }
 
     fn emit(&self, update: Value) {
+        let update = redact_shown(update, &self.daemon.secret_values());
         self.daemon.arms().record(&self.spec.arm, &update);
         let update = ArmUpdate {
             arm: self.spec.arm.clone(),

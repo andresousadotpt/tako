@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -22,6 +22,7 @@ use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::mcp::Mcp;
 use crate::mode_methods;
+use crate::secrets::cache::CachedStore;
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::{self, Sessions};
@@ -76,6 +77,7 @@ impl Shared {
 
 pub struct Daemon {
     config: Config,
+    secrets: Arc<CachedStore>,
     storage: Storage,
     agents: Agents,
     arms: Arms,
@@ -87,8 +89,11 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    pub fn new(config: Config) -> Daemon {
+    pub fn new(mut config: Config) -> Daemon {
+        let secrets = Arc::new(CachedStore::new(Arc::clone(&config.secrets)));
+        config.secrets = Arc::clone(&secrets) as _;
         Daemon {
+            secrets,
             storage: Storage::new(&config.home),
             agents: Agents::new(&config.home, config.shipped_agents.clone()),
             arms: Arms::default(),
@@ -106,6 +111,10 @@ impl Daemon {
 
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    pub fn secret_values(&self) -> Arc<[String]> {
+        self.secrets.values()
     }
 
     pub fn storage(&self) -> &Storage {
