@@ -1,0 +1,373 @@
+# 0008 Session view: arms, permission prompts, modes, and models in the app
+
+**Status:** Draft · 2026-12-20
+
+## Context
+
+`takod` runs arms, answers permission prompts, sets modes and models, and pauses on rate limits ([TDD 0005](0005-agents.md), [TDD 0006](0006-gates.md)). The app shows none of it yet. When you pick a session, the main area shows an empty state ([`main_area.rs`](../../crates/app/src/main_area.rs)). This TDD plans the **session view**: the app screen for one session, with its arms, their output, and the controls for them.
+
+Each M2 issue below has its `takod` side built. Each says "Still open: the app UI":
+
+| Issue | What the app still needs                                                                                  |
+| ----- | --------------------------------------------------------------------------------------------------------- |
+| #22   | Stream each arm in the app. Show its permission prompts and answer them. Show the rate-limit pause        |
+| #23   | Add a folder while the session runs. Stop any arm                                                         |
+| #24   | The attach state ("Open in Claude Code's CLI") and the attach button                                      |
+| #26   | The mode switch in the session header, with grayed-out modes                                              |
+| #27   | The prompt buttons, **Always allow** with the suggested rule, and the deny warning on the mode switch     |
+| #31   | Each arm's model label, like "Sonnet 5.5 · low · from the loop", and a model picker when a session starts |
+
+**Not here:**
+
+- **#30.** Its app part is Settings › MCP servers. Issue #13 (M7) builds it, with Settings › Agents and models. The session view shows nothing new for MCP servers.
+- **Settings pages.** No M2 issue needs one. The permission rule list, your default model, and your default mode stay in `settings.yaml` until #12 and #13 (M7).
+
+It follows these docs:
+
+| Doc                                          | What it decides for this build                                                                                              |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [ADR 0001](../adrs/0001-app-shell.md)        | GPUI 0.3.0 and gpui-component 1.0.0, pinned. Long lists draw only the visible rows                                          |
+| [ADR 0013](../adrs/0013-permission-modes.md) | Five modes. A mode the agent doesn't offer is grayed out, with the reason. Change one session's mode from its header        |
+| [ADR 0016](../adrs/0016-model-settings.md)   | Each arm shows its model, effort, and level. You pick a model when you start a session                                      |
+| [TDD 0002](0002-takod.md)                    | Method names, error codes, the `snake_case` rule                                                                            |
+| [TDD 0004](0004-tests.md)                    | UI tests on GPUI's test platform, with the fake `takod`                                                                     |
+| [TDD 0005](0005-agents.md#interfaces)        | `session.*`, `arm.*`, and `permission.*`. `arm.update` carries ACP's JSON as is, and the app reads it with the schema types |
+| [TDD 0006](0006-gates.md#always-allow)       | **Allow**, **Always allow…**, and **Reject**. The suggested rule. Global or Repo. The deny warning                          |
+| [TDD 0001](0001-token-use.md#ui)             | The arm chip, its context ring, and the paused text. This TDD builds the chip. TDD 0001 adds the ring later                 |
+| [Design](../../design/README.md)             | Screens 1 (Workspace), 8 (New session), 10 (Plan), and 36 (Model picker), and the fixes for them                            |
+
+Facts this design starts from, read on 2026-12-20:
+
+- **The app talks to `takod` through the `Takod` trait** ([`takod.rs`](../../crates/protocol/src/takod.rs)). It has the M1 calls and repo trust only. The M2 calls exist on `Client`, not on the trait, so the app can't make them yet. `FakeTakod` implements the same trait.
+- **What the app can't get from `takod` today:**
+    - `arm.mode`, `arm.model`, and `arm.paused` are notifications only. An app that connects after an arm started never learns its mode, model, or pause. `session.get` doesn't hold them, nor whether an arm is in a turn.
+    - `arm.history` holds the agent's updates only. Your own prompts aren't in it, so a transcript loaded later has no questions in it.
+    - `permission.asked` holds the tool call and the agent's options. The suggested rule needs the profile's `requests` and the shell splitter, which live in `takod` ([TDD 0006](0006-gates.md#requests)).
+    - `agent.list` doesn't say whether a profile has `attach`.
+    - A session's model is set only on `session.open`. The CLI opens sessions with no model, so you can't pick one in the app.
+- **ACP schema 1.25.0** lists these `SessionUpdate` types: `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `plan_update`, `plan_removed`, `available_commands_update`, `current_mode_update`, `config_option_update`, `session_info_update`, `usage_update`, and `notice`. A tool call has `toolCallId`, `title`, `kind`, `status` (`pending`, `in_progress`, `completed`, `failed`), `content` (text, a diff, or a terminal), and `locations`. A permission option has `optionId`, `name`, and `kind` (`allow_once`, `allow_always`, `reject_once`, `reject_always`).
+- **gpui-component 1.0.0** has what the view needs: `MessageScroller`, a virtual list that follows the end as text streams in, `text::markdown`, `Select`, `Popover`, `HoverCard`, and `Button`. GPUI 0.3.0 has `prompt_for_paths` for the folder picker.
+- **The terminal pane isn't built.** **Open in terminal** in a tako pane needs #32 (M3).
+
+## Goals
+
+- You see each arm's text, thoughts, and tool calls as they stream, within one frame of `arm.update` (#22).
+- An app that connects late shows every arm's state, mode, model, pause, open prompts, and transcript, your prompts included (#22).
+- You answer a permission prompt with **Allow**, **Always allow…**, or **Reject**. **Always allow…** shows the suggested rule, lets you edit it, and writes it to the scope you pick (#22, #27).
+- The header switch changes the session's mode. A mode no arm offers is grayed out, with the reason. Auto review and Full access show the deny warning (#26, #27).
+- Each arm's chip shows "Sonnet 5.5 · low · from the session" (#31).
+- Before the first arm starts, you pick the agent, model, and effort for the session (#31).
+- A paused arm shows "Paused: Claude Code limit. Resumes at 14:00", and the text goes away on `arm.resumed` (#22).
+- You stop one arm or all arms, and add a folder, from the view (#23).
+- An attached arm shows "Open in Claude Code's CLI", and takes no prompt. The attach button tells you how to open it (#24).
+- Selecting a session stays inside the start budget: the view shows the session before any transcript loads.
+
+## Non-goals
+
+- **Loops, the plan, and the planner.** M4 picks arms from a loop ([TDD 0001](0001-token-use.md#planner)). Until then, you start arms by hand.
+- **The context ring and token use.** TDD 0001 adds them to the chip.
+- **Diffs, the editor, and the terminal pane.** M3 builds them ([ADR 0004](../adrs/0004-code-views.md)). A tool call with a diff shows its path and line counts only.
+- **Predict and compare.** M5.
+- **Settings pages,** as above.
+- **PTY arms.** They need the terminal pane.
+
+## Design
+
+```
+  takod ──notifications──► Connection ──► LiveSessions ──► SessionView
+    ▲                          │            (pure state)     │
+    └──────── requests ◄───────┴─────────────────────────────┘
+                                                    clicks, keys
+```
+
+`Connection` already owns the link to `takod`. It routes the new notifications into `LiveSessions`, a plain struct with no GPUI in it. `SessionView` draws the selected session from it, and sends your actions back through `Connection`.
+
+### Parts
+
+| Part              | File in `crates/app/src` | Job                                                                                             |
+| ----------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
+| Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript, mode, model, pause. No GPUI     |
+| Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end. No GPUI |
+| Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                      |
+| Arm chip          | `arm_chip.rs`            | One arm: its state, model label, mode note, pause, and its Stop and Attach actions              |
+| Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow…** rule editor                            |
+| Mode switch       | `mode_switch.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function |
+| Model picker      | `model_picker.rs`        | The composer's model button and its popover: agent, model, effort                               |
+| Labels            | `labels.rs`              | Every text the view builds from data, like the model label and the paused text. Pure functions  |
+
+`main_area.rs` shows `SessionView` in place of today's empty state when you select a session. The trust prompt still comes first ([`trust_view.rs`](../../crates/app/src/trust_view.rs)).
+
+### Data
+
+All of it lives in the app's memory. The app writes no file.
+
+```rust
+pub struct LiveSessions {
+    sessions: BTreeMap<SessionId, LiveSession>,
+}
+
+pub struct LiveSession {
+    info: SessionInfo,
+    arms: BTreeMap<ArmId, LiveArm>,
+    prompts: BTreeMap<PermissionId, PermissionAsked>,
+}
+
+pub struct LiveArm {
+    transcript: Transcript,
+    history: History,
+    mode: Option<ArmMode>,
+    model: Option<ArmModel>,
+    paused: Option<ArmPaused>,
+    in_turn: bool,
+    failure: Option<ArmFailed>,
+}
+
+pub enum History { NotLoaded, Loading, Loaded }
+
+pub enum Entry {
+    You(String),
+    Text(String),
+    Thought(String),
+    Tool(ToolEntry),
+    Notice(String),
+    TurnEnded(String),
+}
+```
+
+- **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Text chunks join the last entry of the same kind. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
+- **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, or "`src/sync/client.ts` +9 −2" for a diff.
+- **The schema crate.** The app depends on `agent-client-protocol-schema` 1.25.0 alone, the version `agent-client-protocol` 5.9.0 pins in `Cargo.lock`. Not the whole `agent-client-protocol` crate, which brings its own runtime. A test checks that the two versions match.
+
+### What `takod` adds
+
+Small additions, so the view works when the app connects late. All follow [TDD 0002's rules](0002-takod.md#names).
+
+| Change                                   | What it adds                                                                                                                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `session.get` and `session.changed` arms | `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                                                           |
+| `arm.history`                            | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` also sends one as `arm.update`, so a second app sees it                                            |
+| `permission.asked`                       | `suggested`: the rules **Always allow…** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted |
+| `agent.list`                             | `attach`: `true` when the profile has an `attach` command                                                                                                                |
+| `session.set_model`                      | New request: `session`, `model`. Sets the session's model setting before its first arm starts. After that, `-32021` Model locked                                         |
+
+New error code, after TDD 0005's:
+
+| Code     | Name         | When                                                      | `data`             |
+| -------- | ------------ | --------------------------------------------------------- | ------------------ |
+| `-32021` | Model locked | `session.set_model` after the session's first arm started | `session`, `model` |
+
+`suggested` follows [TDD 0006's table](0006-gates.md#always-allow): one rule per action no rule allows yet. `takod` computes it with the same request reader and shell splitter the gate uses, so the app never parses a command.
+
+### Interfaces
+
+The `Takod` trait gets the M2 calls the view makes. `Client` already has most of them. `FakeTakod` gets each one, with a reply the test sets.
+
+| Trait method        | Method                |
+| ------------------- | --------------------- |
+| `get_session`       | `session.get`         |
+| `add_folder`        | `session.add_folder`  |
+| `set_session_mode`  | `session.set_mode`    |
+| `set_session_model` | `session.set_model`   |
+| `stop_session`      | `session.stop`        |
+| `list_agents`       | `agent.list`          |
+| `start_arm`         | `arm.start`           |
+| `prompt_arm`        | `arm.prompt`          |
+| `cancel_arm`        | `arm.cancel`          |
+| `stop_arm`          | `arm.stop`            |
+| `arm_history`       | `arm.history`         |
+| `list_permissions`  | `permission.list`     |
+| `answer_permission` | `permission.answer`   |
+| `add_rule`          | `permission_rule.add` |
+
+`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once.
+
+### The screen
+
+It follows design screen 1, without the plan, the guess, and the diff pane:
+
+```
+┌ header ─────────────────────────────────────────────────────────────────────┐
+│ api-2   [AP api] [WE web] [+ Folder]       Mode: Accept edits ▾   Stop all │
+├ arm chips ──────────────────────────────────────────────────────────────────┤
+│ (● claude-code-1  Sonnet 5.5 · low · from the session)  (◌ codex-1 Paused)  [+ Arm] │
+├ transcript of the selected arm ─────────────────────────────────────────────┤
+│ You: Add retry with backoff to the sync client.                             │
+│ ✓ Read lib/net.ts                                                           │
+│ I found withRetry() in lib/net.ts …                                         │
+│ ┌ claude-code-1 (Claude Code) wants to run `pnpm test sync` ──────────────┐ │
+│ │ [Allow]  [Always allow…]  [Reject]                                      │ │
+│ └─────────────────────────────────────────────────────────────────────────┘ │
+├ composer ───────────────────────────────────────────────────────────────────┤
+│ Tell claude-code-1 something…            [Sonnet 5.5 · medium ▾]   [Send] │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Header.** The session ID, one badge per folder, **+ Folder**, the mode switch, and **Stop all**.
+- **Arm chips.** One per arm, in start order. Click one to show its transcript. A chip with an open prompt gets a dot, so you see that another arm needs you. **+ Arm** points the composer at a new arm.
+- **Transcript.** A `MessageScroller` that follows the end while you're at the end, and stays put when you scroll up. Text renders as Markdown. Thoughts fold closed. A tool call is one line with its status icon, and opens to show its content.
+- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Esc during a turn calls `arm.cancel`.
+
+### Flow: start a session and its first arm
+
+1. `tako ~/repos/api` opens the session. The app selects it (M1).
+2. The view calls `session.get` and `permission.list`, and draws the header. No arms yet: the transcript area shows "What are we working on?", like screen 8.
+3. The model button shows the session's model, or your default from `settings.get`, marked "your default". You open it and pick Claude Code, Sonnet, and medium. The app calls `session.set_model`.
+4. You type a task and press Enter. The app calls `arm.start` with the session, the model's agent, and the prompt, and adds your prompt to the new arm's transcript.
+5. `arm.started`, `arm.mode`, and `arm.model` arrive. The chip shows "Sonnet 5.5 · medium · from the session" and the mode.
+6. `arm.update` streams text and tool calls into the transcript. `arm.turn_ended` adds the stop reason, and the composer is free again.
+
+### Flow: open a session the app didn't see start
+
+1. You select the session. The view calls `session.get` and `permission.list` and draws the header and chips from them, with modes, models, and pauses.
+2. Only for the selected arm, it calls `arm.history`. Until the reply comes, the transcript shows a loading line. Other arms load when you select them. This matches #117: no history loads for an arm you don't open.
+3. Notifications that arrive while `arm.history` loads wait in a short queue, and apply after it, so no update is lost or shown twice.
+
+### Permission prompts
+
+A prompt shows in its arm's transcript, at the end, and stays there until `permission.closed`.
+
+- **Title:** "claude-code-1 (Claude Code) wants to run `pnpm test sync`", from the tool call's `title`, `kind`, and `rawInput`. The arm's name comes first, as the [design fixes](../../design/fixes.md) ask.
+- **Buttons:** **Allow**, **Always allow…**, and **Reject**. **Allow** sends the agent's `allow_once` option ID, picked by `kind`. **Reject** sends `reject_once`, or `reject_always` when the agent offers no `reject_once`. The agent's own `allow_always` and `reject_always` never show ([TDD 0006](0006-gates.md#always-allow)).
+- **Always allow…** opens an editor in the prompt: one text field per rule in `suggested`, ready to edit, and **Global** or **Repo**. **Repo** shows only when `repo_folder` isn't `null`. **Add and allow** calls `permission_rule.add` for each rule, then `permission.answer` with `allow_once`. A rule that doesn't parse gets `-32013`, and the field shows the message. Nothing reaches the agent until every rule is added.
+- **No `allow_once` option:** **Allow** and **Always allow…** are off, with "Claude Code offers no one-time yes here".
+- **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
+- **The sidebar** marks a session with an open prompt, like "Needs you" in screen 1.
+
+### Mode switch
+
+A `Select` in the header, with the five modes from strictest to most open. The selected value is the session's `mode` from `session.get`.
+
+**Gray out** comes from one pure function, `header_modes(arms, agents)`:
+
+| Case                              | A mode is grayed out when                                         | Reason shown                |
+| --------------------------------- | ----------------------------------------------------------------- | --------------------------- |
+| No arm yet                        | The session model's agent doesn't list it in `agent.list` `modes` | The agent's reason          |
+| One or more arms                  | Every arm's `arm.mode` lists it in `grayed_out`                   | The first arm's reason      |
+| Some arms gray it out, some don't | Not grayed out. The option shows "codex-1 keeps Ask"              | Each arm that can't take it |
+
+- **Deny warning.** Auto review and Full access show the arms' `deny_warning` under the option, like "No deny rules reach Codex in this mode" ([TDD 0006](0006-gates.md#deny-hand-off)).
+- **Pick a mode:** the app calls `session.set_mode`. Each arm's `outcome` shows on its chip: `after_turn` as "Switches after this turn", `not_offered` and `failed` with the reason, and `set_by_agent` as "Mode set by the agent". `-32012` keeps the old mode and shows the message.
+- **Mode set by the agent:** an arm whose `mode` is `null` shows "Mode set by the agent" on its chip ([TDD 0005](0005-agents.md#modes)).
+
+### Model label and picker
+
+**The label** on each chip comes from `arm.model`:
+
+| `arm.model`                        | Label                                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `model`, `effort`, `from: session` | "Sonnet 5.5 · low · from the session"                                                                        |
+| `from: you`                        | "Sonnet 5.5 · low · your default"                                                                            |
+| `effort: null`                     | "Sonnet 5.5 · from the arm"                                                                                  |
+| `model: null`                      | "Model set by the agent"                                                                                     |
+| `reason` set                       | The label, then the reason in its hover card, like "Effort `max` isn't offered. Runs on the agent's default" |
+
+`from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
+
+**The picker** is the composer's model button, like screen 36. It lists the agents from `agent.list`, then the chosen agent's `models`, then the efforts. `grayed_out_models` show grayed out, with the reason. It's on only until the session's first arm starts, since `session.set_model` locks then. After that, the button shows the session's model as text.
+
+`agent.list` holds no efforts per model: the agent lists them only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). So the effort row offers the efforts the agent listed in its last agent session, from the arms' `arm.model`, and "The agent's default" when tako knows none.
+
+### Rate-limit pause
+
+`arm.paused` sets the chip's state to paused: "Paused: Claude Code limit. Resumes at 14:00", in your local time. With `until: null`: "Paused: Claude Code limit. Tries again soon". `arm.resumed` clears it. A prompt you send to a paused arm shows in the transcript as "Waits for the limit" until its turn starts.
+
+### Stop, cancel, and folders
+
+- **Stop an arm:** **Stop** on its chip calls `arm.stop`. The chip shows "Stopping…" until `arm.stopped`, then "Stopped". The transcript stays, read only.
+- **Stop all:** calls `session.stop`. It asks first when an arm is in a turn: "Stop 3 arms? Their work so far stays in their worktrees."
+- **Cancel a turn:** Esc in the composer, or **Cancel** on the chip, calls `arm.cancel`.
+- **Add a folder:** **+ Folder** opens the macOS folder picker (`prompt_for_paths`, folders only). The app calls `session.add_folder`. `session.changed` adds the badge. A repo that needs trust gets the trust prompt through `repo_trust.asked`, as today.
+
+### Attach
+
+- **Attached state:** an arm whose `state` is `attached` shows "Open in Claude Code's CLI" on its chip. The composer is off for it, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
+- **Attach button:** **Open in terminal** on the chip opens a popover with the command, `tako attach api-2`, and **Copy**. The CLI then lets you pick the arm. When `agent.list` says the agent has no `attach`, the popover says "This agent can't open in a terminal" instead, as the [design fixes](../../design/fixes.md) ask. When the terminal pane comes (#32), the same button opens the arm there ([TDD 0005](0005-agents.md#attach)).
+
+### Errors
+
+| What fails                                      | What you see                                                                                         |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `arm.start` gets `-32009` Agent not ready       | Under the composer: the agent's `reason`, like "Claude Code needs Node. Install it, then try again"  |
+| `arm.start` gets `-32019` Model not offered     | Under the composer, with the model's name. The prompt stays in the composer                          |
+| `arm.failed`                                    | The chip turns red. The transcript ends with the message, the last stderr lines, and **Start again** |
+| `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                  |
+| `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access"                   |
+| `session.set_model` gets `-32021` Model locked  | The model button turns to text. The picker closes                                                    |
+| `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                              |
+| `session.add_folder` fails                      | A line under the header with the message                                                             |
+| The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                      |
+
+## Options
+
+| Option                                                                     | Verdict                                                                                                                                |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **One transcript per arm, picked with its chip**                           | **Chosen.** With no planner yet, each arm is its own conversation. Matches the chips in screen 1                                       |
+| One merged session transcript                                              | No: before loops, arms don't share one task. Their text would mix                                                                      |
+| **`takod` adds the arm's state to `session.get`**                          | **Chosen.** One call gives a late app everything. The same shape comes in `session.changed`                                            |
+| `takod` sends `arm.mode`, `arm.model`, and `arm.paused` again to a new app | No: the app can't tell when it has them all, and a session the app opens later still misses them                                       |
+| **`takod` computes the suggested rule**                                    | **Chosen.** It has the profile's `requests` and the shell splitter. The app parses no command                                          |
+| The app computes it                                                        | No: a second shell splitter, and the app would need each profile's `requests`                                                          |
+| **The app reads `arm.update` with `agent-client-protocol-schema`**         | **Chosen.** [TDD 0005](0005-agents.md#interfaces) decided the app uses the schema types. The schema crate alone has no runtime         |
+| The whole `agent-client-protocol` crate                                    | No: brings a runtime the app doesn't use `[AI INFERRED]`                                                                               |
+| tako's own types for each update                                           | No: each new ACP update type would need app code first                                                                                 |
+| **`session.set_model` before the first arm**                               | **Chosen.** The model stays a session level, as [ADR 0016](../adrs/0016-model-settings.md) says, and the label says "from the session" |
+| Send the picked model on every `arm.start`                                 | No: the label would say "from the arm", and a restored arm would lose the session level                                                |
+| **Attach: copy `tako attach` now, the terminal pane later**                | **Chosen.** Works today, with no new process code in the app                                                                           |
+| Open Terminal.app with the command                                         | No: needs Apple Events and your terminal of choice. The pane comes in M3                                                               |
+| Wait for the terminal pane                                                 | No: #24 would wait for M3                                                                                                              |
+
+## Checks
+
+- **Speed:**
+    - Selecting a session makes two calls, `session.get` and `permission.list`, and draws from them. `arm.history` loads after the first frame, for one arm only. Start's "loads the last session" stays inside 300 ms.
+    - `takod` sends text at most every 50 ms per arm ([TDD 0005](0005-agents.md#interfaces)). The app parses Markdown again only for the entry that changed. Earlier entries keep their parsed form.
+    - `MessageScroller` draws only the visible rows, so a long transcript scrolls at 120 fps `[AI INFERRED]`. The release check scrolls a 10,000-entry transcript.
+    - Typing in the composer touches no `takod` call, so key to screen stays under 16 ms.
+- **Security and privacy:**
+    - The app shows what the agent sent. `takod` doesn't remove secrets from `arm.update` today. See Open.
+    - The app writes no file. Rules go through `permission_rule.add`, so `takod` keeps the trust record right ([TDD 0006](0006-gates.md#always-allow)).
+    - Nothing new leaves your Mac.
+- **Tests:**
+    - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.
+    - **Unit, labels and gray-out:** each row of the label table, the paused text with and without `until`, and each `header_modes` case.
+    - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
+    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow**, and check the `permission.answer` call and its option ID. **Always allow…** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off.
+    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `suggested` for a compound command, `session.set_model` before and after the first arm.
+    - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow…**, the mode switches, and `tako attach` from the copied command opens the arm.
+
+## Plan
+
+Each step ships on its own and leaves tako working. The last column says which issue's app part the step lets close.
+
+| Step | What ships                                                                                                                                                                                    | Issue    |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1    | **`takod` additions.** Arm state in `session.get`, prompts in `arm.history`, `suggested` and `repo_folder` in `permission.asked`, `attach` in `agent.list`, `session.set_model`. Socket tests | None     |
+| 2    | **Trait and fake.** The M2 calls on `Takod` and `FakeTakod`. The schema crate in the app. `LiveSessions` and `Transcript`, with unit tests. Nothing on screen yet                             | None     |
+| 3    | **Session view.** The header, chips, and transcript from `session.get`, `arm.history`, and `arm.update`. The composer with `arm.start`, `arm.prompt`, and `arm.cancel`                        | #22      |
+| 4    | **Permission prompts.** **Allow** and **Reject**, `permission.list` on select, `permission.closed`, and the sidebar mark                                                                      | #22      |
+| 5    | **Rate-limit pause.** The paused text on the chip, and "Waits for the limit" in the transcript. #22 closes after a real-Mac run                                                               | #22      |
+| 6    | **Always allow.** The rule editor with `suggested`, **Global** or **Repo**, and the error on a bad rule                                                                                       | #27      |
+| 7    | **Mode switch.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                        | #26, #27 |
+| 8    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`. The loop levels stay on #31 for M4                                              | #31      |
+| 9    | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                | #23      |
+| 10   | **Attach.** The attached state, and **Open in terminal** with the command to copy                                                                                                             | #24      |
+
+## Open
+
+- **Attach in M2.** Is a button that copies `tako attach api-2` enough to close #24, or should #24 wait for the terminal pane (#32, M3)?
+- **Display names.** The chip should say "Claude Code" and "Sonnet 5.5". `takod` knows `claude-code` and `sonnet`. Should the profile get a display name field (an [ADR 0003](../adrs/0003-agents.md#agent-profiles) change), and `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, the chip shows the IDs.
+- **Button names.** [TDD 0006](0006-gates.md#always-allow) says **Allow**, **Always allow…**, and **Reject**. The [design fixes](../../design/fixes.md) say **Allow once**, **Always allow**, and **Deny**. Which one, so the other doc changes too?
+- **Change the session's model later.** This design locks it when the first arm starts. Should you change it for arms that start later?
+- **Secrets in arm output.** [ADR 0006](../adrs/0006-system.md) says tako removes secrets before it shows text. `takod` passes `arm.update` on as is. Should `takod` run redaction on text and tool call content before it sends them, and what does that cost per update?
+- **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
+
+## Sources
+
+Read on 2026-12-20.
+
+- `agent-client-protocol-schema` 1.25.0, `src/v1/client.rs` (`SessionUpdate`, `PermissionOptionKind`) and `src/v1/tool_call.rs` (`ToolCall`, `ToolCallStatus`, `ToolCallContent`): https://docs.rs/agent-client-protocol-schema/1.25.0
+- gpui-component 1.0.0, `src/message_scroller.rs`, `src/select.rs`, `src/popover.rs`, `src/hover_card.rs`, `src/text/mod.rs`: https://crates.io/crates/gpui-component/1.0.0
+- gpui-base 1.0.0, `text::markdown`: https://crates.io/crates/gpui-base/1.0.0
+- GPUI 0.3.0, `App::prompt_for_paths` in `src/app.rs`, and `FollowMode::Tail` in `src/elements/list.rs`: https://crates.io/crates/gpui/0.3.0
+- The app and protocol code at commit `26d512d`: [`crates/app/src`](../../crates/app/src), [`crates/protocol/src`](../../crates/protocol/src)
+- Issues #22, #23, #24, #26, #27, #30, #31, #117, and their comments
