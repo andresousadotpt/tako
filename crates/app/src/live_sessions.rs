@@ -15,8 +15,6 @@ use tako_protocol::types::SessionId;
 
 use crate::transcript::{Entry, Transcript};
 
-const YOUR_PROMPT: &str = "user_message_chunk";
-
 #[derive(Debug, Default)]
 pub struct LiveSessions {
     sessions: BTreeMap<SessionId, LiveSession>,
@@ -171,6 +169,9 @@ impl LiveSessions {
             method::SESSION_CHANGED => read(params).map(|info| self.apply_session(info)).is_some(),
             method::ARM_STARTED => read(params).is_some_and(|started| self.arm_started(started)),
             method::ARM_UPDATE => read(params).is_some_and(|update| self.arm_update(update)),
+            method::ARM_TURN_STARTED => {
+                read(params).is_some_and(|started| self.turn_started(started))
+            }
             method::ARM_TURN_ENDED => read(params).is_some_and(|ended| self.turn_ended(ended)),
             method::ARM_FAILED => read(params).is_some_and(|failed| self.arm_failed(failed)),
             method::ARM_PAUSED => read(params).is_some_and(|paused| self.arm_paused(paused)),
@@ -201,17 +202,12 @@ impl LiveSessions {
     }
 
     fn arm_update(&mut self, update: ArmUpdate) -> bool {
-        let Some(live) = self.session_of_mut(&update.arm) else {
-            return false;
-        };
-        if is_your_prompt(&update.update)
-            && let Some(info) = live.arm_info_mut(&update.arm)
-        {
-            info.in_turn = true;
-        }
-        live.arms
-            .get_mut(&update.arm)
+        self.live_arm_mut(&update.arm)
             .is_some_and(|arm| arm.take(Waiting::Update(update.update)))
+    }
+
+    fn turn_started(&mut self, started: ArmParams) -> bool {
+        self.change_arm(&started.arm, |info| info.in_turn = true)
     }
 
     fn turn_ended(&mut self, ended: ArmTurnEnded) -> bool {
@@ -410,10 +406,6 @@ fn shown_in_history(history: &[Value], waiting: &[Waiting]) -> usize {
         .unwrap_or(0)
 }
 
-fn is_your_prompt(update: &Value) -> bool {
-    update.get("sessionUpdate").and_then(Value::as_str) == Some(YOUR_PROMPT)
-}
-
 fn read<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {
     params.and_then(|params| serde_json::from_value(params).ok())
 }
@@ -591,6 +583,11 @@ mod tests {
     fn an_arm_the_app_saw_start_shows_its_updates() {
         let mut live = started();
         assert!(update(&mut live, your_prompt("Add retry.")));
+        assert!(note(
+            &mut live,
+            method::ARM_TURN_STARTED,
+            json!({"arm": arm_id()})
+        ));
         assert!(info(&live).in_turn);
         assert!(update(&mut live, text("Done.")));
         let ended = json!({"arm": arm_id(), "stop_reason": "end_turn"});
@@ -711,6 +708,11 @@ mod tests {
     fn a_turn_back_in_the_queue_ends_and_waits_for_the_limit() {
         let mut live = started();
         update(&mut live, your_prompt("Add retry."));
+        note(
+            &mut live,
+            method::ARM_TURN_STARTED,
+            json!({"arm": arm_id()}),
+        );
         assert!(info(&live).in_turn);
         let ended = json!({"arm": arm_id(), "stop_reason": "queued"});
         note(&mut live, method::ARM_TURN_ENDED, ended);
@@ -719,6 +721,24 @@ mod tests {
         assert!(!info(&live).in_turn);
         assert_eq!(entries(&live), [Entry::You("Add retry.".to_string())]);
         assert!(session(&live).waits_for_the_limit(&arm_id()));
+    }
+
+    #[test]
+    fn your_prompt_to_a_paused_arm_is_in_a_turn_only_once_it_starts() {
+        let mut live = started();
+        let paused = json!({"arm": arm_id(), "agent": "claude-code", "until": null});
+        note(&mut live, method::ARM_PAUSED, paused);
+        update(&mut live, your_prompt("Add retry."));
+        assert!(!info(&live).in_turn);
+        assert!(session(&live).waits_for_the_limit(&arm_id()));
+        note(&mut live, method::ARM_RESUMED, json!({"arm": arm_id()}));
+        assert!(!info(&live).in_turn);
+        note(
+            &mut live,
+            method::ARM_TURN_STARTED,
+            json!({"arm": arm_id()}),
+        );
+        assert!(info(&live).in_turn);
     }
 
     #[test]

@@ -557,6 +557,7 @@ impl Runner {
         };
         self.daemon.turn_started();
         self.daemon.arms().set_in_turn(&self.spec.arm, true);
+        self.notify_turn_started();
         self.modes.turn_started();
         let client = self.client.clone();
         let session = self.session.clone();
@@ -701,6 +702,13 @@ impl Runner {
         is_incoming_transport_closed(error)
             || is_connection_terminated(error)
             || self.process.has_exited()
+    }
+
+    fn notify_turn_started(&self) {
+        let started = ArmParams {
+            arm: self.spec.arm.clone(),
+        };
+        self.daemon.notify_apps(method::ARM_TURN_STARTED, started);
     }
 
     fn notify_turn_ended(&self, response: &PromptResponse) {

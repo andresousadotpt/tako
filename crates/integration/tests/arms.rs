@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tako_integration::TestTakod;
@@ -7,12 +7,14 @@ use tako_integration::arms::{Arms, FakeAgent, arm_of, params, rpc_error, write_a
 use tako_integration::git::repo_with_readme;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
-    AgentNotReadyData, ArmFailed, ArmParams, ArmPaused, ArmTurnEnded, ArmUpdate, QUEUED,
+    AgentNotReadyData, ArmFailed, ArmId, ArmParams, ArmPaused, ArmTurnEnded, ArmUpdate, QUEUED,
 };
 use tako_protocol::mode::{ArmMode, ModeNotOfferedData, ModeOutcome};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
-use tako_protocol::{code, method};
+use tako_protocol::{Notification, code, method};
 use tako_testkit::TempHome;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 
@@ -251,6 +253,44 @@ fn a_rate_limited_turn_ends_and_session_get_holds_the_pause() {
     assert_eq!(paused.agent, "fake");
     assert_eq!(paused.until.as_deref(), Some("2999-01-01T00:00:00Z"));
     assert!(!session.arms[0].in_turn);
+}
+
+fn resets_in(wait: Duration) -> String {
+    (OffsetDateTime::now_utc() + wait).format(&Rfc3339).unwrap()
+}
+
+fn is_turn_started_of(notification: &Notification, arm: &ArmId) -> bool {
+    notification.method == method::ARM_TURN_STARTED && arm_of(notification) == Some(arm.0.as_str())
+}
+
+#[test]
+fn a_prompt_to_a_paused_arm_starts_its_turn_after_the_resume() {
+    let resets_at = resets_in(Duration::from_secs(3));
+    let limited = format!(
+        "{HANDSHAKE}    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          data: {{ resetsAt: \"{resets_at}\" }}\n    - expect: session/prompt\n    - end_turn\n    - expect: session/prompt\n    - end_turn\n"
+    );
+    let arms = one_agent(&limited);
+    let arm = arms.start("fake", "Fix the bug");
+    let _: ArmPaused = arms.next_of(method::ARM_PAUSED, &arm);
+    arms.app.prompt_arm(&arm, "Add a test").unwrap();
+    let session = arms.app.get_session(&arms.session).unwrap();
+    assert!(!session.arms[0].in_turn);
+    let before_the_retry = arms.until(|notification| is_turn_started_of(notification, &arm));
+    assert!(
+        before_the_retry
+            .iter()
+            .any(|notification| notification.method == method::ARM_RESUMED)
+    );
+    let before_your_prompt = arms.until(|notification| is_turn_started_of(notification, &arm));
+    let ended: Vec<ArmTurnEnded> = before_your_prompt
+        .iter()
+        .filter(|notification| notification.method == method::ARM_TURN_ENDED)
+        .map(params)
+        .collect();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].stop_reason, "end_turn");
+    let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    assert_eq!(ended.stop_reason, "end_turn");
 }
 
 #[test]

@@ -139,7 +139,7 @@ pub enum Entry {
 
 - **Open prompts** sit beside the sessions, not in them, so the sidebar can mark a session you haven't opened. Each prompt goes under the `session` that `permission.asked` names.
 - **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, and `arm.stopped` change it there, so each value has one home. `session.changed` replaces `info` and keeps each listed arm's transcript.
-- **In a turn.** `takod` sends no notification when a turn starts. Your prompt in `arm.update` sets `in_turn`. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it. A turn that fails on a rate limit ends with the stop reason `queued`: it clears `in_turn` but adds no turn end to the transcript, so "Waits for the limit" shows.
+- **In a turn.** `arm.turn_started` sets `in_turn`. Your prompt in `arm.update` doesn't: it can wait in the pause queue, or behind the turn that runs now. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it. A turn that fails on a rate limit ends with the stop reason `queued`: it clears `in_turn` but adds no turn end to the transcript, so "Waits for the limit" shows.
 - **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
 - **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, a terminal ID, or "`src/sync/client.ts` +9 −2" for a diff. A `tool_call_update` that comes before its `tool_call` adds the entry, and the `tool_call` fills it in. The line counts leave out the lines the old and new text share at the start and the end. That's exact for one changed block, and counts too many for several. M3 brings real diffs.
 - **Revisions.** Each entry keeps the revision of its last change. The view asks `changed_since(revision)` and measures only those rows again.
@@ -194,7 +194,7 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 
 `list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 
-`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once.
+`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once.
 
 ### The screen
 
@@ -230,7 +230,7 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 2. The view calls `session.get` and `permission.list`, and draws the header. No arms yet: the transcript area shows "What are we working on?", like screen 8.
 3. The model button shows the session's model, or your default from `settings.get`, marked "your default". You open it and pick Claude Code, then Sonnet. The app calls `session.set_model` for each pick.
 4. You type a task and press Enter. The app calls `arm.start` with the session, the model's agent, and the prompt.
-5. `arm.started`, then `arm.update` with your prompt, then `arm.mode` and `arm.model` arrive. The transcript shows your prompt from that `arm.update`, so it shows once in every app. The chip shows "Sonnet 5.5 · medium · from the session" and the mode.
+5. `arm.started`, then `arm.update` with your prompt, then `arm.turn_started`, `arm.mode`, and `arm.model` arrive. The transcript shows your prompt from that `arm.update`, so it shows once in every app. The chip shows "Sonnet 5.5 · medium · from the session" and the mode.
 6. `arm.update` streams text and tool calls into the transcript. `arm.turn_ended` adds the stop reason, and the composer is free again.
 
 ### Flow: open a session the app didn't see start
@@ -304,7 +304,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 
 ### Rate-limit pause
 
-`arm.paused` sets the chip's state to paused: "Paused: Claude Code limit. Resumes at 14:00", in your local time. With `until: null`: "Paused: Claude Code limit. Tries again soon". `arm.resumed` clears it. A prompt you send to a paused arm shows in the transcript as "Waits for the limit" until its turn starts.
+`arm.paused` sets the chip's state to paused: "Paused: Claude Code limit. Resumes at 14:00", in your local time. With `until: null`: "Paused: Claude Code limit. Tries again soon". `arm.resumed` clears it. A prompt you send to a paused arm shows in the transcript as "Waits for the limit" until its turn starts. The chip shows the arm as in a turn only after `arm.turn_started`.
 
 - **The chip** shows the paused text in place of "Working" or "Ready", with an amber dot. "Failed", "Stopped", and the attached state win over it. Until [display names](#open), it shows the agent's ID: "Paused: claude-code limit".
 - **Your local time:** `labels::paused` reads `until` with `jiff`, which GPUI already uses, and shows it in the system time zone. The `time` crate can't read the local offset in a program with several threads.

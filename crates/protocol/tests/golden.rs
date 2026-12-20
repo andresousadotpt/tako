@@ -667,6 +667,10 @@ fn arm_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "arm-turn-started",
+            notification(method::ARM_TURN_STARTED, ArmParams { arm: arm() }),
+        ),
+        (
             "arm-turn-ended",
             notification(
                 method::ARM_TURN_ENDED,

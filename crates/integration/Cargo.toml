@@ -26,3 +26,4 @@ tako-crash.workspace = true
 tako-platform.workspace = true
 tako-redact.workspace = true
 sha2.workspace = true
+time.workspace = true

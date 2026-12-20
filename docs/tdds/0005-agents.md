@@ -366,7 +366,7 @@ A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 `takod` reads the error's `code` and `data` as raw JSON, as the crate passes them on. It doesn't use the crate's `QuotaExceededErrorData` type, which needs `unstable_quota`. A `resetsAt` that isn't a valid RFC 3339 time counts as no `resetsAt`.
 
 - **Backoff:** 1 minute, then double, up to 30 minutes `[AI INFERRED]`.
-- **While paused:** arms in a turn keep running. A prompt to any arm of that agent waits in the queue, in order. A new arm on that agent starts its process and agent session, then waits before its first prompt.
+- **While paused:** arms in a turn keep running. A prompt to any arm of that agent waits in the queue, in order. Its arm isn't in a turn until `takod` sends the prompt to the agent and sends `arm.turn_started`. A new arm on that agent starts its process and agent session, then waits before its first prompt.
 - **The failed turn** goes back to the front of the queue, and ends with `arm.turn_ended` and the stop reason `queued`. So the arm isn't in a turn while it waits. It may or may not be in the agent's history. When the turn sent no update, tako sends the same prompt again. When it sent one, tako sends "Go on". The first real limit checks this.
 - **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. A turn starts with no error when it sends its first update, or ends with no rate limit. If it fails again with a rate limit, the agent pauses again.
 - **A stopped arm** leaves the queue. If its prompt was the first one sent, the rest go on.
@@ -489,6 +489,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.detach`         | Request      | `arm`                                                    | `{}`                                                                                      |
 | `arm.started`        | Notification |                                                          | `arm`, `session`, `agent`, `worktree`                                                     |
 | `arm.update`         | Notification |                                                          | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed      |
+| `arm.turn_started`   | Notification |                                                          | `arm`: `takod` sent a prompt to the agent, so the arm is in a turn                        |
 | `arm.turn_ended`     | Notification |                                                          | `arm`, `stop_reason`: the ACP stop reason, or `queued` for a turn back in the pause queue |
 | `arm.failed`         | Notification |                                                          | `arm`, `code`, `message`, `stderr`: its last lines                                        |
 | `arm.paused`         | Notification |                                                          | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces)) |
@@ -530,7 +531,7 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 2. `takod` checks the agent is `ready`. An npm adapter that isn't installed is fetched first, with progress on the arm's chip.
 3. `takod` creates the worktree, builds the start plan, checks the adapter's files, and spawns the agent.
 4. `initialize`, `session/new`, set the mode, model, and effort. `arm.started` goes to the app.
-5. `session/prompt`. Updates stream as `arm.update`. A permission request shows as `permission.asked`, and you answer.
+5. `session/prompt` and `arm.turn_started`. Updates stream as `arm.update`. A permission request shows as `permission.asked`, and you answer.
 6. The turn ends: `arm.turn_ended`. The arm waits for your next prompt. Its agent process keeps running.
 
 ### Errors
