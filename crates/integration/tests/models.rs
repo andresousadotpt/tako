@@ -338,6 +338,32 @@ fn the_agent_list_carries_the_efforts_each_model_listed() {
 }
 
 #[test]
+fn the_agent_list_carries_the_profiles_efforts_until_the_agent_lists_its_own() {
+    let script = format!(
+        "steps:\n    - expect: initialize\n    - expect:\n          method: session/new\n          reply: {{ {} }}\n{ONE_TURN}",
+        options_with_efforts("big", &["medium", "low"])
+    );
+    let profiled = FakeAgent {
+        name: "fake",
+        script: &script,
+        extra: "models: [big, small]\nefforts:\n    big: [low, high]\n    small: [low]\n",
+    };
+    let arms = start(&[profiled], "", None);
+    let before = arms.app.list_agents().unwrap().agents;
+    assert_eq!(
+        before[0].efforts,
+        [listed("big", &["low", "high"]), listed("small", &["low"])]
+    );
+    let arm = start_arm(&arms, "fake", None);
+    let _: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    let after = arms.app.list_agents().unwrap().agents;
+    assert_eq!(
+        after[0].efforts,
+        [listed("big", &["medium", "low"]), listed("small", &["low"])]
+    );
+}
+
+#[test]
 fn a_restored_arm_sets_its_model_again() {
     let home = Arc::new(TempHome::new());
     let repo = repo_with_readme("# api\n");

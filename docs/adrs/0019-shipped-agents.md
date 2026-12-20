@@ -123,6 +123,8 @@ The [sandbox spike](0014-trust-sandbox.md#spike-results) checked the `writes` fo
 
 `takod` reads an agent's models from the `model` config option ([0016](0016-model-settings.md)). Gemini CLI doesn't send config options yet. It sends ACP's older `models.availableModels`, so `takod` reads that list when there are no config options.
 
+No shipped profile lists [`efforts`](0003-agents.md#efforts). Each adapter gets a model's efforts from its agent at runtime: `claude-agent-acp` 0.118.1 from Claude Code's `supportedEffortLevels` (`dist/session-effort.js`), and `codex-acp` 2.16.1 from Codex's `supportedReasoningEfforts` (`dist/index.js`). Neither adapter holds a list per model, and the models depend on your account. So tako learns them after its first agent session on each model.
+
 ## Options
 
 | Option                                           | Verdict                                                                                     |

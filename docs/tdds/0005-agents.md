@@ -350,7 +350,7 @@ Loops and loop stages come between the arm and the session once loop files exist
 
 **Grayed-out models.** `takod` keeps the values of each agent's `model` option from its last agent session. `agent.list` puts the profile's `models` that the agent also listed in `models`, and the rest in `grayed_out_models`, each with its reason. Before an agent's first agent session, `models` is the profile's whole list.
 
-**Efforts per model.** The agent's `thought_level` option lists the efforts of its current model only. So `takod` keeps them per model: after `session/new`, and again after it sets the model. `agent.list` returns them in `efforts`, each with `model` and `efforts`, like `{model: sonnet, efforts: [low, medium, high]}`. An empty list means the model has no efforts. A model `takod` hasn't run on yet has no row. `takod` keeps the models and the efforts in memory, so a restart forgets them.
+**Efforts per model.** The agent's `thought_level` option lists the efforts of its current model only. So `takod` keeps them per model: after `session/new`, and again after it sets the model. `agent.list` returns them in `efforts`, each with `model` and `efforts`, like `{model: sonnet, efforts: [low, medium, high]}`. An empty list means the model has no efforts. A model `takod` hasn't run on yet gets the profile's [`efforts`](../adrs/0003-agents.md#efforts) for it, or no row. What the agent lists replaces the profile's row. `takod` keeps the models and the efforts in memory, so a restart forgets them and goes back to the profile's.
 
 ### Pause queue
 

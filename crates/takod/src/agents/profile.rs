@@ -23,6 +23,7 @@ pub struct Profile {
     pub mcp_reconnect: Option<String>,
     pub mcp_config: Vec<McpConfig>,
     pub models: Vec<String>,
+    pub efforts: BTreeMap<String, Vec<String>>,
     pub modes: Option<Modes>,
     pub isolate: Option<Delivery>,
     pub search_tool_meta: Map<String, Value>,
@@ -190,6 +191,8 @@ struct ProfileFile {
     mcp_config: Vec<McpConfig>,
     #[serde(default)]
     models: Vec<String>,
+    #[serde(default)]
+    efforts: BTreeMap<String, Vec<String>>,
     modes: Option<Modes>,
     isolate: Option<Delivery>,
     #[serde(default)]
@@ -255,6 +258,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         requests::check(requests).map_err(|message| yaml::file_error(path, message))?;
     }
     check_repo_config(&file.repo_config).map_err(|message| yaml::file_error(path, message))?;
+    check_efforts(&file.models, &file.efforts)
+        .map_err(|message| yaml::file_error(path, message))?;
     let attach = attach_fields(file.attach, file.attach_trusted, file.attach_note)
         .map_err(|message| yaml::file_error(path, message))?;
     if let Some(sandbox) = &file.sandbox {
@@ -273,6 +278,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         mcp_reconnect: file.mcp_reconnect,
         mcp_config: file.mcp_config,
         models: file.models,
+        efforts: file.efforts,
         modes: file.modes,
         isolate: file.isolate,
         search_tool_meta: file.search_tool_meta,
@@ -300,6 +306,31 @@ fn attach_fields(
         }
         None => Ok(None),
     }
+}
+
+fn check_efforts(models: &[String], efforts: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
+    for (model, listed) in efforts {
+        if !models.contains(model) {
+            return Err(format!(
+                "efforts lists {model:?}, but models doesn't. Add it to models, or remove its efforts."
+            ));
+        }
+        if listed.iter().any(|effort| effort.trim().is_empty()) {
+            return Err(format!("efforts for {model:?} holds an empty effort."));
+        }
+        if let Some(repeated) = first_repeat(listed) {
+            return Err(format!("efforts for {model:?} lists {repeated:?} twice."));
+        }
+    }
+    Ok(())
+}
+
+fn first_repeat(listed: &[String]) -> Option<&String> {
+    listed
+        .iter()
+        .enumerate()
+        .find(|(index, effort)| listed[..*index].contains(effort))
+        .map(|(_, effort)| effort)
 }
 
 fn check_repo_config(paths: &[String]) -> Result<(), String> {
@@ -696,6 +727,35 @@ mod tests {
     fn a_bad_request_pointer_is_an_error() {
         let text = "name: a\nstart:\n    command: a\nrequests:\n    command: [rawInput]\n";
         assert!(error(text).message.contains("JSON Pointer"));
+    }
+
+    #[test]
+    fn reads_efforts_per_model() {
+        let text = "name: a\nstart:\n    command: a\nmodels: [big, small]\nefforts:\n    big: [low, medium, high]\n    small: []\n";
+        let profile = parsed(text);
+        assert_eq!(profile.efforts["big"], ["low", "medium", "high"]);
+        assert!(profile.efforts["small"].is_empty());
+    }
+
+    #[test]
+    fn efforts_default_to_none() {
+        assert!(parsed(&npm_profile()).efforts.is_empty());
+    }
+
+    #[test]
+    fn efforts_for_a_model_not_in_models_is_an_error() {
+        let text = "name: a\nstart:\n    command: a\nmodels: [big]\nefforts:\n    tiny: [low]\n";
+        assert!(error(text).message.contains("models doesn't"));
+    }
+
+    #[test]
+    fn an_empty_or_repeated_effort_is_an_error() {
+        let empty =
+            "name: a\nstart:\n    command: a\nmodels: [big]\nefforts:\n    big: [low, \"\"]\n";
+        assert!(error(empty).message.contains("empty effort"));
+        let repeated =
+            "name: a\nstart:\n    command: a\nmodels: [big]\nefforts:\n    big: [low, low]\n";
+        assert!(error(repeated).message.contains("twice"));
     }
 
     #[test]

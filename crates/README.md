@@ -88,21 +88,21 @@ Tests point the cache at a temp folder with `config.cache`, or leave it in the t
 
 The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-profiles) and gets each agent ready to start ([TDD 0005](../docs/tdds/0005-agents.md#agent-profiles)). tako's code never names an agent.
 
-| File           | Job                                                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `profile.rs`   | Parse a profile: `start`, `lock`, `version_args`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, `untrusted`, and `repo_config` |
-| `requests.rs`  | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                                       |
-| `deny.rs`      | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                                     |
-| `delivery.rs`  | Add a profile's `meta`, `args`, and `env`, like `sandbox.on` or `untrusted`, to a start plan                                        |
-| `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)                                     |
-| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name. Check your files for `tako check`         |
-| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                                                 |
-| `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it                                |
-| `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`                                     |
-| `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start                                    |
-| `start.rs`     | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first                                                |
-| `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit                                      |
-| `run.rs`       | Run a program with a time limit, and keep what it printed                                                                           |
+| File           | Job                                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profile.rs`   | Parse a profile: `start`, `lock`, `version_args`, `efforts`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, `untrusted`, and `repo_config` |
+| `requests.rs`  | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                                                  |
+| `deny.rs`      | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                                                |
+| `delivery.rs`  | Add a profile's `meta`, `args`, and `env`, like `sandbox.on` or `untrusted`, to a start plan                                                   |
+| `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)                                                |
+| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name. Check your files for `tako check`                    |
+| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                                                            |
+| `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it                                           |
+| `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`                                                |
+| `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start                                               |
+| `start.rs`     | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first                                                           |
+| `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit                                                 |
+| `run.rs`       | Run a program with a time limit, and keep what it printed                                                                                      |
 
 - **Your files.** A profile that doesn't parse, or two files with one `name`, show as `broken` with the reason. An unknown field is an error, so a typo shows its line. `lock` names a file next to the profile, like `codex.lock.json`.
 - **The agent's own sandbox.** Every arm starts with the profile's `sandbox.on`, through `arm_methods`. With no `sandbox` field, tako sends nothing.
@@ -141,7 +141,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 - **Restore.** When a session opens, only arms with a `queue` start again. Every other arm with an `agent_session` stays `stopped` until `arm.history` or `arm.prompt` brings it back.
 - **Running arms.** `takod.status` counts an arm only while it's in a turn, so a restart waits for turns, not for idle arms.
 - **Rate limit.** A turn that fails on a rate limit goes back to the pause queue. The arm sends `arm.turn_ended` with the stop reason `queued`, then `arm.paused`, so `in_turn` is false while it waits. `arm.turn_started` comes when `takod` sends the queued prompt to the agent.
-- **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart, where only the arm you open or prompt starts its agent. [integration/tests/models.rs](integration/tests/models.rs) checks which level's model each arm runs on, an unknown model, an effort fallback, the efforts in `agent.list`, and the restore. [integration/tests/attach.rs](integration/tests/attach.rs) runs `tako attach` with a shell script as the agent's CLI, which records its args and folder. All use the harness in `integration/src/arms.rs`.
+- **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart, where only the arm you open or prompt starts its agent. [integration/tests/models.rs](integration/tests/models.rs) checks which level's model each arm runs on, an unknown model, an effort fallback, the efforts in `agent.list` from the profile and from the agent, and the restore. [integration/tests/attach.rs](integration/tests/attach.rs) runs `tako attach` with a shell script as the agent's CLI, which records its args and folder. All use the harness in `integration/src/arms.rs`.
 
 ## Permission rules
 

@@ -142,6 +142,7 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                                                                                                  |
 | `mcp_config`       | Where the agent keeps its own MCP servers: each file's `path`, `format` (`json` or `toml`), and a JSON Pointer to the list. Optional. See [TDD 0007](../tdds/0007-mcp.md#agents-own-configs) |
 | `models`           | The models you can pick for this agent. See [RFC 0001](../rfcs/0001-token-use.md)                                                                                                            |
+| `efforts`          | The efforts each model in `models` takes, like `sonnet: [low, medium, high]`. See [Efforts](#efforts). Optional                                                                              |
 | `modes`            | How tako's five permission modes map to the agent's own. See [Modes](#modes)                                                                                                                 |
 | `isolate`          | What makes the agent ignore its own MCP config and settings: `meta`, `args`, or `env`. Bots always use it. Optional                                                                          |
 | `search_tool_meta` | Extra `_meta` keys tako puts on its search tool for this agent. See [0010](0010-agent-context.md). Optional                                                                                  |
@@ -178,6 +179,22 @@ start:
 | `command` | command | A program name, found on `PATH`, or an absolute path                                                                               |
 | `args`    | command | Its arguments                                                                                                                      |
 | `pty`     | command | `true` for an agent with no ACP. tako runs its terminal UI in a PTY. See [TDD 0005](../tdds/0005-agents.md#pty-arms)               |
+
+#### Efforts
+
+`efforts` lists the efforts each model in `models` takes. The agent lists a model's efforts only after tako sets that model ([0016](0016-model-settings.md#how-tako-applies-it)). So with `efforts`, the model picker offers them on a fresh `takod`, before any arm starts.
+
+```yaml
+models: [big, small]
+efforts:
+    big: [low, medium, high]
+    small: []
+```
+
+- Each key must be in `models`. An empty list means the model has no efforts.
+- What the agent lists wins. Once tako runs on a model, it uses the agent's efforts for that model, not the profile's.
+- Write only efforts the agent really takes, in its own words.
+- The shipped profiles have no `efforts`. Their agents report each model's efforts only at runtime ([0019](0019-shipped-agents.md#models)).
 
 #### Modes
 
@@ -376,6 +393,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-20:** You decided that a profile can list each model's efforts, in the new `efforts` field, so the model picker offers them on a fresh `takod` ([#121](https://github.com/andresousadotpt/tako/issues/121)).
 - **2026-12-20:** You decided how an attached arm skips the agent's folder trust question. Codex: when you trust the arm's repo, `tako attach` passes `-c projects={"<worktree>"={trust_level="trusted"}}`, through the new `attach_trusted` field. It holds for that one CLI session, and Codex writes no file. Claude Code has no flag or env var for it, and keeps its trust in `~/.claude.json`, which tako never writes. So the new `attach_note` field prints a note: Claude Code may ask once per repo, since a git worktree shares the trust of its main checkout ([#116](https://github.com/andresousadotpt/tako/issues/116)).
 - **2026-12-20:** You decided that arms follow your Claude Code Remote Control setting, and that tako only keeps its notice out of the arm's text. A real run showed "Remote Control connected: Continue this session from claude.ai/code…" in an arm's answer. Both shipped adapters send a notice as an `agent_message_chunk` unless the client offers `session.notices`, then as a `notice` update. Now tako offers it, so no profile field is needed ([#114](https://github.com/andresousadotpt/tako/issues/114)).
 - **2026-12-19:** Shipped `untrusted` values for Claude Code and Codex. Claude Code had none, so in a repo you hadn't trusted it still loaded the repo's hooks, settings, and `.mcp.json` servers. Codex had none either, and its adapter trusted any folder with no trust record. The `env` of `isolate`, `sandbox.on`, `sandbox.off`, and `untrusted` now takes a map, written as JSON, and `untrusted` takes `{folder}` in a map key, for Codex's per-folder trust ([#110](https://github.com/andresousadotpt/tako/issues/110)).

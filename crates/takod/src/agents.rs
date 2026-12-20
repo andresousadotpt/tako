@@ -262,17 +262,16 @@ impl Agents {
     }
 
     fn efforts(&self, name: &str, loaded: &Loaded) -> Vec<ModelEfforts> {
-        let Loaded::Usable(_) = loaded else {
+        let Loaded::Usable(definition) = loaded else {
             return Vec::new();
         };
-        self.listed_efforts()
-            .get(name)
+        let mut per_model = definition.profile.efforts.clone();
+        if let Some(listed) = self.listed_efforts().get(name) {
+            per_model.extend(listed.clone());
+        }
+        per_model
             .into_iter()
-            .flatten()
-            .map(|(model, efforts)| ModelEfforts {
-                model: model.clone(),
-                efforts: efforts.clone(),
-            })
+            .map(|(model, efforts)| ModelEfforts { model, efforts })
             .collect()
     }
 
@@ -479,6 +478,28 @@ mod tests {
             [
                 efforts_for("big", &["low", "high"]),
                 efforts_for("small", &[])
+            ]
+        );
+    }
+
+    #[test]
+    fn the_profile_fills_in_the_efforts_of_models_the_agent_hasnt_listed() {
+        let profile = "name: a\nstart:\n    command: a\nmodels: [big, small]\nefforts:\n    big: [low, high]\n    small: [low]\n";
+        let (_home, agents) = agents_with(&[("a.yaml", profile)]);
+        let loaded = agents.snapshot("a").unwrap().loaded;
+        assert_eq!(
+            agents.efforts("a", &loaded),
+            [
+                efforts_for("big", &["low", "high"]),
+                efforts_for("small", &["low"])
+            ]
+        );
+        agents.remember_efforts("a", &[efforts_for("big", &["medium"])]);
+        assert_eq!(
+            agents.efforts("a", &loaded),
+            [
+                efforts_for("big", &["medium"]),
+                efforts_for("small", &["low"])
             ]
         );
     }

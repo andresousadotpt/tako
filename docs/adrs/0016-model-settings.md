@@ -65,7 +65,7 @@ For each arm, tako uses the first level that sets `model`:
 - tako reads the values back from the agent's answer. The agent ignores values it doesn't offer, so tako never assumes they took.
 - **Only real models.** tako shows the models in the profile's `models` list that the agent also lists in its `model` option. Before an agent's first agent session, tako knows only the profile's list. A model the agent doesn't offer is grayed out, with the reason. tako never swaps it for another model.
 - **A model the agent doesn't offer:** the arm fails. Its chip shows the error with the model's name. tako doesn't pick another model.
-- **Only real efforts.** tako shows the efforts the agent listed for a model in an earlier agent session. Before tako runs on a model, it knows none of its efforts.
+- **Only real efforts.** tako shows the efforts the agent listed for a model in an earlier agent session. Before tako runs on a model, it shows the efforts in the profile's [`efforts`](0003-agents.md#efforts) list, if it has one. What the agent lists wins over the profile.
 - **An effort the model doesn't offer:** the arm runs with the agent's default effort, and its chip says so.
 
 ## Options

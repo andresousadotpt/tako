@@ -306,7 +306,7 @@ The effort row offers "The agent's default", then, without repeats:
 2. The efforts of this session's arms on the same agent and model.
 3. The effort you picked.
 
-The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). So a model `takod` hasn't run on yet, and "The agent's default" model, get only items 2 and 3.
+The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). Before that, item 1 comes from the profile's `efforts`. So a model `takod` hasn't run on yet and the profile doesn't list, and "The agent's default" model, get only items 2 and 3.
 
 ### Rate-limit pause
 
