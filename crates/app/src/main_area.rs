@@ -1,19 +1,18 @@
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::ActiveTheme;
-use tako_protocol::types::{SessionId, SessionSummary};
 
 use crate::link_state::{Banner, BannerAction};
 use crate::pages::{EmptyState, NO_SESSION};
-use crate::sessions;
+use crate::session_view::SessionView;
 use crate::trust_view::{self, SessionTrust};
 use crate::workspace::{Selection, Workspace};
 
 pub fn render(
     selection: &Selection,
-    sessions: &[SessionSummary],
+    session_view: &Entity<SessionView>,
     banner: Option<Banner>,
     trust: Option<&SessionTrust>,
     cx: &Context<Workspace>,
@@ -26,13 +25,13 @@ pub fn render(
         .flex_1()
         .h_full()
         .children(banner.map(|banner| banner_bar(banner, cx)))
-        .child(trusted_content(trust, selection, sessions, cx))
+        .child(trusted_content(trust, selection, session_view, cx))
 }
 
 fn trusted_content(
     trust: Option<&SessionTrust>,
     selection: &Selection,
-    sessions: &[SessionSummary],
+    session_view: &Entity<SessionView>,
     cx: &Context<Workspace>,
 ) -> gpui::AnyElement {
     match trust {
@@ -48,37 +47,27 @@ fn trusted_content(
             .flex_col()
             .flex_1()
             .child(trust_view::banner(report, cx))
-            .child(content(selection, sessions, cx))
+            .child(content(selection, session_view, cx))
             .into_any_element(),
-        None => content(selection, sessions, cx).into_any_element(),
+        None => content(selection, session_view, cx).into_any_element(),
     }
 }
 
 fn content(
     selection: &Selection,
-    sessions: &[SessionSummary],
+    session_view: &Entity<SessionView>,
     cx: &Context<Workspace>,
-) -> impl IntoElement {
+) -> gpui::AnyElement {
     match selection {
-        Selection::Home => empty_state(NO_SESSION.title, NO_SESSION.body.to_string(), cx),
+        Selection::Home => {
+            empty_state(NO_SESSION.title, NO_SESSION.body.to_string(), cx).into_any_element()
+        }
         Selection::Page(page) => {
             let EmptyState { title, body } = page.empty_state();
-            empty_state(title, body.to_string(), cx)
+            empty_state(title, body.to_string(), cx).into_any_element()
         }
-        Selection::Session(session) => session_start(session, sessions, cx),
+        Selection::Session(_) => session_view.clone().into_any_element(),
     }
-}
-
-fn session_start(
-    session: &SessionId,
-    sessions: &[SessionSummary],
-    cx: &Context<Workspace>,
-) -> gpui::Div {
-    let body = format!(
-        "This session works in {}.",
-        sessions::title_of(session, sessions)
-    );
-    empty_state(NO_SESSION.title, body, cx)
 }
 
 fn empty_state(title: &'static str, body: String, cx: &Context<Workspace>) -> gpui::Div {

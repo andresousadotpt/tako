@@ -47,6 +47,8 @@ enum ChunkKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Transcript {
     entries: Vec<Entry>,
+    revisions: Vec<u64>,
+    revision: u64,
     last_message: Option<String>,
 }
 
@@ -61,6 +63,18 @@ impl Transcript {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn changed_since(&self, revision: u64) -> impl Iterator<Item = usize> + '_ {
+        self.revisions
+            .iter()
+            .enumerate()
+            .filter(move |(_, changed)| **changed > revision)
+            .map(|(index, _)| index)
     }
 
     pub fn apply(&mut self, update: &Value) -> bool {
@@ -101,8 +115,9 @@ impl Transcript {
         match self.entries.last_mut() {
             Some(Entry::You(text) | Entry::Text(text) | Entry::Thought(text)) if joins => {
                 text.push_str(&content.text);
+                self.touch(self.entries.len() - 1);
             }
-            _ => self.entries.push(chunk_entry(kind, content.text)),
+            _ => self.push(chunk_entry(kind, content.text)),
         }
         self.last_message = message;
         true
@@ -126,12 +141,19 @@ impl Transcript {
 
     fn change_tool(&mut self, update: ToolCallUpdate) -> bool {
         let id = update.tool_call_id.0.to_string();
-        let existing = self.entries.iter_mut().find_map(|entry| match entry {
-            Entry::Tool(tool) if tool.id == id => Some(tool),
-            _ => None,
-        });
+        let existing = self
+            .entries
+            .iter_mut()
+            .enumerate()
+            .find_map(|entry| match entry {
+                (index, Entry::Tool(tool)) if tool.id == id => Some((index, tool)),
+                _ => None,
+            });
         match existing {
-            Some(tool) => tool.merge(update.fields),
+            Some((index, tool)) => {
+                tool.merge(update.fields);
+                self.touch(index);
+            }
             None => {
                 let mut tool = ToolEntry {
                     id,
@@ -146,7 +168,14 @@ impl Transcript {
 
     fn push(&mut self, entry: Entry) {
         self.entries.push(entry);
+        self.revisions.push(0);
+        self.touch(self.entries.len() - 1);
         self.last_message = None;
+    }
+
+    fn touch(&mut self, index: usize) {
+        self.revision += 1;
+        self.revisions[index] = self.revision;
     }
 }
 
@@ -434,6 +463,23 @@ mod tests {
             .matches("name = \"agent-client-protocol-schema\"")
             .count();
         assert_eq!(schemas, 1, "Cargo.lock holds two ACP schema versions");
+    }
+
+    #[test]
+    fn changed_since_lists_the_entries_that_changed_after_a_revision() {
+        let mut transcript = Transcript::from_updates(&[
+            json!({"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "Read"}),
+            chunk("agent_message_chunk", "Reading."),
+        ]);
+        let seen = transcript.revision();
+        transcript.apply(&json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call-1",
+            "status": "completed",
+        }));
+        transcript.apply(&chunk("agent_thought_chunk", "Next."));
+        let changed: Vec<usize> = transcript.changed_since(seen).collect();
+        assert_eq!(changed, [0, 2]);
     }
 
     #[test]

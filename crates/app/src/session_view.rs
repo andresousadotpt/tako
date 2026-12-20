@@ -1,0 +1,771 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+};
+use gpui_component::ActiveTheme;
+use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
+use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
+use tako_app::live_sessions::{History, LiveSession};
+use tako_protocol::CallError;
+use tako_protocol::agent::{Agent, AgentState};
+use tako_protocol::arm::{ArmId, ArmStartParams};
+use tako_protocol::model::ModelSetting;
+use tako_protocol::session::SessionInfo;
+use tako_protocol::types::SessionId;
+
+use crate::arm_chip;
+use crate::connection::Connection;
+use crate::labels::{self, Composer};
+use crate::link_state::LinkState;
+use crate::pages::NO_SESSION;
+use crate::transcript_view::Rows;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Arm(ArmId),
+    NewArm,
+}
+
+struct Shown {
+    arm: ArmId,
+    rows: usize,
+    revision: u64,
+}
+
+pub struct SessionView {
+    connection: Entity<Connection>,
+    session: Option<SessionId>,
+    loaded: Option<(SessionId, u64)>,
+    load_error: Option<String>,
+    agents: Vec<Agent>,
+    picked: Option<Target>,
+    composer: Entity<TextareaState>,
+    placeholder: String,
+    composer_error: Option<String>,
+    sending: bool,
+    history_error: Option<(ArmId, String)>,
+    open_entries: BTreeSet<usize>,
+    scroller: Entity<MessageScrollerState>,
+    shown: Option<Shown>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl SessionView {
+    pub fn new(
+        connection: Entity<Connection>,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) -> SessionView {
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 8)
+                .submit_on_enter(true)
+                .placeholder(labels::NEW_ARM_PLACEHOLDER)
+        });
+        let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let subscriptions = vec![
+            cx.observe(&connection, |view, _, cx| view.sync(cx)),
+            cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
+                    view.send(window, cx);
+                }
+            }),
+        ];
+        SessionView {
+            connection,
+            session: None,
+            loaded: None,
+            load_error: None,
+            agents: Vec::new(),
+            picked: None,
+            composer,
+            placeholder: labels::NEW_ARM_PLACEHOLDER.to_string(),
+            composer_error: None,
+            sending: false,
+            history_error: None,
+            open_entries: BTreeSet::new(),
+            scroller,
+            shown: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
+        if self.session.as_ref() == Some(&session) {
+            return;
+        }
+        self.session = Some(session);
+        self.loaded = None;
+        self.load_error = None;
+        self.picked = None;
+        self.composer_error = None;
+        self.history_error = None;
+        self.sync(cx);
+        cx.notify();
+    }
+
+    pub fn pick(&mut self, target: Target, cx: &mut Context<SessionView>) {
+        self.picked = Some(target);
+        self.composer_error = None;
+        self.sync(cx);
+        cx.notify();
+    }
+
+    pub fn cancel(&mut self, arm: ArmId, cx: &mut Context<SessionView>) {
+        let canceling = self
+            .connection
+            .update(cx, |connection, cx| connection.cancel_arm(arm, cx));
+        cx.spawn(async move |view, cx| {
+            if let Err(error) = canceling.await {
+                view.update(cx, |view, cx| view.show_error(&error, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn is_open(&self, index: usize) -> bool {
+        self.open_entries.contains(&index)
+    }
+
+    pub fn toggle_entry(&mut self, index: usize, cx: &mut Context<SessionView>) {
+        if !self.open_entries.remove(&index) {
+            self.open_entries.insert(index);
+        }
+        self.scroller.update(cx, |scroller, cx| {
+            scroller.remeasure_items(index..index + 1, cx);
+        });
+        cx.notify();
+    }
+
+    fn sync(&mut self, cx: &mut Context<SessionView>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let connection = self.connection.read(cx);
+        if connection.state() != LinkState::Connected {
+            return;
+        }
+        let loaded = (session.clone(), connection.generation());
+        if self.loaded.as_ref() != Some(&loaded) {
+            self.loaded = Some(loaded);
+            self.history_error = None;
+            self.load(session, cx);
+        }
+        self.load_history(cx);
+        self.sync_scroller(cx);
+    }
+
+    fn load(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
+        let (loading, listing) = self.connection.update(cx, |connection, cx| {
+            (
+                connection.load_session(session, cx),
+                connection.list_agents(cx),
+            )
+        });
+        cx.spawn(async move |view, cx| {
+            let loaded = loading.await;
+            let listed = listing.await;
+            view.update(cx, |view, cx| {
+                view.load_error = loaded.err().map(|error| error.to_string());
+                if let Ok(listed) = listed {
+                    view.agents = listed.agents;
+                }
+                view.sync(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn load_history(&mut self, cx: &mut Context<SessionView>) {
+        let Target::Arm(arm) = self.target(cx) else {
+            return;
+        };
+        let failed_before = self
+            .history_error
+            .as_ref()
+            .is_some_and(|(failed, _)| failed == &arm);
+        if failed_before || self.history(&arm, cx) != Some(History::NotLoaded) {
+            return;
+        }
+        let loading = self.connection.update(cx, |connection, cx| {
+            connection.load_history(arm.clone(), cx)
+        });
+        cx.spawn(async move |view, cx| {
+            if let Err(error) = loading.await {
+                view.update(cx, |view, cx| {
+                    view.history_error = Some((arm, error.to_string()));
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn sync_scroller(&mut self, cx: &mut Context<SessionView>) {
+        let Some((arm, rows, revision, changed)) = self.rows_now(cx) else {
+            self.shown = None;
+            return;
+        };
+        let grows = self
+            .shown
+            .as_ref()
+            .filter(|shown| shown.arm == arm && rows >= shown.rows && revision >= shown.revision);
+        match grows {
+            Some(shown) => {
+                let before = shown.rows;
+                self.scroller.update(cx, |scroller, cx| {
+                    for index in changed.into_iter().filter(|index| *index < before) {
+                        scroller.remeasure_items(index..index + 1, cx);
+                    }
+                    if rows > before {
+                        scroller.append(rows - before, cx);
+                    }
+                });
+            }
+            None => {
+                if self.shown.as_ref().is_none_or(|shown| shown.arm != arm) {
+                    self.open_entries.clear();
+                }
+                self.scroller
+                    .update(cx, |scroller, cx| scroller.reset(rows, cx));
+            }
+        }
+        self.shown = Some(Shown {
+            arm,
+            rows,
+            revision,
+        });
+    }
+
+    fn rows_now(&self, cx: &Context<SessionView>) -> Option<(ArmId, usize, u64, Vec<usize>)> {
+        let Target::Arm(arm) = self.target(cx) else {
+            return None;
+        };
+        let live = self.live(cx)?.arm(&arm)?;
+        if live.history() != History::Loaded {
+            return None;
+        }
+        let transcript = live.transcript();
+        let rows = transcript.entries().len() + usize::from(live.failure().is_some());
+        let seen = self.shown.as_ref().map_or(0, |shown| shown.revision);
+        let changed = transcript.changed_since(seen).collect();
+        Some((arm, rows, transcript.revision(), changed))
+    }
+
+    fn send(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
+        let prompt = self.composer.read(cx).value().trim().to_string();
+        if prompt.is_empty() || self.sending {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        match self.target(cx) {
+            Target::Arm(arm) => self.prompt_arm(arm, prompt, window, cx),
+            Target::NewArm => self.start_arm(session, prompt, window, cx),
+        }
+    }
+
+    fn prompt_arm(
+        &mut self,
+        arm: ArmId,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let free = self
+            .live(cx)
+            .and_then(|live| live.arm_info(&arm))
+            .is_some_and(|info| Composer::of(info).can_send());
+        if !free {
+            return;
+        }
+        let prompting = self
+            .connection
+            .update(cx, |connection, cx| connection.prompt_arm(arm, prompt, cx));
+        self.sending = true;
+        cx.spawn_in(window, async move |view, cx| {
+            let prompted = prompting.await;
+            view.update_in(cx, |view, window, cx| {
+                view.sent(prompted.map(|_| None), window, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn start_arm(
+        &mut self,
+        session: SessionId,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let session_model = self.live(cx).and_then(|live| live.info().model.as_ref());
+        let your_model = self.connection.read(cx).your_model();
+        let Some(agent) = agent_for_new_arm(session_model, your_model, &self.agents) else {
+            self.composer_error = Some(labels::NO_AGENT_READY.to_string());
+            cx.notify();
+            return;
+        };
+        let params = ArmStartParams {
+            session,
+            repo: None,
+            agent,
+            prompt,
+            worktree_of: None,
+            model: None,
+        };
+        let starting = self
+            .connection
+            .update(cx, |connection, cx| connection.start_arm(params, cx));
+        self.sending = true;
+        cx.spawn_in(window, async move |view, cx| {
+            let started = starting.await;
+            view.update_in(cx, |view, window, cx| {
+                view.sent(started.map(|started| Some(started.arm)), window, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn sent(
+        &mut self,
+        result: Result<Option<ArmId>, CallError>,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        self.sending = false;
+        match result {
+            Ok(started) => {
+                self.composer_error = None;
+                self.composer
+                    .update(cx, |composer, cx| composer.set_value("", window, cx));
+                if let Some(arm) = started {
+                    self.pick(Target::Arm(arm), cx);
+                }
+            }
+            Err(error) => self.composer_error = Some(error.to_string()),
+        }
+        cx.notify();
+    }
+
+    fn show_error(&mut self, error: &CallError, cx: &mut Context<SessionView>) {
+        self.composer_error = Some(error.to_string());
+        cx.notify();
+    }
+
+    fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<SessionView>) {
+        let Target::Arm(arm) = self.target(cx) else {
+            return;
+        };
+        let in_turn = self
+            .live(cx)
+            .and_then(|live| live.arm_info(&arm))
+            .is_some_and(|info| info.in_turn);
+        if in_turn {
+            self.cancel(arm, cx);
+        }
+    }
+
+    fn live<'a>(&self, cx: &'a Context<SessionView>) -> Option<&'a LiveSession> {
+        let session = self.session.as_ref()?;
+        self.connection.read(cx).live_sessions().session(session)
+    }
+
+    fn history(&self, arm: &ArmId, cx: &Context<SessionView>) -> Option<History> {
+        self.live(cx)?.arm(arm).map(|live| live.history())
+    }
+
+    fn target(&self, cx: &Context<SessionView>) -> Target {
+        let live = self.live(cx);
+        let known = |arm: &ArmId| {
+            live.is_some_and(|live| live.arm_info(arm).is_some() || live.arm(arm).is_some())
+        };
+        match &self.picked {
+            Some(Target::Arm(arm)) if known(arm) => Target::Arm(arm.clone()),
+            Some(Target::NewArm) => Target::NewArm,
+            _ => live
+                .and_then(|live| live.info().arms.first())
+                .map_or(Target::NewArm, |first| Target::Arm(first.arm.clone())),
+        }
+    }
+
+    fn header(
+        &self,
+        session: &SessionId,
+        info: Option<&SessionInfo>,
+        cx: &Context<SessionView>,
+    ) -> impl IntoElement {
+        let theme = cx.theme();
+        let folders = info.map(|info| info.folders.as_slice()).unwrap_or_default();
+        div()
+            .debug_selector(|| "session-header".to_string())
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(session.to_string()),
+            )
+            .children(folders.iter().map(|folder| folder_badge(folder, cx)))
+    }
+
+    fn chips(
+        &self,
+        info: &SessionInfo,
+        target: &Target,
+        cx: &Context<SessionView>,
+    ) -> impl IntoElement {
+        let live = self.live(cx);
+        div()
+            .debug_selector(|| "arm-chips".to_string())
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .py_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .children(info.arms.iter().map(|arm| {
+                let failure = live
+                    .and_then(|live| live.arm(&arm.arm))
+                    .and_then(|live| live.failure());
+                let selected = target == &Target::Arm(arm.arm.clone());
+                arm_chip::render(arm, failure, selected, cx)
+            }))
+            .child(arm_chip::new_arm(target == &Target::NewArm, cx))
+    }
+
+    fn body(
+        &self,
+        target: &Target,
+        info: Option<&SessionInfo>,
+        cx: &Context<SessionView>,
+    ) -> AnyElement {
+        let Some(info) = info else {
+            let text = self
+                .load_error
+                .clone()
+                .unwrap_or_else(|| labels::LOADING_SESSION.to_string());
+            return line(text, cx);
+        };
+        let Target::Arm(arm) = target else {
+            return new_arm_state(info, cx);
+        };
+        if let Some((_, error)) = self
+            .history_error
+            .as_ref()
+            .filter(|(failed, _)| failed == arm)
+        {
+            return line(labels::history_failed(error), cx);
+        }
+        if self.shown.is_none() {
+            return line(labels::LOADING_TRANSCRIPT.to_string(), cx);
+        }
+        let rows = Rows {
+            connection: self.connection.clone(),
+            view: cx.entity().downgrade(),
+            session: info.session.clone(),
+            arm: arm.clone(),
+        };
+        let rows = Rc::new(rows);
+        div()
+            .debug_selector(|| "transcript".to_string())
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .child(
+                MessageScroller::new("transcript", self.scroller.clone(), move |index, _, cx| {
+                    rows.render(index, cx)
+                })
+                .size_full(),
+            )
+            .into_any_element()
+    }
+
+    fn composer(
+        &mut self,
+        target: &Target,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) -> impl IntoElement {
+        let (placeholder, note, state) = self.composer_state(target, cx);
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder.clone();
+            self.composer.update(cx, |composer, cx| {
+                composer.set_placeholder(placeholder, window, cx)
+            });
+        }
+        let theme = cx.theme();
+        let can_send = state.can_send() && !self.sending;
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_4()
+            .pb_4()
+            .pt_2()
+            .child(
+                div()
+                    .id("composer")
+                    .debug_selector(|| "composer".to_string())
+                    .key_context("Composer")
+                    .on_action(cx.listener(SessionView::escape))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .child(
+                        div().debug_selector(|| "composer-input".to_string()).child(
+                            Textarea::new(&self.composer)
+                                .appearance(false)
+                                .disabled(!state.takes_text()),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .debug_selector(|| "composer-note".to_string())
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(note),
+                            )
+                            .child(send_button(can_send, cx)),
+                    ),
+            )
+            .children(self.composer_error.clone().map(|error| {
+                div()
+                    .debug_selector(|| "composer-error".to_string())
+                    .text_sm()
+                    .text_color(cx.theme().danger)
+                    .child(error)
+            }))
+    }
+
+    fn composer_state(
+        &self,
+        target: &Target,
+        cx: &Context<SessionView>,
+    ) -> (String, String, Composer) {
+        match target {
+            Target::Arm(arm) => {
+                let state = self
+                    .live(cx)
+                    .and_then(|live| live.arm_info(arm))
+                    .map_or(Composer::Free, Composer::of);
+                (
+                    labels::composer_placeholder(arm),
+                    state.note().to_string(),
+                    state,
+                )
+            }
+            Target::NewArm => {
+                let session_model = self.live(cx).and_then(|live| live.info().model.as_ref());
+                let your_model = self.connection.read(cx).your_model();
+                let note = agent_for_new_arm(session_model, your_model, &self.agents)
+                    .map(|agent| labels::new_arm_note(&agent))
+                    .unwrap_or_default();
+                (
+                    labels::NEW_ARM_PLACEHOLDER.to_string(),
+                    note,
+                    Composer::Free,
+                )
+            }
+        }
+    }
+}
+
+impl Render for SessionView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<SessionView>) -> impl IntoElement {
+        let Some(session) = self.session.clone() else {
+            return div().into_any_element();
+        };
+        let info = self.live(cx).map(|live| live.info().clone());
+        let target = self.target(cx);
+        div()
+            .id("session-view")
+            .debug_selector(|| "session-view".to_string())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .child(self.header(&session, info.as_ref(), cx))
+            .children(info.as_ref().map(|info| self.chips(info, &target, cx)))
+            .child(div().flex().flex_col().flex_1().min_h_0().child(self.body(
+                &target,
+                info.as_ref(),
+                cx,
+            )))
+            .child(self.composer(&target, window, cx))
+            .into_any_element()
+    }
+}
+
+pub fn agent_for_new_arm(
+    session_model: Option<&ModelSetting>,
+    your_model: Option<&ModelSetting>,
+    agents: &[Agent],
+) -> Option<String> {
+    session_model
+        .and_then(|model| model.agent.clone())
+        .or_else(|| your_model.and_then(|model| model.agent.clone()))
+        .or_else(|| {
+            agents
+                .iter()
+                .find(|agent| agent.state == AgentState::Ready)
+                .map(|agent| agent.name.clone())
+        })
+}
+
+fn send_button(enabled: bool, cx: &Context<SessionView>) -> impl IntoElement {
+    let theme = cx.theme();
+    let button = div()
+        .id("send-button")
+        .debug_selector(|| "send-button".to_string())
+        .px_3()
+        .py_1()
+        .rounded(px(6.))
+        .text_sm()
+        .child(labels::SEND);
+    if enabled {
+        button
+            .cursor_pointer()
+            .bg(theme.primary)
+            .text_color(theme.primary_foreground)
+            .on_click(cx.listener(|view, _, window, cx| view.send(window, cx)))
+    } else {
+        button.bg(theme.muted).text_color(theme.muted_foreground)
+    }
+}
+
+fn folder_badge(folder: &Path, cx: &Context<SessionView>) -> impl IntoElement {
+    let name = folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    div()
+        .px_2()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(cx.theme().border)
+        .text_xs()
+        .child(name)
+}
+
+fn line(text: String, cx: &Context<SessionView>) -> AnyElement {
+    div()
+        .debug_selector(|| "transcript-line".to_string())
+        .px_4()
+        .py_3()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+fn new_arm_state(info: &SessionInfo, cx: &Context<SessionView>) -> AnyElement {
+    let names: Vec<String> = info
+        .folders
+        .iter()
+        .filter_map(|folder| folder.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    div()
+        .debug_selector(|| "new-arm-state".to_string())
+        .flex()
+        .flex_col()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .p_8()
+        .child(
+            div()
+                .text_xl()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(NO_SESSION.title),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(labels::session_folders(&names)),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use tako_protocol::agent::AgentSource;
+
+    use super::*;
+
+    fn agent(name: &str, state: AgentState) -> Agent {
+        Agent {
+            name: name.to_string(),
+            source: AgentSource::Shipped,
+            state,
+            reason: None,
+            version: None,
+            modes: Vec::new(),
+            models: Vec::new(),
+            grayed_out_models: Vec::new(),
+            attach: true,
+        }
+    }
+
+    fn model(agent: &str) -> ModelSetting {
+        ModelSetting {
+            agent: Some(agent.to_string()),
+            name: None,
+            effort: None,
+        }
+    }
+
+    #[test]
+    fn a_new_arm_uses_the_session_model_then_yours_then_the_first_ready_agent() {
+        let agents = [
+            agent("codex", AgentState::NeedsNode),
+            agent("claude-code", AgentState::Ready),
+        ];
+        let session = model("gemini");
+        let yours = model("codex");
+        assert_eq!(
+            agent_for_new_arm(Some(&session), Some(&yours), &agents),
+            Some("gemini".to_string())
+        );
+        assert_eq!(
+            agent_for_new_arm(None, Some(&yours), &agents),
+            Some("codex".to_string())
+        );
+        assert_eq!(
+            agent_for_new_arm(None, None, &agents),
+            Some("claude-code".to_string())
+        );
+        assert_eq!(agent_for_new_arm(None, None, &agents[..1]), None);
+    }
+}

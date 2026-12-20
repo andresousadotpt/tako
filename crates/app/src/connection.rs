@@ -8,11 +8,14 @@ use gpui::{AppContext, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tako_app::live_sessions::LiveSessions;
+use tako_protocol::agent::AgentListResult;
+use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
+use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
-    ClientKind, HelloResult, MismatchData, SessionId, SessionSummary, ShowSessionParams, Status,
-    StopAllResult, StopReason, Stopping, Terminal,
+    ClientKind, Empty, HelloResult, MismatchData, SessionId, SessionSummary, ShowSessionParams,
+    Status, StopAllResult, StopReason, Stopping, Terminal,
 };
 use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
@@ -24,6 +27,8 @@ use crate::link_state::LinkState;
 use crate::menus;
 use crate::repo_trust::TrustPrompts;
 use crate::retry::RetryPlan;
+
+const YOUR_MODEL: &str = "model";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConnectionEvent {
@@ -49,6 +54,7 @@ pub struct Connection {
     stop_reason: Option<StopReason>,
     restart_after_stop: bool,
     appearance_shown: Value,
+    your_model: Option<ModelSetting>,
     trust: TrustPrompts,
     live: LiveSessions,
     connecting: Option<Task<()>>,
@@ -71,6 +77,7 @@ impl Connection {
             stop_reason: None,
             restart_after_stop: false,
             appearance_shown: Value::Null,
+            your_model: None,
             trust: TrustPrompts::default(),
             live: LiveSessions::default(),
             connecting: None,
@@ -100,9 +107,110 @@ impl Connection {
         self.sessions.iter().find(|summary| &summary.session == id)
     }
 
-    #[cfg(test)]
     pub fn live_sessions(&self) -> &LiveSessions {
         &self.live
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn your_model(&self) -> Option<&ModelSetting> {
+        self.your_model.as_ref()
+    }
+
+    pub fn load_session(
+        &mut self,
+        session: SessionId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<(), CallError>> {
+        let getting = session.clone();
+        let info = self.call(cx, move |takod| takod.get_session(&getting));
+        let listing = session.clone();
+        let prompts = self.call(cx, move |takod| takod.list_permissions(&listing));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let info = info.await?;
+            let prompts = prompts.await;
+            this.update(cx, |connection, cx| {
+                if connection.generation != generation {
+                    return Err(CallError::Closed);
+                }
+                connection.live.apply_session(info);
+                if let Ok(listed) = prompts {
+                    connection.live.apply_prompts(&session, listed.permissions);
+                }
+                cx.notify();
+                Ok(())
+            })
+            .unwrap_or(Err(CallError::Closed))
+        })
+    }
+
+    pub fn load_history(
+        &mut self,
+        arm: ArmId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<(), CallError>> {
+        if !self.live.start_history(&arm) {
+            return Task::ready(Ok(()));
+        }
+        let asking = arm.clone();
+        let history = self.call(cx, move |takod| takod.arm_history(&asking));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let history = history.await;
+            this.update(cx, |connection, cx| {
+                if connection.generation != generation {
+                    return Err(CallError::Closed);
+                }
+                let loaded = match history {
+                    Ok(history) => {
+                        connection.live.finish_history(&arm, &history.updates);
+                        Ok(())
+                    }
+                    Err(error) => {
+                        connection.live.drop_history(&arm);
+                        Err(error)
+                    }
+                };
+                cx.notify();
+                loaded
+            })
+            .unwrap_or(Err(CallError::Closed))
+        })
+    }
+
+    pub fn list_agents(
+        &mut self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<AgentListResult, CallError>> {
+        self.call(cx, |takod| takod.list_agents())
+    }
+
+    pub fn start_arm(
+        &mut self,
+        params: ArmStartParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<ArmStartResult, CallError>> {
+        self.call(cx, move |takod| takod.start_arm(&params))
+    }
+
+    pub fn prompt_arm(
+        &mut self,
+        arm: ArmId,
+        prompt: String,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.prompt_arm(&arm, &prompt))
+    }
+
+    pub fn cancel_arm(
+        &mut self,
+        arm: ArmId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.cancel_arm(&arm))
     }
 
     pub fn trust_views(&self) -> &TrustPrompts {
@@ -251,6 +359,10 @@ impl Connection {
         appearance::choose(Appearance::from_setting(&shown), cx);
         menus::set(cx);
         self.appearance_shown = shown;
+        self.your_model = values
+            .get(YOUR_MODEL)
+            .and_then(|model| serde_json::from_value(model.clone()).ok());
+        cx.notify();
     }
 
     fn connect(&mut self, plan: RetryPlan, cx: &mut Context<Connection>) {

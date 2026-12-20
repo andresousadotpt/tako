@@ -1,0 +1,112 @@
+use gpui::{
+    AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
+};
+use gpui_component::ActiveTheme;
+use tako_protocol::arm::ArmFailed;
+use tako_protocol::session::{ArmState, SessionArm};
+
+use crate::labels;
+use crate::session_view::{SessionView, Target};
+
+pub fn chip_id(arm: &SessionArm) -> String {
+    format!("arm-chip-{}", arm.arm)
+}
+
+pub fn cancel_id(arm: &SessionArm) -> String {
+    format!("cancel-{}", arm.arm)
+}
+
+pub fn render(
+    arm: &SessionArm,
+    failure: Option<&ArmFailed>,
+    selected: bool,
+    cx: &Context<SessionView>,
+) -> AnyElement {
+    let target = Target::Arm(arm.arm.clone());
+    let id = chip_id(arm);
+    let selector = id.clone();
+    chip(id, selected, cx)
+        .debug_selector(move || selector)
+        .on_click(cx.listener(move |view, _, _, cx| view.pick(target.clone(), cx)))
+        .child(dot(dot_color(arm, failure, cx)))
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(arm.arm.to_string()),
+        )
+        .child(
+            div()
+                .text_color(cx.theme().muted_foreground)
+                .child(labels::chip_state(arm, failure)),
+        )
+        .children(arm.in_turn.then(|| cancel_button(arm, cx)))
+        .into_any_element()
+}
+
+pub fn new_arm(selected: bool, cx: &Context<SessionView>) -> AnyElement {
+    chip("new-arm-chip".to_string(), selected, cx)
+        .debug_selector(|| "new-arm-chip".to_string())
+        .on_click(cx.listener(|view, _, _, cx| view.pick(Target::NewArm, cx)))
+        .child(labels::NEW_ARM)
+        .into_any_element()
+}
+
+fn chip(id: String, selected: bool, cx: &Context<SessionView>) -> gpui::Stateful<gpui::Div> {
+    let theme = cx.theme();
+    let hover = theme.secondary_hover;
+    let chip = div()
+        .id(gpui::SharedString::from(id))
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_1()
+        .rounded(px(999.))
+        .border_1()
+        .border_color(theme.border)
+        .text_sm()
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover));
+    if selected {
+        chip.bg(theme.secondary).border_color(theme.primary)
+    } else {
+        chip
+    }
+}
+
+fn dot(color: Hsla) -> impl IntoElement {
+    div().size(px(8.)).rounded(px(4.)).bg(color)
+}
+
+fn dot_color(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<SessionView>) -> Hsla {
+    let theme = cx.theme();
+    if failure.is_some() {
+        return theme.danger;
+    }
+    match arm.state {
+        ArmState::Running if arm.in_turn => theme.primary,
+        ArmState::Running => theme.success,
+        ArmState::Attached | ArmState::Stopped => theme.muted_foreground,
+    }
+}
+
+fn cancel_button(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement {
+    let id = cancel_id(arm);
+    let selector = id.clone();
+    let canceling = arm.arm.clone();
+    div()
+        .id(gpui::SharedString::from(id))
+        .debug_selector(move || selector)
+        .px_2()
+        .rounded(px(999.))
+        .text_xs()
+        .bg(cx.theme().background)
+        .border_1()
+        .border_color(cx.theme().border)
+        .on_click(cx.listener(move |view, _, _, cx| {
+            cx.stop_propagation();
+            view.cancel(canceling.clone(), cx);
+        }))
+        .child(labels::CANCEL)
+}

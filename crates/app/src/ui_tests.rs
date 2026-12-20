@@ -607,3 +607,235 @@ fn arm_notifications_reach_the_live_sessions(cx: &mut TestAppContext) {
     });
     assert_eq!(entries, [Entry::You("Add retry.".to_string())]);
 }
+
+const API_WORKTREE: &str = "/Users/example/.tako/worktrees/api";
+
+fn listed_arm(arm: &str, agent: &str, in_turn: bool) -> serde_json::Value {
+    json!({
+        "arm": arm,
+        "agent": agent,
+        "repo": "github.com/acme/api",
+        "worktree": format!("{API_WORKTREE}/{arm}"),
+        "branch": format!("tako/api/{arm}"),
+        "state": "running",
+        "mode": null,
+        "model": null,
+        "paused": null,
+        "in_turn": in_turn,
+    })
+}
+
+fn api_session(arms: Vec<serde_json::Value>) -> serde_json::Value {
+    json!({
+        "session": "api",
+        "folders": [API_FOLDER],
+        "repos": [],
+        "mode": "ask",
+        "model": null,
+        "arms": arms,
+    })
+}
+
+fn ready_agent(name: &str) -> serde_json::Value {
+    json!({
+        "name": name,
+        "source": "shipped",
+        "state": "ready",
+        "reason": null,
+        "version": "1.0.0",
+        "modes": ["ask"],
+        "models": [],
+        "grayed_out_models": [],
+        "attach": true,
+    })
+}
+
+fn open_api_session(arms: Vec<serde_json::Value>, cx: &mut TestAppContext) -> Harness {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("api", API_FOLDER)]);
+    takod.set_reply(method::SESSION_GET, api_session(arms));
+    takod.set_reply(
+        method::AGENT_LIST,
+        json!({"agents": [ready_agent("claude-code")]}),
+    );
+    takod.set_reply(
+        method::ARM_HISTORY,
+        json!({"updates": [
+            {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": "Add retry with backoff."},
+            },
+            {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call-1",
+                "title": "Read lib/net.ts",
+                "kind": "read",
+                "status": "completed",
+                "locations": [{"path": format!("{API_WORKTREE}/codex-1/lib/net.ts")}],
+            },
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "I found `withRetry()`."},
+            },
+        ]}),
+    );
+    let harness = Harness::start_with(cx, takod, true);
+    harness.click("session-api", cx);
+    harness
+}
+
+fn x_of(harness: &Harness, selector: &'static str, cx: &mut TestAppContext) -> gpui::Pixels {
+    let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
+    window
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("nothing on screen is named {selector}"))
+        .origin
+        .x
+}
+
+fn type_in_composer(harness: &Harness, text: &str, cx: &mut TestAppContext) {
+    harness.click("composer-input", cx);
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), text);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn selecting_a_session_loads_it_and_the_first_arms_history(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    assert_eq!(harness.calls_to(method::SESSION_GET), 1);
+    assert_eq!(harness.calls_to(method::PERMISSION_LIST), 1);
+    assert_eq!(
+        harness.takod.sent(method::ARM_HISTORY),
+        [json!({"arm": "codex-1"})]
+    );
+    assert!(harness.is_on_screen("session-header", cx));
+    assert!(harness.is_on_screen("arm-chip-codex-1", cx));
+}
+
+#[gpui::test]
+fn chips_follow_the_start_order(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![
+            listed_arm("codex-1", "codex", false),
+            listed_arm("claude-code-1", "claude-code", false),
+        ],
+        cx,
+    );
+    let codex = x_of(&harness, "arm-chip-codex-1", cx);
+    let claude = x_of(&harness, "arm-chip-claude-code-1", cx);
+    let new_arm = x_of(&harness, "new-arm-chip", cx);
+    assert!(codex < claude && claude < new_arm);
+}
+
+#[gpui::test]
+fn the_transcript_shows_the_prompt_the_tool_call_and_the_text(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    let entries = cx.update(|cx| {
+        let connection = shell::connection(cx).read(cx);
+        let session = connection
+            .live_sessions()
+            .session(&SessionId("api".to_string()))
+            .expect("the session isn't live");
+        let arm = session
+            .arm(&ArmId("codex-1".to_string()))
+            .expect("the arm isn't live");
+        arm.transcript().entries().len()
+    });
+    assert_eq!(entries, 3);
+    assert!(harness.is_on_screen("entry-0", cx));
+    assert!(harness.is_on_screen("entry-1", cx));
+    assert!(harness.is_on_screen("entry-2", cx));
+
+    harness.takod.notify_app(
+        method::ARM_UPDATE,
+        Some(json!({
+            "arm": "codex-1",
+            "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": "Next, the client."},
+            },
+        })),
+    );
+    cx.run_until_parked();
+    assert!(harness.is_on_screen("entry-3", cx));
+}
+
+#[gpui::test]
+fn the_composer_starts_a_new_arm_in_a_session_with_none(cx: &mut TestAppContext) {
+    let harness = open_api_session(Vec::new(), cx);
+    assert!(harness.is_on_screen("new-arm-state", cx));
+    type_in_composer(&harness, "Add retry.", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        harness.takod.sent(method::ARM_START),
+        [json!({
+            "session": "api",
+            "repo": null,
+            "agent": "claude-code",
+            "prompt": "Add retry.",
+            "worktree_of": null,
+            "model": null,
+        })]
+    );
+    assert_eq!(harness.calls_to(method::ARM_PROMPT), 0);
+}
+
+#[gpui::test]
+fn the_composer_prompts_the_selected_arm(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![
+            listed_arm("codex-1", "codex", false),
+            listed_arm("claude-code-1", "claude-code", false),
+        ],
+        cx,
+    );
+    harness.click("arm-chip-claude-code-1", cx);
+    type_in_composer(&harness, "Now the web app.", cx);
+    harness.click("send-button", cx);
+    assert_eq!(
+        harness.takod.sent(method::ARM_PROMPT),
+        [json!({"arm": "claude-code-1", "prompt": "Now the web app."})]
+    );
+    assert_eq!(harness.calls_to(method::ARM_START), 0);
+}
+
+#[gpui::test]
+fn an_error_from_takod_shows_under_the_composer(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.takod.fail_with(
+        method::ARM_PROMPT,
+        RpcError::new(code::ARM_BUSY, "codex-1 is working on a prompt."),
+    );
+    type_in_composer(&harness, "Again.", cx);
+    harness.click("send-button", cx);
+    assert!(harness.is_on_screen("composer-error", cx));
+}
+
+#[gpui::test]
+fn cancel_on_the_chip_and_esc_in_the_composer_cancel_the_turn(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    harness.click("cancel-codex-1", cx);
+    harness.click("composer-input", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "escape");
+    cx.run_until_parked();
+    assert_eq!(
+        harness.takod.sent(method::ARM_CANCEL),
+        [json!({"arm": "codex-1"}), json!({"arm": "codex-1"})]
+    );
+}
+
+#[gpui::test]
+fn the_view_loads_the_session_again_after_a_reconnect(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.takod.close();
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::Connected);
+    assert_eq!(harness.calls_to(method::SESSION_GET), 2);
+    assert_eq!(harness.calls_to(method::ARM_HISTORY), 2);
+}

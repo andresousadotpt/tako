@@ -91,6 +91,7 @@ Facts this design starts from, read on 2026-12-20:
 | Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript and failure. No GPUI             |
 | Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end. No GPUI |
 | Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                      |
+| Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, a folded thought or tool call, a failure   |
 | Arm chip          | `arm_chip.rs`            | One arm: its state, model label, mode note, pause, and its Stop and Attach actions              |
 | Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                             |
 | Mode switch       | `mode_switch.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function |
@@ -139,6 +140,7 @@ pub enum Entry {
 - **In a turn.** `takod` sends no notification when a turn starts. Your prompt in `arm.update` sets `in_turn`. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it.
 - **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
 - **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, a terminal ID, or "`src/sync/client.ts` +9 −2" for a diff. A `tool_call_update` that comes before its `tool_call` adds the entry, and the `tool_call` fills it in. The line counts leave out the lines the old and new text share at the start and the end. That's exact for one changed block, and counts too many for several. M3 brings real diffs.
+- **Revisions.** Each entry keeps the revision of its last change. The view asks `changed_since(revision)` and measures only those rows again.
 - **The schema crate.** The app depends on `agent-client-protocol-schema` 1.25.0 alone, with no default features, the version `agent-client-protocol` 5.9.0 pins in `Cargo.lock`. Not the whole `agent-client-protocol` crate, which brings its own runtime. A test checks that the two versions match.
 
 ### What `takod` adds
@@ -213,7 +215,9 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 - **Header.** The session ID, one badge per folder, **+ Folder**, the mode switch, and **Stop all**.
 - **Arm chips.** One per arm, in start order. Click one to show its transcript. A chip with an open prompt gets a dot, so you see that another arm needs you. **+ Arm** points the composer at a new arm.
 - **Transcript.** A `MessageScroller` that follows the end while you're at the end, and stays put when you scroll up. Text renders as Markdown. Thoughts fold closed. A tool call is one line with its status icon, and opens to show its content.
-- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Esc during a turn calls `arm.cancel`.
+- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. During a turn, **Send** is off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the chip, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
+- **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
+- **The agent for a new arm.** Until the model picker (step 9), a new arm uses the agent of the session's model, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new claude-code arm".
 
 ### Flow: start a session and its first arm
 

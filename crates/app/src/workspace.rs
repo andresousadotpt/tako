@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, Styled,
-    Subscription, Window, div,
+    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Render, Styled, Subscription, Window, div,
 };
 use gpui_component::ActiveTheme;
 use tako_platform::launch_agent;
@@ -12,6 +12,7 @@ use crate::actions::CloseWindow;
 use crate::connection::Connection;
 use crate::link_state::BannerAction;
 use crate::pages::Page;
+use crate::session_view::SessionView;
 use crate::trust_view::{self, SessionTrust};
 use crate::{appearance, main_area, sidebar};
 
@@ -25,6 +26,7 @@ pub enum Selection {
 pub struct Workspace {
     connection: Entity<Connection>,
     selection: Selection,
+    session_view: Entity<SessionView>,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -36,6 +38,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Workspace {
         let focus_handle = cx.focus_handle();
+        let session_view = cx.new(|cx| SessionView::new(connection.clone(), window, cx));
         focus_handle.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
@@ -44,6 +47,7 @@ impl Workspace {
         Workspace {
             connection,
             selection: Selection::Home,
+            session_view,
             focus_handle,
             _subscriptions: subscriptions,
         }
@@ -55,6 +59,11 @@ impl Workspace {
     }
 
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Workspace>) {
+        if let Selection::Session(session) = &selection {
+            let session = session.clone();
+            self.session_view
+                .update(cx, |view, cx| view.show(session, cx));
+        }
         self.selection = selection;
         cx.notify();
     }
@@ -123,7 +132,7 @@ impl Render for Workspace {
             .child(sidebar::render(&self.selection, &sessions, arms, cx))
             .child(main_area::render(
                 &self.selection,
-                &sessions,
+                &self.session_view,
                 banner,
                 trust.as_ref(),
                 cx,
