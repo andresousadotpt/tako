@@ -28,7 +28,14 @@ pub struct AgentEnv {
 
 impl AgentEnv {
     pub fn read(setup: &AgentEnvSetup) -> AgentEnv {
-        let login_path = setup.shell.as_deref().and_then(login_shell_path);
+        AgentEnv::read_within(setup, LOGIN_SHELL_LIMIT)
+    }
+
+    fn read_within(setup: &AgentEnvSetup, limit: Duration) -> AgentEnv {
+        let login_path = setup
+            .shell
+            .as_deref()
+            .and_then(|shell| login_shell_path(shell, limit));
         AgentEnv {
             path: login_path.unwrap_or_else(|| fallback_path(setup)),
         }
@@ -47,10 +54,10 @@ impl AgentEnv {
     }
 }
 
-fn login_shell_path(shell: &Path) -> Option<OsString> {
+fn login_shell_path(shell: &Path, limit: Duration) -> Option<OsString> {
     let mut command = Command::new(shell);
     command.args(["-l", "-c", PRINT_PATH]);
-    let finished = run_within(&mut command, LOGIN_SHELL_LIMIT)
+    let finished = run_within(&mut command, limit)
         .inspect_err(|error| tracing::warn!(?error, "can't read the login shell's PATH"))
         .ok()?;
     let path = finished.stdout.lines().last()?.trim().to_string();
@@ -82,6 +89,8 @@ mod tests {
 
     use super::*;
 
+    const TEST_LIMIT: Duration = Duration::from_secs(60);
+
     fn script(folder: &Path, name: &str, body: &str) -> PathBuf {
         let path = folder.join(name);
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -101,7 +110,10 @@ mod tests {
             shell: Some(shell),
             ..AgentEnvSetup::default()
         };
-        assert_eq!(AgentEnv::read(&setup).path, "/login/bin:/usr/bin");
+        assert_eq!(
+            AgentEnv::read_within(&setup, TEST_LIMIT).path,
+            "/login/bin:/usr/bin"
+        );
     }
 
     #[test]

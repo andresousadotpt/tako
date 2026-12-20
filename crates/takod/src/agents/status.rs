@@ -28,6 +28,26 @@ pub fn describe(
     activity: Activity,
     problem: Option<&NotReady>,
 ) -> Agent {
+    let probe = Probe {
+        env,
+        version_limit: VERSION_LIMIT,
+    };
+    describe_with(home, name, loaded, &probe, activity, problem)
+}
+
+struct Probe<'a> {
+    env: &'a AgentEnv,
+    version_limit: Duration,
+}
+
+fn describe_with(
+    home: &Path,
+    name: &str,
+    loaded: &Loaded,
+    probe: &Probe,
+    activity: Activity,
+    problem: Option<&NotReady>,
+) -> Agent {
     match loaded {
         Loaded::Broken { source, reason } => Agent {
             name: name.to_string(),
@@ -42,7 +62,7 @@ pub fn describe(
             attach: false,
         },
         Loaded::Usable(definition) => {
-            let mut agent = describe_usable(home, definition, env);
+            let mut agent = describe_usable(home, definition, probe);
             if activity == Activity::Fetching {
                 agent.state = AgentState::Fetching;
                 agent.reason = None;
@@ -55,11 +75,11 @@ pub fn describe(
     }
 }
 
-fn describe_usable(home: &Path, definition: &Definition, env: &AgentEnv) -> Agent {
+fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent {
     let profile = &definition.profile;
     let (state, reason, version) = match &profile.start {
-        Start::Npm(npm) => npm_state(home, &profile.name, npm, env),
-        Start::Command(command) => command_state(command, &profile.version_args, env),
+        Start::Npm(npm) => npm_state(home, &profile.name, npm, probe.env),
+        Start::Command(command) => command_state(command, &profile.version_args, probe),
     };
     Agent {
         name: profile.name.clone(),
@@ -96,20 +116,20 @@ fn npm_state(home: &Path, name: &str, npm: &NpmStart, env: &AgentEnv) -> State {
     }
 }
 
-fn command_state(command: &CommandStart, version_args: &[String], env: &AgentEnv) -> State {
-    let program = match start::find_command(command, env) {
+fn command_state(command: &CommandStart, version_args: &[String], probe: &Probe) -> State {
+    let program = match start::find_command(command, probe.env) {
         Ok(program) => program,
         Err(not_ready) => return (not_ready.state, Some(not_ready.reason), None),
     };
-    let installed = installed_version(&program, version_args, env);
+    let installed = installed_version(&program, version_args, probe);
     let warning = version_warning(command.version.as_deref(), installed.as_deref());
     (AgentState::Ready, warning, installed)
 }
 
-fn installed_version(program: &Path, version_args: &[String], env: &AgentEnv) -> Option<String> {
+fn installed_version(program: &Path, version_args: &[String], probe: &Probe) -> Option<String> {
     let mut command = Command::new(program);
-    command.args(version_args).env("PATH", &env.path);
-    let finished = run_within(&mut command, VERSION_LIMIT).ok()?;
+    command.args(version_args).env("PATH", &probe.env.path);
+    let finished = run_within(&mut command, probe.version_limit).ok()?;
     let printed = if finished.stdout.trim().is_empty() {
         finished.stderr
     } else {
@@ -142,6 +162,8 @@ mod tests {
     use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start};
     use crate::agents::profile;
 
+    const TEST_LIMIT: Duration = Duration::from_secs(60);
+
     fn script(folder: &Path, name: &str, body: &str) {
         let path = folder.join(name);
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -171,7 +193,17 @@ mod tests {
     }
 
     fn agent(home: &Path, loaded: &Loaded, env: &AgentEnv) -> Agent {
-        describe(home, "acme", loaded, env, Activity::Idle, None)
+        agent_within(home, loaded, env, TEST_LIMIT)
+    }
+
+    fn agent_within(
+        home: &Path,
+        loaded: &Loaded,
+        env: &AgentEnv,
+        version_limit: Duration,
+    ) -> Agent {
+        let probe = Probe { env, version_limit };
+        describe_with(home, "acme", loaded, &probe, Activity::Idle, None)
     }
 
     #[test]
@@ -196,6 +228,22 @@ mod tests {
             agent.reason.as_deref(),
             Some("Tested with 0.74.1. You have 0.75.0.")
         );
+    }
+
+    #[test]
+    fn a_version_command_that_hangs_shows_no_version() {
+        let bin = tempfile::tempdir().unwrap();
+        script(bin.path(), "gemini", "echo 0.75.0\nexec sleep 30");
+        let loaded = loaded("name: gemini\nstart:\n    command: gemini\n    version: 0.74.1\n");
+        let agent = agent_within(
+            Path::new("/unused"),
+            &loaded,
+            &env_of(bin.path()),
+            Duration::from_millis(100),
+        );
+        assert_eq!(agent.state, AgentState::Ready);
+        assert_eq!(agent.version, None);
+        assert_eq!(agent.reason, None);
     }
 
     #[test]

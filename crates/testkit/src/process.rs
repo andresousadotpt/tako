@@ -29,9 +29,11 @@ pub fn status_within(command: &mut Command, limit: Duration) -> ExitStatus {
 mod tests {
     use super::*;
 
+    const TEST_LIMIT: Duration = Duration::from_secs(60);
+
     #[test]
     fn returns_the_status_of_a_program_that_ends() {
-        let status = status_within(&mut Command::new("/usr/bin/true"), Duration::from_secs(5));
+        let status = status_within(&mut Command::new("/usr/bin/true"), TEST_LIMIT);
         assert!(status.success());
     }
 

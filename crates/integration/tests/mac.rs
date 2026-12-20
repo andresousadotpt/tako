@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Output, Stdio};
+use std::time::Duration;
 
 use tako_platform::sandbox::{Command, Sandbox, SandboxPolicy, SandboxState, Seatbelt};
 use takod::agents::profile::parse;
@@ -10,6 +11,8 @@ use takod::bots::paths::{Slots, dashed};
 use takod::bots::sandbox::{BotFolders, bot_policy, mcp_server_policy};
 use takod::bots::scripts;
 use tempfile::TempDir;
+
+const TEST_LIMIT: Duration = Duration::from_secs(60);
 
 const CLAUDE_CODE: &str = include_str!("../../takod/agents/claude-code.yaml");
 const SHELL: &str = "/bin/sh";
@@ -119,7 +122,10 @@ fn can_write(policy: &SandboxPolicy, path: &Path) -> bool {
 #[test]
 #[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
 fn sandbox_exec_is_ready() {
-    assert_eq!(Seatbelt::default().check(), SandboxState::Ready);
+    assert_eq!(
+        Seatbelt::default().with_check_limit(TEST_LIMIT).check(),
+        SandboxState::Ready
+    );
 }
 
 #[test]

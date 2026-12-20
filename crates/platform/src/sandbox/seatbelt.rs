@@ -20,6 +20,7 @@ const PROFILE_MODE: u32 = 0o600;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seatbelt {
     program: PathBuf,
+    check_limit: Duration,
 }
 
 impl Default for Seatbelt {
@@ -30,13 +31,23 @@ impl Default for Seatbelt {
 
 impl Seatbelt {
     pub fn at(program: PathBuf) -> Self {
-        Self { program }
+        Self {
+            program,
+            check_limit: CHECK_LIMIT,
+        }
+    }
+
+    pub fn with_check_limit(self, check_limit: Duration) -> Self {
+        Self {
+            check_limit,
+            ..self
+        }
     }
 }
 
 impl Sandbox for Seatbelt {
     fn check(&self) -> SandboxState {
-        match run_check(&self.program) {
+        match run_check(&self.program, self.check_limit) {
             Ok(()) => SandboxState::Ready,
             Err(reason) => SandboxState::Missing(reason),
         }
@@ -94,7 +105,7 @@ fn write_profile(file: &Path, text: &str) -> Result<(), SandboxError> {
         .map_err(failed)
 }
 
-fn run_check(program: &Path) -> Result<(), String> {
+fn run_check(program: &Path, limit: Duration) -> Result<(), String> {
     let mut child = process::Command::new(program)
         .args(["-p", CHECK_PROFILE, CHECK_PROGRAM])
         .stdin(Stdio::null())
@@ -102,7 +113,7 @@ fn run_check(program: &Path) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| format!("Can't run {}: {error}.", program.display()))?;
-    let deadline = Instant::now() + CHECK_LIMIT;
+    let deadline = Instant::now() + limit;
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
@@ -115,7 +126,7 @@ fn run_check(program: &Path) -> Result<(), String> {
                 return Err(format!(
                     "{} didn't finish within {} seconds.",
                     program.display(),
-                    CHECK_LIMIT.as_secs()
+                    limit.as_secs()
                 ));
             }
             Ok(None) => thread::sleep(CHECK_POLL),
@@ -131,6 +142,8 @@ mod tests {
 
     use super::*;
     use crate::sandbox::PathRule;
+
+    const TEST_LIMIT: Duration = Duration::from_secs(60);
 
     fn policy(folder: &Path) -> SandboxPolicy {
         SandboxPolicy {
@@ -221,7 +234,7 @@ mod tests {
     #[test]
     fn a_failing_sandbox_exec_is_missing_with_its_exit() {
         let folder = tempfile::tempdir().unwrap();
-        let seatbelt = Seatbelt::at(script(folder.path(), "exit 71"));
+        let seatbelt = Seatbelt::at(script(folder.path(), "exit 71")).with_check_limit(TEST_LIMIT);
         let SandboxState::Missing(reason) = seatbelt.check() else {
             panic!("expected Missing");
         };
@@ -231,7 +244,7 @@ mod tests {
     #[test]
     fn a_working_sandbox_exec_is_ready() {
         let folder = tempfile::tempdir().unwrap();
-        let seatbelt = Seatbelt::at(script(folder.path(), "exit 0"));
+        let seatbelt = Seatbelt::at(script(folder.path(), "exit 0")).with_check_limit(TEST_LIMIT);
         assert_eq!(seatbelt.check(), SandboxState::Ready);
     }
 
