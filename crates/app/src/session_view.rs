@@ -26,7 +26,7 @@ use crate::arm_chip::{self, ChipState};
 use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
-use crate::mode_switch::{self, ModeOption};
+use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
 use crate::permission_prompt::{Choices, RuleEditor};
@@ -109,7 +109,7 @@ impl SessionView {
                 .placeholder(labels::NEW_ARM_PLACEHOLDER)
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
-        let mode_options = mode_switch::header_modes(&[], None);
+        let mode_options = mode_picker::header_modes(&[], None);
         let mode_select = cx.new(|cx| SelectState::new(mode_options.clone(), None, window, cx));
         let subscriptions = vec![
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
@@ -348,7 +348,7 @@ impl SessionView {
         cx.notify();
     }
 
-    fn sync_mode_switch(
+    fn sync_mode_picker(
         &mut self,
         info: Option<&SessionInfo>,
         window: &mut Window,
@@ -361,7 +361,7 @@ impl SessionView {
         let your_model = self.connection.read(cx).your_model();
         let next_agent = agent_for_new_arm(session_model, your_model, &self.agents)
             .and_then(|name| self.agents.iter().find(|agent| agent.name == name));
-        let options = mode_switch::header_modes(&info.arms, next_agent);
+        let options = mode_picker::header_modes(&info.arms, next_agent);
         let shown = self.setting_mode.unwrap_or(info.mode);
         let changed = self.mode_options != options;
         let moved = self.mode_select.read(cx).selected_value() != Some(&shown);
@@ -1127,7 +1127,7 @@ impl SessionView {
             }))
             .children(info.map(|_| {
                 div()
-                    .debug_selector(|| "mode-switch".to_string())
+                    .debug_selector(|| "mode-picker".to_string())
                     .w(px(200.))
                     .child(
                         Select::new(&self.mode_select)
@@ -1347,7 +1347,7 @@ impl Render for SessionView {
         };
         let info = self.live(cx).map(|live| live.info().clone());
         let target = self.target(cx);
-        self.sync_mode_switch(info.as_ref(), window, cx);
+        self.sync_mode_picker(info.as_ref(), window, cx);
         div()
             .id("session-view")
             .debug_selector(|| "session-view".to_string())

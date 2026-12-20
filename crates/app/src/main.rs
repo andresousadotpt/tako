@@ -11,7 +11,7 @@ mod link_state;
 mod main_area;
 mod measure;
 mod menus;
-mod mode_switch;
+mod mode_picker;
 mod model_picker;
 mod pages;
 mod permission_prompt;

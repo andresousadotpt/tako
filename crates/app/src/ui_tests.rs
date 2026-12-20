@@ -1332,14 +1332,14 @@ fn chip_mode_note(harness: &Harness, arm: &str, cx: &mut TestAppContext) -> Opti
 }
 
 fn pick_mode(harness: &Harness, option: &'static str, cx: &mut TestAppContext) {
-    harness.click("mode-switch", cx);
+    harness.click("mode-picker", cx);
     harness.click(option, cx);
 }
 
 #[gpui::test]
 fn the_header_shows_the_sessions_mode(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![arm_in_mode("codex-1", "codex", json!([]))], cx);
-    assert!(harness.is_on_screen("mode-switch", cx));
+    assert!(harness.is_on_screen("mode-picker", cx));
     assert_eq!(shown_mode(&harness, cx), Some(PermissionMode::Ask));
     assert_eq!(
         chip_mode_note(&harness, "codex-1", cx).as_deref(),
@@ -1364,7 +1364,7 @@ fn a_mode_every_arm_grays_out_cant_be_picked_and_says_why(cx: &mut TestAppContex
         vec![arm_in_mode("codex-1", "codex", no_full_access("codex"))],
         cx,
     );
-    harness.click("mode-switch", cx);
+    harness.click("mode-picker", cx);
     assert!(harness.is_on_screen("mode-option-note-full-access", cx));
     assert!(!harness.is_on_screen("mode-option-note-ask", cx));
     harness.click("mode-option-full-access", cx);
@@ -1383,7 +1383,7 @@ fn a_mode_one_arm_grays_out_can_be_picked_and_says_which_arm_keeps_its_mode(
         ],
         cx,
     );
-    harness.click("mode-switch", cx);
+    harness.click("mode-picker", cx);
     assert!(harness.is_on_screen("mode-option-note-full-access", cx));
     harness.click("mode-option-full-access", cx);
     assert_eq!(
@@ -1397,7 +1397,7 @@ fn auto_review_and_full_access_show_the_deny_warning(cx: &mut TestAppContext) {
     let mut codex = arm_in_mode("codex-1", "codex", json!([]));
     codex["mode"]["deny_warning"] = json!("No deny rules reach codex in this mode");
     let harness = open_api_session(vec![codex], cx);
-    harness.click("mode-switch", cx);
+    harness.click("mode-picker", cx);
     assert!(harness.is_on_screen("mode-option-note-auto-review", cx));
     assert!(harness.is_on_screen("mode-option-note-full-access", cx));
     assert!(!harness.is_on_screen("mode-option-note-accept-edits", cx));
@@ -1406,7 +1406,7 @@ fn auto_review_and_full_access_show_the_deny_warning(cx: &mut TestAppContext) {
 #[gpui::test]
 fn before_any_arm_the_next_arms_agent_grays_out_modes(cx: &mut TestAppContext) {
     let harness = open_api_session(Vec::new(), cx);
-    harness.click("mode-switch", cx);
+    harness.click("mode-picker", cx);
     assert!(harness.is_on_screen("mode-option-note-read-only", cx));
     assert!(!harness.is_on_screen("mode-option-note-ask", cx));
 }

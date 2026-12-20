@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chip_shows_each_outcome_of_a_mode_switch() {
+    fn the_chip_shows_each_outcome_of_a_mode_change() {
         let working = with_mode(Some(PermissionMode::Ask), true);
         let ready = with_mode(Some(PermissionMode::Ask), false);
         let after_turn = outcome(ModeOutcome::AfterTurn, None);

@@ -290,7 +290,7 @@ The app shows tako's own buttons on a prompt, not the agent's: **Allow once**, *
 
 ### Deny hand-off
 
-tako gives the agent its deny rules at the start, in every mode, through the profile's [`deny`](../adrs/0003-agents.md#deny) ([ADR 0020](../adrs/0020-profile-delivery.md)). In Auto review and Full access, the agent doesn't ask. In Ask and Accept edits, it still skips some requests: Claude Code reads files in its working folders with no prompt, so `read(.env)` never reaches the gate. A shell command that runs in its sandbox without asking doesn't reach the gate either, so only the deny hand-off can stop `run(gh *)` there. And a mode switch mid-session can't add deny rules, since `session/new` takes them once.
+tako gives the agent its deny rules at the start, in every mode, through the profile's [`deny`](../adrs/0003-agents.md#deny) ([ADR 0020](../adrs/0020-profile-delivery.md)). In Auto review and Full access, the agent doesn't ask. In Ask and Accept edits, it still skips some requests: Claude Code reads files in its working folders with no prompt, so `read(.env)` never reaches the gate. A shell command that runs in its sandbox without asking doesn't reach the gate either, so only the deny hand-off can stop `run(gh *)` there. And a mode change mid-session can't add deny rules, since `session/new` takes them once.
 
 TDD 0005's [start plan](0005-agents.md#start-plan) already places the result. This TDD gives it the list:
 
@@ -612,7 +612,7 @@ New error codes, after TDD 0005's:
 | Only ACP's own fields                                                    | No: `run`, `fetch`, and `mcp` rules would never match. `run(npm test *)` would still ask                                            |
 | **tako's own buttons on a prompt. The agent gets `allow_once`**          | **Chosen.** ADR 0013: "always" lives in tako, so it holds on every agent                                                            |
 | Pass the agent's `allow_always`                                          | No: the rule would live in the agent, out of tako's list                                                                            |
-| **Deny rules passed in every mode**                                      | **Chosen.** Covers what the agent doesn't ask about, like Claude Code's reads in its working folders, and a mode switch mid-session |
+| **Deny rules passed in every mode**                                      | **Chosen.** Covers what the agent doesn't ask about, like Claude Code's reads in its working folders, and a mode change mid-session |
 | Deny rules passed only in Auto review and Full access                    | No: `read(.env)` never reaches the gate in Ask, and a switch to those modes starts the agent again                                  |
 | **Shipped deny rules as their own scope, plus `permissions.drop`**       | **Chosen.** A new `permissions` key in your file can't drop them by accident. Only the global file can turn one off                 |
 | Write them into `settings.yaml` at first run                             | No: tako never writes a full settings file ([TDD 0003](0003-storage.md#first-run)), and a new shipped rule wouldn't reach you       |

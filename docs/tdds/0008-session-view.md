@@ -13,8 +13,8 @@ Each M2 issue below has its `takod` side built. Each says "Still open: the app U
 | #22   | Stream each arm in the app. Show its permission prompts and answer them. Show the rate-limit pause        |
 | #23   | Add a folder while the session runs. Stop any arm                                                         |
 | #24   | The attach state ("Open in Claude Code's CLI") and the attach button                                      |
-| #26   | The mode switch in the session header, with grayed-out modes                                              |
-| #27   | The prompt buttons, **Always allow** with the suggested rule, and the deny warning on the mode switch     |
+| #26   | The mode picker in the session header, with grayed-out modes                                              |
+| #27   | The prompt buttons, **Always allow** with the suggested rule, and the deny warning on the mode picker     |
 | #31   | Each arm's model label, like "Sonnet 5.5 · low · from the loop", and a model picker when a session starts |
 
 **Not here:**
@@ -95,7 +95,7 @@ Facts this design starts from, read on 2026-12-20:
 | Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, a folded thought or tool call, a failure   |
 | Arm chip          | `arm_chip.rs`            | One arm: its state, model label, mode note, pause, and its Stop and Attach actions              |
 | Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                             |
-| Mode switch       | `mode_switch.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function |
+| Mode picker       | `mode_picker.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function |
 | Model picker      | `model_picker.rs`        | The composer's model button and its popover: agent, model, effort                               |
 | Labels            | `labels.rs`              | Every text the view builds from data, like the model label and the paused text. Pure functions  |
 
@@ -217,7 +217,7 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Header.** The session ID, one badge per folder, **+ Folder**, the mode switch, and **Stop all**.
+- **Header.** The session ID, one badge per folder, **+ Folder**, the mode picker, and **Stop all**.
 - **Arm chips.** One per arm, in start order. Click one to show its transcript. A chip with an open prompt gets a dot, so you see that another arm needs you. **+ Arm** points the composer at a new arm.
 - **Transcript.** A `MessageScroller` that follows the end while you're at the end, and stays put when you scroll up. Text renders as Markdown. Thoughts fold closed. A tool call is one line with its status icon, and opens to show its content.
 - **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. During a turn, **Send** is off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the chip, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
@@ -253,7 +253,7 @@ A prompt shows in its arm's transcript, at the end, and stays there until `permi
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
 - **The sidebar** marks a session with an open prompt with "Needs you", like screen 1. `permission.asked` names the session, so a prompt for a session you haven't opened still marks it. For prompts that opened before the app connected, the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
-### Mode switch
+### Mode picker
 
 A `Select` in the header, with the five modes from strictest to most open. The selected value is the session's `mode` from `session.get`.
 
@@ -378,7 +378,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. **Stop** sends `arm.stop`, and the chip shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command.
     - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`.
-    - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode switches, and `tako attach` from the copied command opens the arm.
+    - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode changes, and `tako attach` from the copied command opens the arm.
 
 ## Plan
 
@@ -393,7 +393,7 @@ Each step ships on its own and leaves tako working. The last column says which i
 | 5    | **Permission prompts.** **Allow once** and **Deny**, `permission.list` on select, `permission.closed`, and the sidebar mark. `session` in `permission.asked`, and `permission.list` with no `session`                                                                               | #22      |
 | 6    | **Rate-limit pause.** The paused text on the chip, and "Waits for the limit" in the transcript. #22 closes after a real-Mac run                                                                                                                                                     | #22      |
 | 7    | **Always allow.** The rule editor with `suggested`, **Global** or **Repo**, and the error on a bad rule                                                                                                                                                                             | #27      |
-| 8    | **Mode switch.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                                                                                                              | #26, #27 |
+| 8    | **Mode picker.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                                                                                                              | #26, #27 |
 | 9    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`, before and after arms start. The loop levels stay on #31 for M4                                                                                                       | #31      |
 | 10   | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                                                                                                      | #23      |
 | 11   | **Attach.** The attached state, and **Attach**, which copies `tako attach`. **Open in terminal** waits for #32 (M3)                                                                                                                                                                 | #24      |

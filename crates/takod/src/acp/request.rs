@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mode_switch_is_never_read_as_anything_else() {
+    fn a_mode_change_is_never_read_as_anything_else() {
         let switch = json!({"kind": "switch_mode", "rawInput": {"command": "npm test"}});
         assert_eq!(actions(&switch, Some(&claude_code())), [Action::ModeChange]);
     }
