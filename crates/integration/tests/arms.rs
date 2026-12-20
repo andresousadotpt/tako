@@ -123,6 +123,20 @@ fn every_update_reaches_the_app_as_the_agent_sent_it() {
 }
 
 #[test]
+fn a_notice_stays_out_of_the_arms_text() {
+    let script = format!(
+        "{HANDSHAKE}    - expect: session/prompt\n    - text: Done.\n    - send: {{ sessionUpdate: notice, severity: info, title: Remote Control connected, description: Continue this session from claude.ai/code }}\n    - text: \" Tests pass.\"\n    - end_turn\n"
+    );
+    let arms = one_agent(&script);
+    let arm = arms.start("fake", "Fix the bug");
+    arms.next_of::<ArmTurnEnded>(method::ARM_TURN_ENDED, &arm);
+    let history = arms.app.arm_history(&arm).unwrap().updates;
+    let texts: Vec<Option<&str>> = history.iter().map(text_of).collect();
+    assert_eq!(texts, [Some("Done."), None, Some(" Tests pass.")]);
+    assert_eq!(history[1]["sessionUpdate"], "notice");
+}
+
+#[test]
 fn a_permission_answer_twice_is_not_found() {
     let arms = one_agent(&stream_and_ask());
     let arm = arms.start("fake", "Fix the bug");

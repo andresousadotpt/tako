@@ -49,6 +49,7 @@ Facts this design starts from, checked on 2026-12-19:
     | `session/set_mode`                                                                               | Yes    |                                 |
     | `usage_update`: `used`, `size`, and `cost`                                                       | Yes    |                                 |
     | `systemPrompt`, `additionalDirectories`                                                          | Yes    |                                 |
+    | The `notice` update, and the client's `session.notices` capability                               | Yes    |                                 |
     | `session/options`, and `configOptions` on `session/new`, `session/load`, `session/resume`        | No     | `unstable_session_options`      |
     | `quota/status`, `quota/status_update`, the `-32003` error type and its `data`                    | No     | `unstable_quota`                |
     | `usage` on the `session/prompt` result                                                           | No     | `unstable_end_turn_token_usage` |
@@ -257,7 +258,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 
 **Start an agent session:**
 
-1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says, from when `session/new` sends your MCP servers (#30). `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
+1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers `session.notices`, so the agent sends a notice as a `notice` update, not as text (see A turn). It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says, from when `session/new` sends your MCP servers (#30). `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
 2. `session/new` with the worktree as `cwd`, the session's folders that hold other repos as `additionalDirectories` when the agent takes them, the MCP servers, the `systemPrompt` append when the agent takes it, and the start plan's `_meta`.
 3. Read `configOptions` from the result. Set the mode (see [Modes](#modes)), then the model and effort from [ADR 0016](../adrs/0016-model-settings.md), each with `session/set_config_option`. An agent with no config options but `modes` gets `session/set_mode`.
 4. Only then send the first `session/prompt`.
@@ -268,6 +269,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 - `usage_update` also goes to the usage meter ([TDD 0001](0001-token-use.md#usage-meter)).
 - `config_option_update` goes to Modes, which checks the mode. `takod` doesn't follow a model or effort the agent changes on its own yet.
 - `session/request_permission` goes to the permission gate.
+- A `notice` update goes to the app as `arm.update`, like any other. It's never joined with the arm's text. Without `session.notices`, both shipped adapters would send it as an `agent_message_chunk`, like Claude Code's "Remote Control connected" notice ([ADR 0003](../adrs/0003-agents.md#changes)).
 - A notification tako doesn't know, like `quota/status_update`, goes to the log only.
 - The turn ends when the `session/prompt` call returns: a stop reason, or an error. The result's `usage`, when there is one, goes to the usage meter.
 

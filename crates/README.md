@@ -117,7 +117,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | --------------------- | -------------------------------------------------------------------------------------------------------- |
 | `acp/process.rs`      | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it  |
 | `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes             |
-| `acp/client.rs`       | `initialize`, the agent session calls, cancel, close, load or resume. Pass each update on as raw JSON    |
+| `acp/client.rs`       | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON |
 | `acp/mode.rs`         | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes   |
 | `acp/model.rs`        | Find the agent's `model` and `thought_level` options by category, and read their values                  |
 | `acp/permission.rs`   | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest               |

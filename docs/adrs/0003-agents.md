@@ -310,6 +310,7 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 - **Telling agents about tako's data:** see [ADR 0010](0010-agent-context.md).
 - **Bots** run while you're away, so each bot needs its own permission mode, set in advance ([0013](0013-permission-modes.md)). Bots always run with the profile's `isolate` settings.
 - **Rate limits.** When an agent returns a rate-limit error (HTTP 429) or a plan limit, `takod` pauses that agent's arms and queues them. The UI shows when they go on, like "Paused: Claude Code limit. Resumes at 14:00". tako sets no limit on how many arms run.
+- **Notices.** tako offers ACP's `session.notices` in `initialize`. So an agent sends a notice for you, like Claude Code's "Remote Control connected", as a `notice` update, apart from the arm's text. Arms follow your own agent settings, like Claude Code's Remote Control. tako doesn't turn them off.
 
 ## Options
 
@@ -372,6 +373,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-20:** You decided that arms follow your Claude Code Remote Control setting, and that tako only keeps its notice out of the arm's text. A real run showed "Remote Control connected: Continue this session from claude.ai/code…" in an arm's answer. Both shipped adapters send a notice as an `agent_message_chunk` unless the client offers `session.notices`, then as a `notice` update. Now tako offers it, so no profile field is needed ([#114](https://github.com/andresousadotpt/tako/issues/114)).
 - **2026-12-19:** Shipped `untrusted` values for Claude Code and Codex. Claude Code had none, so in a repo you hadn't trusted it still loaded the repo's hooks, settings, and `.mcp.json` servers. Codex had none either, and its adapter trusted any folder with no trust record. The `env` of `isolate`, `sandbox.on`, `sandbox.off`, and `untrusted` now takes a map, written as JSON, and `untrusted` takes `{folder}` in a map key, for Codex's per-folder trust ([#110](https://github.com/andresousadotpt/tako/issues/110)).
 - **2026-12-19:** You decided that bots can't change the agent's own program or the scripts its config runs. Claude Code's profile adds `~/.claude/local` to `bot.protect.paths`, and the new `bot.protect.scripts` names the commands in its settings files ([TDD 0006](../tdds/0006-gates.md#agent-config)).
 - **2026-12-19:** Added the [`repo_config`](#repo-config) profile field. Repo trust only covered tako's own files, so a repo with only `.claude/settings.json` was never asked about, yet always got `untrusted`. Now trust covers each profile's own repo config too, and a repo with no config at all needs no trust ([#28](https://github.com/andresousadotpt/tako/issues/28)).
@@ -412,3 +414,7 @@ Prove tako is agent-agnostic from the first build: do every step with two agents
 - MCP versions (current: 2026-07-28): https://modelcontextprotocol.io/specification/versioning
 - rmcp: https://github.com/modelcontextprotocol/rust-sdk/releases
 - Zed runs agents over ACP: https://zed.dev/docs/ai/external-agents
+- claude-agent-acp v0.118.1, Remote Control at the start and its notice, read 2026-12-20: npm tarball, `dist/remote-control.js` (`startRemoteControl`), `dist/v1/remote-control.js`, and `dist/session-notices.js` (`noticeOrTranscriptUpdate`): https://github.com/agentclientprotocol/claude-agent-acp/tree/v0.118.1
+- codex-acp v2.16.1, `clientSupportsNotices` and `createSessionNotice`, read 2026-12-20: npm tarball, `dist/index.js`, from `src/SessionNotice.ts`: https://github.com/agentclientprotocol/codex-acp/tree/v2.16.1
+- `agent-client-protocol-schema` 1.25.0, `SessionUpdate::Notice` and `ClientSessionCapabilities.notices`, both stable, read 2026-12-20: https://docs.rs/agent-client-protocol-schema/1.25.0
+- ACP RFD, Session Notices: https://agentclientprotocol.com/rfds/session-notices

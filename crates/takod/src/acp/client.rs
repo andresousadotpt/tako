@@ -2,11 +2,12 @@ use std::path::PathBuf;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    AgentCapabilities, CancelNotification, CloseSessionRequest, ContentBlock, InitializeRequest,
-    LoadSessionRequest, McpServer, NewSessionRequest, PromptRequest, PromptResponse,
-    RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest, SessionConfigOption,
-    SessionConfigValueId, SessionId, SessionModeState, SetSessionConfigOptionRequest,
-    SetSessionModeRequest, SystemPrompt,
+    AgentCapabilities, CancelNotification, ClientCapabilities, ClientSessionCapabilities,
+    CloseSessionRequest, ContentBlock, InitializeRequest, LoadSessionRequest, McpServer,
+    NewSessionRequest, NoticeCapabilities, PromptRequest, PromptResponse, RequestPermissionRequest,
+    RequestPermissionResponse, ResumeSessionRequest, SessionConfigOption, SessionConfigValueId,
+    SessionId, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    SystemPrompt,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error, UntypedMessage};
@@ -139,7 +140,8 @@ impl Driver {
 
 impl AcpClient {
     pub async fn initialize(&self) -> Result<AgentCapabilities, Error> {
-        let initialize = InitializeRequest::new(ProtocolVersion::V1);
+        let initialize =
+            InitializeRequest::new(ProtocolVersion::V1).client_capabilities(client_capabilities());
         let response = self
             .connection
             .send_request(initialize)
@@ -243,6 +245,11 @@ impl AcpClient {
             modes: response.modes,
         })
     }
+}
+
+fn client_capabilities() -> ClientCapabilities {
+    let notices = ClientSessionCapabilities::new().notices(NoticeCapabilities::new());
+    ClientCapabilities::new().session(notices)
 }
 
 pub fn restore_kind(capabilities: &AgentCapabilities) -> Restore {
@@ -361,6 +368,17 @@ mod tests {
         let session = within(fake.client.new_session(&setup())).await.unwrap();
         assert_eq!(session.id.0.as_ref(), fake_agent::SESSION_ID);
         assert_eq!(session.config_options[0].id.0.as_ref(), "mode");
+    }
+
+    #[tokio::test]
+    async fn offers_notices_so_they_stay_out_of_the_agents_text() {
+        let fake = fake(concat!(
+            "    - expect:\n",
+            "          method: initialize\n",
+            "          params: { clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, auth: { terminal: false } } }\n",
+        ))
+        .await;
+        within(fake.client.initialize()).await.unwrap();
     }
 
     #[tokio::test]
