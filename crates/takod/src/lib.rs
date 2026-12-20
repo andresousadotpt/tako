@@ -11,6 +11,7 @@ mod config;
 mod connection;
 mod daemon;
 mod error;
+mod file_methods;
 mod filevault;
 mod framing;
 mod git;

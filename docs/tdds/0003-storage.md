@@ -199,7 +199,33 @@ One loader reads every YAML file and every Markdown file with frontmatter.
 - **Frontmatter.** The file starts with a line that is exactly `---`. The YAML runs to the next line that is exactly `---`. The rest is the body. A file with no first `---` has no frontmatter. A first `---` with no second one is an error. The loader takes `\n` and `\r\n`, and drops a BOM.
 - **Parse.** `serde-saphyr` into the file's Rust type. Fields have defaults, so a missing key means the default. Unknown keys are a warning, not an error, so a newer file still loads. `settings.yaml` has no Rust type yet: the store keeps it as a tree of values, and each feature that adds a setting adds its key and default.
 - **Budgets.** `serde-saphyr`'s `Budget` limits nesting to 64 levels, and the loader refuses a file over 1 MiB, so a broken file can't use all the memory.
-- **Errors** carry the path, line, and column, with `serde-saphyr`'s snippet. `tako check` prints the same text.
+- **Errors** carry the path, line, and column, with `serde-saphyr`'s snippet. [`tako check`](#tako-check) prints the same text.
+
+### tako check
+
+`tako check [folder]...` checks your tako files, and those of each folder, without running anything. With no folder, it checks the current folder.
+
+1. The CLI makes each folder absolute, connects to `takod`, and starts it if needed, like `tako <folder>`.
+2. It calls `file.check` with the folders. `takod` reads the files with the same parsers it loads them with, so the errors match what the app shows.
+3. The CLI prints one line per problem, errors first, then a count. Paths are absolute: this example writes your home as `~`.
+
+```text
+~/.tako/settings.yaml:3:11: error: exec(ls): "exec" isn't a rule type. Use run, edit, read, fetch, or mcp.
+~/repos/api/.agents/mcp.json:4:9: warning: linear: a Keychain value in args shows to other programs on your Mac. Put it in env.
+Checked 4 files: 1 error, 1 warning.
+```
+
+| File                                                  | What it checks                                                                                                                     |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `~/.tako/agents/*.yaml`                               | Each [agent profile](0005-agents.md#agent-profiles): it parses, its `lock` file exists, and no two share a `name`                  |
+| `~/.tako/settings.yaml`                               | It parses, and each rule under `permissions` ([TDD 0006](0006-gates.md#rules))                                                     |
+| `.tako/permissions.yaml` in each folder               | It parses, and each rule. `drop` is an error here                                                                                  |
+| `~/.tako/mcp.json`, `.agents/mcp.json` in each folder | Each server ([TDD 0007](0007-mcp.md)). A `${keychain:…}` in a repo file or with a bad name is an error. One in `args` is a warning |
+
+- **Exit code.** `0` with no errors, even with warnings. `1` with any error.
+- **Repo files before trust.** `file.check` reads a folder's files even when you haven't trusted the repo. It only reads them, so nothing runs.
+- **Place.** A parse error has the line and column from the parser. A bad rule or server has the line and column where its text first shows in the file.
+- **Arms, loops, bots, and schedules** join the list when their files come.
 
 ### settings.yaml
 
@@ -447,19 +473,20 @@ A crash in step 4 leaves no `version` file, so the next start makes a new cache.
 
 `takod` adds these methods and notifications. They follow [TDD 0002](0002-takod.md)'s `noun.verb` rules, and TDD 0002 lists them. #7 built the first six.
 
-| Name               | Kind         | Holds                                                                          |
-| ------------------ | ------------ | ------------------------------------------------------------------------------ |
-| `settings.get`     | Request      | The settings, and the parse error if the file is broken                        |
-| `settings.set`     | Request      | Key path, new value, the value the app showed. Returns ok or a conflict        |
-| `settings.changed` | Notification | The keys that changed                                                          |
-| `file.failed`      | Notification | A file in `~/.tako` that doesn't parse: path, line, column, message            |
-| `repo.identify`    | Request      | A path. Returns the repo ID, or `null` when it isn't a repo                    |
-| `filevault.check`  | Request      | The FileVault state, and whether to show the first-run banner                  |
-| `docs.search`      | Request      | Query, and filters: kind, bot, repo, author, dates. Returns hits with snippets |
-| `code.search`      | Request      | Query, and filters: repo, language. Returns path, lines, symbol                |
-| `index.status`     | Request      | Each root: state, files indexed, total, error. Whether a rebuild runs          |
-| `index.rebuild`    | Request      | Starts a full rebuild. Returns at once                                         |
-| `index.progress`   | Notification | Root, files done, total, state                                                 |
+| Name               | Kind         | Holds                                                                                                            |
+| ------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `settings.get`     | Request      | The settings, and the parse error if the file is broken                                                          |
+| `settings.set`     | Request      | Key path, new value, the value the app showed. Returns ok or a conflict                                          |
+| `settings.changed` | Notification | The keys that changed                                                                                            |
+| `file.failed`      | Notification | A file in `~/.tako` that doesn't parse: path, line, column, message                                              |
+| `file.check`       | Request      | `folders`. Returns `checked`, the files read, and `errors` and `warnings`, each with path, line, column, message |
+| `repo.identify`    | Request      | A path. Returns the repo ID, or `null` when it isn't a repo                                                      |
+| `filevault.check`  | Request      | The FileVault state, and whether to show the first-run banner                                                    |
+| `docs.search`      | Request      | Query, and filters: kind, bot, repo, author, dates. Returns hits with snippets                                   |
+| `code.search`      | Request      | Query, and filters: repo, language. Returns path, lines, symbol                                                  |
+| `index.status`     | Request      | Each root: state, files indexed, total, error. Whether a rebuild runs                                            |
+| `index.rebuild`    | Request      | Starts a full rebuild. Returns at once                                                                           |
+| `index.progress`   | Notification | Root, files done, total, state                                                                                   |
 
 The fields, as #8 built them:
 

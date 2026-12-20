@@ -20,7 +20,10 @@ pub fn open(cli: &mut Cli, folders: Vec<OsString>) -> Result<(), Failure> {
     }
 }
 
-fn absolute_folders(current_folder: &Path, folders: &[OsString]) -> Result<Vec<PathBuf>, Failure> {
+pub fn absolute_folders(
+    current_folder: &Path,
+    folders: &[OsString],
+) -> Result<Vec<PathBuf>, Failure> {
     folders
         .iter()
         .map(|folder| absolute_folder(current_folder, folder))

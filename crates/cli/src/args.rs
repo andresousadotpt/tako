@@ -7,16 +7,20 @@ Usage:
   tako [folder]...   Open a session in these folders, or in this folder
   tako attach <session>
                      Open an arm of this session in its agent's CLI
+  tako check [folder]...
+                     Check your tako files, and those of these folders
   tako restart       Restart takod
   tako --version     Print the versions of tako, takod, and the protocol
   tako --help        Print this help
 
-To open a folder named attach or restart, write ./attach or ./restart.";
+To open a folder named attach, check, or restart, write ./attach, ./check,
+or ./restart.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Open(Vec<OsString>),
     Attach(OsString),
+    Check(Vec<OsString>),
     Restart,
     Version,
     Help,
@@ -28,6 +32,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, Failure> {
     };
     match first {
         "attach" => attach(&args),
+        "check" => check(&args),
         "restart" => alone(Command::Restart, &args),
         "--version" | "-V" => alone(Command::Version, &args),
         "--help" | "-h" => alone(Command::Help, &args),
@@ -46,6 +51,17 @@ fn attach(args: &[OsString]) -> Result<Command, Failure> {
     match args {
         [_, session] if !is_option(session) => Ok(Command::Attach(session.clone())),
         _ => Err(usage_failure("takes one session name", &args[0])),
+    }
+}
+
+fn check(args: &[OsString]) -> Result<Command, Failure> {
+    let folders = &args[1..];
+    if let Some(option) = folders.iter().find(|arg| is_option(arg)) {
+        return Err(usage_failure("is not an option of tako check", option));
+    }
+    match folders {
+        [] => Ok(Command::Check(vec![OsString::from(".")])),
+        _ => Ok(Command::Check(folders.to_vec())),
     }
 }
 
@@ -116,6 +132,24 @@ mod tests {
             failure
                 .message
                 .starts_with("attach takes one session name.")
+        );
+    }
+
+    #[test]
+    fn check_takes_folders_or_this_folder() {
+        assert_eq!(
+            parse_words(&["check"]).unwrap(),
+            Command::Check(vec![OsString::from(".")])
+        );
+        assert_eq!(
+            parse_words(&["check", "api", "web"]).unwrap(),
+            Command::Check(vec![OsString::from("api"), OsString::from("web")])
+        );
+        let failure = parse_words(&["check", "--all"]).unwrap_err();
+        assert!(
+            failure
+                .message
+                .starts_with("--all is not an option of tako check.")
         );
     }
 

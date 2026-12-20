@@ -8,6 +8,7 @@ pub mod found;
 pub mod handler;
 pub mod list;
 pub mod output;
+pub mod problems;
 pub mod seen;
 pub mod server;
 pub mod token;

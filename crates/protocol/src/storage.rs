@@ -19,6 +19,18 @@ pub struct FileError {
     pub message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileCheckParams {
+    pub folders: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileCheckResult {
+    pub checked: Vec<PathBuf>,
+    pub errors: Vec<FileError>,
+    pub warnings: Vec<FileError>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingsGetResult {
     pub values: Value,
@@ -105,5 +117,9 @@ impl Client {
 
     pub fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError> {
         self.call(method::FILEVAULT_CHECK, None)
+    }
+
+    pub fn check_files(&self, folders: Vec<PathBuf>) -> Result<FileCheckResult, CallError> {
+        self.call_with(method::FILE_CHECK, &FileCheckParams { folders })
     }
 }

@@ -3,10 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use tako_protocol::agent::AgentSource;
-use tako_protocol::storage::FileError;
+use tako_protocol::storage::{FileCheckResult, FileError};
 
 use super::profile::{self, Profile};
 use super::shipped::ShippedProfile;
+use crate::yaml::file_error;
 
 pub const AGENTS_FOLDER: &str = "agents";
 const PROFILE_EXTENSION: &str = "yaml";
@@ -109,7 +110,7 @@ fn load_file(folder: &Path, path: &Path) -> (String, Loaded) {
 
 fn read_profile(path: &Path) -> Result<Profile, FileError> {
     let text = fs::read_to_string(path)
-        .map_err(|error| crate::yaml::file_error(path, format!("Can't read the file: {error}.")))?;
+        .map_err(|error| file_error(path, format!("Can't read the file: {error}.")))?;
     profile::parse(path, &text)
 }
 
@@ -133,11 +134,42 @@ fn with_lock(folder: &Path, profile: Profile) -> Loaded {
 }
 
 fn same_name(name: &str, files: &[(PathBuf, Loaded)]) -> Loaded {
-    let names: Vec<String> = files.iter().map(|(path, _)| file_name(path)).collect();
-    broken(format!(
+    let paths: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
+    broken(same_name_reason(name, &paths))
+}
+
+fn same_name_reason(name: &str, paths: &[PathBuf]) -> String {
+    let names: Vec<String> = paths.iter().map(|path| file_name(path)).collect();
+    format!(
         "{} all have the name {name}, so tako uses none of them. Rename all but one.",
         names.join(", ")
-    ))
+    )
+}
+
+pub fn check(home: &Path, found: &mut FileCheckResult) {
+    let folder = agents_folder(home);
+    let mut by_name: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    for path in profile_files(&folder) {
+        found.checked.push(path.clone());
+        match read_profile(&path) {
+            Ok(profile) => {
+                let name = profile.name.clone();
+                if let Loaded::Broken { reason, .. } = with_lock(&folder, profile) {
+                    found.errors.push(file_error(&path, reason));
+                }
+                by_name.entry(name).or_default().push(path);
+            }
+            Err(error) => found.errors.push(error),
+        }
+    }
+    for (name, paths) in by_name {
+        if paths.len() > 1 {
+            let reason = same_name_reason(&name, &paths);
+            found
+                .errors
+                .extend(paths.iter().map(|path| file_error(path, reason.clone())));
+        }
+    }
 }
 
 fn usable(definition: Definition) -> Loaded {
@@ -299,6 +331,27 @@ mod tests {
         let home = home_with(&[("a.yaml", text), ("b.yaml", text)]);
         let profiles = load(home.path(), &[]);
         assert!(reason(&profiles["twin"]).starts_with("a.yaml, b.yaml all have the name twin"));
+    }
+
+    #[test]
+    fn check_lists_each_broken_file_with_its_place() {
+        let twin = "name: twin\nstart:\n    command: twin\n";
+        let home = home_with(&[
+            ("a.yaml", twin),
+            ("b.yaml", twin),
+            ("bad.yaml", "name: bad\nstart: [\n"),
+            ("good.yaml", "name: good\nstart:\n    command: good\n"),
+        ]);
+        let mut found = FileCheckResult::default();
+        check(home.path(), &mut found);
+        assert_eq!(found.checked.len(), 4);
+        let broken: Vec<String> = found
+            .errors
+            .iter()
+            .map(|error| file_name(&error.path))
+            .collect();
+        assert_eq!(broken, ["bad.yaml", "a.yaml", "b.yaml"]);
+        assert!(found.errors[0].line.is_some());
     }
 
     #[test]

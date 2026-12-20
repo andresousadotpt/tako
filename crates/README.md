@@ -57,6 +57,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `trust_methods`   | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`. Run the gate again on open requests when a trust state changes                      |
 | `rules`           | Permission rules: parse, merge the scopes, split shell commands, and match an action. See [Permission rules](#permission-rules)                                                                                          |
 | `bots`            | tako's sandbox for bots: the policy, the fallback, the wrap, and the watched agent files. See [Bot sandbox](#bot-sandbox)                                                                                                |
+| `file_methods`    | Answer `file.check`: run each part's check on your files and each folder's. See [TDD 0003](../docs/tdds/0003-storage.md#tako-check)                                                                                      |
 | `rule_methods`    | Answer `permission_rule.list`, `permission_rule.add`, and `permission_rule.remove`                                                                                                                                       |
 | `model_settings`  | Find each arm's model setting: the first level that sets `model`, then the agent check. Read `model` from `settings.yaml`. `offer.rs` splits a profile's `models` into offered and grayed out                            |
 
@@ -94,7 +95,7 @@ The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-pro
 | `deny.rs`      | Turn deny rules into the profile's `deny` form, and the warning when some don't reach the agent                                     |
 | `delivery.rs`  | Add a profile's `meta`, `args`, and `env`, like `sandbox.on` or `untrusted`, to a start plan                                        |
 | `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)                                     |
-| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name                                            |
+| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name. Check your files for `tako check`         |
 | `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                                                 |
 | `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it                                |
 | `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`                                     |
@@ -156,6 +157,7 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 | `load.rs`    | Read the global rules from `settings.yaml` and each repo's `.tako/permissions.yaml`, and cache the compiled set    |
 | `repo.rs`    | Read the rules file of each `trusted` folder, and update the trust record when tako writes a rule there            |
 | `write.rs`   | Add or remove one rule in a rule list, and in a repo's `.tako/permissions.yaml`, with comments kept                |
+| `check.rs`   | Check `settings.yaml` and each folder's `.tako/permissions.yaml` for `tako check`, trusted or not                  |
 
 - **Fail closed.** A command the splitter gives up on matches no allow rule. A deny rule that doesn't parse makes every action of its type ask.
 - **Tests.** Unit tests cover each rule type, the shell table in TDD 0006, scope merge, and the shipped rules. [integration/tests/rules.rs](integration/tests/rules.rs) runs the fake agent's `ask_permission` through a profile with `requests`, in each mode. [integration/tests/e2e.rs](integration/tests/e2e.rs) answers prompts from a global and a repo rule in a whole session through the `takod` program.
@@ -189,6 +191,7 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 | File               | Job                                                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `mcp/list.rs`      | Read and check `~/.tako/mcp.json`, then each session folder's `.agents/mcp.json`. Your global server wins a name clash |
+| `mcp/problems.rs`  | Check each server and its `${keychain:…}` values for `tako check`                                                      |
 | `mcp/deliver.rs`   | Turn the list into one agent's ACP `mcpServers`: transports from `mcpCapabilities`, absolute paths, `secrets::fill`    |
 | `mcp/yours.rs`     | Add your servers to an agent session call, and build what `mcp_server.list` returns, without reading a secret          |
 | `mcp/seen.rs`      | Each agent's last `mcpCapabilities`, from its last `initialize`, in memory                                             |
@@ -309,22 +312,25 @@ Usage:
   tako [folder]...   Open a session in these folders, or in this folder
   tako attach <session>
                      Open an arm of this session in its agent's CLI
+  tako check [folder]...
+                     Check your tako files, and those of these folders
   tako restart       Restart takod
   tako --version     Print the versions of tako, takod, and the protocol
   tako --help        Print this help
 ```
 
-| Module       | Job                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------ |
-| `args`       | Read the arguments. A hand parser: five commands don't need `clap` and its dependencies                |
-| `connect`    | Connect, or start `takod` with `connect_or_start()`. Say hello, and turn a mismatch into exit 2        |
-| `open`       | Make each folder absolute, send `session.open`, and open the app when `shown` is false                 |
-| `attach`     | Pick an arm, call `arm.attach`, run the agent's CLI in the worktree, then call `arm.detach`            |
-| `interrupts` | Ignore SIGINT and SIGQUIT in `tako` while the agent's CLI runs, so Ctrl+C reaches only the agent's CLI |
-| `restart`    | Ask about terminal shells, call `takod.quit_when_idle`, wait for the quit, and start `takod`           |
-| `version`    | Print the versions of the CLI and `takod`. Never start `takod`                                         |
-| `system`     | Read `TAKO_HOME`, the current folder, and the log folder, and pick the launcher                        |
-| `failure`    | The error text and the exit code: `0` it worked, `1` an error, `2` a protocol mismatch                 |
+| Module       | Job                                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `args`       | Read the arguments. A hand parser: six commands don't need `clap` and its dependencies                                     |
+| `connect`    | Connect, or start `takod` with `connect_or_start()`. Say hello, and turn a mismatch into exit 2                            |
+| `open`       | Make each folder absolute, send `session.open`, and open the app when `shown` is false                                     |
+| `attach`     | Pick an arm, call `arm.attach`, run the agent's CLI in the worktree, then call `arm.detach`                                |
+| `interrupts` | Ignore SIGINT and SIGQUIT in `tako` while the agent's CLI runs, so Ctrl+C reaches only the agent's CLI                     |
+| `check`      | Make each folder absolute, send `file.check`, print each problem with its path, line, and column, and exit `1` on an error |
+| `restart`    | Ask about terminal shells, call `takod.quit_when_idle`, wait for the quit, and start `takod`                               |
+| `version`    | Print the versions of the CLI and `takod`. Never start `takod`                                                             |
+| `system`     | Read `TAKO_HOME`, the current folder, and the log folder, and pick the launcher                                            |
+| `failure`    | The error text and the exit code: `0` it worked, `1` an error, `2` a protocol mismatch                                     |
 
 `connect_or_start()` in `tako_protocol::start` calls launchctl and `open` through the `Launcher` trait. The real one is `tako_platform::launch_agent::Launchd`, on macOS only. With `TAKO_HOME` set, or on Linux, the CLI has no launcher and never touches launchd. The socket tests pass a fake launcher that starts `takod` in the test process on the same temp home. See [TDD 0002 › Start](../docs/tdds/0002-takod.md#start).
 

@@ -381,3 +381,58 @@ fn help_prints_the_usage() {
     assert_eq!(printed.code, EXIT_OK);
     assert_eq!(printed.output, format!("{}\n", tako::USAGE));
 }
+
+#[test]
+fn check_with_good_files_says_no_errors() {
+    let takod = TestTakod::start();
+    let repo = tempfile::tempdir().unwrap();
+    let printed = tako_in(takod.home(), repo.path(), None, &["check"]);
+    assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
+    assert_eq!(printed.output, "Checked 2 files. No errors.\n");
+}
+
+#[test]
+fn check_prints_each_error_with_its_path_line_and_column() {
+    let takod = TestTakod::start();
+    let home = takod.home();
+    fs::write(
+        home.join("settings.yaml"),
+        "permissions:\n    allow:\n        - exec(ls)\n",
+    )
+    .unwrap();
+    fs::create_dir_all(home.join("agents")).unwrap();
+    fs::write(home.join("agents/bad.yaml"), "name: bad\nstart: [\n").unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    fs::create_dir(repo.path().join(".agents")).unwrap();
+    fs::write(
+        repo.path().join(".agents/mcp.json"),
+        "{\n  \"mcpServers\": {\n    \"tako\": { \"command\": \"x\" }\n  }\n}\n",
+    )
+    .unwrap();
+    let printed = tako(home, None, &["check", repo.path().to_str().unwrap()]);
+    assert_eq!(printed.code, EXIT_FAILED, "{}", printed.output);
+    assert_eq!(printed.errors, "Checked 4 files: 3 errors.\n");
+    let profile = home.join("agents/bad.yaml");
+    let settings = home.join("settings.yaml");
+    let mcp = fs::canonicalize(repo.path().join(".agents/mcp.json")).unwrap();
+    let expected = [
+        format!("{}:2:8: error: ", profile.display()),
+        format!("{}:3:11: error: exec(ls): ", settings.display()),
+        format!("{}:3:5: error: tako: ", mcp.display()),
+    ];
+    for start in expected {
+        assert!(
+            printed.output.lines().any(|line| line.starts_with(&start)),
+            "{start}\n{}",
+            printed.output
+        );
+    }
+}
+
+#[test]
+fn check_of_a_missing_folder_is_a_clear_error() {
+    let takod = TestTakod::start();
+    let printed = tako(takod.home(), None, &["check", "/no/such/folder"]);
+    assert_eq!(printed.code, EXIT_FAILED);
+    assert_eq!(printed.errors, "No folder at /no/such/folder.\n");
+}

@@ -126,7 +126,7 @@ fn read_settings(path: &Path) -> io::Result<Vec<u8>> {
     }
 }
 
-fn parse_settings(path: &Path, bytes: &[u8]) -> Result<Value, FileError> {
+pub fn parse_settings(path: &Path, bytes: &[u8]) -> Result<Value, FileError> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| yaml::file_error(path, "The file isn't UTF-8 text."))?;
     match yaml::parse::<Value>(path, text)? {

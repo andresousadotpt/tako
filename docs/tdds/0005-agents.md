@@ -188,7 +188,7 @@ modes:
 
 **3. `version_args`.** For the command form: the arguments that print the version. The default is `["--version"]`.
 
-**Errors.** A profile that doesn't parse is skipped, and Settings shows its error with line and column. `tako check` prints the same text. Two of your files with the same `name`: tako uses neither and says why.
+**Errors.** A profile that doesn't parse is skipped, and Settings shows its error with line and column. [`tako check`](0003-storage.md#tako-check) prints the same text. Two of your files with the same `name`: tako uses neither and says why.
 
 ### Agent env
 

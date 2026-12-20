@@ -38,8 +38,8 @@ use tako_protocol::session::{
     SessionInfo, SessionRepo,
 };
 use tako_protocol::storage::{
-    FileError, FileVaultCheckResult, FileVaultState, RepoId, RepoIdentifyParams,
-    RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
+    FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, RepoId,
+    RepoIdentifyParams, RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
 };
 use tako_protocol::trust::{
     DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
@@ -202,6 +202,31 @@ fn storage_messages() -> Vec<(&'static str, String)> {
         (
             "file-failed",
             notification(method::FILE_FAILED, file_error()),
+        ),
+        (
+            "file-check-request",
+            request(
+                method::FILE_CHECK,
+                Some(value(FileCheckParams {
+                    folders: vec![PathBuf::from("/Users/example/repos/api")],
+                })),
+            ),
+        ),
+        (
+            "file-check-result",
+            result(FileCheckResult {
+                checked: vec![
+                    PathBuf::from("/Users/example/.tako/settings.yaml"),
+                    PathBuf::from("/Users/example/repos/api/.agents/mcp.json"),
+                ],
+                errors: vec![file_error()],
+                warnings: vec![FileError {
+                    path: PathBuf::from("/Users/example/repos/api/.agents/mcp.json"),
+                    line: Some(4),
+                    column: Some(9),
+                    message: "linear: a Keychain value in args shows to other programs on your Mac. Put it in env.".to_string(),
+                }],
+            }),
         ),
         (
             "repo-identify-request",

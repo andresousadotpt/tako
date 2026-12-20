@@ -19,6 +19,7 @@ use crate::arm_methods;
 use crate::attach_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
+use crate::file_methods;
 use crate::framing::read_frame;
 use crate::index_methods;
 use crate::mcp;
@@ -163,6 +164,7 @@ impl Connection {
                 id,
                 storage::identify_repo(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::FILE_CHECK => self.reply(id, file_methods::check(&self.daemon, params)),
             method::FILEVAULT_CHECK => {
                 self.reply_later(id, storage::check_filevault(Arc::clone(&self.daemon)))
             }

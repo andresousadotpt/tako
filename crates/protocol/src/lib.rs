@@ -27,5 +27,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 16;
+pub const PROTOCOL: u32 = 17;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

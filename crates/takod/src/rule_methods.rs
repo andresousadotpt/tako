@@ -10,6 +10,7 @@ use tako_protocol::rule::{
 use tako_protocol::types::Empty;
 
 use crate::daemon::Daemon;
+use crate::file_methods::place_of;
 use crate::params::field;
 use crate::rules::load::{self, PERMISSIONS_KEY};
 use crate::rules::repo;
@@ -151,10 +152,7 @@ fn rule_error(broken: &Broken) -> RuleError {
 }
 
 fn line_of(file: Option<&Path>, text: &str) -> Option<u32> {
-    if text.is_empty() {
-        return None;
-    }
     let contents = fs::read_to_string(file?).ok()?;
-    let index = contents.lines().position(|line| line.contains(text))?;
-    u32::try_from(index + 1).ok()
+    let (line, _) = place_of(&contents, text)?;
+    u32::try_from(line).ok()
 }

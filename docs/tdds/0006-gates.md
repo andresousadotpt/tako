@@ -144,7 +144,7 @@ permissions:
         - run(gh *)
 ```
 
-Only `~/.tako/settings.yaml` can drop a shipped rule. tako ignores `drop` in any other file, and `tako check` reports it.
+Only `~/.tako/settings.yaml` can drop a shipped rule. tako ignores `drop` in any other file, and [`tako check`](0003-storage.md#tako-check) reports it.
 
 **A rule that doesn't parse.** tako drops it and shows the file, line, and rule, like any broken file ([TDD 0003](0003-storage.md#yaml-and-frontmatter)). A broken allow or ask rule makes tako ask more. A broken deny rule would make it ask less, so until you fix it, tako treats every action of that rule's type as an ask rule. `tako check` reports it too.
 

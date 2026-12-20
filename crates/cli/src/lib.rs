@@ -1,5 +1,6 @@
 mod args;
 mod attach;
+mod check;
 mod connect;
 mod failure;
 mod interrupts;
@@ -45,6 +46,7 @@ fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
     match command {
         Command::Open(folders) => open::open(cli, folders),
         Command::Attach(session) => attach::attach(cli, session),
+        Command::Check(folders) => check::check(cli, folders),
         Command::Restart => restart::restart(cli),
         Command::Version => version::print_versions(cli),
         Command::Help => Ok(writeln!(cli.output, "{USAGE}")?),
