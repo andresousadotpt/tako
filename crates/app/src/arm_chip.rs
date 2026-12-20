@@ -25,6 +25,14 @@ pub fn stop_id(arm: &SessionArm) -> String {
     format!("stop-{}", arm.arm)
 }
 
+pub fn attach_id(arm: &SessionArm) -> String {
+    format!("attach-{}", arm.arm)
+}
+
+pub fn copied_id(arm: &SessionArm) -> String {
+    format!("attach-copied-{}", arm.arm)
+}
+
 pub fn prompt_dot_id(arm: &SessionArm) -> String {
     format!("prompt-dot-{}", arm.arm)
 }
@@ -47,6 +55,8 @@ pub struct ChipState<'a> {
     pub selected: bool,
     pub asking: bool,
     pub stopping: bool,
+    pub can_attach: bool,
+    pub copied: bool,
 }
 
 pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>) -> AnyElement {
@@ -56,7 +66,10 @@ pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>
         selected,
         asking,
         stopping,
+        can_attach,
+        copied,
     } = chip_state;
+    let attached = arm.state == ArmState::Attached;
     let target = Target::Arm(arm.arm.clone());
     let id = chip_id(arm);
     let selector = id.clone();
@@ -75,6 +88,8 @@ pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>
         .children(asking.then(|| prompt_dot(arm, cx)))
         .children(arm.in_turn.then(|| cancel_button(arm, cx)))
         .children(can_stop(arm, stopping).then(|| stop_button(arm, cx)))
+        .children((!attached).then(|| attach_button(arm, can_attach, cx)))
+        .children((copied && !attached).then(|| copied_note(arm, cx)))
         .into_any_element()
 }
 
@@ -199,6 +214,33 @@ fn stop_button(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement 
         cx.stop_propagation();
         view.stop_arm(stopping.clone(), cx);
     }))
+}
+
+fn attach_button(arm: &SessionArm, can_attach: bool, cx: &Context<SessionView>) -> AnyElement {
+    let button = chip_action(attach_id(arm), labels::ATTACH, cx);
+    if !can_attach {
+        return button
+            .text_color(cx.theme().muted_foreground)
+            .tooltip(|window, cx| Tooltip::new(labels::CANT_ATTACH).build(window, cx))
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .into_any_element();
+    }
+    let attaching = arm.arm.clone();
+    button
+        .on_click(cx.listener(move |view, _, _, cx| {
+            cx.stop_propagation();
+            view.attach(attaching.clone(), cx);
+        }))
+        .into_any_element()
+}
+
+fn copied_note(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement {
+    let selector = copied_id(arm);
+    div()
+        .debug_selector(move || selector)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(labels::ATTACH_COPIED)
 }
 
 fn chip_action(

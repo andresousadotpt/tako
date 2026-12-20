@@ -24,6 +24,7 @@ use crate::pages::Page;
 use crate::shell;
 use crate::workspace::{Selection, Workspace};
 
+mod attach;
 mod stop_and_folders;
 
 struct FakeConnector {
@@ -656,13 +657,18 @@ fn ready_agent(name: &str) -> serde_json::Value {
 }
 
 fn open_api_session(arms: Vec<serde_json::Value>, cx: &mut TestAppContext) -> Harness {
+    open_api_session_with(arms, vec![ready_agent("claude-code")], cx)
+}
+
+fn open_api_session_with(
+    arms: Vec<serde_json::Value>,
+    agents: Vec<serde_json::Value>,
+    cx: &mut TestAppContext,
+) -> Harness {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![session("api", API_FOLDER)]);
     takod.set_reply(method::SESSION_GET, api_session(arms));
-    takod.set_reply(
-        method::AGENT_LIST,
-        json!({"agents": [ready_agent("claude-code")]}),
-    );
+    takod.set_reply(method::AGENT_LIST, json!({"agents": agents}));
     takod.set_reply(
         method::ARM_HISTORY,
         json!({"updates": [

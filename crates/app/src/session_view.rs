@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription,
-    Window, div, px,
+    AnyElement, AppContext, ClipboardItem, Context, Entity, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled,
+    Subscription, Window, div, px,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
@@ -92,6 +92,7 @@ pub struct SessionView {
     stopping_all: bool,
     adding_folder: bool,
     header_error: Option<String>,
+    copied: Option<ArmId>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -153,6 +154,7 @@ impl SessionView {
             stopping_all: false,
             adding_folder: false,
             header_error: None,
+            copied: None,
             _subscriptions: subscriptions,
         }
     }
@@ -177,6 +179,7 @@ impl SessionView {
         self.stopping_all = false;
         self.adding_folder = false;
         self.header_error = None;
+        self.copied = None;
         self.sync(cx);
         cx.notify();
     }
@@ -298,6 +301,18 @@ impl SessionView {
     }
 
     #[cfg(test)]
+    pub fn picked(&self) -> Option<&Target> {
+        self.picked.as_ref()
+    }
+
+    #[cfg(test)]
+    pub fn composer_of(&self, arm: &ArmId, cx: &gpui::App) -> Option<Composer> {
+        let session = self.session.as_ref()?;
+        let live = self.connection.read(cx).live_sessions().session(session)?;
+        live.arm_info(arm).map(Composer::of)
+    }
+
+    #[cfg(test)]
     pub fn shown_mode(&self, cx: &gpui::App) -> Option<PermissionMode> {
         self.mode_select.read(cx).selected_value().copied()
     }
@@ -393,6 +408,15 @@ impl SessionView {
                 .ok();
         })
         .detach();
+    }
+
+    pub fn attach(&mut self, arm: ArmId, cx: &mut Context<SessionView>) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(labels::attach_command(session)));
+        self.copied = Some(arm);
+        cx.notify();
     }
 
     pub fn stop_all(&mut self, cx: &mut Context<SessionView>) {
@@ -518,6 +542,17 @@ impl SessionView {
         };
         let running: BTreeSet<ArmId> = running_arms(live.info()).into_iter().collect();
         self.stopping.retain(|arm| running.contains(arm));
+    }
+
+    fn drop_copied_note(&mut self, cx: &Context<SessionView>) {
+        let attached = |arm: &ArmId| {
+            self.live(cx)
+                .and_then(|live| live.arm_info(arm))
+                .is_some_and(|info| info.state == ArmState::Attached)
+        };
+        if self.copied.as_ref().is_some_and(attached) {
+            self.copied = None;
+        }
     }
 
     pub fn answer(
@@ -769,6 +804,7 @@ impl SessionView {
         self.load_history(cx);
         self.drop_closed_editors(cx);
         self.drop_stopped_arms(cx);
+        self.drop_copied_note(cx);
         self.sync_scroller(cx);
     }
 
@@ -1134,6 +1170,8 @@ impl SessionView {
                     selected: target == &Target::Arm(arm.arm.clone()),
                     asking: !self.prompts_of(&arm.arm, cx).is_empty(),
                     stopping: self.stopping.contains(&arm.arm),
+                    can_attach: labels::can_attach(arm, &self.agents),
+                    copied: self.copied.as_ref() == Some(&arm.arm),
                 };
                 arm_chip::render(arm, state, cx)
             }))

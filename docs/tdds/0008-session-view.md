@@ -321,6 +321,8 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 
 - **Attached state:** an arm whose `state` is `attached` shows "Open in Claude Code's CLI" on its chip. The composer is off for it, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
 - **Attach button (M2):** **Attach** on the chip copies `tako attach api-2` and shows "Copied. Run it in a terminal, then pick the arm." When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal", as the [design fixes](../../design/fixes.md) ask. This closes #24.
+    - Every arm that isn't attached shows **Attach**, stopped arms too: `takod` can attach them. During a turn, `tako attach` gets `-32010` and says why.
+    - The note stays on the chip until the arm attaches, or you open another session.
 - **Open in terminal (M3):** comes with the terminal pane (#32). It opens the arm in a tako pane ([TDD 0005](0005-agents.md#attach)).
 
 ### Errors

@@ -5,11 +5,12 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
 use tako_app::transcript::ToolContent;
-use tako_protocol::agent::PermissionMode;
+use tako_protocol::agent::{Agent, PermissionMode};
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
+use tako_protocol::types::SessionId;
 
 pub const NEW_ARM: &str = "+ Arm";
 pub const LOADING_SESSION: &str = "Loading the session…";
@@ -46,6 +47,9 @@ pub const STOP_ALL: &str = "Stop all";
 pub const STOPPING: &str = "Stopping…";
 pub const ADD_FOLDER: &str = "+ Folder";
 pub const ADD_FOLDER_PROMPT: &str = "Add to the session";
+pub const ATTACH: &str = "Attach";
+pub const ATTACH_COPIED: &str = "Copied. Run it in a terminal, then pick the arm.";
+pub const CANT_ATTACH: &str = "This agent can't open in a terminal";
 
 pub fn chip_state(
     arm: &SessionArm,
@@ -68,6 +72,17 @@ pub fn chip_state(
         ArmState::Running if arm.in_turn => "Working".to_string(),
         ArmState::Running => "Ready".to_string(),
     }
+}
+
+pub fn attach_command(session: &SessionId) -> String {
+    format!("tako attach {session}")
+}
+
+pub fn can_attach(arm: &SessionArm, agents: &[Agent]) -> bool {
+    agents
+        .iter()
+        .find(|agent| agent.name == arm.agent)
+        .is_none_or(|agent| agent.attach)
 }
 
 pub fn shown_pause<'a>(arm: &'a SessionArm, failure: Option<&ArmFailed>) -> Option<&'a ArmPause> {
@@ -639,6 +654,36 @@ mod tests {
         assert_eq!(
             arm_failed(&failure("node: not found\n")),
             "The agent quit.\nnode: not found"
+        );
+    }
+
+    fn agent_that_attaches(attach: bool) -> Agent {
+        Agent {
+            name: "claude-code".to_string(),
+            source: tako_protocol::agent::AgentSource::Shipped,
+            state: tako_protocol::agent::AgentState::Ready,
+            reason: None,
+            version: None,
+            modes: Vec::new(),
+            models: Vec::new(),
+            grayed_out_models: Vec::new(),
+            attach,
+        }
+    }
+
+    #[test]
+    fn attach_is_off_only_when_agent_list_says_the_agent_cant_attach() {
+        let running = arm(ArmState::Running, false);
+        assert!(can_attach(&running, &[agent_that_attaches(true)]));
+        assert!(!can_attach(&running, &[agent_that_attaches(false)]));
+        assert!(can_attach(&running, &[]));
+    }
+
+    #[test]
+    fn the_attach_command_names_the_session() {
+        assert_eq!(
+            attach_command(&SessionId("api".to_string())),
+            "tako attach api"
         );
     }
 }
