@@ -55,7 +55,6 @@ fn change(daemon: &Daemon, params: Option<&Value>, change: Change) -> Result<Emp
         RuleScope::Repo => change_repo(daemon, &params, &rule, change)?,
         RuleScope::Shipped | RuleScope::Bot => return Err(RpcError::invalid_params("scope")),
     }
-    daemon.arms().recheck_permissions();
     Ok(Empty {})
 }
 

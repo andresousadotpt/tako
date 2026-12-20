@@ -95,6 +95,7 @@ fn note(daemon: &Daemon, folder: &Path, repo: Option<RepoId>, looked: &Look, rea
     };
     if previous.as_ref() != Some(&known) {
         daemon.notify_apps(method::REPO_TRUST_CHANGED, &notice);
+        daemon.arms().recheck_permissions();
     }
     let is_new_to_you =
         reason == Reason::Opened || previous.is_none_or(|previous| previous.digest != known.digest);
@@ -196,6 +197,7 @@ fn remember_trusted(daemon: &Daemon, folder: &Path, trusted: Known) {
     };
     daemon.trust().remember(folder, trusted);
     daemon.notify_apps(method::REPO_TRUST_CHANGED, notice);
+    daemon.arms().recheck_permissions();
 }
 
 fn warnings(without_untrusted: &[String], state: TrustState) -> Vec<String> {

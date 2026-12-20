@@ -150,6 +150,8 @@ Only `~/.tako/settings.yaml` can drop a shipped rule. tako ignores `drop` in any
 
 **Compiled once.** The rule set compiles into one `GlobSet` per path type and a list of word patterns for `run`, when an arm starts and when a rule file changes. A running arm gets the new set at its next request.
 
+**Open requests get the gate again.** When the rules change, `takod` runs the gate again on every open request of every arm. A rule changes when you add or remove one with `permission_rule.add` or `remove`, when `permissions` in `settings.yaml` changes, and when a repo's trust state changes, like when you trust it. A request the new rules allow or deny gets its answer and `permission.closed`. The others stay open.
+
 ### Shell commands
 
 `run` rules need the commands inside a command line. The splitter is small and strict:
@@ -280,7 +282,7 @@ The app shows tako's own buttons on a prompt, not the agent's: **Allow**, **Alwa
 
 2. You pick **Global** or **Repo**. Repo shows only when the session folder is a trusted repo.
 3. The app calls `permission_rule.add`, then `permission.answer` with the ID of the agent's `allow_once` option.
-4. `takod` runs the gate again on every other open request of the session. The ones the new rule now covers get their answer and `permission.closed`.
+4. `takod` [runs the gate again](#rules) on every other open request. The ones the new rule now covers get their answer and `permission.closed`.
 
 **Where it writes.** Global: `settings.yaml`, through the settings store's `yaml-edit` path ([TDD 0003](0003-storage.md#settingsyaml)), so your comments stay. Repo: `.tako/permissions.yaml` in your session folder, never in a worktree, written atomically. tako wrote that file on your answer, so it updates the trust record for it too, and you aren't asked to trust your own rule. If the file already had changes you hadn't trusted, tako leaves the record as it was.
 
@@ -347,7 +349,7 @@ files:
 
     tako's files show under "What tako runs", and each agent's under its profile name. A file two agents load shows under both. A `${keychain:…}` value shows as a warning: "Repo files can't use Keychain values". A file that doesn't parse shows as text. For `changed`, each changed file shows a line diff against `trusted/`.
 
-4. **Trust** calls `repo_trust.set` with the `digest` the prompt showed. If the files changed while it was open, `takod` refuses with `-32014`, and a new prompt shows. Otherwise it writes `trust.yaml` and `trusted/`, then turns the repo's config on.
+4. **Trust** calls `repo_trust.set` with the `digest` the prompt showed. If the files changed while it was open, `takod` refuses with `-32014`, and a new prompt shows. Otherwise it writes `trust.yaml` and `trusted/`, then turns the repo's config on. Open requests get the gate again, so one a repo rule now covers gets its answer.
 5. **The watcher** routes changes in `.tako/`, `.agents/`, and each profile's `repo_config` to `trust` ([TDD 0003](0003-storage.md#watcher)). A changed hash turns the repo's config off at once for new arms and bot runs. Running ones keep what they loaded.
 
 **Repo bots and schedules start off.** After you trust a repo, each of its bots and schedules stays off until you turn it on ([ADR 0018](../adrs/0018-bot-files.md#where-they-live)). The repo's settings file, `repos/<repo ID>/settings.yaml`, keeps the names under `on`. The bots work adds the switch. Each stays on after you trust a later change: you saw the diff.

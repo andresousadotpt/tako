@@ -19,6 +19,7 @@ use crate::layout;
 use crate::mcp;
 use crate::params::field;
 use crate::repo_id;
+use crate::rules::load::PERMISSIONS_KEY;
 use crate::settings::{self, Reload, SetError, SettingsStore};
 use crate::watcher::{self, Change, HomeChanged, HomeWatcher};
 
@@ -175,14 +176,19 @@ impl Daemon {
     }
 
     fn notify_settings_changed(&self, keys: Vec<KeyPath>) {
-        if keys
-            .iter()
-            .any(|key| key.first().map(String::as_str) == Some(KNOWLEDGE_LIBRARY_KEY))
-        {
+        if touches_top_key(&keys, KNOWLEDGE_LIBRARY_KEY) {
             self.link_knowledge_library();
+        }
+        if touches_top_key(&keys, PERMISSIONS_KEY) {
+            self.arms().recheck_permissions();
         }
         self.notify_apps(method::SETTINGS_CHANGED, SettingsChanged { keys });
     }
+}
+
+fn touches_top_key(keys: &[KeyPath], top: &str) -> bool {
+    keys.iter()
+        .any(|key| key.first().map(String::as_str) == Some(top))
 }
 
 fn set_error(key: KeyPath, error: SetError) -> RpcError {

@@ -294,10 +294,41 @@ fn repo_rules_count_only_after_you_trust_the_repo() {
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     assert_eq!(asked.tool_call["toolCallId"], "before");
     arms.trust_repo();
-    arms.app
-        .answer_permission(&asked.permission, "allow-once")
-        .unwrap();
+    let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
+    assert_eq!(closed.permission, asked.permission);
+    assert_eq!(closed.outcome, "allow-once");
     assert!(asked_tool_calls(&arms).is_empty());
+}
+
+#[test]
+fn a_rule_you_write_by_hand_answers_the_open_prompt() {
+    let asks = [ask("fmt", "cargo fmt", "allow_once")];
+    let arms = start(&script(&plain_handshake(), &asks), REQUESTS, "");
+    let arm = arms.start("fake", "Format");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    let settings = "permissions:\n    allow:\n        - run(cargo fmt *)\n";
+    fs::write(arms.takod.home().join("settings.yaml"), settings).unwrap();
+    let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
+    assert_eq!(closed.permission, asked.permission);
+    assert_eq!(closed.outcome, "allow-once");
+    assert_eq!(turn_end(&arms).stop_reason, "end_turn");
+}
+
+#[test]
+fn a_new_deny_rule_rejects_the_open_prompt() {
+    let asks = [ask("fmt", "cargo fmt", "reject_once")];
+    let arms = start(&script(&plain_handshake(), &asks), REQUESTS, "");
+    let arm = arms.start("fake", "Format");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    let deny = PermissionRuleChangeParams {
+        list: RuleList::Deny,
+        ..rule_change(RuleScope::Global, None, "run(cargo fmt *)")
+    };
+    arms.app.add_permission_rule(&deny).unwrap();
+    let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
+    assert_eq!(closed.permission, asked.permission);
+    assert_eq!(closed.outcome, "reject-once");
+    assert_eq!(turn_end(&arms).stop_reason, "end_turn");
 }
 
 #[test]
