@@ -292,6 +292,7 @@ enum Decision {
 ```
 
 - **Rules:** `refuse_all` modes answer `reject_once`. Everything else goes through your rules from [ADR 0013](../adrs/0013-permission-modes.md#how-tako-applies-rules), behind the same trait. [TDD 0006](0006-gates.md#gate) says how.
+- **What never reaches the gate:** a shell command in the agent's own sandbox, when your agent settings let it run without asking ([ADR 0013](../adrs/0013-permission-modes.md#commands-in-the-agents-sandbox)).
 - **Ask:** `takod` keeps the request open, gives it a `permission` ID, and sends `permission.asked` to the app. When no app is connected, the notifier posts "Claude Code asks to run `npm test`" ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)). An app that connects later calls `permission.list`.
 - **Your answer:** `permission.answer` with the `permission` ID and one of the agent's own option IDs. `takod` answers the agent, then sends `permission.closed` to every app.
 - **Cancel or stop:** `takod` answers every open request of that arm with `cancelled`, and sends `permission.closed`.

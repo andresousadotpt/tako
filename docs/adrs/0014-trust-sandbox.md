@@ -83,6 +83,8 @@ Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox 
 
 [0019](0019-shipped-agents.md#sandbox) lists every shipped agent. Most agents' sandboxes leave out the agent process, its MCP servers, and its file tools. Gemini CLI and Grok Build wrap the whole process. Codex and GitHub Copilot CLI also cover file tools. Claude Code's docs say its sandbox "isn't a security boundary".
 
+**Your agent settings decide whether a command in the agent's sandbox asks.** tako sends nothing about it. Claude Code asks by default, and Codex runs it without asking. When it runs without asking, Ask mode and your allow and ask rules cover only the rest: commands that leave the sandbox, the network requests of sandboxed commands, and every action that isn't a shell command. Deny rules still reach the agent through the [deny hand-off](../tdds/0006-gates.md#deny-hand-off). [0013](0013-permission-modes.md#commands-in-the-agents-sandbox) says what each shipped agent does.
+
 **2. tako's sandbox (bots only).** tako starts each bot's agent with `/usr/bin/sandbox-exec`, which comes with macOS. It covers the agent process, its MCP servers, and every tool.
 
 | What     | Rule                                                                                                                                             |
@@ -93,7 +95,7 @@ Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox 
 | Linux    | bubblewrap, later                                                                                                                                |
 
 - **No nesting.** A sandboxed process can't start a second Seatbelt sandbox. Inside tako's sandbox, tako turns the agent's own sandbox off with the profile's `sandbox.off` field, and tako's profile plus your 0013 rules hold instead.
-- **Fallback.** If `sandbox-exec` is missing or fails to start the agent, the bot runs with the agent's own sandbox (layer 1) and your rules. The bot shows "Agent sandbox only". An agent with no sandbox of its own, like OpenCode, has no layer 1, so its bot doesn't start ([TDD 0006](../tdds/0006-gates.md#fallback)).
+- **Fallback.** If `sandbox-exec` is missing or fails to start the agent, the bot runs with the agent's own sandbox (layer 1) and your rules. Like in a session, your agent settings decide whether a command in that sandbox asks. The bot shows "Agent sandbox only". An agent with no sandbox of its own, like OpenCode, has no layer 1, so its bot doesn't start ([TDD 0006](../tdds/0006-gates.md#fallback)).
 - **Agent config stays read-only.** In the agent's folders, tako denies writes to settings, hooks, rules, and agent instructions, like `~/.claude/settings.json` and `~/.codex/config.toml`. A bot can't plant a hook that runs later outside the sandbox. The profile's [`sandbox.bot.protect`](0003-agents.md#sandbox) lists these paths, so tako's code names none. A bot writes agent memory, like Claude Code's `~/.claude/projects`, only in its own folder.
 - **Watched agent files.** Some files a bot must write also hold config, like the MCP servers in `~/.claude.json`. `takod` compares the keys the profile names before and after each bot run. On a change, it pauses the bot and shows you the diff. It never writes the file back ([TDD 0006](../tdds/0006-gates.md#agent-config)).
 - **No file or terminal hand-off.** For bots, tako doesn't offer the ACP `fs` and `terminal` capabilities. Otherwise the agent could hand file reads and commands to `takod`, which runs outside the sandbox.
@@ -263,6 +265,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 
 - **2026-12-19:** You decided that bots can't change the agent's own program or the scripts its config runs. A bot could rewrite `~/.claude/local`, which can hold the `claude` program, or a status line script in `~/.claude`, and that code would run later outside the sandbox. Now tako denies writes to both: `~/.claude/local` through [`sandbox.bot.protect`](0003-agents.md#sandbox), and each script the settings name through its new `scripts` field ([TDD 0006](../tdds/0006-gates.md#agent-config)).
 - **2026-12-19:** Repo trust also covers each agent's own repo config, the files in each profile's [`repo_config`](0003-agents.md#repo-config), like `.claude/settings.json`. The prompt lists them under the agent's name, and a change asks again. A repo with no config at all, tako's or any agent's, needs no trust: tako doesn't ask, and the agent starts without `untrusted` ([TDD 0006](../tdds/0006-gates.md#the-agents-own-repo-config)).
+- **2026-12-20:** You decided that arms follow your own agent settings for a command in the agent's sandbox. tako's profiles send nothing for it, so Claude Code asks by default and Codex doesn't. See [0013](0013-permission-modes.md#commands-in-the-agents-sandbox) ([#113](https://github.com/andresousadotpt/tako/issues/113)).
 
 ## Sources
 
@@ -299,3 +302,5 @@ Read or run on 2026-12-19, for the [spike](#spike-results):
 - Apple forum, Node 22.23.4 under a `(deny default)` profile, the `dyld` crash: https://developer.apple.com/forums/thread/854443
 - `sandbox-exec` on macOS 26.5.1: the "host must be \* or localhost" error, and `sandbox_apply: Operation not permitted` when nested. Run
 - Node 22.24.0, official darwin-arm64 build: https://nodejs.org/dist/latest-v22.x/
+
+Read on 2026-12-20, for what each agent's sandbox lets run without asking: the sources in [0013](0013-permission-modes.md#sources).
