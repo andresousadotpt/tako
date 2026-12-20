@@ -1,6 +1,6 @@
 # 0008 Session view: arms, permission prompts, modes, and models in the app
 
-**Status:** Draft · 2026-12-20
+**Status:** Accepted · 2026-12-20
 
 ## Context
 
@@ -148,7 +148,7 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session.get` and `session.changed` arms | `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                                                          |
 | `arm.history`                            | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` also sends one as `arm.update`, so a second app sees it                                           |
-| `arm.update`                             | No secrets. `takod` runs `tako-redact` on the text and the tool call content first. See [Redaction](#redaction)                                                         |
+| `arm.update`                             | No secrets. `takod` runs `tako-redact` on the text and the tool calls first. See [Redaction](#redaction)                                                                |
 | `permission.asked`                       | `suggested`: the rules **Always allow** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted |
 | `agent.list`                             | `attach`: `true` when the profile has an `attach` command                                                                                                               |
 | `session.set_model`                      | New request: `session`, `model`. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows       |
@@ -159,7 +159,8 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 
 [ADR 0006](../adrs/0006-system.md) says tako removes secrets before it shows text. So `takod` runs `tako_redact::redact` on every `arm.update` before it sends it to the app:
 
-- **What it redacts:** the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and the text and terminal output in a tool call's `content`.
+- **What it redacts:** the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and each tool call's `title`, `rawInput`, `rawOutput`, and the text and terminal output in its `content`.
+- **Permission prompts too:** the tool call in `permission.asked` and `permission.list` gets the same redaction, so a `curl` command with a token never shows in a prompt.
 - **Known values:** every value in the secret store, as for crash reports ([`crates/README.md`](../../crates/README.md#redaction)).
 - **Once:** `takod` redacts an update before it sends it and keeps it in the arm's history, so `arm.history` returns the same text.
 - **The app** gets each secret as `[REDACTED]`, and shows it as is.
@@ -347,19 +348,19 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 
 Each step ships on its own and leaves tako working. The last column says which issue's app part the step lets close.
 
-| Step | What ships                                                                                                                                                                                                                                               | Issue    |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| 1    | **`takod` additions.** Arm state in `session.get`, prompts in `arm.history`, `suggested` and `repo_folder` in `permission.asked`, `attach` in `agent.list`, `session.set_model`. Socket tests                                                            | None     |
-| 2    | **Redaction in `arm.update`.** `takod` runs `tako-redact` on each update before it sends it and keeps it. The redaction measure in `make check-speed`, the [speed budget](../adrs/README.md#speed-budget), and [TDD 0004's speed step](0004-tests.md#ci) | None     |
-| 3    | **Trait and fake.** The M2 calls on `Takod` and `FakeTakod`. The schema crate in the app. `LiveSessions` and `Transcript`, with unit tests. Nothing on screen yet                                                                                        | None     |
-| 4    | **Session view.** The header, chips, and transcript from `session.get`, `arm.history`, and `arm.update`. The composer with `arm.start`, `arm.prompt`, and `arm.cancel`                                                                                   | #22      |
-| 5    | **Permission prompts.** **Allow once** and **Deny**, `permission.list` on select, `permission.closed`, and the sidebar mark                                                                                                                              | #22      |
-| 6    | **Rate-limit pause.** The paused text on the chip, and "Waits for the limit" in the transcript. #22 closes after a real-Mac run                                                                                                                          | #22      |
-| 7    | **Always allow.** The rule editor with `suggested`, **Global** or **Repo**, and the error on a bad rule                                                                                                                                                  | #27      |
-| 8    | **Mode switch.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                                                                                   | #26, #27 |
-| 9    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`, before and after arms start. The loop levels stay on #31 for M4                                                                            | #31      |
-| 10   | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                                                                           | #23      |
-| 11   | **Attach.** The attached state, and **Attach**, which copies `tako attach`. **Open in terminal** waits for #32 (M3)                                                                                                                                      | #24      |
+| Step | What ships                                                                                                                                                                                                                                                                          | Issue    |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1    | **`takod` additions.** Arm state in `session.get`, prompts in `arm.history`, `suggested` and `repo_folder` in `permission.asked`, `attach` in `agent.list`, `session.set_model`. Socket tests                                                                                       | None     |
+| 2    | **Redaction.** `takod` runs `tako-redact` on each `arm.update` and each permission prompt's tool call before it sends or keeps them. The redaction measure in `make check-speed`, the [speed budget](../adrs/README.md#speed-budget), and [TDD 0004's speed step](0004-tests.md#ci) | None     |
+| 3    | **Trait and fake.** The M2 calls on `Takod` and `FakeTakod`. The schema crate in the app. `LiveSessions` and `Transcript`, with unit tests. Nothing on screen yet                                                                                                                   | None     |
+| 4    | **Session view.** The header, chips, and transcript from `session.get`, `arm.history`, and `arm.update`. The composer with `arm.start`, `arm.prompt`, and `arm.cancel`                                                                                                              | #22      |
+| 5    | **Permission prompts.** **Allow once** and **Deny**, `permission.list` on select, `permission.closed`, and the sidebar mark                                                                                                                                                         | #22      |
+| 6    | **Rate-limit pause.** The paused text on the chip, and "Waits for the limit" in the transcript. #22 closes after a real-Mac run                                                                                                                                                     | #22      |
+| 7    | **Always allow.** The rule editor with `suggested`, **Global** or **Repo**, and the error on a bad rule                                                                                                                                                                             | #27      |
+| 8    | **Mode switch.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                                                                                                              | #26, #27 |
+| 9    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`, before and after arms start. The loop levels stay on #31 for M4                                                                                                       | #31      |
+| 10   | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                                                                                                      | #23      |
+| 11   | **Attach.** The attached state, and **Attach**, which copies `tako attach`. **Open in terminal** waits for #32 (M3)                                                                                                                                                                 | #24      |
 
 ## Open
 

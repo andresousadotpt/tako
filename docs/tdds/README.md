@@ -15,4 +15,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0005](0005-agents.md)       | Run arms over ACP: agent profiles, adapter fetch and checks, the ACP client, modes, rate limits, sessions, attach                   | Accepted |
 | [0006](0006-gates.md)        | Safety gates: permission rules per mode, Always allow, the deny hand-off, repo trust, Keychain values, bot sandbox                  | Accepted |
 | [0007](0007-mcp.md)          | MCP servers: tako's own server, its MCP tokens and context text, your server list, the MCP relay, and tokens you paste              | Accepted |
-| [0008](0008-session-view.md) | The session view in the app: arm chips, streamed output, permission prompts, the mode switch, model labels, pause, stop, and attach | Draft    |
+| [0008](0008-session-view.md) | The session view in the app: arm chips, streamed output, permission prompts, the mode switch, model labels, pause, stop, and attach | Accepted |
