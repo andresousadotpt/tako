@@ -8,6 +8,8 @@ use std::time::Duration;
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use gpui_component::ActiveTheme;
 use serde_json::json;
+use tako_app::transcript::Entry;
+use tako_protocol::arm::ArmId;
 use tako_protocol::trust::{RepoTrust, TrustItem, TrustState};
 use tako_protocol::types::{MismatchData, SessionId, SessionSummary, Status, Terminal, TerminalId};
 use tako_protocol::{Outcome, PROTOCOL, RpcError, Takod, code, method};
@@ -544,4 +546,64 @@ fn a_repo_trusted_elsewhere_closes_the_prompt(cx: &mut TestAppContext) {
     );
     assert!(!harness.is_on_screen("trust-prompt", cx));
     assert!(!harness.is_on_screen("trust-banner", cx));
+}
+
+#[gpui::test]
+fn arm_notifications_reach_the_live_sessions(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let worktree = "/Users/example/.tako/worktrees/api/claude-code-1";
+    harness.takod.notify_app(
+        method::SESSION_CHANGED,
+        Some(json!({
+            "session": "api",
+            "folders": ["/Users/example/repos/api"],
+            "repos": [],
+            "mode": "ask",
+            "model": null,
+            "arms": [{
+                "arm": "claude-code-1",
+                "agent": "claude-code",
+                "repo": "github.com/acme/api",
+                "worktree": worktree,
+                "branch": "tako/api/claude-code-1",
+                "state": "running",
+                "mode": null,
+                "model": null,
+                "paused": null,
+                "in_turn": false,
+            }],
+        })),
+    );
+    harness.takod.notify_app(
+        method::ARM_STARTED,
+        Some(json!({
+            "arm": "claude-code-1",
+            "session": "api",
+            "agent": "claude-code",
+            "worktree": worktree,
+        })),
+    );
+    harness.takod.notify_app(
+        method::ARM_UPDATE,
+        Some(json!({
+            "arm": "claude-code-1",
+            "update": {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": "Add retry."},
+            },
+        })),
+    );
+    cx.run_until_parked();
+    let entries = cx.update(|cx| {
+        let connection = shell::connection(cx).read(cx);
+        let session = connection
+            .live_sessions()
+            .session(&SessionId("api".to_string()))
+            .expect("the session isn't live");
+        let arm = session
+            .arm(&ArmId("claude-code-1".to_string()))
+            .expect("the arm isn't live");
+        arm.transcript().entries().to_vec()
+    });
+    assert_eq!(entries, [Entry::You("Add retry.".to_string())]);
 }

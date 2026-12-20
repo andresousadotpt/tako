@@ -1,0 +1,740 @@
+use std::collections::BTreeMap;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use tako_protocol::arm::{
+    ArmFailed, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate,
+};
+use tako_protocol::method;
+use tako_protocol::mode::ArmMode;
+use tako_protocol::model::ArmModel;
+use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
+use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
+use tako_protocol::types::SessionId;
+
+use crate::transcript::Transcript;
+
+const YOUR_PROMPT: &str = "user_message_chunk";
+
+#[derive(Debug, Default)]
+pub struct LiveSessions {
+    sessions: BTreeMap<SessionId, LiveSession>,
+}
+
+#[derive(Debug)]
+pub struct LiveSession {
+    info: SessionInfo,
+    arms: BTreeMap<ArmId, LiveArm>,
+    prompts: BTreeMap<PermissionId, PermissionAsked>,
+}
+
+#[derive(Debug, Default)]
+pub struct LiveArm {
+    transcript: Transcript,
+    history: History,
+    waiting: Vec<Waiting>,
+    failure: Option<ArmFailed>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum History {
+    #[default]
+    NotLoaded,
+    Loading,
+    Loaded,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Waiting {
+    Update(Value),
+    TurnEnded(String),
+}
+
+impl LiveSessions {
+    pub fn session(&self, session: &SessionId) -> Option<&LiveSession> {
+        self.sessions.get(session)
+    }
+
+    pub fn clear(&mut self) {
+        self.sessions.clear();
+    }
+
+    pub fn apply_session(&mut self, info: SessionInfo) {
+        match self.sessions.get_mut(&info.session) {
+            Some(live) => live.replace_info(info),
+            None => {
+                self.sessions
+                    .insert(info.session.clone(), LiveSession::new(info));
+            }
+        }
+    }
+
+    pub fn apply_prompts(&mut self, session: &SessionId, prompts: Vec<PermissionAsked>) {
+        if let Some(live) = self.sessions.get_mut(session) {
+            live.prompts = prompts
+                .into_iter()
+                .map(|prompt| (prompt.permission.clone(), prompt))
+                .collect();
+        }
+    }
+
+    pub fn start_history(&mut self, arm: &ArmId) -> bool {
+        match self.live_arm_mut(arm) {
+            Some(live) if live.history == History::NotLoaded => {
+                live.history = History::Loading;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn finish_history(&mut self, arm: &ArmId, updates: &[Value]) -> bool {
+        match self.live_arm_mut(arm) {
+            Some(live) if live.history == History::Loading => {
+                live.load(updates);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn drop_history(&mut self, arm: &ArmId) {
+        if let Some(live) = self.live_arm_mut(arm)
+            && live.history == History::Loading
+        {
+            live.history = History::NotLoaded;
+            live.waiting.clear();
+        }
+    }
+
+    pub fn note(&mut self, method: &str, params: Option<Value>) -> bool {
+        match method {
+            method::SESSION_CHANGED => read(params).map(|info| self.apply_session(info)).is_some(),
+            method::ARM_STARTED => read(params).is_some_and(|started| self.arm_started(started)),
+            method::ARM_UPDATE => read(params).is_some_and(|update| self.arm_update(update)),
+            method::ARM_TURN_ENDED => read(params).is_some_and(|ended| self.turn_ended(ended)),
+            method::ARM_FAILED => read(params).is_some_and(|failed| self.arm_failed(failed)),
+            method::ARM_PAUSED => read(params).is_some_and(|paused| self.arm_paused(paused)),
+            method::ARM_RESUMED => read(params).is_some_and(|resumed| self.arm_resumed(resumed)),
+            method::ARM_STOPPED => read(params).is_some_and(|stopped| self.arm_stopped(stopped)),
+            method::ARM_MODE => read(params).is_some_and(|mode| self.arm_mode(mode)),
+            method::ARM_MODEL => read(params).is_some_and(|model| self.arm_model(model)),
+            method::PERMISSION_ASKED => read(params).is_some_and(|asked| self.asked(asked)),
+            method::PERMISSION_CLOSED => read(params).is_some_and(|closed| self.closed(closed)),
+            _ => false,
+        }
+    }
+
+    fn arm_started(&mut self, started: ArmStarted) -> bool {
+        let Some(live) = self.sessions.get_mut(&started.session) else {
+            return false;
+        };
+        let arm = LiveArm {
+            history: History::Loaded,
+            ..LiveArm::default()
+        };
+        live.arms.insert(started.arm.clone(), arm);
+        if let Some(info) = live.arm_info_mut(&started.arm) {
+            info.state = ArmState::Running;
+        }
+        true
+    }
+
+    fn arm_update(&mut self, update: ArmUpdate) -> bool {
+        let Some(live) = self.session_of_mut(&update.arm) else {
+            return false;
+        };
+        if is_your_prompt(&update.update)
+            && let Some(info) = live.arm_info_mut(&update.arm)
+        {
+            info.in_turn = true;
+        }
+        live.arms
+            .get_mut(&update.arm)
+            .is_some_and(|arm| arm.take(Waiting::Update(update.update)))
+    }
+
+    fn turn_ended(&mut self, ended: ArmTurnEnded) -> bool {
+        let Some(live) = self.session_of_mut(&ended.arm) else {
+            return false;
+        };
+        if let Some(info) = live.arm_info_mut(&ended.arm) {
+            info.in_turn = false;
+        }
+        if let Some(arm) = live.arms.get_mut(&ended.arm) {
+            arm.take(Waiting::TurnEnded(ended.stop_reason));
+        }
+        true
+    }
+
+    fn arm_failed(&mut self, failed: ArmFailed) -> bool {
+        let Some(live) = self.session_of_mut(&failed.arm) else {
+            return false;
+        };
+        if let Some(info) = live.arm_info_mut(&failed.arm) {
+            info.in_turn = false;
+        }
+        if let Some(arm) = live.arms.get_mut(&failed.arm) {
+            arm.failure = Some(failed);
+        }
+        true
+    }
+
+    fn arm_paused(&mut self, paused: ArmPaused) -> bool {
+        self.change_arm(&paused.arm, |info| {
+            info.paused = Some(ArmPause {
+                agent: paused.agent.clone(),
+                until: paused.until.clone(),
+            });
+        })
+    }
+
+    fn arm_resumed(&mut self, resumed: ArmParams) -> bool {
+        self.change_arm(&resumed.arm, |info| info.paused = None)
+    }
+
+    fn arm_stopped(&mut self, stopped: ArmParams) -> bool {
+        self.change_arm(&stopped.arm, |info| {
+            info.state = ArmState::Stopped;
+            info.in_turn = false;
+            info.paused = None;
+        })
+    }
+
+    fn arm_mode(&mut self, mode: ArmMode) -> bool {
+        let arm = mode.arm.clone();
+        self.change_arm(&arm, |info| info.mode = Some(mode))
+    }
+
+    fn arm_model(&mut self, model: ArmModel) -> bool {
+        let arm = model.arm.clone();
+        self.change_arm(&arm, |info| info.model = Some(model))
+    }
+
+    fn asked(&mut self, asked: PermissionAsked) -> bool {
+        let Some(live) = self.session_of_mut(&asked.arm) else {
+            return false;
+        };
+        live.prompts.insert(asked.permission.clone(), asked);
+        true
+    }
+
+    fn closed(&mut self, closed: PermissionClosed) -> bool {
+        self.sessions
+            .values_mut()
+            .any(|live| live.prompts.remove(&closed.permission).is_some())
+    }
+
+    fn change_arm(&mut self, arm: &ArmId, change: impl FnOnce(&mut SessionArm)) -> bool {
+        let info = self
+            .session_of_mut(arm)
+            .and_then(|live| live.arm_info_mut(arm));
+        match info {
+            Some(info) => {
+                change(info);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn live_arm_mut(&mut self, arm: &ArmId) -> Option<&mut LiveArm> {
+        self.session_of_mut(arm)?.arms.get_mut(arm)
+    }
+
+    fn session_of_mut(&mut self, arm: &ArmId) -> Option<&mut LiveSession> {
+        self.sessions.values_mut().find(|live| live.has_arm(arm))
+    }
+}
+
+impl LiveSession {
+    pub fn info(&self) -> &SessionInfo {
+        &self.info
+    }
+
+    pub fn arm_info(&self, arm: &ArmId) -> Option<&SessionArm> {
+        self.info.arms.iter().find(|info| &info.arm == arm)
+    }
+
+    pub fn arm(&self, arm: &ArmId) -> Option<&LiveArm> {
+        self.arms.get(arm)
+    }
+
+    pub fn prompts(&self) -> impl Iterator<Item = &PermissionAsked> {
+        self.prompts.values()
+    }
+
+    fn new(info: SessionInfo) -> LiveSession {
+        let arms = info
+            .arms
+            .iter()
+            .map(|listed| (listed.arm.clone(), LiveArm::default()))
+            .collect();
+        LiveSession {
+            info,
+            arms,
+            prompts: BTreeMap::new(),
+        }
+    }
+
+    fn replace_info(&mut self, info: SessionInfo) {
+        self.arms
+            .retain(|arm, _| info.arms.iter().any(|listed| &listed.arm == arm));
+        for listed in &info.arms {
+            self.arms.entry(listed.arm.clone()).or_default();
+        }
+        self.info = info;
+    }
+
+    fn has_arm(&self, arm: &ArmId) -> bool {
+        self.arms.contains_key(arm) || self.arm_info(arm).is_some()
+    }
+
+    fn arm_info_mut(&mut self, arm: &ArmId) -> Option<&mut SessionArm> {
+        self.info.arms.iter_mut().find(|info| &info.arm == arm)
+    }
+}
+
+impl LiveArm {
+    pub fn transcript(&self) -> &Transcript {
+        &self.transcript
+    }
+
+    pub fn history(&self) -> History {
+        self.history
+    }
+
+    pub fn failure(&self) -> Option<&ArmFailed> {
+        self.failure.as_ref()
+    }
+
+    fn take(&mut self, waiting: Waiting) -> bool {
+        match self.history {
+            History::NotLoaded => false,
+            History::Loading => {
+                self.waiting.push(waiting);
+                false
+            }
+            History::Loaded => self.show(waiting),
+        }
+    }
+
+    fn show(&mut self, waiting: Waiting) -> bool {
+        match waiting {
+            Waiting::Update(update) => self.transcript.apply(&update),
+            Waiting::TurnEnded(stop_reason) => {
+                self.transcript.end_turn(&stop_reason);
+                true
+            }
+        }
+    }
+
+    fn load(&mut self, updates: &[Value]) {
+        self.transcript = Transcript::from_updates(updates);
+        self.history = History::Loaded;
+        let waiting = std::mem::take(&mut self.waiting);
+        let mut already_shown = shown_in_history(updates, &waiting);
+        for item in waiting {
+            if matches!(item, Waiting::Update(_)) && already_shown > 0 {
+                already_shown -= 1;
+                continue;
+            }
+            self.show(item);
+        }
+    }
+}
+
+fn shown_in_history(history: &[Value], waiting: &[Waiting]) -> usize {
+    let waiting_updates: Vec<&Value> = waiting
+        .iter()
+        .filter_map(|item| match item {
+            Waiting::Update(update) => Some(update),
+            Waiting::TurnEnded(_) => None,
+        })
+        .collect();
+    let longest = history.len().min(waiting_updates.len());
+    (0..=longest)
+        .rev()
+        .find(|&count| {
+            history[history.len() - count..]
+                .iter()
+                .eq(waiting_updates[..count].iter().copied())
+        })
+        .unwrap_or(0)
+}
+
+fn is_your_prompt(update: &Value) -> bool {
+    update.get("sessionUpdate").and_then(Value::as_str) == Some(YOUR_PROMPT)
+}
+
+fn read<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {
+    params.and_then(|params| serde_json::from_value(params).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use serde_json::json;
+    use tako_protocol::agent::PermissionMode;
+    use tako_protocol::model::ModelSource;
+    use tako_protocol::storage::RepoId;
+
+    use super::*;
+    use crate::transcript::Entry;
+
+    fn session_id() -> SessionId {
+        SessionId("api".to_string())
+    }
+
+    fn arm_id() -> ArmId {
+        ArmId("claude-code-1".to_string())
+    }
+
+    fn arm_info() -> SessionArm {
+        SessionArm {
+            arm: arm_id(),
+            agent: "claude-code".to_string(),
+            repo: RepoId("github.com/acme/api".to_string()),
+            worktree: PathBuf::from("/Users/example/.tako/worktrees/api/claude-code-1"),
+            branch: "tako/api/claude-code-1".to_string(),
+            state: ArmState::Running,
+            mode: None,
+            model: None,
+            paused: None,
+            in_turn: false,
+        }
+    }
+
+    fn session_info(arms: Vec<SessionArm>) -> SessionInfo {
+        SessionInfo {
+            session: session_id(),
+            folders: vec![PathBuf::from("/Users/example/repos/api")],
+            repos: Vec::new(),
+            mode: PermissionMode::Ask,
+            model: None,
+            arms,
+        }
+    }
+
+    fn arm_mode() -> ArmMode {
+        ArmMode {
+            arm: arm_id(),
+            mode: Some(PermissionMode::AcceptEdits),
+            grayed_out: Vec::new(),
+            reason: None,
+            deny_warning: None,
+        }
+    }
+
+    fn arm_model() -> ArmModel {
+        ArmModel {
+            arm: arm_id(),
+            agent: "claude-code".to_string(),
+            model: Some("sonnet".to_string()),
+            effort: Some("low".to_string()),
+            from: Some(ModelSource::Session),
+            reason: None,
+            grayed_out: Vec::new(),
+        }
+    }
+
+    fn text(text: &str) -> Value {
+        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+    }
+
+    fn your_prompt(text: &str) -> Value {
+        json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": text}})
+    }
+
+    fn note(live: &mut LiveSessions, method: &str, params: Value) -> bool {
+        live.note(method, Some(params))
+    }
+
+    fn update(live: &mut LiveSessions, update: Value) -> bool {
+        note(
+            live,
+            method::ARM_UPDATE,
+            json!({"arm": arm_id(), "update": update}),
+        )
+    }
+
+    fn opened(arms: Vec<SessionArm>) -> LiveSessions {
+        let mut live = LiveSessions::default();
+        live.apply_session(session_info(arms));
+        live
+    }
+
+    fn started() -> LiveSessions {
+        let mut live = opened(vec![arm_info()]);
+        let started = ArmStarted {
+            arm: arm_id(),
+            session: session_id(),
+            agent: "claude-code".to_string(),
+            worktree: PathBuf::from("/Users/example/.tako/worktrees/api/claude-code-1"),
+        };
+        note(&mut live, method::ARM_STARTED, json!(started));
+        live
+    }
+
+    fn session(live: &LiveSessions) -> &LiveSession {
+        live.session(&session_id()).expect("the session isn't live")
+    }
+
+    fn info(live: &LiveSessions) -> &SessionArm {
+        session(live)
+            .arm_info(&arm_id())
+            .expect("the arm isn't live")
+    }
+
+    fn entries(live: &LiveSessions) -> Vec<Entry> {
+        session(live)
+            .arm(&arm_id())
+            .expect("the arm isn't live")
+            .transcript()
+            .entries()
+            .to_vec()
+    }
+
+    #[test]
+    fn a_late_app_gets_each_arm_from_session_get() {
+        let paused = ArmPause {
+            agent: "claude-code".to_string(),
+            until: Some("2026-12-19T14:00:00Z".to_string()),
+        };
+        let arm = SessionArm {
+            mode: Some(arm_mode()),
+            model: Some(arm_model()),
+            paused: Some(paused.clone()),
+            in_turn: true,
+            ..arm_info()
+        };
+        let live = opened(vec![arm]);
+        assert_eq!(info(&live).mode, Some(arm_mode()));
+        assert_eq!(info(&live).model, Some(arm_model()));
+        assert_eq!(info(&live).paused, Some(paused));
+        assert!(info(&live).in_turn);
+        let arm = session(&live).arm(&arm_id()).unwrap();
+        assert_eq!(arm.history(), History::NotLoaded);
+    }
+
+    #[test]
+    fn session_changed_replaces_the_session_and_keeps_transcripts() {
+        let mut live = started();
+        update(&mut live, text("Hello."));
+        let changed = SessionInfo {
+            mode: PermissionMode::FullAccess,
+            ..session_info(vec![arm_info()])
+        };
+        assert!(note(&mut live, method::SESSION_CHANGED, json!(changed)));
+        assert_eq!(session(&live).info().mode, PermissionMode::FullAccess);
+        assert_eq!(entries(&live), [Entry::Text("Hello.".to_string())]);
+    }
+
+    #[test]
+    fn an_arm_gone_from_the_session_goes_from_the_app() {
+        let mut live = started();
+        note(
+            &mut live,
+            method::SESSION_CHANGED,
+            json!(session_info(Vec::new())),
+        );
+        assert!(session(&live).arm(&arm_id()).is_none());
+    }
+
+    #[test]
+    fn an_arm_the_app_saw_start_shows_its_updates() {
+        let mut live = started();
+        assert!(update(&mut live, your_prompt("Add retry.")));
+        assert!(info(&live).in_turn);
+        assert!(update(&mut live, text("Done.")));
+        let ended = json!({"arm": arm_id(), "stop_reason": "end_turn"});
+        assert!(note(&mut live, method::ARM_TURN_ENDED, ended));
+        assert!(!info(&live).in_turn);
+        assert_eq!(
+            entries(&live),
+            [
+                Entry::You("Add retry.".to_string()),
+                Entry::Text("Done.".to_string()),
+                Entry::TurnEnded("end_turn".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn arm_started_starts_the_transcript_over() {
+        let mut live = started();
+        update(&mut live, your_prompt("Add retry."));
+        let started = json!({
+            "arm": arm_id(),
+            "session": session_id(),
+            "agent": "claude-code",
+            "worktree": "/Users/example/.tako/worktrees/api/claude-code-1",
+        });
+        note(&mut live, method::ARM_STARTED, started);
+        update(&mut live, your_prompt("Add retry."));
+        assert_eq!(entries(&live), [Entry::You("Add retry.".to_string())]);
+    }
+
+    #[test]
+    fn updates_for_an_arm_with_no_history_wait_for_arm_history() {
+        let mut live = opened(vec![arm_info()]);
+        assert!(!update(&mut live, text("Lost.")));
+        assert!(entries(&live).is_empty());
+        assert!(live.start_history(&arm_id()));
+        assert!(live.finish_history(&arm_id(), &[your_prompt("Add retry."), text("Lost.")]));
+        assert_eq!(
+            entries(&live),
+            [
+                Entry::You("Add retry.".to_string()),
+                Entry::Text("Lost.".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn updates_while_history_loads_apply_once_in_order() {
+        let mut live = opened(vec![arm_info()]);
+        assert!(live.start_history(&arm_id()));
+        assert!(!live.start_history(&arm_id()));
+        update(&mut live, text("B"));
+        update(&mut live, text("C"));
+        let ended = json!({"arm": arm_id(), "stop_reason": "end_turn"});
+        note(&mut live, method::ARM_TURN_ENDED, ended);
+        update(&mut live, your_prompt("Next."));
+        assert!(entries(&live).is_empty());
+        live.finish_history(&arm_id(), &[your_prompt("Go."), text("A"), text("B")]);
+        assert_eq!(
+            entries(&live),
+            [
+                Entry::You("Go.".to_string()),
+                Entry::Text("ABC".to_string()),
+                Entry::TurnEnded("end_turn".to_string()),
+                Entry::You("Next.".to_string()),
+            ]
+        );
+        assert_eq!(
+            session(&live).arm(&arm_id()).unwrap().history(),
+            History::Loaded
+        );
+    }
+
+    #[test]
+    fn a_history_reply_after_arm_started_is_ignored() {
+        let mut live = opened(vec![arm_info()]);
+        live.start_history(&arm_id());
+        let started = json!({
+            "arm": arm_id(),
+            "session": session_id(),
+            "agent": "claude-code",
+            "worktree": "/Users/example/.tako/worktrees/api/claude-code-1",
+        });
+        note(&mut live, method::ARM_STARTED, started);
+        update(&mut live, your_prompt("Add retry."));
+        assert!(!live.finish_history(&arm_id(), &[text("Old.")]));
+        assert_eq!(entries(&live), [Entry::You("Add retry.".to_string())]);
+    }
+
+    #[test]
+    fn a_failed_history_load_can_load_again() {
+        let mut live = opened(vec![arm_info()]);
+        live.start_history(&arm_id());
+        update(&mut live, text("Dropped."));
+        live.drop_history(&arm_id());
+        assert_eq!(
+            session(&live).arm(&arm_id()).unwrap().history(),
+            History::NotLoaded
+        );
+        assert!(live.start_history(&arm_id()));
+        live.finish_history(&arm_id(), &[]);
+        assert!(entries(&live).is_empty());
+    }
+
+    #[test]
+    fn mode_model_pause_and_stop_change_the_arm() {
+        let mut live = started();
+        assert!(note(&mut live, method::ARM_MODE, json!(arm_mode())));
+        assert!(note(&mut live, method::ARM_MODEL, json!(arm_model())));
+        let paused = json!({"arm": arm_id(), "agent": "claude-code", "until": null});
+        assert!(note(&mut live, method::ARM_PAUSED, paused));
+        assert_eq!(info(&live).mode, Some(arm_mode()));
+        assert_eq!(info(&live).model, Some(arm_model()));
+        assert_eq!(
+            info(&live).paused,
+            Some(ArmPause {
+                agent: "claude-code".to_string(),
+                until: None
+            })
+        );
+        assert!(note(
+            &mut live,
+            method::ARM_RESUMED,
+            json!({"arm": arm_id()})
+        ));
+        assert_eq!(info(&live).paused, None);
+        assert!(note(
+            &mut live,
+            method::ARM_STOPPED,
+            json!({"arm": arm_id()})
+        ));
+        assert_eq!(info(&live).state, ArmState::Stopped);
+    }
+
+    #[test]
+    fn a_failed_arm_keeps_the_failure() {
+        let mut live = started();
+        let failed = ArmFailed {
+            arm: arm_id(),
+            code: -32000,
+            message: "Claude Code exited.".to_string(),
+            stderr: "boom".to_string(),
+        };
+        assert!(note(&mut live, method::ARM_FAILED, json!(failed)));
+        assert_eq!(
+            session(&live).arm(&arm_id()).unwrap().failure(),
+            Some(&failed)
+        );
+    }
+
+    #[test]
+    fn prompts_open_and_close() {
+        let mut live = started();
+        let asked = PermissionAsked {
+            permission: PermissionId("p1".to_string()),
+            arm: arm_id(),
+            tool_call: json!({"toolCallId": "call-1", "title": "pnpm test"}),
+            options: json!([]),
+            suggested: vec!["run(pnpm test *)".to_string()],
+            repo_folder: None,
+        };
+        assert!(note(&mut live, method::PERMISSION_ASKED, json!(asked)));
+        assert_eq!(session(&live).prompts().collect::<Vec<_>>(), [&asked]);
+        let closed = json!({"permission": "p1", "outcome": "cancelled"});
+        assert!(note(&mut live, method::PERMISSION_CLOSED, closed));
+        assert_eq!(session(&live).prompts().count(), 0);
+    }
+
+    #[test]
+    fn permission_list_replaces_the_open_prompts() {
+        let mut live = started();
+        let asked = PermissionAsked {
+            permission: PermissionId("p2".to_string()),
+            arm: arm_id(),
+            tool_call: json!({}),
+            options: json!([]),
+            suggested: Vec::new(),
+            repo_folder: None,
+        };
+        live.apply_prompts(&session_id(), vec![asked.clone()]);
+        assert_eq!(session(&live).prompts().collect::<Vec<_>>(), [&asked]);
+    }
+
+    #[test]
+    fn notifications_for_arms_the_app_doesnt_know_change_nothing() {
+        let mut live = LiveSessions::default();
+        assert!(!update(&mut live, text("Nobody.")));
+        assert!(!note(&mut live, method::ARM_MODE, json!(arm_mode())));
+        assert!(!note(&mut live, method::ARM_UPDATE, json!({"bad": true})));
+        assert!(!note(&mut live, method::STATUS_CHANGED, json!({})));
+    }
+}

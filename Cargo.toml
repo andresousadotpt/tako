@@ -20,6 +20,7 @@ tako-testkit = { path = "crates/testkit" }
 tako-trace = { path = "crates/trace" }
 takod = { path = "crates/takod" }
 agent-client-protocol = "=5.9.0"
+agent-client-protocol-schema = { version = "=1.25.0", default-features = false }
 aho-corasick = "1.1.5"
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 keyring-core = "1.1.0"

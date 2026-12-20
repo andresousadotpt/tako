@@ -1,11 +1,20 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::agent::{AgentListResult, PermissionMode};
+use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use crate::client::{CallError, Client};
 use crate::message::{Notification, Outcome, Request};
+use crate::mode::SessionSetModeResult;
+use crate::model::ModelSetting;
+use crate::permission::{PermissionId, PermissionListResult};
+use crate::rule::PermissionRuleChangeParams;
+use crate::session::{SessionAddFolderResult, SessionInfo};
 use crate::storage::{SettingsGetResult, SettingsSetParams};
 use crate::trust::RepoTrust;
-use crate::types::{ClientKind, Empty, HelloResult, SessionListResult, Status, StopAllResult};
+use crate::types::{
+    ClientKind, Empty, HelloResult, SessionId, SessionListResult, Status, StopAllResult,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Incoming {
@@ -26,6 +35,36 @@ pub trait Takod: Send + Sync {
     fn set_setting(&self, params: &SettingsSetParams) -> Result<Empty, CallError>;
     fn get_repo_trust(&self, folder: &Path) -> Result<RepoTrust, CallError>;
     fn set_repo_trust(&self, folder: &Path, digest: &str) -> Result<Empty, CallError>;
+    fn get_session(&self, session: &SessionId) -> Result<SessionInfo, CallError>;
+    fn add_folder(
+        &self,
+        session: &SessionId,
+        folder: &Path,
+    ) -> Result<SessionAddFolderResult, CallError>;
+    fn set_session_mode(
+        &self,
+        session: &SessionId,
+        mode: PermissionMode,
+    ) -> Result<SessionSetModeResult, CallError>;
+    fn set_session_model(
+        &self,
+        session: &SessionId,
+        model: Option<ModelSetting>,
+    ) -> Result<Empty, CallError>;
+    fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError>;
+    fn list_agents(&self) -> Result<AgentListResult, CallError>;
+    fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
+    fn prompt_arm(&self, arm: &ArmId, prompt: &str) -> Result<Empty, CallError>;
+    fn cancel_arm(&self, arm: &ArmId) -> Result<Empty, CallError>;
+    fn stop_arm(&self, arm: &ArmId) -> Result<Empty, CallError>;
+    fn arm_history(&self, arm: &ArmId) -> Result<ArmHistoryResult, CallError>;
+    fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError>;
+    fn answer_permission(
+        &self,
+        permission: &PermissionId,
+        option: &str,
+    ) -> Result<Empty, CallError>;
+    fn add_rule(&self, change: &PermissionRuleChangeParams) -> Result<Empty, CallError>;
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError>;
     fn listen(&self, listener: Listener);
 }
@@ -65,6 +104,78 @@ impl Takod for Client {
 
     fn set_repo_trust(&self, folder: &Path, digest: &str) -> Result<Empty, CallError> {
         Client::set_repo_trust(self, folder, digest)
+    }
+
+    fn get_session(&self, session: &SessionId) -> Result<SessionInfo, CallError> {
+        Client::get_session(self, session)
+    }
+
+    fn add_folder(
+        &self,
+        session: &SessionId,
+        folder: &Path,
+    ) -> Result<SessionAddFolderResult, CallError> {
+        Client::add_folder(self, session, folder.to_path_buf())
+    }
+
+    fn set_session_mode(
+        &self,
+        session: &SessionId,
+        mode: PermissionMode,
+    ) -> Result<SessionSetModeResult, CallError> {
+        Client::set_session_mode(self, session, mode)
+    }
+
+    fn set_session_model(
+        &self,
+        session: &SessionId,
+        model: Option<ModelSetting>,
+    ) -> Result<Empty, CallError> {
+        Client::set_session_model(self, session, model)
+    }
+
+    fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError> {
+        Client::stop_session(self, session)
+    }
+
+    fn list_agents(&self) -> Result<AgentListResult, CallError> {
+        Client::list_agents(self)
+    }
+
+    fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError> {
+        Client::start_arm(self, params)
+    }
+
+    fn prompt_arm(&self, arm: &ArmId, prompt: &str) -> Result<Empty, CallError> {
+        Client::prompt_arm(self, arm, prompt)
+    }
+
+    fn cancel_arm(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        Client::cancel_arm(self, arm)
+    }
+
+    fn stop_arm(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        Client::stop_arm(self, arm)
+    }
+
+    fn arm_history(&self, arm: &ArmId) -> Result<ArmHistoryResult, CallError> {
+        Client::arm_history(self, arm)
+    }
+
+    fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError> {
+        Client::list_permissions(self, session)
+    }
+
+    fn answer_permission(
+        &self,
+        permission: &PermissionId,
+        option: &str,
+    ) -> Result<Empty, CallError> {
+        Client::answer_permission(self, permission, option)
+    }
+
+    fn add_rule(&self, change: &PermissionRuleChangeParams) -> Result<Empty, CallError> {
+        Client::add_permission_rule(self, change)
     }
 
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {

@@ -88,7 +88,7 @@ Facts this design starts from, read on 2026-12-20:
 
 | Part              | File in `crates/app/src` | Job                                                                                             |
 | ----------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
-| Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript, mode, model, pause. No GPUI     |
+| Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript and failure. No GPUI             |
 | Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end. No GPUI |
 | Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                      |
 | Arm chip          | `arm_chip.rs`            | One arm: its state, model label, mode note, pause, and its Stop and Attach actions              |
@@ -96,6 +96,8 @@ Facts this design starts from, read on 2026-12-20:
 | Mode switch       | `mode_switch.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function |
 | Model picker      | `model_picker.rs`        | The composer's model button and its popover: agent, model, effort                               |
 | Labels            | `labels.rs`              | Every text the view builds from data, like the model label and the paused text. Pure functions  |
+
+`live_sessions.rs` and `transcript.rs` sit in the app's library target (`lib.rs`), like `takod`'s, since they have no GPUI. The program and the tests use them from there.
 
 `main_area.rs` shows `SessionView` in place of today's empty state when you select a session. The trust prompt still comes first ([`trust_view.rs`](../../crates/app/src/trust_view.rs)).
 
@@ -117,10 +119,7 @@ pub struct LiveSession {
 pub struct LiveArm {
     transcript: Transcript,
     history: History,
-    mode: Option<ArmMode>,
-    model: Option<ArmModel>,
-    paused: Option<ArmPaused>,
-    in_turn: bool,
+    waiting: Vec<Waiting>,
     failure: Option<ArmFailed>,
 }
 
@@ -136,9 +135,11 @@ pub enum Entry {
 }
 ```
 
-- **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Text chunks join the last entry of the same kind. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
-- **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, or "`src/sync/client.ts` +9 −2" for a diff.
-- **The schema crate.** The app depends on `agent-client-protocol-schema` 1.25.0 alone, the version `agent-client-protocol` 5.9.0 pins in `Cargo.lock`. Not the whole `agent-client-protocol` crate, which brings its own runtime. A test checks that the two versions match.
+- **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, and `arm.stopped` change it there, so each value has one home. `session.changed` replaces `info` and keeps each listed arm's transcript.
+- **In a turn.** `takod` sends no notification when a turn starts. Your prompt in `arm.update` sets `in_turn`. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it.
+- **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
+- **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, a terminal ID, or "`src/sync/client.ts` +9 −2" for a diff. A `tool_call_update` that comes before its `tool_call` adds the entry, and the `tool_call` fills it in. The line counts leave out the lines the old and new text share at the start and the end. That's exact for one changed block, and counts too many for several. M3 brings real diffs.
+- **The schema crate.** The app depends on `agent-client-protocol-schema` 1.25.0 alone, with no default features, the version `agent-client-protocol` 5.9.0 pins in `Cargo.lock`. Not the whole `agent-client-protocol` crate, which brings its own runtime. A test checks that the two versions match.
 
 ### What `takod` adds
 
@@ -167,7 +168,7 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 
 ### Interfaces
 
-The `Takod` trait gets the M2 calls the view makes. `Client` already has most of them. `FakeTakod` gets each one, with a reply the test sets.
+The `Takod` trait gets the M2 calls the view makes. `Client` already has most of them. `FakeTakod` gets each one. `set_reply(method, reply)` and `fail_with(method, error)` set what it answers, and `sent(method)` returns the params the app sent. With no reply set, it answers with an empty result, and `session.get` with `-32004`.
 
 | Trait method        | Method                |
 | ------------------- | --------------------- |
@@ -227,7 +228,8 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 
 1. You select the session. The view calls `session.get` and `permission.list` and draws the header and chips from them, with modes, models, and pauses.
 2. Only for the selected arm, it calls `arm.history`. Until the reply comes, the transcript shows a loading line. Other arms load when you select them. This matches #117: no history loads for an arm you don't open.
-3. Notifications that arrive while `arm.history` loads wait in a short queue, and apply after it, so no update is lost or shown twice.
+3. `arm.update` and `arm.turn_ended` that arrive while `arm.history` loads wait in `waiting`, and apply after it. The reply can already hold some of them: the app skips the waiting updates that match the end of the reply, so none shows twice. A reply that comes after `arm.started` is dropped.
+4. An arm whose history isn't loaded drops its `arm.update`s: `arm.history` brings them when you select it. `arm.started` starts the arm's transcript over, loaded and empty, since `takod` sends the arm's whole history right after it.
 
 ### Permission prompts
 

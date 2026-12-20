@@ -6779,6 +6779,7 @@ dependencies = [
 name = "tako-app"
 version = "0.1.0"
 dependencies = [
+ "agent-client-protocol-schema",
  "futures",
  "gpui",
  "gpui-component",
@@ -6793,6 +6794,7 @@ dependencies = [
  "tako-testkit",
  "tako-trace",
  "tempfile",
+ "tracing",
  "tray-icon",
 ]
 

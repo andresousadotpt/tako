@@ -2,11 +2,23 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use serde_json::{Map, Value};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use tako_protocol::agent::{AgentListResult, PermissionMode};
+use tako_protocol::arm::{
+    ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult,
+};
+use tako_protocol::mode::SessionSetModeResult;
+use tako_protocol::model::ModelSetting;
+use tako_protocol::permission::{PermissionId, PermissionListResult};
+use tako_protocol::rule::PermissionRuleChangeParams;
+use tako_protocol::session::{SessionAddFolderResult, SessionInfo};
 use tako_protocol::storage::{SettingsGetResult, SettingsSetParams};
 use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
 use tako_protocol::types::{
-    ClientKind, Empty, HelloResult, SessionListResult, SessionSummary, Status, StopAllResult,
+    ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionSummary, Status,
+    StopAllResult,
 };
 use tako_protocol::{
     CallError, Incoming, Listener, Notification, Outcome, PROTOCOL, Request, RpcError, Takod,
@@ -28,6 +40,8 @@ struct State {
     repo_trust: HashMap<PathBuf, RepoTrust>,
     trust_writes: Vec<RepoTrustSetParams>,
     trust_error: Option<RpcError>,
+    replies: HashMap<&'static str, Result<Value, RpcError>>,
+    sent: Vec<(&'static str, Value)>,
 }
 
 #[derive(Default)]
@@ -74,6 +88,24 @@ impl FakeTakod {
         self.state().hello_error = Some(error);
     }
 
+    pub fn set_reply(&self, method: &'static str, reply: impl Serialize) {
+        let reply = serde_json::to_value(reply).expect("a fake reply must serialize");
+        self.state().replies.insert(method, Ok(reply));
+    }
+
+    pub fn fail_with(&self, method: &'static str, error: RpcError) {
+        self.state().replies.insert(method, Err(error));
+    }
+
+    pub fn sent(&self, method: &str) -> Vec<Value> {
+        self.state()
+            .sent
+            .iter()
+            .filter(|(sent, _)| *sent == method)
+            .map(|(_, params)| params.clone())
+            .collect()
+    }
+
     pub fn calls(&self) -> Vec<&'static str> {
         self.state().calls.clone()
     }
@@ -106,6 +138,25 @@ impl FakeTakod {
 
     fn record(&self, method: &'static str) {
         self.state().calls.push(method);
+    }
+
+    fn answer<R: DeserializeOwned>(
+        &self,
+        method: &'static str,
+        params: Value,
+        otherwise: impl FnOnce() -> Result<R, CallError>,
+    ) -> Result<R, CallError> {
+        self.record(method);
+        let reply = {
+            let mut state = self.state();
+            state.sent.push((method, params));
+            state.replies.get(method).cloned()
+        };
+        match reply {
+            Some(Ok(reply)) => serde_json::from_value(reply).map_err(CallError::Json),
+            Some(Err(error)) => Err(CallError::Rpc(error)),
+            None => otherwise(),
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -189,6 +240,100 @@ impl Takod for FakeTakod {
         }
     }
 
+    fn get_session(&self, session: &SessionId) -> Result<SessionInfo, CallError> {
+        self.answer(method::SESSION_GET, json!({"session": session}), || {
+            Err(CallError::Rpc(RpcError::not_found("session", &session.0)))
+        })
+    }
+
+    fn add_folder(
+        &self,
+        session: &SessionId,
+        folder: &Path,
+    ) -> Result<SessionAddFolderResult, CallError> {
+        let params = json!({"session": session, "folder": folder});
+        self.answer(method::SESSION_ADD_FOLDER, params, || {
+            Ok(SessionAddFolderResult { repo: None })
+        })
+    }
+
+    fn set_session_mode(
+        &self,
+        session: &SessionId,
+        mode: PermissionMode,
+    ) -> Result<SessionSetModeResult, CallError> {
+        let params = json!({"session": session, "mode": mode});
+        self.answer(method::SESSION_SET_MODE, params, || {
+            Ok(SessionSetModeResult::default())
+        })
+    }
+
+    fn set_session_model(
+        &self,
+        session: &SessionId,
+        model: Option<ModelSetting>,
+    ) -> Result<Empty, CallError> {
+        let params = json!({"session": session, "model": model});
+        self.answer(method::SESSION_SET_MODEL, params, || Ok(Empty {}))
+    }
+
+    fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError> {
+        self.answer(method::SESSION_STOP, json!({"session": session}), || {
+            Ok(SessionStopResult::default())
+        })
+    }
+
+    fn list_agents(&self) -> Result<AgentListResult, CallError> {
+        self.answer(method::AGENT_LIST, Value::Null, || {
+            Ok(AgentListResult::default())
+        })
+    }
+
+    fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError> {
+        let arm = ArmId(format!("{}-1", params.agent));
+        self.answer(method::ARM_START, json!(params), || {
+            Ok(ArmStartResult { arm })
+        })
+    }
+
+    fn prompt_arm(&self, arm: &ArmId, prompt: &str) -> Result<Empty, CallError> {
+        let params = json!({"arm": arm, "prompt": prompt});
+        self.answer(method::ARM_PROMPT, params, || Ok(Empty {}))
+    }
+
+    fn cancel_arm(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        self.answer(method::ARM_CANCEL, json!({"arm": arm}), || Ok(Empty {}))
+    }
+
+    fn stop_arm(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        self.answer(method::ARM_STOP, json!({"arm": arm}), || Ok(Empty {}))
+    }
+
+    fn arm_history(&self, arm: &ArmId) -> Result<ArmHistoryResult, CallError> {
+        self.answer(method::ARM_HISTORY, json!({"arm": arm}), || {
+            Ok(ArmHistoryResult::default())
+        })
+    }
+
+    fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError> {
+        self.answer(method::PERMISSION_LIST, json!({"session": session}), || {
+            Ok(PermissionListResult::default())
+        })
+    }
+
+    fn answer_permission(
+        &self,
+        permission: &PermissionId,
+        option: &str,
+    ) -> Result<Empty, CallError> {
+        let params = json!({"permission": permission, "option": option});
+        self.answer(method::PERMISSION_ANSWER, params, || Ok(Empty {}))
+    }
+
+    fn add_rule(&self, change: &PermissionRuleChangeParams) -> Result<Empty, CallError> {
+        self.answer(method::PERMISSION_RULE_ADD, json!(change), || Ok(Empty {}))
+    }
+
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {
         self.state().responses.push((id, outcome));
         Ok(())
@@ -225,6 +370,50 @@ mod tests {
             takod.hello(ClientKind::App),
             Err(CallError::Rpc(_))
         ));
+    }
+
+    #[test]
+    fn sends_the_reply_the_test_set_and_records_the_params() {
+        let takod = FakeTakod::new();
+        let reply = ArmHistoryResult {
+            updates: vec![json!({"sessionUpdate": "agent_message_chunk"})],
+        };
+        takod.set_reply(method::ARM_HISTORY, &reply);
+        let arm = ArmId("claude-code-1".to_string());
+        assert_eq!(takod.arm_history(&arm).unwrap(), reply);
+        assert_eq!(
+            takod.sent(method::ARM_HISTORY),
+            [json!({"arm": "claude-code-1"})]
+        );
+    }
+
+    #[test]
+    fn a_call_with_no_reply_set_gets_a_plain_one() {
+        let takod = FakeTakod::new();
+        let session = SessionId("api".to_string());
+        assert!(
+            takod
+                .list_permissions(&session)
+                .unwrap()
+                .permissions
+                .is_empty()
+        );
+        assert!(matches!(
+            takod.get_session(&session),
+            Err(CallError::Rpc(_))
+        ));
+    }
+
+    #[test]
+    fn a_set_failure_fails_each_call_to_that_method() {
+        let takod = FakeTakod::new();
+        takod.fail_with(
+            method::PERMISSION_ANSWER,
+            RpcError::not_found("permission", "p1"),
+        );
+        let permission = PermissionId("p1".to_string());
+        assert!(takod.answer_permission(&permission, "allow").is_err());
+        assert!(takod.answer_permission(&permission, "allow").is_err());
     }
 
     #[test]

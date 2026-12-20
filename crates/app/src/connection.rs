@@ -7,6 +7,7 @@ use futures::channel::mpsc;
 use gpui::{AppContext, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tako_app::live_sessions::LiveSessions;
 use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
@@ -49,6 +50,7 @@ pub struct Connection {
     restart_after_stop: bool,
     appearance_shown: Value,
     trust: TrustPrompts,
+    live: LiveSessions,
     connecting: Option<Task<()>>,
     incoming: Option<Task<()>>,
 }
@@ -70,6 +72,7 @@ impl Connection {
             restart_after_stop: false,
             appearance_shown: Value::Null,
             trust: TrustPrompts::default(),
+            live: LiveSessions::default(),
             connecting: None,
             incoming: None,
         };
@@ -95,6 +98,11 @@ impl Connection {
 
     pub fn session(&self, id: &SessionId) -> Option<&SessionSummary> {
         self.sessions.iter().find(|summary| &summary.session == id)
+    }
+
+    #[cfg(test)]
+    pub fn live_sessions(&self) -> &LiveSessions {
+        &self.live
     }
 
     pub fn trust_views(&self) -> &TrustPrompts {
@@ -274,6 +282,7 @@ impl Connection {
         self.stop_reason = None;
         self.restart_after_stop = false;
         self.mismatch = None;
+        self.live.clear();
         self.incoming = Some(self.listen(takod.as_ref(), cx));
         let hello = self.call(cx, |takod| takod.hello(ClientKind::App));
         let generation = self.generation;
@@ -415,7 +424,11 @@ impl Connection {
                     self.stop_reason = Some(stopping.reason);
                 }
             }
-            _ => {}
+            _ => {
+                if self.live.note(&notification.method, notification.params) {
+                    cx.notify();
+                }
+            }
         }
     }
 
