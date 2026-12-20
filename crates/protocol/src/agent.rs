@@ -63,6 +63,7 @@ pub struct Agent {
     pub modes: Vec<PermissionMode>,
     pub models: Vec<String>,
     pub grayed_out_models: Vec<GrayedOutModel>,
+    pub attach: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

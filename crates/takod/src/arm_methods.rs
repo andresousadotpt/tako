@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPromptParams,
-    ArmStartParams, ArmStartResult, SessionStopParams, SessionStopResult,
+    ArmStartParams, ArmStartResult, ArmUpdate, SessionStopParams, SessionStopResult,
 };
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionListParams, PermissionListResult,
@@ -86,8 +86,8 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         additional_directories: target.additional_directories,
     };
     let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan, model);
+    arms::submit_yours(&daemon, &arm, params.prompt)?;
     tokio::spawn(runner::run(Arc::clone(&daemon), spec, commands));
-    arms::submit(&daemon, &arm, params.prompt)?;
     Ok(ArmStartResult { arm })
 }
 
@@ -282,7 +282,12 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         prompt: field(params.as_ref(), "prompt")?,
     };
     attach_methods::bring_back(&daemon, &params.arm).await;
-    arms::submit(&daemon, &params.arm, params.prompt)?;
+    let update = arms::submit_yours(&daemon, &params.arm, params.prompt)?;
+    let update = ArmUpdate {
+        arm: params.arm,
+        update,
+    };
+    daemon.notify_apps(method::ARM_UPDATE, update);
     Ok(Empty {})
 }
 

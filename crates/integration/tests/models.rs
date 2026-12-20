@@ -3,10 +3,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tako_integration::TestTakod;
-use tako_integration::arms::{Arms, FakeAgent, rpc_error, script_path, write_agents};
+use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, script_path, write_agents};
 use tako_integration::git::repo_with_readme;
 use tako_protocol::arm::{ArmFailed, ArmStartParams, ArmTurnEnded};
 use tako_protocol::model::{ArmModel, ModelNotOfferedData, ModelSetting, ModelSource};
+use tako_protocol::session::SessionInfo;
 use tako_protocol::{code, method};
 use tako_testkit::TempHome;
 
@@ -116,6 +117,52 @@ fn an_arm_runs_on_its_own_model_and_another_on_the_sessions() {
             (Some("big"), Some(ModelSource::Session))
         ]
     );
+}
+
+fn session_changed(arms: &Arms) -> SessionInfo {
+    params(&arms.next(method::SESSION_CHANGED))
+}
+
+fn model_of(info: &SessionInfo, arm: &tako_protocol::arm::ArmId) -> Option<String> {
+    info.arms
+        .iter()
+        .find(|live| live.arm == *arm)
+        .and_then(|live| live.model.as_ref())
+        .and_then(|model| model.model.clone())
+}
+
+#[test]
+fn a_new_session_model_reaches_only_the_arms_that_start_after_it() {
+    let first = format!(
+        "{}{}    - expect: session/prompt\n    - wait_for_cancel\n",
+        handshake(),
+        sets("model", "small", "small", "medium")
+    );
+    let second = runs_on("big");
+    let arms = start(&[agent("fake", &first), agent("tester", &second)], "", None);
+    arms.app
+        .set_session_model(&arms.session, named("small"))
+        .unwrap();
+    assert_eq!(session_changed(&arms).model, named("small"));
+    let writer = start_arm(&arms, "fake", None);
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &writer);
+    assert_eq!(
+        (model.model.as_deref(), model.from),
+        (Some("small"), Some(ModelSource::Session))
+    );
+    arms.app
+        .set_session_model(&arms.session, named("big"))
+        .unwrap();
+    let tester = start_arm(&arms, "tester", None);
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &tester);
+    assert_eq!(
+        (model.model.as_deref(), model.from),
+        (Some("big"), Some(ModelSource::Session))
+    );
+    let info = arms.app.get_session(&arms.session).unwrap();
+    assert_eq!(info.model, named("big"));
+    assert_eq!(model_of(&info, &writer).as_deref(), Some("small"));
+    assert_eq!(model_of(&info, &tester).as_deref(), Some("big"));
 }
 
 #[test]

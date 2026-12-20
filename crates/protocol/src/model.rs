@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::arm::ArmId;
-use crate::code;
+use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::types::{Empty, SessionId};
+use crate::{code, method};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelSetting {
@@ -34,6 +36,12 @@ impl ModelSource {
             ModelSource::You => "your default",
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSetModelParams {
+    pub session: SessionId,
+    pub model: Option<ModelSetting>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +81,20 @@ impl RpcError {
             agent: setting_agent.to_string(),
             from,
         })
+    }
+}
+
+impl Client {
+    pub fn set_session_model(
+        &self,
+        session: &SessionId,
+        model: Option<ModelSetting>,
+    ) -> Result<Empty, CallError> {
+        let params = SessionSetModelParams {
+            session: session.clone(),
+            model,
+        };
+        self.call_with(method::SESSION_SET_MODEL, &params)
     }
 }
 

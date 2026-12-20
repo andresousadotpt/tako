@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"session.set_model","params":{"model":{"agent":"claude-code","name":"haiku"},"session":"api"}}

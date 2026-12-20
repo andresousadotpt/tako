@@ -59,7 +59,12 @@ fn a_secret_reaches_the_app_redacted() {
     let token = sample::github_token();
     let value = sample::password();
     let (arms, _repo) = start_with_secret(&leaky_script(&token, &value), &value);
-    let arm = arms.start("fake", "Deploy it");
+    let arm = arms.start("fake", &format!("Deploy it with {value}"));
+    let prompt = next_update(&arms, &arm, "user_message_chunk");
+    assert_eq!(
+        prompt["content"]["text"],
+        format!("Deploy it with {REDACTED}")
+    );
     let chunk = next_update(&arms, &arm, "agent_message_chunk");
     assert_eq!(chunk["content"]["text"], format!("Using {REDACTED}"));
     let tool_call = next_update(&arms, &arm, "tool_call");
@@ -83,6 +88,7 @@ fn a_secret_reaches_the_app_redacted() {
     let _: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
     let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
     let history = arms.app.arm_history(&arm).unwrap().updates;
+    assert!(history.contains(&prompt), "{history:?}");
     assert!(history.contains(&chunk), "{history:?}");
     assert!(history.contains(&tool_call), "{history:?}");
     for update in &history {

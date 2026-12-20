@@ -144,23 +144,23 @@ pub enum Entry {
 
 Small additions, so the view works when the app connects late. All follow [TDD 0002's rules](0002-takod.md#names).
 
-| Change                                   | What it adds                                                                                                                                                            |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session.get` and `session.changed` arms | `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                                                          |
-| `arm.history`                            | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` also sends one as `arm.update`, so a second app sees it                                           |
-| `arm.update`                             | No secrets. `takod` runs `tako-redact` on the text and the tool calls first. See [Redaction](#redaction)                                                                |
-| `permission.asked`                       | `suggested`: the rules **Always allow** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted |
-| `agent.list`                             | `attach`: `true` when the profile has an `attach` command                                                                                                               |
-| `session.set_model`                      | New request: `session`, `model`. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows       |
+| Change                              | What it adds                                                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.get` and `session.changed` | `model`: the session's model setting. Each arm gets `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                             |
+| `arm.history`                       | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` and `arm.start` also send one as `arm.update`, so every app sees it. For `arm.start`, it comes right after `arm.started` |
+| `arm.update`                        | No secrets. `takod` runs `tako-redact` on the text and the tool calls first. See [Redaction](#redaction)                                                                                       |
+| `permission.asked`                  | `suggested`: the rules **Always allow** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted                        |
+| `agent.list`                        | `attach`: `true` when the profile has an `attach` command                                                                                                                                      |
+| `session.set_model`                 | New request: `session`, `model`, or `null` to clear it. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows       |
 
-`suggested` follows [TDD 0006's table](0006-gates.md#always-allow): one rule per action no rule allows yet. `takod` computes it with the same request reader and shell splitter the gate uses, so the app never parses a command.
+`suggested` follows [TDD 0006's table](0006-gates.md#always-allow): one rule per action no rule allows yet. `takod` computes it with the same request reader and shell splitter the gate uses, so the app never parses a command. A command the splitter gives up on gets no rule. A path inside the arm's worktree or a session folder is relative to it.
 
 #### Redaction
 
 [ADR 0006](../adrs/0006-system.md) says tako removes secrets before it shows text. So `takod` runs `tako_redact::redact` on every `arm.update` before it sends it to the app:
 
 - **What it redacts:** every text in the update except the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. That covers the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and each tool call's `title`, `rawInput`, `rawOutput`, `content`, and `_meta`.
-- **Permission prompts too:** the tool call in `permission.asked` and `permission.list` gets the same redaction, so a `curl` command with a token never shows in a prompt.
+- **Permission prompts too:** the tool call and the `suggested` rules in `permission.asked` and `permission.list` get the same redaction, so a `curl` command with a token never shows in a prompt.
 - **Known values:** every value in the secret store, as for crash reports ([`crates/README.md`](../../crates/README.md#redaction)). `takod` reads them once and reads again after it sets or deletes a secret.
 - **Once:** `takod` redacts an update before it sends it and keeps it in the arm's history, so `arm.history` returns the same text.
 - **The app** gets each secret as `[REDACTED]`, and shows it as is.
@@ -219,8 +219,8 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 1. `tako ~/repos/api` opens the session. The app selects it (M1).
 2. The view calls `session.get` and `permission.list`, and draws the header. No arms yet: the transcript area shows "What are we working on?", like screen 8.
 3. The model button shows the session's model, or your default from `settings.get`, marked "your default". You open it and pick Claude Code, Sonnet, and medium. The app calls `session.set_model`.
-4. You type a task and press Enter. The app calls `arm.start` with the session, the model's agent, and the prompt, and adds your prompt to the new arm's transcript.
-5. `arm.started`, `arm.mode`, and `arm.model` arrive. The chip shows "Sonnet 5.5 · medium · from the session" and the mode.
+4. You type a task and press Enter. The app calls `arm.start` with the session, the model's agent, and the prompt.
+5. `arm.started`, then `arm.update` with your prompt, then `arm.mode` and `arm.model` arrive. The transcript shows your prompt from that `arm.update`, so it shows once in every app. The chip shows "Sonnet 5.5 · medium · from the session" and the mode.
 6. `arm.update` streams text and tool calls into the transcript. `arm.turn_ended` adds the stop reason, and the composer is free again.
 
 ### Flow: open a session the app didn't see start

@@ -101,7 +101,7 @@ mod tests {
         let arms = Arms::default();
         let (arm, _commands) = arms.add(&SessionId("api".to_string()), "fake");
         arms.lock_for_attach(&arm, 1).unwrap();
-        let error = arms.submit(&arm, "Hi".to_string()).unwrap_err();
+        let error = arms.submit(&arm, "Hi".to_string(), None).unwrap_err();
         assert_eq!(error.code, code::ARM_BUSY);
     }
 }

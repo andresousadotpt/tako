@@ -8,6 +8,7 @@ pub mod scope;
 pub mod set;
 pub mod shell;
 pub mod shipped;
+pub mod suggest;
 pub mod write;
 
 pub use action::Action;

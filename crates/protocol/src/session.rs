@@ -6,6 +6,8 @@ use crate::agent::PermissionMode;
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::method;
+use crate::mode::ArmMode;
+use crate::model::{ArmModel, ModelSetting};
 use crate::storage::RepoId;
 use crate::types::SessionId;
 
@@ -20,6 +22,7 @@ pub struct SessionInfo {
     pub folders: Vec<PathBuf>,
     pub repos: Vec<SessionRepo>,
     pub mode: PermissionMode,
+    pub model: Option<ModelSetting>,
     pub arms: Vec<SessionArm>,
 }
 
@@ -37,6 +40,16 @@ pub struct SessionArm {
     pub worktree: PathBuf,
     pub branch: String,
     pub state: ArmState,
+    pub mode: Option<ArmMode>,
+    pub model: Option<ArmModel>,
+    pub paused: Option<ArmPause>,
+    pub in_turn: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmPause {
+    pub agent: String,
+    pub until: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

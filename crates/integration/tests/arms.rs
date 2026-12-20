@@ -99,8 +99,9 @@ fn an_arm_streams_asks_and_stops() {
     let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
     assert_eq!(ended.stop_reason, "end_turn");
     let history = arms.app.arm_history(&arm).unwrap().updates;
-    assert_eq!(text_of(&history[0]), Some("Reading src/lib.rs"));
-    assert_eq!(history[1]["sessionUpdate"], "tool_call");
+    assert_eq!(history[0]["sessionUpdate"], "user_message_chunk");
+    assert_eq!(text_of(&history[1]), Some("Reading src/lib.rs"));
+    assert_eq!(history[2]["sessionUpdate"], "tool_call");
     arms.app.stop_arm(&arm).unwrap();
     let stopped: ArmParams = arms.next_of(method::ARM_STOPPED, &arm);
     assert_eq!(stopped.arm, arm);
@@ -115,6 +116,11 @@ fn every_update_reaches_the_app_as_the_agent_sent_it() {
     );
     let arms = one_agent(&script);
     let arm = arms.start("fake", "Fix the bug");
+    let yours: ArmUpdate = arms.next_of(method::ARM_UPDATE, &arm);
+    assert_eq!(
+        yours.update,
+        json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Fix the bug"}})
+    );
     let update: ArmUpdate = arms.next_of(method::ARM_UPDATE, &arm);
     assert_eq!(
         update.update,
@@ -132,8 +138,94 @@ fn a_notice_stays_out_of_the_arms_text() {
     arms.next_of::<ArmTurnEnded>(method::ARM_TURN_ENDED, &arm);
     let history = arms.app.arm_history(&arm).unwrap().updates;
     let texts: Vec<Option<&str>> = history.iter().map(text_of).collect();
-    assert_eq!(texts, [Some("Done."), None, Some(" Tests pass.")]);
-    assert_eq!(history[1]["sessionUpdate"], "notice");
+    assert_eq!(
+        texts,
+        [
+            Some("Fix the bug"),
+            Some("Done."),
+            None,
+            Some(" Tests pass.")
+        ]
+    );
+    assert_eq!(history[2]["sessionUpdate"], "notice");
+}
+
+fn your_prompts(history: &[Value]) -> Vec<&str> {
+    history
+        .iter()
+        .filter(|update| update["sessionUpdate"] == "user_message_chunk")
+        .filter_map(text_of)
+        .collect()
+}
+
+#[test]
+fn your_prompts_reach_the_app_and_stay_in_the_history() {
+    let script = format!(
+        "{HANDSHAKE}    - expect: session/prompt\n    - text: One done.\n    - end_turn\n    - expect: session/prompt\n    - end_turn\n"
+    );
+    let arms = one_agent(&script);
+    let arm = arms.start("fake", "Do one");
+    let seen = arms.until(|notification| {
+        notification.method == method::ARM_UPDATE && arm_of(notification) == Some(arm.0.as_str())
+    });
+    assert!(
+        seen.iter()
+            .any(|notification| notification.method == method::ARM_STARTED)
+    );
+    let first: ArmUpdate = params(seen.last().unwrap());
+    assert_eq!(text_of(&first.update), Some("Do one"));
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    arms.app.prompt_arm(&arm, "Do two").unwrap();
+    let second: ArmUpdate = arms.next_of(method::ARM_UPDATE, &arm);
+    assert_eq!(second.update["sessionUpdate"], "user_message_chunk");
+    assert_eq!(text_of(&second.update), Some("Do two"));
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let history = arms.app.arm_history(&arm).unwrap().updates;
+    let texts: Vec<Option<&str>> = history.iter().map(text_of).collect();
+    assert_eq!(texts, [Some("Do one"), Some("One done."), Some("Do two")]);
+    assert_eq!(your_prompts(&history), ["Do one", "Do two"]);
+}
+
+#[test]
+fn session_get_holds_each_arms_mode_model_and_turn() {
+    let script = codex_script(&format!("{ASK_IN_TURN}    - end_turn\n"));
+    let arms = start_with(&[("fake", &script, CODEX_MODES)]);
+    let arm = arms.start("fake", "Run the tests");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    let session = arms.app.get_session(&arms.session).unwrap();
+    let live = &session.arms[0];
+    assert_eq!(live.arm, arm);
+    assert_eq!(
+        live.mode.as_ref().and_then(|mode| mode.mode),
+        Some(PermissionMode::AcceptEdits)
+    );
+    assert_eq!(
+        live.model.as_ref().map(|model| model.agent.as_str()),
+        Some("fake")
+    );
+    assert!(live.in_turn);
+    assert_eq!(live.paused, None);
+    arms.app
+        .answer_permission(&asked.permission, "allow-once")
+        .unwrap();
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let session = arms.app.get_session(&arms.session).unwrap();
+    assert!(!session.arms[0].in_turn);
+}
+
+#[test]
+fn session_get_holds_the_pause_of_a_rate_limited_arm() {
+    let limited = format!(
+        "{HANDSHAKE}    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          data: {{ resetsAt: \"2999-01-01T00:00:00Z\" }}\n"
+    );
+    let arms = one_agent(&limited);
+    let arm = arms.start("fake", "Fix the bug");
+    let _: ArmPaused = arms.next_of(method::ARM_PAUSED, &arm);
+    let session = arms.app.get_session(&arms.session).unwrap();
+    let paused = session.arms[0].paused.clone().unwrap();
+    assert_eq!(paused.agent, "fake");
+    assert_eq!(paused.until.as_deref(), Some("2999-01-01T00:00:00Z"));
+    assert!(!session.arms[0].in_turn);
 }
 
 #[test]

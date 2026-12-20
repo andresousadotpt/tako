@@ -1,4 +1,5 @@
 use std::fmt;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,6 +29,8 @@ pub struct PermissionAsked {
     pub arm: ArmId,
     pub tool_call: Value,
     pub options: Value,
+    pub suggested: Vec<String>,
+    pub repo_folder: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

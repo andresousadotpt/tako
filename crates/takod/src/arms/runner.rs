@@ -448,16 +448,30 @@ impl Runner {
             worktree: self.worktree.clone(),
         };
         self.daemon.notify_apps(method::ARM_STARTED, started);
+        self.send_your_first_prompts();
         self.notify_mode(None);
         let model = self
             .model
             .notice(&self.spec.arm, &self.spec.agent, &self.spec.model);
+        self.daemon.arms().keep_model(&model);
         self.daemon.notify_apps(method::ARM_MODEL, model);
+    }
+
+    fn send_your_first_prompts(&self) {
+        let history = self.daemon.arms().history(&self.spec.arm);
+        for update in history.unwrap_or_default() {
+            let update = ArmUpdate {
+                arm: self.spec.arm.clone(),
+                update,
+            };
+            self.daemon.notify_apps(method::ARM_UPDATE, update);
+        }
     }
 
     fn notify_mode(&self, reason: Option<String>) {
         let mut notice = self.modes.notice(&self.spec.arm, reason);
         notice.deny_warning = self.gate.deny_warning(&self.daemon, self.modes.mode());
+        self.daemon.arms().keep_mode(&notice);
         self.daemon.notify_apps(method::ARM_MODE, notice);
     }
 
@@ -540,6 +554,7 @@ impl Runner {
             return;
         };
         self.daemon.turn_started();
+        self.daemon.arms().set_in_turn(&self.spec.arm, true);
         self.modes.turn_started();
         let client = self.client.clone();
         let session = self.session.clone();
@@ -567,6 +582,7 @@ impl Runner {
     fn take_turn(&mut self) -> Option<Turn> {
         let turn = self.turn.take();
         if turn.is_some() {
+            self.daemon.arms().set_in_turn(&self.spec.arm, false);
             self.daemon.turn_ended();
         }
         turn
@@ -614,11 +630,13 @@ impl Runner {
                     note_allow(&answered, &allows, &outcome);
                     let _ = responder.respond(RequestPermissionResponse::new(outcome));
                 });
+                let always_allow = self.gate.always_allow(&self.daemon, &request);
                 let known_values = self.daemon.secret_values();
                 let opened = self.daemon.arms().open_permission(
                     &self.spec.arm,
                     &request,
                     &known_values,
+                    always_allow,
                     reply,
                 );
                 if let Some(asked) = opened {

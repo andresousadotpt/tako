@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use agent_client_protocol::v1::schema::{
     RequestPermissionOutcome, RequestPermissionRequest, SelectedPermissionOutcome,
@@ -11,6 +12,12 @@ use tako_protocol::types::SessionId;
 use super::redaction::redact_shown;
 
 pub type Reply = Box<dyn FnOnce(RequestPermissionOutcome) + Send>;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AlwaysAllow {
+    pub suggested: Vec<String>,
+    pub repo_folder: Option<PathBuf>,
+}
 
 struct OpenPermission {
     asked: PermissionAsked,
@@ -33,6 +40,7 @@ impl Permissions {
         session: &SessionId,
         request: &RequestPermissionRequest,
         known_values: &[String],
+        always_allow: AlwaysAllow,
         reply: Reply,
     ) -> PermissionAsked {
         self.last_id += 1;
@@ -42,6 +50,8 @@ impl Permissions {
             arm: arm.clone(),
             tool_call: redact_shown(tool_call, known_values),
             options: serde_json::to_value(&request.options).unwrap_or_default(),
+            suggested: redact_rules(always_allow.suggested, known_values),
+            repo_folder: always_allow.repo_folder,
         };
         let option_ids = request
             .options
@@ -120,6 +130,13 @@ impl Permissions {
     }
 }
 
+fn redact_rules(rules: Vec<String>, known_values: &[String]) -> Vec<String> {
+    rules
+        .iter()
+        .map(|rule| tako_redact::redact(rule, known_values))
+        .collect()
+}
+
 fn key_of(permission: &PermissionId) -> Option<u64> {
     permission.0.parse().ok()
 }
@@ -170,6 +187,7 @@ mod tests {
             &session("api"),
             &request(),
             &[],
+            AlwaysAllow::default(),
             recorder(answers),
         )
     }
@@ -264,6 +282,7 @@ mod tests {
             &session("api"),
             &asking,
             &known_values,
+            AlwaysAllow::default(),
             recorder(&answers),
         );
         assert_eq!(asked.tool_call["title"], "curl -u [REDACTED]");

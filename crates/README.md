@@ -28,7 +28,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `daemon`          | What all connections share: sessions, clients, the drain, and the stop                                                                                                                                                   |
 | `clients`         | Each client that said hello. Notifications and `app.*` requests go to apps                                                                                                                                               |
 | `sessions`        | Sessions, newest first: session IDs, the session files in `sessions/`, and the folder check for `session.open`                                                                                                           |
-| `session_methods` | Answer `session.get` and `session.add_folder`, send `session.changed`, and find each folder's repo ID after `session.open`                                                                                               |
+| `session_methods` | Answer `session.get`, `session.add_folder`, and `session.set_model`, send `session.changed`, and find each folder's repo ID after `session.open`                                                                         |
 | `framing`         | Read one line, with the 8 MiB limit                                                                                                                                                                                      |
 | `params`          | Read one param, and name it in the `-32602` error                                                                                                                                                                        |
 | `secrets`         | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread. `secrets::fill` fills `${keychain:…}` only in files in the tako home. `secrets::cache` keeps the store's values for redaction                   |
@@ -47,7 +47,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `agents`          | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                  |
 | `agent_methods`   | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                  |
 | `acp`             | The ACP client: the agent process, the connection, modes, models, and the permission gate. See [Arms](#arms)                                                                                                             |
-| `arms`            | Each running arm, its history, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                                          |
+| `arms`            | Each running arm, its history, mode, model, and turn, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                   |
 | `arm_methods`     | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                   |
 | `attach_methods`  | Answer `arm.attach` and `arm.detach`. Unlock a connection's arms when it closes. Bring back an arm on its next prompt. See [Arms](#arms)                                                                                 |
 | `mcp`             | tako's MCP server, MCP tokens, the context text, and your MCP servers. See [tako's MCP server](#takos-mcp-server) and [Your MCP servers](#your-mcp-servers)                                                              |
@@ -114,26 +114,26 @@ The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-pro
 
 An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#acp-client)). `arm.start` picks the repo and builds the start plan, then a runner task creates the worktree and owns the arm until it stops.
 
-| File                  | Job                                                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------------------- |
-| `acp/process.rs`      | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it  |
-| `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes             |
-| `acp/client.rs`       | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON |
-| `acp/mode.rs`         | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes   |
-| `acp/model.rs`        | Find the agent's `model` and `thought_level` options by category, and read their values                  |
-| `acp/permission.rs`   | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest               |
-| `acp/request.rs`      | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`      |
-| `arms/runner.rs`      | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash     |
-| `arms/gate.rs`        | The arm's rules, cached until a rule file changes, and the deny rules it hands the agent at the start    |
-| `arms/modes.rs`       | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes         |
-| `arms/model.rs`       | Set the arm's model, then its effort, read both back, and build `arm.model`                              |
-| `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                              |
-| `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                       |
-| `arms/redaction.rs`   | Redact each `arm.update` and each permission prompt's tool call before the app gets it                   |
-| `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart |
-| `arms/workplace.rs`   | Create or join the arm's worktree, and keep its entry and agent session ID in the session file           |
-| `arms/temp.rs`        | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops               |
-| `arms/attach.rs`      | The attach lock: which connection holds each attached arm. A prompt to a locked arm gets `-32010`        |
+| File                  | Job                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `acp/process.rs`      | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it                                  |
+| `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes                                             |
+| `acp/client.rs`       | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON                                 |
+| `acp/mode.rs`         | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes                                   |
+| `acp/model.rs`        | Find the agent's `model` and `thought_level` options by category, and read their values                                                  |
+| `acp/permission.rs`   | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest                                               |
+| `acp/request.rs`      | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`                                      |
+| `arms/runner.rs`      | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash                                     |
+| `arms/gate.rs`        | The arm's rules, cached until a rule file changes, the deny rules it hands the agent at the start, and the rules **Always allow** offers |
+| `arms/modes.rs`       | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes                                         |
+| `arms/model.rs`       | Set the arm's model, then its effort, read both back, and build `arm.model`                                                              |
+| `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                                                              |
+| `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                                                       |
+| `arms/redaction.rs`   | Redact each `arm.update` and each permission prompt's tool call before the app gets it                                                   |
+| `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart                                 |
+| `arms/workplace.rs`   | Create or join the arm's worktree, and keep its entry and agent session ID in the session file                                           |
+| `arms/temp.rs`        | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                               |
+| `arms/attach.rs`      | The attach lock: which connection holds each attached arm. A prompt to a locked arm gets `-32010`                                        |
 
 - **Stop order.** `session/cancel`, up to 2 seconds for the turn to end, `session/close` when the agent has it, then close stdin, and SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart. When `takod` quits, it skips `session/close` and keeps the arm in the session file.
 - **Worktrees.** An arm runs in its own worktree, `~/.tako/worktrees/<repo ID>/<session>/<arm>`, on the branch `tako/<session>/<arm>`. Arms that share a worktree take turns: one turn at a time.
@@ -159,6 +159,7 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 | `repo.rs`    | Read the rules file of each `trusted` folder, and update the trust record when tako writes a rule there            |
 | `write.rs`   | Add or remove one rule in a rule list, and in a repo's `.tako/permissions.yaml`, with comments kept                |
 | `check.rs`   | Check `settings.yaml` and each folder's `.tako/permissions.yaml` for `tako check`, trusted or not                  |
+| `suggest.rs` | The rules **Always allow** offers: one per action no allow rule covers yet, like `run(npm test *)`                 |
 
 - **Fail closed.** A command the splitter gives up on matches no allow rule. A deny rule that doesn't parse makes every action of its type ask.
 - **Tests.** Unit tests cover each rule type, the shell table in TDD 0006, scope merge, and the shipped rules. [integration/tests/rules.rs](integration/tests/rules.rs) runs the fake agent's `ask_permission` through a profile with `requests`, in each mode. [integration/tests/e2e.rs](integration/tests/e2e.rs) answers prompts from a global and a repo rule in a whole session through the `takod` program.

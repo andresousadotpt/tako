@@ -4,11 +4,14 @@ use std::sync::Arc;
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use super::modes::ArmModes;
+use super::permissions::AlwaysAllow;
 use super::runner::ArmSpec;
 use crate::acp::permission::{ArmContext, Decision, PermissionGate, RuleGate};
+use crate::acp::request;
 use crate::agents::deny::{self, Delivery};
 use crate::agents::profile::Deny;
 use crate::agents::requests::Requests;
@@ -16,11 +19,13 @@ use crate::daemon::Daemon;
 use crate::rules::RuleSet;
 use crate::rules::load::{self, RuleCache};
 use crate::rules::paths::PathBases;
+use crate::rules::suggest;
 
 pub struct ArmGate {
     arm: ArmId,
     session: SessionId,
     agent: String,
+    repo: RepoId,
     worktree: PathBuf,
     requests: Option<Requests>,
     deny: Option<Deny>,
@@ -33,6 +38,7 @@ impl ArmGate {
             arm: spec.arm.clone(),
             session: spec.session.clone(),
             agent: spec.agent.clone(),
+            repo: spec.repo.clone(),
             worktree: worktree.to_path_buf(),
             requests: spec.requests.clone(),
             deny: spec.deny.clone(),
@@ -55,6 +61,22 @@ impl ArmGate {
             unattended: false,
         };
         RuleGate.decide(&context, request)
+    }
+
+    pub fn always_allow(&self, daemon: &Daemon, request: &RequestPermissionRequest) -> AlwaysAllow {
+        let tool_call = serde_json::to_value(&request.tool_call).unwrap_or_default();
+        let actions = request::actions(&tool_call, self.requests.as_ref());
+        let roots = self.bases(daemon).roots;
+        AlwaysAllow {
+            suggested: suggest::suggested_rules(&actions, &self.rules(daemon), &roots),
+            repo_folder: self.trusted_repo_folder(daemon),
+        }
+    }
+
+    fn trusted_repo_folder(&self, daemon: &Daemon) -> Option<PathBuf> {
+        let file = daemon.session_file(&self.session).ok()?;
+        let folder = file.folder_of(&self.repo)?.to_path_buf();
+        daemon.trust().is_trusted(&folder).then_some(folder)
     }
 
     pub fn deny_delivery(&self, daemon: &Daemon, temp: &Path) -> Delivery {

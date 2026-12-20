@@ -24,7 +24,9 @@ use tako_protocol::mcp_server::{
 use tako_protocol::mode::{
     ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
 };
-use tako_protocol::model::{ArmModel, GrayedOutModel, ModelSetting, ModelSource};
+use tako_protocol::model::{
+    ArmModel, GrayedOutModel, ModelSetting, ModelSource, SessionSetModelParams,
+};
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
@@ -34,8 +36,8 @@ use tako_protocol::rule::{
     RuleError, RuleList, RuleScope,
 };
 use tako_protocol::session::{
-    ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionGetParams,
-    SessionInfo, SessionRepo,
+    ArmPause, ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm,
+    SessionGetParams, SessionInfo, SessionRepo,
 };
 use tako_protocol::storage::{
     FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, RepoId,
@@ -359,6 +361,19 @@ fn rule_messages() -> Vec<(&'static str, String)> {
     ]
 }
 
+fn arm_mode() -> ArmMode {
+    ArmMode {
+        arm: arm(),
+        mode: Some(PermissionMode::AcceptEdits),
+        grayed_out: vec![GrayedOutMode {
+            mode: PermissionMode::AutoReview,
+            reason: "Claude Code doesn't list `auto`.".to_string(),
+        }],
+        reason: None,
+        deny_warning: Some("Deny rules for `fetch` don't reach Gemini CLI.".to_string()),
+    }
+}
+
 fn mode_messages() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -381,24 +396,7 @@ fn mode_messages() -> Vec<(&'static str, String)> {
                 }],
             }),
         ),
-        (
-            "arm-mode",
-            notification(
-                method::ARM_MODE,
-                ArmMode {
-                    arm: arm(),
-                    mode: Some(PermissionMode::AcceptEdits),
-                    grayed_out: vec![GrayedOutMode {
-                        mode: PermissionMode::AutoReview,
-                        reason: "Claude Code doesn't list `auto`.".to_string(),
-                    }],
-                    reason: None,
-                    deny_warning: Some(
-                        "Deny rules for `fetch` don't reach Gemini CLI.".to_string(),
-                    ),
-                },
-            ),
-        ),
+        ("arm-mode", notification(method::ARM_MODE, arm_mode())),
         (
             "error-mode-not-offered",
             error(RpcError::mode_not_offered(PermissionMode::FullAccess)),
@@ -527,6 +525,7 @@ fn claude_code() -> Agent {
             model: "fable".to_string(),
             reason: "claude-code doesn't list the model `fable`.".to_string(),
         }],
+        attach: true,
     }
 }
 
@@ -540,6 +539,7 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         modes: Vec::new(),
         models: Vec::new(),
         grayed_out_models: Vec::new(),
+        attach: false,
     };
     vec![
         ("agent-list-request", request(method::AGENT_LIST, None)),
@@ -774,6 +774,8 @@ fn permission_asked() -> PermissionAsked {
             {"optionId": "allow-once", "name": "Yes", "kind": "allow_once"},
             {"optionId": "reject", "name": "No", "kind": "reject_once"}
         ]),
+        suggested: vec!["edit(src/lib.rs)".to_string()],
+        repo_folder: Some(PathBuf::from("/Users/example/repos/api")),
     }
 }
 
@@ -844,6 +846,11 @@ fn session_info() -> SessionInfo {
             folder: PathBuf::from("/Users/example/repos/api"),
         }],
         mode: PermissionMode::AcceptEdits,
+        model: Some(ModelSetting {
+            agent: Some("claude-code".to_string()),
+            name: Some("sonnet".to_string()),
+            effort: Some("medium".to_string()),
+        }),
         arms: vec![SessionArm {
             arm: arm(),
             agent: "claude-code".to_string(),
@@ -851,6 +858,13 @@ fn session_info() -> SessionInfo {
             worktree: worktree(),
             branch: "tako/api/claude-code-1".to_string(),
             state: ArmState::Running,
+            mode: Some(arm_mode()),
+            model: Some(arm_model()),
+            paused: Some(ArmPause {
+                agent: "claude-code".to_string(),
+                until: Some("2026-12-19T14:00:00Z".to_string()),
+            }),
+            in_turn: true,
         }],
     }
 }
@@ -1236,29 +1250,42 @@ fn hello_golden_matches_the_tdd_example() {
     assert_eq!(hello, expected);
 }
 
+fn arm_model() -> ArmModel {
+    ArmModel {
+        arm: arm(),
+        agent: "claude-code".to_string(),
+        model: Some("sonnet".to_string()),
+        effort: Some("medium".to_string()),
+        from: Some(ModelSource::Session),
+        reason: Some(
+            "claude-code doesn't offer the effort `max` for this model, so it runs on its default effort."
+                .to_string(),
+        ),
+        grayed_out: vec![GrayedOutModel {
+            model: "fable".to_string(),
+            reason: "claude-code doesn't list the model `fable`.".to_string(),
+        }],
+    }
+}
+
 fn model_messages() -> Vec<(&'static str, String)> {
     vec![
+        ("arm-model", notification(method::ARM_MODEL, arm_model())),
         (
-            "arm-model",
-            notification(
-                method::ARM_MODEL,
-                ArmModel {
-                    arm: arm(),
-                    agent: "claude-code".to_string(),
-                    model: Some("sonnet".to_string()),
-                    effort: Some("medium".to_string()),
-                    from: Some(ModelSource::Session),
-                    reason: Some(
-                        "claude-code doesn't offer the effort `max` for this model, so it runs on its default effort."
-                            .to_string(),
-                    ),
-                    grayed_out: vec![GrayedOutModel {
-                        model: "fable".to_string(),
-                        reason: "claude-code doesn't list the model `fable`.".to_string(),
-                    }],
-                },
+            "session-set-model-request",
+            request(
+                method::SESSION_SET_MODEL,
+                Some(value(SessionSetModelParams {
+                    session: session(),
+                    model: Some(ModelSetting {
+                        agent: Some("claude-code".to_string()),
+                        name: Some("haiku".to_string()),
+                        effort: None,
+                    }),
+                })),
             ),
         ),
+        ("session-set-model-result", result(Empty {})),
         (
             "error-model-for-another-agent",
             error(RpcError::model_for_another_agent(

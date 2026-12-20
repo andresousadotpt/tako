@@ -46,6 +46,7 @@ pub struct PauseQueue {
     state: State,
     waiting: VecDeque<Waiting>,
     backoff: Option<Duration>,
+    until_text: Option<String>,
 }
 
 impl Default for PauseQueue {
@@ -54,6 +55,7 @@ impl Default for PauseQueue {
             state: State::Open,
             waiting: VecDeque::new(),
             backoff: None,
+            until_text: None,
         }
     }
 }
@@ -79,6 +81,10 @@ impl PauseQueue {
         matches!(self.state, State::Paused(_))
     }
 
+    pub fn until_text(&self) -> Option<String> {
+        self.until_text.clone()
+    }
+
     pub fn pause(
         &mut self,
         limit: &RateLimit,
@@ -93,6 +99,7 @@ impl PauseQueue {
         };
         let until = now + wait;
         self.state = State::Paused(until);
+        self.until_text.clone_from(&until_text);
         Pause { until, until_text }
     }
 

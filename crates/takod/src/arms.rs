@@ -15,20 +15,23 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmId, ArmParams, ArmPaused};
 use tako_protocol::method;
-use tako_protocol::mode::ArmModeOutcome;
+use tako_protocol::mode::{ArmMode, ArmModeOutcome};
+use tako_protocol::model::ArmModel;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
+use tako_protocol::session::ArmPause;
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
 use tokio::sync::{Mutex as TurnLock, mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
-use self::permissions::{Permissions, Reply};
+use self::permissions::{AlwaysAllow, Permissions, Reply};
+use self::redaction::redact_shown;
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 
@@ -56,6 +59,17 @@ struct ArmEntry {
     agent: String,
     commands: mpsc::UnboundedSender<Command>,
     history: Vec<Value>,
+    mode: Option<ArmMode>,
+    model: Option<ArmModel>,
+    in_turn: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveState {
+    pub mode: Option<ArmMode>,
+    pub model: Option<ArmModel>,
+    pub paused: Option<ArmPause>,
+    pub in_turn: bool,
 }
 
 #[derive(Default)]
@@ -127,6 +141,43 @@ impl Arms {
         }
     }
 
+    pub fn keep_mode(&self, mode: &ArmMode) {
+        if let Some(entry) = self.registry().arms.get_mut(&mode.arm) {
+            entry.mode = Some(mode.clone());
+        }
+    }
+
+    pub fn keep_model(&self, model: &ArmModel) {
+        if let Some(entry) = self.registry().arms.get_mut(&model.arm) {
+            entry.model = Some(model.clone());
+        }
+    }
+
+    pub fn set_in_turn(&self, arm: &ArmId, in_turn: bool) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.in_turn = in_turn;
+        }
+    }
+
+    pub fn live_state(&self, arm: &ArmId) -> Option<LiveState> {
+        let registry = self.registry();
+        let entry = registry.arms.get(arm)?;
+        let paused = registry
+            .pauses
+            .get(&entry.agent)
+            .filter(|queue| queue.is_paused())
+            .map(|queue| ArmPause {
+                agent: entry.agent.clone(),
+                until: queue.until_text(),
+            });
+        Some(LiveState {
+            mode: entry.mode.clone(),
+            model: entry.model.clone(),
+            paused,
+            in_turn: entry.in_turn,
+        })
+    }
+
     pub fn history(&self, arm: &ArmId) -> Result<Vec<Value>, RpcError> {
         let registry = self.registry();
         let entry = registry.arms.get(arm).ok_or_else(|| arm_not_found(arm))?;
@@ -139,14 +190,20 @@ impl Arms {
         entry.commands.send(command).map_err(|_| arm_not_found(arm))
     }
 
-    fn submit(&self, arm: &ArmId, prompt: String) -> Result<String, RpcError> {
+    fn submit(
+        &self,
+        arm: &ArmId,
+        prompt: String,
+        shown: Option<Value>,
+    ) -> Result<String, RpcError> {
         let mut registry = self.registry();
         registry.refuse_attached(arm)?;
-        let agent = registry
+        let entry = registry
             .arms
-            .get(arm)
-            .map(|entry| entry.agent.clone())
+            .get_mut(arm)
             .ok_or_else(|| arm_not_found(arm))?;
+        entry.history.extend(shown);
+        let agent = entry.agent.clone();
         let waiting = Waiting {
             arm: arm.clone(),
             prompt,
@@ -179,6 +236,7 @@ impl Arms {
         arm: &ArmId,
         request: &RequestPermissionRequest,
         known_values: &[String],
+        always_allow: AlwaysAllow,
         reply: Reply,
     ) -> Option<PermissionAsked> {
         let mut registry = self.registry();
@@ -186,7 +244,7 @@ impl Arms {
         Some(
             registry
                 .permissions
-                .open(arm, &session, request, known_values, reply),
+                .open(arm, &session, request, known_values, always_allow, reply),
         )
     }
 
@@ -295,6 +353,9 @@ impl Registry {
             agent: agent.to_string(),
             commands,
             history: Vec::new(),
+            mode: None,
+            model: None,
+            in_turn: false,
         };
         self.arms.insert(arm.clone(), entry);
         received
@@ -310,6 +371,13 @@ enum Release {
     Resumed,
 }
 
+fn your_prompt(prompt: &str) -> Value {
+    json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": prompt},
+    })
+}
+
 fn deliver(registry: &Registry, waiting: Waiting) {
     if let Some(entry) = registry.arms.get(&waiting.arm) {
         let _ = entry.commands.send(Command::Prompt(waiting.prompt));
@@ -321,9 +389,16 @@ fn arm_not_found(arm: &ArmId) -> RpcError {
 }
 
 pub fn submit(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<(), RpcError> {
-    let agent = daemon.arms().submit(arm, prompt)?;
+    let agent = daemon.arms().submit(arm, prompt, None)?;
     save_queues(daemon, &agent);
     Ok(())
+}
+
+pub fn submit_yours(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<Value, RpcError> {
+    let shown = redact_shown(your_prompt(&prompt), &daemon.secret_values());
+    let agent = daemon.arms().submit(arm, prompt, Some(shown.clone()))?;
+    save_queues(daemon, &agent);
+    Ok(shown)
 }
 
 pub fn save_queues(daemon: &Daemon, agent: &str) {

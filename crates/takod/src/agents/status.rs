@@ -38,6 +38,7 @@ pub fn describe(
             modes: Vec::new(),
             models: Vec::new(),
             grayed_out_models: Vec::new(),
+            attach: false,
         },
         Loaded::Usable(definition) => {
             let mut agent = describe_usable(home, definition, env);
@@ -68,6 +69,7 @@ fn describe_usable(home: &Path, definition: &Definition, env: &AgentEnv) -> Agen
         modes: profile.offered_modes(),
         models: Vec::new(),
         grayed_out_models: Vec::new(),
+        attach: profile.attach.is_some(),
     }
 }
 

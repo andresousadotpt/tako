@@ -35,6 +35,26 @@ pub fn one_command(text: &str) -> Option<Command> {
     }
 }
 
+pub fn join(words: &[&str]) -> String {
+    words
+        .iter()
+        .map(|word| quoted(word))
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
+fn quoted(word: &str) -> String {
+    let is_plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_./=:,@%+".contains(character));
+    if is_plain {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
 pub fn loose_words(line: &str) -> Vec<String> {
     line.chars()
         .map(|character| {

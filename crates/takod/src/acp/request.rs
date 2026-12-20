@@ -5,7 +5,7 @@ use url::Url;
 
 use crate::agents::requests::{McpRequests, Requests, SERVER_SLOT, TOOL_SLOT};
 use crate::rules::Action;
-use crate::rules::paths;
+use crate::rules::{paths, shell};
 
 const KIND: &str = "/kind";
 const LOCATIONS: &str = "/locations";
@@ -72,29 +72,9 @@ fn command(tool_call: &Value, requests: &Requests) -> Option<Action> {
         Value::String(line) => Some(Action::Run(line.clone())),
         Value::Array(words) => {
             let words: Option<Vec<&str>> = words.iter().map(Value::as_str).collect();
-            Some(Action::Run(join_words(&words?)))
+            Some(Action::Run(shell::join(&words?)))
         }
         _ => None,
-    }
-}
-
-fn join_words(words: &[&str]) -> String {
-    words
-        .iter()
-        .map(|word| quoted(word))
-        .collect::<Vec<String>>()
-        .join(" ")
-}
-
-fn quoted(word: &str) -> String {
-    let is_plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "-_./=:,@%+".contains(character));
-    if is_plain {
-        word.to_string()
-    } else {
-        format!("'{}'", word.replace('\'', "'\\''"))
     }
 }
 

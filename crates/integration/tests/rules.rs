@@ -279,6 +279,39 @@ fn always_allow_writes_a_repo_rule_in_the_session_folder() {
 }
 
 #[test]
+fn a_prompt_suggests_one_rule_per_part_no_rule_allows() {
+    let asks = [ask(
+        "both",
+        "npm test sync && cargo fmt --check",
+        "allow_once",
+    )];
+    let arms = start(
+        &script(&plain_handshake(), &asks),
+        REQUESTS,
+        NPM_TEST_ALLOWED,
+    );
+    let arm = arms.start("fake", "Test and format");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    assert_eq!(asked.suggested, ["run(cargo fmt *)"]);
+    assert_eq!(asked.repo_folder.as_deref(), Some(arms.repo.path()));
+}
+
+#[test]
+fn a_prompt_in_a_repo_you_dont_trust_has_no_repo_folder() {
+    let asks = [ask("check", "cargo check", "allow_once")];
+    let arms = start_with_repo_rules(
+        &script(&plain_handshake(), &asks),
+        REQUESTS,
+        "",
+        Some(CARGO_FMT_ALLOWED),
+    );
+    let arm = arms.start("fake", "Check");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    assert_eq!(asked.suggested, ["run(cargo check *)"]);
+    assert_eq!(asked.repo_folder, None);
+}
+
+#[test]
 fn repo_rules_count_only_after_you_trust_the_repo() {
     let asks = [
         ask("before", "cargo fmt", "allow_once"),

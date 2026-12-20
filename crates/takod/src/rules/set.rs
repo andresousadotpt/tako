@@ -102,6 +102,17 @@ impl RuleSet {
         &self.deny_rules
     }
 
+    pub fn allows(&self, action: &Action) -> bool {
+        self.allow.allows(action)
+    }
+
+    pub fn allows_command(&self, command: &[String]) -> bool {
+        self.allow
+            .run
+            .iter()
+            .any(|(pattern, _)| pattern.matches(command))
+    }
+
     pub fn verdict(&self, actions: &[Action], read_only: bool) -> Verdict {
         if let Some(rule) = actions
             .iter()

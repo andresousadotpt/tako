@@ -31,6 +31,7 @@ pub const SESSION_ADD_FOLDER: &str = "session.add_folder";
 pub const SESSION_CHANGED: &str = "session.changed";
 pub const SESSION_STOP: &str = "session.stop";
 pub const SESSION_SET_MODE: &str = "session.set_mode";
+pub const SESSION_SET_MODEL: &str = "session.set_model";
 pub const ARM_START: &str = "arm.start";
 pub const ARM_PROMPT: &str = "arm.prompt";
 pub const ARM_CANCEL: &str = "arm.cancel";

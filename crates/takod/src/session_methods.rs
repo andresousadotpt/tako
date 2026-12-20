@@ -3,12 +3,13 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
+use tako_protocol::model::SessionSetModelParams;
 use tako_protocol::session::{
     ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionGetParams,
     SessionInfo,
 };
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::SessionId;
+use tako_protocol::types::{Empty, SessionId};
 
 use crate::arm_methods;
 use crate::daemon::Daemon;
@@ -26,6 +27,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
         folders: file.folders.clone(),
         repos: file.repos.clone(),
         mode: file.mode,
+        model: file.model.clone(),
         arms: file
             .arms
             .iter()
@@ -42,6 +44,7 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
     } else {
         ArmState::Stopped
     };
+    let live = daemon.arms().live_state(&record.arm).unwrap_or_default();
     SessionArm {
         arm: record.arm.clone(),
         agent: record.agent.clone(),
@@ -49,6 +52,10 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
         worktree: record.worktree.clone(),
         branch: record.branch.clone(),
         state,
+        mode: live.mode,
+        model: live.model,
+        paused: live.paused,
+        in_turn: live.in_turn,
     }
 }
 
@@ -58,6 +65,16 @@ pub fn get(daemon: &Daemon, params: Option<&Value>) -> Result<SessionInfo, RpcEr
     };
     let file = daemon.session_file(&params.session)?;
     Ok(info(daemon, &file))
+}
+
+pub fn set_model(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let params = SessionSetModelParams {
+        session: field(params, "session")?,
+        model: field(params, "model")?,
+    };
+    daemon.session_file(&params.session)?;
+    daemon.change_session(&params.session, |file| file.model = params.model);
+    Ok(Empty {})
 }
 
 pub async fn add_folder(

@@ -281,6 +281,19 @@ fn an_arm_in_a_turn_isnt_attached() {
     assert_eq!(state_of(&attachable), ArmState::Running);
 }
 
+fn lists_attach(attachable: &Attachable) -> bool {
+    let agents = attachable.arms.app.list_agents().unwrap().agents;
+    agents
+        .iter()
+        .any(|agent| agent.name == AGENT && agent.attach)
+}
+
+#[test]
+fn the_agent_list_says_which_profile_has_attach() {
+    assert!(lists_attach(&start(ONE_TURN_THEN_CLOSE, true)));
+    assert!(!lists_attach(&start(TWO_TURNS, false)));
+}
+
 #[test]
 fn a_profile_with_no_attach_keeps_the_arm_in_tako() {
     let attachable = start(TWO_TURNS, false);
