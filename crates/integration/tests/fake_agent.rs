@@ -115,7 +115,7 @@ async fn asks_for_permission() {
         .collect();
     assert_eq!(
         options,
-        ["allow_once", "allow_always", "reject_once", "reject_always"]
+        ["allow-once", "allow-always", "reject-once", "reject-always"]
     );
 }
 

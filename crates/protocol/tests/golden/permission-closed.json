@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"permission.closed","params":{"outcome":"allow_once","permission":"1"}}
+{"jsonrpc":"2.0","method":"permission.closed","params":{"outcome":"allow-once","permission":"1"}}

@@ -196,7 +196,7 @@ fn a_command_no_rule_covers_asks_you() {
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     assert_eq!(asked.tool_call["toolCallId"], "fmt");
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
     assert_eq!(turn_end(&arms).stop_reason, "end_turn");
 }
@@ -213,7 +213,7 @@ fn read_only_asks_about_a_command_an_allow_rule_covers() {
     let arm = arms.start("fake", "Plan");
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     arms.app
-        .answer_permission(&asked.permission, "reject_once")
+        .answer_permission(&asked.permission, "reject-once")
         .unwrap();
     assert_eq!(turn_end(&arms).stop_reason, "end_turn");
 }
@@ -225,7 +225,7 @@ fn a_profile_with_no_requests_asks_about_every_command() {
     let arm = arms.start("fake", "Run the tests");
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
     assert_eq!(turn_end(&arms).stop_reason, "end_turn");
 }
@@ -244,7 +244,7 @@ fn always_allow_writes_a_global_rule_and_answers_the_open_prompt() {
         .unwrap();
     let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
     assert_eq!(closed.permission, asked.permission);
-    assert_eq!(closed.outcome, "allow_once");
+    assert_eq!(closed.outcome, "allow-once");
     assert_eq!(turn_end(&arms).stop_reason, "end_turn");
     let settings = fs::read_to_string(arms.takod.home().join("settings.yaml")).unwrap();
     assert!(settings.starts_with("# mine\n"), "{settings}");
@@ -270,7 +270,7 @@ fn always_allow_writes_a_repo_rule_in_the_session_folder() {
         .unwrap();
     let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
     assert_eq!(closed.permission, asked.permission);
-    assert_eq!(closed.outcome, "allow_once");
+    assert_eq!(closed.outcome, "allow-once");
     assert_eq!(turn_end(&arms).stop_reason, "end_turn");
     let written = fs::read_to_string(folder.join(".tako/permissions.yaml")).unwrap();
     assert!(written.contains("allow:"), "{written}");
@@ -295,7 +295,7 @@ fn repo_rules_count_only_after_you_trust_the_repo() {
     assert_eq!(asked.tool_call["toolCallId"], "before");
     arms.trust_repo();
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
     assert!(asked_tool_calls(&arms).is_empty());
 }
@@ -321,7 +321,7 @@ fn always_allow_in_a_trusted_repo_keeps_it_trusted() {
         .unwrap();
     let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
     assert_eq!(closed.permission, asked.permission);
-    assert_eq!(closed.outcome, "allow_once");
+    assert_eq!(closed.outcome, "allow-once");
     assert_eq!(turn_end(&arms).stop_reason, "end_turn");
     assert_eq!(arms.trust_state(), TrustState::Trusted);
 }

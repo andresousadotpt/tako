@@ -1,0 +1,1 @@
+{"error":{"code":-32020,"data":{"offered":["allow-once","reject"],"option":"allow_once","permission":"1"},"message":"Permission 1 doesn't offer the option allow_once. Pick one of its option IDs: allow-once, reject."},"id":1,"jsonrpc":"2.0"}

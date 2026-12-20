@@ -339,7 +339,7 @@ async fn ask(
     }
     Err(script_failed(format!(
         "Step {number} expects the answer {}, but the fake agent got {:?}",
-        permission.expect.option_id(),
+        permission.expect.name(),
         response.outcome
     )))
 }
@@ -351,7 +351,7 @@ fn offered_options() -> Vec<PermissionOption> {
             let kind = answer.option_kind()?;
             Some(PermissionOption::new(
                 answer.option_id(),
-                answer.option_id(),
+                answer.name(),
                 kind,
             ))
         })

@@ -194,12 +194,22 @@ pub const OFFERED_ANSWERS: [Answer; 4] = [
 ];
 
 impl Answer {
-    pub fn option_id(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Answer::AllowOnce => "allow_once",
             Answer::AllowAlways => "allow_always",
             Answer::RejectOnce => "reject_once",
             Answer::RejectAlways => "reject_always",
+            Answer::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn option_id(self) -> &'static str {
+        match self {
+            Answer::AllowOnce => "allow-once",
+            Answer::AllowAlways => "allow-always",
+            Answer::RejectOnce => "reject-once",
+            Answer::RejectAlways => "reject-always",
             Answer::Cancelled => "cancelled",
         }
     }
@@ -349,6 +359,13 @@ mod tests {
             error.to_string().contains("/no/such/script.yaml"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn gives_each_option_an_id_apart_from_its_kind() {
+        for answer in OFFERED_ANSWERS {
+            assert_ne!(answer.option_id(), answer.name());
+        }
     }
 
     #[test]

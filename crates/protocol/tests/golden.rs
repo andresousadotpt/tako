@@ -743,8 +743,8 @@ fn permission_asked() -> PermissionAsked {
         arm: arm(),
         tool_call: json!({"toolCallId": "edit-1", "title": "Edit src/lib.rs", "kind": "edit"}),
         options: json!([
-            {"optionId": "allow_once", "name": "Allow", "kind": "allow_once"},
-            {"optionId": "reject_once", "name": "Reject", "kind": "reject_once"}
+            {"optionId": "allow-once", "name": "Yes", "kind": "allow_once"},
+            {"optionId": "reject", "name": "No", "kind": "reject_once"}
         ]),
     }
 }
@@ -761,7 +761,7 @@ fn permission_messages() -> Vec<(&'static str, String)> {
                 method::PERMISSION_ANSWER,
                 Some(value(PermissionAnswerParams {
                     permission: permission(),
-                    option: "allow_once".to_string(),
+                    option: "allow-once".to_string(),
                 })),
             ),
         ),
@@ -785,9 +785,17 @@ fn permission_messages() -> Vec<(&'static str, String)> {
                 method::PERMISSION_CLOSED,
                 PermissionClosed {
                     permission: permission(),
-                    outcome: "allow_once".to_string(),
+                    outcome: "allow-once".to_string(),
                 },
             ),
+        ),
+        (
+            "error-option-not-offered",
+            error(RpcError::option_not_offered(
+                &permission(),
+                "allow_once",
+                &["allow-once".to_string(), "reject".to_string()],
+            )),
         ),
     ]
 }

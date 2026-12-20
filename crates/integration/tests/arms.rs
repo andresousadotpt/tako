@@ -92,10 +92,10 @@ fn an_arm_streams_asks_and_stops() {
         std::slice::from_ref(&asked)
     );
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
     let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
-    assert_eq!(closed.outcome, "allow_once");
+    assert_eq!(closed.outcome, "allow-once");
     let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
     assert_eq!(ended.stop_reason, "end_turn");
     let history = arms.app.arm_history(&arm).unwrap().updates;
@@ -142,9 +142,9 @@ fn a_permission_answer_twice_is_not_found() {
     let arm = arms.start("fake", "Fix the bug");
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
-    let error = rpc_error(arms.app.answer_permission(&asked.permission, "allow_once"));
+    let error = rpc_error(arms.app.answer_permission(&asked.permission, "allow-once"));
     assert_eq!(error.code, code::NOT_FOUND);
 }
 
@@ -391,7 +391,7 @@ fn an_arm_in_a_turn_takes_the_new_mode_when_the_turn_ends() {
         .unwrap();
     assert_eq!(result.arms[0].outcome, ModeOutcome::AfterTurn);
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
     let seen = arms.until(|notification| {
         notification.method == method::ARM_MODE && arm_of(notification) == Some(arm.0.as_str())
@@ -444,7 +444,7 @@ fn sets_a_more_open_agent_mode_back() {
     let arm = arms.start("fake", "Fix the bug");
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
     let seen = arms.until(|notification| {
         notification.method == method::ARM_TURN_ENDED
@@ -468,7 +468,7 @@ fn follows_a_more_open_agent_mode_after_your_answer() {
     let arm = arms.start("fake", "Run the tests");
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     arms.app
-        .answer_permission(&asked.permission, "allow_once")
+        .answer_permission(&asked.permission, "allow-once")
         .unwrap();
     let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
     assert_eq!(mode.mode, Some(PermissionMode::AutoReview));

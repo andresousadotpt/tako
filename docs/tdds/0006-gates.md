@@ -279,7 +279,7 @@ The app shows tako's own buttons on a prompt, not the agent's: **Allow**, **Alwa
     | MCP tool         | `srv/tool`                                                                           |
 
 2. You pick **Global** or **Repo**. Repo shows only when the session folder is a trusted repo.
-3. The app calls `permission_rule.add`, then `permission.answer` with the agent's `allow_once` option.
+3. The app calls `permission_rule.add`, then `permission.answer` with the ID of the agent's `allow_once` option.
 4. `takod` runs the gate again on every other open request of the session. The ones the new rule now covers get their answer and `permission.closed`.
 
 **Where it writes.** Global: `settings.yaml`, through the settings store's `yaml-edit` path ([TDD 0003](0003-storage.md#settingsyaml)), so your comments stay. Repo: `.tako/permissions.yaml` in your session folder, never in a worktree, written atomically. tako wrote that file on your answer, so it updates the trust record for it too, and you aren't asked to trust your own rule. If the file already had changes you hadn't trusted, tako leaves the record as it was.

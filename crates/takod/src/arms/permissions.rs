@@ -65,9 +65,9 @@ impl Permissions {
         let key = key_of(permission)
             .filter(|key| self.open.contains_key(key))
             .ok_or_else(|| RpcError::not_found("permission", &permission.0))?;
-        let offered = self.open[&key].option_ids.iter().any(|id| id == option);
-        if !offered {
-            return Err(RpcError::invalid_params("option"));
+        let offered = &self.open[&key].option_ids;
+        if !offered.iter().any(|id| id == option) {
+            return Err(RpcError::option_not_offered(permission, option, offered));
         }
         let Some(open) = self.open.remove(&key) else {
             return Err(RpcError::not_found("permission", &permission.0));
@@ -128,6 +128,7 @@ mod tests {
         PermissionOption, PermissionOptionKind, ToolCallUpdate, ToolCallUpdateFields,
     };
     use tako_protocol::code;
+    use tako_protocol::permission::OptionNotOfferedData;
 
     use super::*;
 
@@ -135,8 +136,8 @@ mod tests {
 
     fn request() -> RequestPermissionRequest {
         let options = vec![
-            PermissionOption::new("allow_once", "Allow", PermissionOptionKind::AllowOnce),
-            PermissionOption::new("reject_once", "Reject", PermissionOptionKind::RejectOnce),
+            PermissionOption::new("allow-once", "Yes", PermissionOptionKind::AllowOnce),
+            PermissionOption::new("reject", "No", PermissionOptionKind::RejectOnce),
         ];
         let tool_call = ToolCallUpdate::new("edit-1", ToolCallUpdateFields::new());
         RequestPermissionRequest::new("s", tool_call, options)
@@ -173,12 +174,12 @@ mod tests {
         let mut permissions = Permissions::default();
         let answers = Answers::default();
         let asked = open_one(&mut permissions, &answers, "a");
-        let closed = permissions.answer(&asked.permission, "allow_once").unwrap();
-        assert_eq!(closed.outcome, "allow_once");
+        let closed = permissions.answer(&asked.permission, "allow-once").unwrap();
+        assert_eq!(closed.outcome, "allow-once");
         assert_eq!(
             answers.lock().unwrap().as_slice(),
             [RequestPermissionOutcome::Selected(
-                SelectedPermissionOutcome::new("allow_once")
+                SelectedPermissionOutcome::new("allow-once")
             )]
         );
         assert!(permissions.list(&session("api")).is_empty());
@@ -189,9 +190,9 @@ mod tests {
         let mut permissions = Permissions::default();
         let answers = Answers::default();
         let asked = open_one(&mut permissions, &answers, "a");
-        permissions.answer(&asked.permission, "allow_once").unwrap();
+        permissions.answer(&asked.permission, "allow-once").unwrap();
         let error = permissions
-            .answer(&asked.permission, "allow_once")
+            .answer(&asked.permission, "allow-once")
             .unwrap_err();
         assert_eq!(error.code, code::NOT_FOUND);
     }
@@ -202,10 +203,22 @@ mod tests {
         let answers = Answers::default();
         let asked = open_one(&mut permissions, &answers, "a");
         let error = permissions
-            .answer(&asked.permission, "allow_always")
+            .answer(&asked.permission, "allow_once")
             .unwrap_err();
-        assert_eq!(error.code, code::INVALID_PARAMS);
+        assert_eq!(error.code, code::OPTION_NOT_OFFERED);
         assert_eq!(permissions.list(&session("api")).len(), 1);
+    }
+
+    #[test]
+    fn a_refused_option_lists_the_offered_ids() {
+        let mut permissions = Permissions::default();
+        let answers = Answers::default();
+        let asked = open_one(&mut permissions, &answers, "a");
+        let error = permissions
+            .answer(&asked.permission, "allow_once")
+            .unwrap_err();
+        let data: OptionNotOfferedData = error.data_as().unwrap();
+        assert_eq!(data.offered, ["allow-once", "reject"]);
     }
 
     #[test]

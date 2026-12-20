@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
+use crate::code;
+use crate::error::RpcError;
 use crate::method;
 use crate::types::{Empty, SessionId};
 
@@ -48,6 +50,31 @@ pub struct PermissionListResult {
 pub struct PermissionClosed {
     pub permission: PermissionId,
     pub outcome: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionNotOfferedData {
+    pub permission: PermissionId,
+    pub option: String,
+    pub offered: Vec<String>,
+}
+
+impl RpcError {
+    pub fn option_not_offered(
+        permission: &PermissionId,
+        option: &str,
+        offered: &[String],
+    ) -> RpcError {
+        let message = format!(
+            "Permission {permission} doesn't offer the option {option}. Pick one of its option IDs: {}.",
+            offered.join(", ")
+        );
+        RpcError::new(code::OPTION_NOT_OFFERED, message).with_data(OptionNotOfferedData {
+            permission: permission.clone(),
+            option: option.to_string(),
+            offered: offered.to_vec(),
+        })
+    }
 }
 
 impl Client {
