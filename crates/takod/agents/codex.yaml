@@ -5,6 +5,7 @@ start:
     sha256: 47decb2b1871bac53a3605c386e38a056850c010656f56a19e7668ee87f0eb81
 lock: codex.lock.json
 attach: codex resume {session}
+attach_trusted: -c projects={{quoted_worktree}={trust_level="trusted"}}
 mcp_add: codex mcp add {name} -- {command}
 mcp_add_http: codex mcp add {name} --url {url}
 mcp_config:

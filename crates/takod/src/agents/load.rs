@@ -236,6 +236,19 @@ mod tests {
     }
 
     #[test]
+    fn codex_trusts_the_worktree_on_attach_and_claude_code_prints_a_note() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        let codex = definition(&profiles["codex"])
+            .profile
+            .attach
+            .clone()
+            .unwrap();
+        assert!(codex.trusted.unwrap().contains("{quoted_worktree}"));
+        let claude = definition(&profiles["claude-code"]).profile.attach.clone();
+        assert!(claude.unwrap().note.unwrap().contains("Pick Yes"));
+    }
+
+    #[test]
     fn claude_code_protects_its_config_and_watches_its_servers() {
         let profiles = load(home_with(&[]).path(), &SHIPPED);
         let claude = &definition(&profiles["claude-code"]).profile;

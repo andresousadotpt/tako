@@ -442,7 +442,9 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, and with `-32009` when the command in `attach` isn't on your `PATH`.
 3. `takod` locks the arm, then closes its agent session: `session/close` and a stop of the agent process. It keeps `agent_session` in the session file. Two programs never hold one agent session.
 4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet gets `-32004`.
-5. The CLI prints "claude-code's CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako." It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
+    - **Trusted repo:** when you trust the arm's repo, `takod` adds the profile's `attach_trusted` args, split on spaces. `{quoted_worktree}` becomes the worktree's real path as a JSON string, so a `"` or `\` in it is escaped. For Codex, `-c projects={"<worktree>"={trust_level="trusted"}}` trusts the worktree for that one CLI session. tako checks the repo's trust first if it hasn't yet. A repo you don't trust gets no `attach_trusted` args, so the agent's CLI asks.
+    - **Note:** `takod` also returns the profile's `attach_note`, if it has one.
+5. The CLI prints "claude-code's CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
 6. When the command exits, the CLI calls `arm.detach`. `takod` unlocks the arm. The next `arm.prompt` starts the agent again, loads the agent session, and sets the session's mode, even one you changed while the arm was attached. The app also shows the turns you had in the CLI.
 
 The lock belongs to the CLI's connection. If the CLI dies, the connection closes, and `takod` unlocks the arm. While it's locked, `arm.prompt` gets `-32010`, `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
@@ -476,7 +478,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.cancel`         | Request      | `arm`                                               | `{}`                                                                                      |
 | `arm.stop`           | Request      | `arm`                                               | `{}` once the process exits                                                               |
 | `arm.history`        | Request      | `arm`                                               | `updates`: every `arm.update` so far                                                      |
-| `arm.attach`         | Request      | `arm`                                               | `command`, `args`, `folder`, `env`                                                        |
+| `arm.attach`         | Request      | `arm`                                               | `command`, `args`, `folder`, `env`, and `note` if the profile has one                     |
 | `arm.detach`         | Request      | `arm`                                               | `{}`                                                                                      |
 | `arm.started`        | Notification |                                                     | `arm`, `session`, `agent`, `worktree`                                                     |
 | `arm.update`         | Notification |                                                     | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it                            |

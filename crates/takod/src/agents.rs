@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use self::env::AgentEnv;
 use self::load::{Loaded, Profiles};
 use self::manifest::HashCache;
-use self::profile::{Delivery, Modes, Profile};
+use self::profile::{Attach, Delivery, Modes, Profile};
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
@@ -172,7 +172,7 @@ impl Agents {
         true
     }
 
-    pub fn attach(&self, name: &str) -> Option<String> {
+    pub fn attach(&self, name: &str) -> Option<Attach> {
         match self.registry().profiles.get(name)? {
             Loaded::Usable(definition) => definition.profile.attach.clone(),
             Loaded::Broken { .. } => None,

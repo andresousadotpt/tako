@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -7,6 +8,7 @@ use tako_protocol::agent::AgentState;
 use tako_protocol::arm::{AgentNotReadyData, ArmId, ArmParams};
 use tako_protocol::attach::{ArmAttachResult, NoAttachData};
 use tako_protocol::code;
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, NotFoundData};
 use tako_protocol::{RpcError, method};
 use tokio::sync::oneshot;
@@ -20,13 +22,17 @@ use crate::daemon::Daemon;
 use crate::params::field;
 use crate::session_methods::{self, identify_folders};
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::trust_methods;
 
 pub const SESSION_PLACEHOLDER: &str = "{session}";
+pub const QUOTED_WORKTREE_PLACEHOLDER: &str = "{quoted_worktree}";
 pub const PATH: &str = "PATH";
 
 struct AttachCommand {
     program: PathBuf,
     args: Vec<String>,
+    trusted_args: Vec<String>,
+    note: Option<String>,
 }
 
 pub async fn attach(
@@ -35,14 +41,20 @@ pub async fn attach(
     params: Option<Value>,
 ) -> Result<ArmAttachResult, RpcError> {
     let arm: ArmId = field(params.as_ref(), "arm")?;
-    let (_, record) = arm_record(&daemon, &arm)?;
+    let (file, record) = arm_record(&daemon, &arm)?;
     let env = daemon.agents().env().await;
     let command = attach_command(&daemon, &record.agent, &env)?;
+    let trusted = trusts_the_repo(&daemon, &file, &record.repo).await;
     daemon.arms().lock_for_attach(&arm, connection)?;
     match close_agent_session(&daemon, &record).await {
         Ok(agent_session) => {
             notify_session_changed(&daemon, &arm);
-            Ok(filled(command, &agent_session, &record.worktree, &env))
+            let session = FilledIn {
+                agent_session: &agent_session,
+                worktree: &record.worktree,
+                trusted,
+            };
+            Ok(filled(command, &session, &env))
         }
         Err(error) => {
             let _ = daemon.arms().unlock(&arm, connection);
@@ -98,8 +110,8 @@ fn attach_command(daemon: &Daemon, agent: &str, env: &AgentEnv) -> Result<Attach
             agent: agent.to_string(),
         })
     };
-    let template = daemon.agents().attach(agent).ok_or_else(no_attach)?;
-    let mut words = template.split_whitespace().map(str::to_string);
+    let attach = daemon.agents().attach(agent).ok_or_else(no_attach)?;
+    let mut words = words_of(&attach.command).into_iter();
     let name = words.next().ok_or_else(no_attach)?;
     let program = env
         .find(Path::new(&name))
@@ -107,7 +119,24 @@ fn attach_command(daemon: &Daemon, agent: &str, env: &AgentEnv) -> Result<Attach
     Ok(AttachCommand {
         program,
         args: words.collect(),
+        trusted_args: attach.trusted.as_deref().map(words_of).unwrap_or_default(),
+        note: attach.note,
     })
+}
+
+fn words_of(template: &str) -> Vec<String> {
+    template.split_whitespace().map(str::to_string).collect()
+}
+
+async fn trusts_the_repo(daemon: &Arc<Daemon>, file: &SessionFile, repo: &RepoId) -> bool {
+    let identified = identify_folders(daemon, file.folders.clone()).await;
+    trust_methods::check_unchecked(daemon, &identified).await;
+    let folders: Vec<PathBuf> = identified
+        .into_iter()
+        .filter(|(_, folder_repo)| folder_repo.as_ref() == Some(repo))
+        .map(|(folder, _)| folder)
+        .collect();
+    !folders.is_empty() && daemon.trust().not_trusted(&folders).is_empty()
 }
 
 fn not_on_path(agent: &str, program: &str) -> RpcError {
@@ -154,23 +183,40 @@ fn no_agent_session(arm: &ArmId) -> RpcError {
     })
 }
 
-fn filled(
-    command: AttachCommand,
-    agent_session: &str,
-    worktree: &Path,
-    env: &AgentEnv,
-) -> ArmAttachResult {
+struct FilledIn<'a> {
+    agent_session: &'a str,
+    worktree: &'a Path,
+    trusted: bool,
+}
+
+fn filled(command: AttachCommand, session: &FilledIn, env: &AgentEnv) -> ArmAttachResult {
+    let quoted_worktree = quoted_real_path(session.worktree);
+    let trusted_args = if session.trusted {
+        command.trusted_args.as_slice()
+    } else {
+        &[]
+    };
     let args = command
         .args
         .iter()
-        .map(|arg| arg.replace(SESSION_PLACEHOLDER, agent_session))
+        .chain(trusted_args)
+        .map(|arg| {
+            arg.replace(SESSION_PLACEHOLDER, session.agent_session)
+                .replace(QUOTED_WORKTREE_PLACEHOLDER, &quoted_worktree)
+        })
         .collect();
     ArmAttachResult {
         command: command.program,
         args,
-        folder: worktree.to_path_buf(),
+        folder: session.worktree.to_path_buf(),
         env: BTreeMap::from([(PATH.to_string(), env.path.to_string_lossy().into_owned())]),
+        note: command.note,
     }
+}
+
+fn quoted_real_path(path: &Path) -> String {
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    Value::String(real.to_string_lossy().into_owned()).to_string()
 }
 
 fn notify_session_changed(daemon: &Daemon, arm: &ArmId) {
@@ -189,18 +235,63 @@ fn notify_session_changed(daemon: &Daemon, arm: &ArmId) {
 mod tests {
     use super::*;
 
+    const CODEX_TRUST: &str = "-c projects={{quoted_worktree}={trust_level=\"trusted\"}}";
+
+    fn command() -> AttachCommand {
+        AttachCommand {
+            program: PathBuf::from("/bin/codex"),
+            args: vec!["resume".to_string(), SESSION_PLACEHOLDER.to_string()],
+            trusted_args: words_of(CODEX_TRUST),
+            note: Some("Pick Yes.".to_string()),
+        }
+    }
+
+    fn env() -> AgentEnv {
+        AgentEnv {
+            path: "/bin".into(),
+        }
+    }
+
+    fn session(worktree: &Path, trusted: bool) -> FilledIn<'_> {
+        FilledIn {
+            agent_session: "abc",
+            worktree,
+            trusted,
+        }
+    }
+
+    fn trusted_projects(arg: &str) -> toml::Table {
+        let value = arg.strip_prefix("projects=").unwrap();
+        let parsed: toml::Table = toml::from_str(&format!("_x_ = {value}")).unwrap();
+        parsed["_x_"].as_table().unwrap().clone()
+    }
+
     #[test]
     fn the_agent_session_id_fills_the_placeholder() {
-        let command = AttachCommand {
-            program: PathBuf::from("/bin/claude"),
-            args: vec!["--resume".to_string(), SESSION_PLACEHOLDER.to_string()],
-        };
-        let env = AgentEnv {
-            path: "/bin".into(),
-        };
-        let result = filled(command, "abc", Path::new("/work"), &env);
-        assert_eq!(result.args, ["--resume", "abc"]);
+        let result = filled(command(), &session(Path::new("/work"), false), &env());
+        assert_eq!(result.args, ["resume", "abc"]);
         assert_eq!(result.folder, Path::new("/work"));
         assert_eq!(result.env[PATH], "/bin");
+        assert_eq!(result.note.as_deref(), Some("Pick Yes."));
+    }
+
+    #[test]
+    fn a_trusted_repo_adds_the_trusted_args_with_the_worktree_as_one_key() {
+        let worktree = Path::new("/Users/me/github.com/api.v2");
+        let result = filled(command(), &session(worktree, true), &env());
+        assert_eq!(result.args[..3], ["resume", "abc", "-c"]);
+        let projects = trusted_projects(&result.args[3]);
+        assert_eq!(
+            projects["/Users/me/github.com/api.v2"]["trust_level"].as_str(),
+            Some("trusted")
+        );
+    }
+
+    #[test]
+    fn the_quoted_worktree_escapes_quotes_and_backslashes() {
+        let worktree = Path::new("/work/a \"b\" \\c");
+        let result = filled(command(), &session(worktree, true), &env());
+        let projects = trusted_projects(&result.args[3]);
+        assert!(projects.contains_key("/work/a \"b\" \\c"));
     }
 }

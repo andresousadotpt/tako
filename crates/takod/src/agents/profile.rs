@@ -17,7 +17,7 @@ pub struct Profile {
     pub start: Start,
     pub lock: Option<String>,
     pub version_args: Vec<String>,
-    pub attach: Option<String>,
+    pub attach: Option<Attach>,
     pub mcp_add: Option<String>,
     pub mcp_add_http: Option<String>,
     pub mcp_reconnect: Option<String>,
@@ -31,6 +31,13 @@ pub struct Profile {
     pub sandbox: Option<Sandbox>,
     pub untrusted: Option<Delivery>,
     pub repo_config: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attach {
+    pub command: String,
+    pub trusted: Option<String>,
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +181,8 @@ struct ProfileFile {
     lock: Option<String>,
     version_args: Option<Vec<String>>,
     attach: Option<String>,
+    attach_trusted: Option<String>,
+    attach_note: Option<String>,
     mcp_add: Option<String>,
     mcp_add_http: Option<String>,
     mcp_reconnect: Option<String>,
@@ -246,6 +255,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         requests::check(requests).map_err(|message| yaml::file_error(path, message))?;
     }
     check_repo_config(&file.repo_config).map_err(|message| yaml::file_error(path, message))?;
+    let attach = attach_fields(file.attach, file.attach_trusted, file.attach_note)
+        .map_err(|message| yaml::file_error(path, message))?;
     if let Some(sandbox) = &file.sandbox {
         check_protect(&sandbox.bot.protect).map_err(|message| yaml::file_error(path, message))?;
     }
@@ -256,7 +267,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         version_args: file
             .version_args
             .unwrap_or_else(|| DEFAULT_VERSION_ARGS.map(String::from).to_vec()),
-        attach: file.attach,
+        attach,
         mcp_add: file.mcp_add,
         mcp_add_http: file.mcp_add_http,
         mcp_reconnect: file.mcp_reconnect,
@@ -271,6 +282,24 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         untrusted: file.untrusted,
         repo_config: file.repo_config,
     })
+}
+
+fn attach_fields(
+    command: Option<String>,
+    trusted: Option<String>,
+    note: Option<String>,
+) -> Result<Option<Attach>, String> {
+    match command {
+        Some(command) => Ok(Some(Attach {
+            command,
+            trusted,
+            note,
+        })),
+        None if trusted.is_some() || note.is_some() => {
+            Err("attach_trusted and attach_note need an attach command.".to_string())
+        }
+        None => Ok(None),
+    }
 }
 
 fn check_repo_config(paths: &[String]) -> Result<(), String> {
@@ -571,6 +600,27 @@ mod tests {
     fn an_unknown_protect_field_is_an_error() {
         let text = "name: a\nstart:\n    command: a\nsandbox:\n    bot:\n        protect:\n            path: [x]\n";
         assert!(parse(Path::new("agents/test.yaml"), text).is_err());
+    }
+
+    #[test]
+    fn reads_the_attach_fields() {
+        let text = "name: codex\nstart:\n    command: codex-acp\nattach: codex resume {session}\nattach_trusted: -c projects={{quoted_worktree}={trust_level=\"trusted\"}}\nattach_note: Pick Yes.\n";
+        assert_eq!(
+            parsed(text).attach,
+            Some(Attach {
+                command: "codex resume {session}".to_string(),
+                trusted: Some(
+                    "-c projects={{quoted_worktree}={trust_level=\"trusted\"}}".to_string()
+                ),
+                note: Some("Pick Yes.".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn an_attach_note_without_attach_is_an_error() {
+        let text = "name: codex\nstart:\n    command: codex-acp\nattach_note: Pick Yes.\n";
+        assert!(error(text).message.contains("need an attach command"));
     }
 
     #[test]

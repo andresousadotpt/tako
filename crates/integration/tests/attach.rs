@@ -57,15 +57,31 @@ fn start(script: &str, attach: bool) -> Attachable {
 }
 
 fn start_with_modes(script: &str, attach: bool, modes: &str) -> Attachable {
+    start_with(script, attach.then_some(""), modes, &[])
+}
+
+fn start_with(
+    script: &str,
+    attach_fields: Option<&str>,
+    profile_extra: &str,
+    repo_files: &[(&str, &str)],
+) -> Attachable {
     let folders = tempfile::tempdir().unwrap();
     let (program, record) = recording_cli(folders.path());
-    let attach_line = if attach {
-        format!("attach: {} --resume {{session}}\n", program.display())
-    } else {
-        String::new()
+    let attach_lines = match attach_fields {
+        Some(fields) => format!(
+            "attach: {} --resume {{session}}\n{fields}",
+            program.display()
+        ),
+        None => String::new(),
     };
-    let extra = format!("{attach_line}{modes}");
+    let extra = format!("{attach_lines}{profile_extra}");
     let repo = repo_with_readme("# api\n");
+    for (path, text) in repo_files {
+        let path = repo.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
     let home = Arc::new(TempHome::new());
     let agents = [FakeAgent {
         name: AGENT,
@@ -148,6 +164,49 @@ fn tako_attach_runs_the_cli_with_the_agent_session_in_the_worktree() {
     let printed = tako_attach(&attachable);
     assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
     assert!(printed.output.contains(&attach_notice(AGENT)));
+    let record = fs::read_to_string(&attachable.record).unwrap();
+    let worktree = fs::canonicalize(&attachable.worktree).unwrap();
+    assert_eq!(
+        record,
+        format!("--resume fake-session\n{}\n", worktree.display())
+    );
+}
+
+const TRUST_FIELDS: &str = "attach_trusted: -c projects={{quoted_worktree}={trust_level=\"trusted\"}}\nattach_note: Pick Yes when the CLI asks.\n";
+
+const AGENT_SETTINGS: &str = "repo_config: [.claude/settings.json]\n";
+
+#[test]
+fn a_trusted_repo_opens_the_cli_with_the_trusted_args_and_the_note() {
+    let attachable = start_with(ONE_TURN_THEN_CLOSE, Some(TRUST_FIELDS), "", &[]);
+    turn_ended(&attachable);
+    let printed = tako_attach(&attachable);
+    assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
+    assert!(printed.output.contains("Pick Yes when the CLI asks."));
+    let record = fs::read_to_string(&attachable.record).unwrap();
+    let worktree = fs::canonicalize(&attachable.worktree).unwrap();
+    assert_eq!(
+        record,
+        format!(
+            "--resume fake-session -c projects={{\"{0}\"={{trust_level=\"trusted\"}}}}\n{0}\n",
+            worktree.display()
+        )
+    );
+}
+
+#[test]
+fn a_repo_you_dont_trust_opens_the_cli_without_the_trusted_args() {
+    let settings = [(".claude/settings.json", "{}\n")];
+    let attachable = start_with(
+        ONE_TURN_THEN_CLOSE,
+        Some(TRUST_FIELDS),
+        AGENT_SETTINGS,
+        &settings,
+    );
+    turn_ended(&attachable);
+    let printed = tako_attach(&attachable);
+    assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
+    assert!(printed.output.contains("Pick Yes when the CLI asks."));
     let record = fs::read_to_string(&attachable.record).unwrap();
     let worktree = fs::canonicalize(&attachable.worktree).unwrap();
     assert_eq!(

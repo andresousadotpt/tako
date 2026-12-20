@@ -15,6 +15,8 @@ pub struct ArmAttachResult {
     pub args: Vec<String>,
     pub folder: PathBuf,
     pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

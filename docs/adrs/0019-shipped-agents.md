@@ -32,6 +32,7 @@ tako ships a profile for eight agents: Claude Code, Codex, Gemini CLI, Antigravi
 
 - **Global scope.** Claude Code, Gemini CLI, and OpenCode add a server to the project by default. Their `mcp_add` sets the global scope, like [0012](0012-mcp-servers.md) needs.
 - **Gemini attach** must run in the arm's worktree. Gemini keeps sessions per project.
+- **Folder trust on attach.** Codex's `attach_trusted` is `-c projects={{quoted_worktree}={trust_level="trusted"}}`, so a repo you trust opens without Codex's trust question. Claude Code has no flag for it, so its `attach_note` says that it may ask once per repo ([0003](0003-agents.md#changes)).
 - **Session IDs.** The code shows the ACP session ID is the CLI's ID for Claude Code, Codex, Gemini CLI, and OpenCode. For the others, it's `[AI INFERRED]`. [0003](0003-agents.md) already says to test each profile.
 
 For an http server and the agent's own server list ([TDD 0007](../tdds/0007-mcp.md#agents-own-configs)), known so far:

@@ -33,6 +33,7 @@ start:
     version: 0.118.1
     sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
 attach: claude --resume {session}
+attach_note: Claude Code may ask once per repo whether you trust it. Pick Yes.
 mcp_add: claude mcp add --scope user {name} -- {command}
 mcp_add_http: claude mcp add --transport http --scope user {name} {url}
 mcp_config:
@@ -134,6 +135,8 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | `lock`             | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours                                                                          |
 | `version_args`     | For a command: the arguments that print its version. The default is `["--version"]`                                                                                                          |
 | `attach`           | The command that opens an agent session in the agent's own CLI. Optional                                                                                                                     |
+| `attach_trusted`   | Args tako adds to `attach` when you trust the arm's repo. `{quoted_worktree}` is the worktree's real path, in quotes. Optional                                                               |
+| `attach_note`      | A line `tako attach` prints before it opens the agent's CLI. Optional                                                                                                                        |
 | `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)                                                                                     |
 | `mcp_add_http`     | The same for an http server, with `{url}`. Optional. See [TDD 0007](../tdds/0007-mcp.md#agents-own-configs)                                                                                  |
 | `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                                                                                                  |
@@ -304,7 +307,7 @@ Left out, with the reason:
 
 Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, like `codex-acp` or `claude-agent-acp`. The profile hides the difference.
 
-- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server ([0010](0010-agent-context.md)). Claude Code and Codex keep the system prompt the session got over ACP ([spike results](#spike-results)).
+- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. When you trust the arm's repo, tako adds the profile's `attach_trusted` args, so the CLI doesn't ask whether you trust the worktree. tako never writes the agent's config for it. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server ([0010](0010-agent-context.md)). Claude Code and Codex keep the system prompt the session got over ACP ([spike results](#spike-results)).
 - **No ACP at all:** tako runs the agent's terminal UI in a PTY (a pseudo-terminal). You get raw output, with no structure and no permission prompts in tako's UI.
 - **tako's MCP server:** one server, built with `rmcp`, the official Rust SDK ([0010](0010-agent-context.md)). `takod` serves it over streamable HTTP on localhost. A stdio launcher, the [MCP relay](../tdds/0007-mcp.md#mcp-relay), covers agents without HTTP support.
 - **Telling agents about tako's data:** see [ADR 0010](0010-agent-context.md).
@@ -373,6 +376,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-20:** You decided how an attached arm skips the agent's folder trust question. Codex: when you trust the arm's repo, `tako attach` passes `-c projects={"<worktree>"={trust_level="trusted"}}`, through the new `attach_trusted` field. It holds for that one CLI session, and Codex writes no file. Claude Code has no flag or env var for it, and keeps its trust in `~/.claude.json`, which tako never writes. So the new `attach_note` field prints a note: Claude Code may ask once per repo, since a git worktree shares the trust of its main checkout ([#116](https://github.com/andresousadotpt/tako/issues/116)).
 - **2026-12-20:** You decided that arms follow your Claude Code Remote Control setting, and that tako only keeps its notice out of the arm's text. A real run showed "Remote Control connected: Continue this session from claude.ai/code…" in an arm's answer. Both shipped adapters send a notice as an `agent_message_chunk` unless the client offers `session.notices`, then as a `notice` update. Now tako offers it, so no profile field is needed ([#114](https://github.com/andresousadotpt/tako/issues/114)).
 - **2026-12-19:** Shipped `untrusted` values for Claude Code and Codex. Claude Code had none, so in a repo you hadn't trusted it still loaded the repo's hooks, settings, and `.mcp.json` servers. Codex had none either, and its adapter trusted any folder with no trust record. The `env` of `isolate`, `sandbox.on`, `sandbox.off`, and `untrusted` now takes a map, written as JSON, and `untrusted` takes `{folder}` in a map key, for Codex's per-folder trust ([#110](https://github.com/andresousadotpt/tako/issues/110)).
 - **2026-12-19:** You decided that bots can't change the agent's own program or the scripts its config runs. Claude Code's profile adds `~/.claude/local` to `bot.protect.paths`, and the new `bot.protect.scripts` names the commands in its settings files ([TDD 0006](../tdds/0006-gates.md#agent-config)).
@@ -416,5 +420,8 @@ Prove tako is agent-agnostic from the first build: do every step with two agents
 - Zed runs agents over ACP: https://zed.dev/docs/ai/external-agents
 - claude-agent-acp v0.118.1, Remote Control at the start and its notice, read 2026-12-20: npm tarball, `dist/remote-control.js` (`startRemoteControl`), `dist/v1/remote-control.js`, and `dist/session-notices.js` (`noticeOrTranscriptUpdate`): https://github.com/agentclientprotocol/claude-agent-acp/tree/v0.118.1
 - codex-acp v2.16.1, `clientSupportsNotices` and `createSessionNotice`, read 2026-12-20: npm tarball, `dist/index.js`, from `src/SessionNotice.ts`: https://github.com/agentclientprotocol/codex-acp/tree/v2.16.1
+- Codex rust-v0.178.0, folder trust on attach, read 2026-12-20. The TUI reads trust through `config/read` (`codex-rs/tui/src/config_update.rs`, `read_remote_project_trust`). The app server includes `-c` values in it (`codex-rs/app-server/src/config_manager.rs`, `load_config_layers`). Trust keys are the path and its real path (`codex-rs/config/src/loader/mod.rs`, `normalized_project_trust_keys`). `-c` splits a key on every `.`, and allows only `trust_level` under `projects.*` (`codex-rs/utils/cli/src/config_override.rs`, `codex-rs/utils/cli/src/legacy_fields.rs`), so the path goes in an inline table: https://github.com/openai/codex/tree/rust-v0.178.0/codex-rs
+- Claude Code workspace trust, read 2026-12-20: "In a worktree, it uses the main checkout's root": https://code.claude.com/docs/en/permissions
+- Claude Code 2.1.347, in `@anthropic-ai/claude-agent-sdk-darwin-arm64` 0.3.347, read 2026-12-20: its `--trust-workspace` flag is only for the self-hosted runner and ultrareview, and no env var trusts a folder: https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.347
 - `agent-client-protocol-schema` 1.25.0, `SessionUpdate::Notice` and `ClientSessionCapabilities.notices`, both stable, read 2026-12-20: https://docs.rs/agent-client-protocol-schema/1.25.0
 - ACP RFD, Session Notices: https://agentclientprotocol.com/rfds/session-notices

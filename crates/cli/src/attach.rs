@@ -20,6 +20,9 @@ pub fn attach(cli: &mut Cli, session: OsString) -> Result<(), Failure> {
     let chosen = pick_arm(cli, &session, &arms)?;
     let command = client.attach_arm(&chosen.arm)?;
     writeln!(cli.output, "{}", notice(&chosen.agent))?;
+    if let Some(note) = &command.note {
+        writeln!(cli.output, "{note}")?;
+    }
     cli.output.flush()?;
     let ran = run_in_terminal(&command);
     let detached = client.detach_arm(&chosen.arm);

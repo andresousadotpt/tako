@@ -710,6 +710,9 @@ fn attach_messages() -> Vec<(&'static str, String)> {
                     "/opt/homebrew/bin:/usr/bin:/bin".to_string(),
                 )]
                 .into(),
+                note: Some(
+                    "Claude Code may ask once per repo whether you trust it. Pick Yes.".to_string(),
+                ),
             }),
         ),
         (
