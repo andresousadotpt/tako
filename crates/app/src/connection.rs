@@ -11,6 +11,7 @@ use tako_app::live_sessions::LiveSessions;
 use tako_protocol::agent::AgentListResult;
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
 use tako_protocol::model::ModelSetting;
+use tako_protocol::permission::{PermissionAsked, PermissionId};
 use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
@@ -213,6 +214,65 @@ impl Connection {
         self.call(cx, move |takod| takod.cancel_arm(&arm))
     }
 
+    pub fn answer_permission(
+        &mut self,
+        permission: PermissionId,
+        option: String,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<(), CallError>> {
+        let answering = permission.clone();
+        let answer = self.call(cx, move |takod| {
+            takod.answer_permission(&answering, &option)
+        });
+        cx.spawn(async move |this, cx| match answer.await {
+            Ok(_) => Ok(()),
+            Err(CallError::Rpc(error)) if error.code == code::NOT_FOUND => {
+                this.update(cx, |connection, cx| {
+                    if connection.live.close(&permission) {
+                        cx.notify();
+                    }
+                })
+                .ok();
+                Ok(())
+            }
+            Err(error) => Err(error),
+        })
+    }
+
+    fn note_permission_asked(&mut self, asked: PermissionAsked, cx: &mut Context<Connection>) {
+        if self.live.ask(asked) {
+            cx.notify();
+        } else {
+            self.list_prompts(cx);
+        }
+    }
+
+    fn list_prompts(&mut self, cx: &mut Context<Connection>) {
+        let sessions: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .map(|summary| summary.session.clone())
+            .collect();
+        for session in sessions {
+            let listing = session.clone();
+            let prompts = self.call(cx, move |takod| takod.list_permissions(&listing));
+            let generation = self.generation;
+            cx.spawn(async move |this, cx| {
+                let Ok(listed) = prompts.await else {
+                    return;
+                };
+                this.update(cx, |connection, cx| {
+                    if connection.generation == generation {
+                        connection.live.apply_prompts(&session, listed.permissions);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
     pub fn trust_views(&self) -> &TrustPrompts {
         &self.trust
     }
@@ -311,6 +371,7 @@ impl Connection {
                 if let Ok(listed) = sessions {
                     connection.sessions = listed.sessions;
                     connection.sessions_loaded = true;
+                    connection.list_prompts(cx);
                 }
                 if let Ok(status) = status {
                     connection.status = status;
@@ -529,6 +590,11 @@ impl Connection {
             method::REPO_TRUST_CHANGED => {
                 if let Some(notice) = read_params::<RepoTrustNotice>(notification.params) {
                     self.note_trust_changed(notice, cx);
+                }
+            }
+            method::PERMISSION_ASKED => {
+                if let Some(asked) = read_params::<PermissionAsked>(notification.params) {
+                    self.note_permission_asked(asked, cx);
                 }
             }
             method::STOPPING => {

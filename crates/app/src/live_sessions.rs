@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -19,13 +19,13 @@ const YOUR_PROMPT: &str = "user_message_chunk";
 #[derive(Debug, Default)]
 pub struct LiveSessions {
     sessions: BTreeMap<SessionId, LiveSession>,
+    prompts: BTreeMap<SessionId, BTreeMap<PermissionId, PermissionAsked>>,
 }
 
 #[derive(Debug)]
 pub struct LiveSession {
     info: SessionInfo,
     arms: BTreeMap<ArmId, LiveArm>,
-    prompts: BTreeMap<PermissionId, PermissionAsked>,
 }
 
 #[derive(Debug, Default)]
@@ -57,6 +57,38 @@ impl LiveSessions {
 
     pub fn clear(&mut self) {
         self.sessions.clear();
+        self.prompts.clear();
+    }
+
+    pub fn prompts(&self, session: &SessionId) -> impl Iterator<Item = &PermissionAsked> {
+        self.prompts
+            .get(session)
+            .into_iter()
+            .flat_map(BTreeMap::values)
+    }
+
+    pub fn needing_you(&self) -> BTreeSet<SessionId> {
+        self.prompts.keys().cloned().collect()
+    }
+
+    pub fn ask(&mut self, asked: PermissionAsked) -> bool {
+        let Some(session) = self.session_of_arm(&asked.arm) else {
+            return false;
+        };
+        self.prompts
+            .entry(session)
+            .or_default()
+            .insert(asked.permission.clone(), asked);
+        true
+    }
+
+    pub fn close(&mut self, permission: &PermissionId) -> bool {
+        let closed = self
+            .prompts
+            .values_mut()
+            .any(|open| open.remove(permission).is_some());
+        self.prompts.retain(|_, open| !open.is_empty());
+        closed
     }
 
     pub fn apply_session(&mut self, info: SessionInfo) {
@@ -70,12 +102,15 @@ impl LiveSessions {
     }
 
     pub fn apply_prompts(&mut self, session: &SessionId, prompts: Vec<PermissionAsked>) {
-        if let Some(live) = self.sessions.get_mut(session) {
-            live.prompts = prompts
-                .into_iter()
-                .map(|prompt| (prompt.permission.clone(), prompt))
-                .collect();
+        if prompts.is_empty() {
+            self.prompts.remove(session);
+            return;
         }
+        let open = prompts
+            .into_iter()
+            .map(|prompt| (prompt.permission.clone(), prompt))
+            .collect();
+        self.prompts.insert(session.clone(), open);
     }
 
     pub fn start_history(&mut self, arm: &ArmId) -> bool {
@@ -119,8 +154,8 @@ impl LiveSessions {
             method::ARM_STOPPED => read(params).is_some_and(|stopped| self.arm_stopped(stopped)),
             method::ARM_MODE => read(params).is_some_and(|mode| self.arm_mode(mode)),
             method::ARM_MODEL => read(params).is_some_and(|model| self.arm_model(model)),
-            method::PERMISSION_ASKED => read(params).is_some_and(|asked| self.asked(asked)),
-            method::PERMISSION_CLOSED => read(params).is_some_and(|closed| self.closed(closed)),
+            method::PERMISSION_CLOSED => read::<PermissionClosed>(params)
+                .is_some_and(|closed| self.close(&closed.permission)),
             _ => false,
         }
     }
@@ -211,18 +246,18 @@ impl LiveSessions {
         self.change_arm(&arm, |info| info.model = Some(model))
     }
 
-    fn asked(&mut self, asked: PermissionAsked) -> bool {
-        let Some(live) = self.session_of_mut(&asked.arm) else {
-            return false;
-        };
-        live.prompts.insert(asked.permission.clone(), asked);
-        true
-    }
-
-    fn closed(&mut self, closed: PermissionClosed) -> bool {
-        self.sessions
-            .values_mut()
-            .any(|live| live.prompts.remove(&closed.permission).is_some())
+    fn session_of_arm(&self, arm: &ArmId) -> Option<SessionId> {
+        let loaded = self
+            .sessions
+            .values()
+            .find(|live| live.has_arm(arm))
+            .map(|live| live.info.session.clone());
+        loaded.or_else(|| {
+            self.prompts
+                .iter()
+                .find(|(_, open)| open.values().any(|prompt| &prompt.arm == arm))
+                .map(|(session, _)| session.clone())
+        })
     }
 
     fn change_arm(&mut self, arm: &ArmId, change: impl FnOnce(&mut SessionArm)) -> bool {
@@ -260,21 +295,13 @@ impl LiveSession {
         self.arms.get(arm)
     }
 
-    pub fn prompts(&self) -> impl Iterator<Item = &PermissionAsked> {
-        self.prompts.values()
-    }
-
     fn new(info: SessionInfo) -> LiveSession {
         let arms = info
             .arms
             .iter()
             .map(|listed| (listed.arm.clone(), LiveArm::default()))
             .collect();
-        LiveSession {
-            info,
-            arms,
-            prompts: BTreeMap::new(),
-        }
+        LiveSession { info, arms }
     }
 
     fn replace_info(&mut self, info: SessionInfo) {
@@ -696,37 +723,56 @@ mod tests {
         );
     }
 
-    #[test]
-    fn prompts_open_and_close() {
-        let mut live = started();
-        let asked = PermissionAsked {
-            permission: PermissionId("p1".to_string()),
-            arm: arm_id(),
+    fn prompt(permission: &str, arm: &str) -> PermissionAsked {
+        PermissionAsked {
+            permission: PermissionId(permission.to_string()),
+            arm: ArmId(arm.to_string()),
             tool_call: json!({"toolCallId": "call-1", "title": "pnpm test"}),
             options: json!([]),
             suggested: vec!["run(pnpm test *)".to_string()],
             repo_folder: None,
-        };
-        assert!(note(&mut live, method::PERMISSION_ASKED, json!(asked)));
-        assert_eq!(session(&live).prompts().collect::<Vec<_>>(), [&asked]);
+        }
+    }
+
+    fn open_prompts(live: &LiveSessions) -> Vec<&PermissionAsked> {
+        live.prompts(&session_id()).collect()
+    }
+
+    #[test]
+    fn prompts_open_and_close() {
+        let mut live = started();
+        let asked = prompt("p1", "claude-code-1");
+        assert!(live.ask(asked.clone()));
+        assert_eq!(open_prompts(&live), [&asked]);
+        assert_eq!(live.needing_you(), BTreeSet::from([session_id()]));
         let closed = json!({"permission": "p1", "outcome": "cancelled"});
         assert!(note(&mut live, method::PERMISSION_CLOSED, closed));
-        assert_eq!(session(&live).prompts().count(), 0);
+        assert!(open_prompts(&live).is_empty());
+        assert!(live.needing_you().is_empty());
     }
 
     #[test]
     fn permission_list_replaces_the_open_prompts() {
         let mut live = started();
-        let asked = PermissionAsked {
-            permission: PermissionId("p2".to_string()),
-            arm: arm_id(),
-            tool_call: json!({}),
-            options: json!([]),
-            suggested: Vec::new(),
-            repo_folder: None,
-        };
-        live.apply_prompts(&session_id(), vec![asked.clone()]);
-        assert_eq!(session(&live).prompts().collect::<Vec<_>>(), [&asked]);
+        live.ask(prompt("p1", "claude-code-1"));
+        let listed = prompt("p2", "claude-code-1");
+        live.apply_prompts(&session_id(), vec![listed.clone()]);
+        assert_eq!(open_prompts(&live), [&listed]);
+        live.apply_prompts(&session_id(), Vec::new());
+        assert!(live.needing_you().is_empty());
+    }
+
+    #[test]
+    fn a_session_the_app_didnt_load_keeps_its_prompts() {
+        let mut live = LiveSessions::default();
+        let listed = prompt("p1", "codex-1");
+        live.apply_prompts(&session_id(), vec![listed.clone()]);
+        assert_eq!(open_prompts(&live), [&listed]);
+        assert!(live.ask(prompt("p2", "codex-1")));
+        assert_eq!(open_prompts(&live).len(), 2);
+        assert!(!live.ask(prompt("p3", "gemini-1")));
+        assert!(live.close(&PermissionId("p1".to_string())));
+        assert!(!live.close(&PermissionId("p1".to_string())));
     }
 
     #[test]

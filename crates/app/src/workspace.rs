@@ -116,6 +116,7 @@ impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         let connection = self.connection.read(cx);
         let sessions = connection.sessions().to_vec();
+        let needing_you = connection.live_sessions().needing_you();
         let arms = connection.status().arms;
         let banner = connection.state().banner();
         let trust = self.session_trust(cx);
@@ -129,7 +130,13 @@ impl Render for Workspace {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(sidebar::render(&self.selection, &sessions, arms, cx))
+            .child(sidebar::render(
+                &self.selection,
+                &sessions,
+                &needing_you,
+                arms,
+                cx,
+            ))
             .child(main_area::render(
                 &self.selection,
                 &self.session_view,

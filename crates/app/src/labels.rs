@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use agent_client_protocol_schema::v1::{ToolCallLocation, ToolCallStatus};
+use serde_json::Value;
 use tako_app::transcript::ToolContent;
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::session::{ArmState, SessionArm};
@@ -14,6 +15,9 @@ pub const NO_AGENT_READY: &str = "No agent is ready to start an arm.";
 pub const THOUGHT: &str = "Thought";
 pub const CANCEL: &str = "Cancel";
 pub const SEND: &str = "Send";
+pub const ALLOW_ONCE: &str = "Allow once";
+pub const DENY: &str = "Deny";
+pub const NEEDS_YOU: &str = "Needs you";
 
 pub fn chip_state(arm: &SessionArm, failure: Option<&ArmFailed>) -> String {
     if failure.is_some() {
@@ -133,6 +137,50 @@ pub fn arm_failed(failure: &ArmFailed) -> String {
     }
 }
 
+pub fn prompt_title(arm: &ArmId, agent: &str, tool_call: &Value, worktree: &Path) -> String {
+    let asker = format!("{arm} ({agent})");
+    match (
+        prompt_action(tool_call, worktree),
+        text_at(tool_call, "/title"),
+    ) {
+        (Some(action), _) => format!("{asker} wants to {action}"),
+        (None, Some(title)) => format!("{asker} asks: {title}"),
+        (None, None) => format!("{asker} asks for permission"),
+    }
+}
+
+pub fn no_one_time_yes(agent: &str) -> String {
+    format!("{agent} offers no one-time yes here")
+}
+
+fn prompt_action(tool_call: &Value, worktree: &Path) -> Option<String> {
+    let kind = text_at(tool_call, "/kind")?;
+    let first_path =
+        || text_at(tool_call, "/locations/0/path").map(|path| relative(Path::new(path), worktree));
+    match kind {
+        "execute" => command_of(tool_call).map(|command| format!("run `{command}`")),
+        "fetch" => text_at(tool_call, "/rawInput/url").map(|url| format!("fetch {url}")),
+        "read" | "edit" | "delete" | "move" => first_path().map(|path| format!("{kind} `{path}`")),
+        _ => None,
+    }
+}
+
+fn command_of(tool_call: &Value) -> Option<String> {
+    match tool_call.pointer("/rawInput/command")? {
+        Value::String(line) => Some(line.clone()),
+        Value::Array(words) => words
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()
+            .map(|words| words.join(" ")),
+        _ => None,
+    }
+}
+
+fn text_at<'a>(value: &'a Value, pointer: &str) -> Option<&'a str> {
+    value.pointer(pointer).and_then(Value::as_str)
+}
+
 fn relative(path: &Path, worktree: &Path) -> String {
     path.strip_prefix(worktree)
         .unwrap_or(path)
@@ -237,6 +285,38 @@ mod tests {
         assert_eq!(
             tool_content(&diff, Path::new(WORKTREE)),
             "src/sync/client.ts +9 −2"
+        );
+    }
+
+    #[test]
+    fn a_prompt_names_the_arm_the_agent_and_the_action() {
+        let arm = ArmId("claude-code-1".to_string());
+        let title =
+            |tool_call: Value| prompt_title(&arm, "claude-code", &tool_call, Path::new(WORKTREE));
+        assert_eq!(
+            title(
+                serde_json::json!({"kind": "execute", "rawInput": {"command": "pnpm test sync"}})
+            ),
+            "claude-code-1 (claude-code) wants to run `pnpm test sync`"
+        );
+        assert_eq!(
+            title(serde_json::json!({"kind": "execute", "rawInput": {"command": ["git", "push"]}})),
+            "claude-code-1 (claude-code) wants to run `git push`"
+        );
+        assert_eq!(
+            title(serde_json::json!({
+                "kind": "edit",
+                "locations": [{"path": format!("{WORKTREE}/src/net.ts")}],
+            })),
+            "claude-code-1 (claude-code) wants to edit `src/net.ts`"
+        );
+        assert_eq!(
+            title(serde_json::json!({"kind": "fetch", "rawInput": {"url": "https://example.com"}})),
+            "claude-code-1 (claude-code) wants to fetch https://example.com"
+        );
+        assert_eq!(
+            title(serde_json::json!({"kind": "other", "title": "linear/create_issue"})),
+            "claude-code-1 (claude-code) asks: linear/create_issue"
         );
     }
 

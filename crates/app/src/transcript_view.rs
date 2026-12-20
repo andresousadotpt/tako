@@ -8,10 +8,12 @@ use gpui_component::ActiveTheme;
 use gpui_component::text::TextView;
 use tako_app::transcript::{Entry, ToolEntry};
 use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::permission::PermissionAsked;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::permission_prompt::{self, Prompt};
 use crate::session_view::SessionView;
 
 pub struct Rows {
@@ -24,11 +26,17 @@ pub struct Rows {
 enum Row {
     Entry(Entry),
     Failure(ArmFailed),
+    Prompt(PermissionAsked),
+}
+
+struct ArmOf {
+    agent: String,
+    worktree: PathBuf,
 }
 
 impl Rows {
     pub fn render(&self, index: usize, cx: &mut App) -> AnyElement {
-        let Some((row, worktree)) = self.row(index, cx) else {
+        let Some((row, arm)) = self.row(index, cx) else {
             return div().into_any_element();
         };
         let open = self
@@ -39,10 +47,11 @@ impl Rows {
             Row::Entry(Entry::You(text)) => you(text, cx),
             Row::Entry(Entry::Text(text)) => markdown(index, text),
             Row::Entry(Entry::Thought(text)) => self.thought(index, text, open, cx),
-            Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &worktree, open, cx),
+            Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm.worktree, open, cx),
             Row::Entry(Entry::Notice(text)) => notice(text, cx),
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
             Row::Failure(failure) => failed(&failure, cx),
+            Row::Prompt(asked) => self.prompt(&asked, &arm, cx),
         };
         div()
             .debug_selector(move || format!("entry-{index}"))
@@ -52,20 +61,50 @@ impl Rows {
             .into_any_element()
     }
 
-    fn row(&self, index: usize, cx: &App) -> Option<(Row, PathBuf)> {
+    fn row(&self, index: usize, cx: &App) -> Option<(Row, ArmOf)> {
         let connection = self.connection.read(cx);
-        let live = connection.live_sessions().session(&self.session)?;
-        let worktree = live
-            .arm_info(&self.arm)
-            .map(|info| info.worktree.clone())
-            .unwrap_or_default();
+        let sessions = connection.live_sessions();
+        let live = sessions.session(&self.session)?;
+        let arm_of = live.arm_info(&self.arm).map_or_else(
+            || ArmOf {
+                agent: String::new(),
+                worktree: PathBuf::new(),
+            },
+            |info| ArmOf {
+                agent: info.agent.clone(),
+                worktree: info.worktree.clone(),
+            },
+        );
         let arm = live.arm(&self.arm)?;
         let entries = arm.transcript().entries();
-        let row = match entries.get(index) {
-            Some(entry) => Row::Entry(entry.clone()),
-            None => Row::Failure(arm.failure()?.clone()),
+        if let Some(entry) = entries.get(index) {
+            return Some((Row::Entry(entry.clone()), arm_of));
+        }
+        let failure = arm.failure().cloned().map(Row::Failure);
+        let prompts = sessions
+            .prompts(&self.session)
+            .filter(|prompt| prompt.arm == self.arm)
+            .cloned()
+            .map(Row::Prompt);
+        let row = failure
+            .into_iter()
+            .chain(prompts)
+            .nth(index - entries.len())?;
+        Some((row, arm_of))
+    }
+
+    fn prompt(&self, asked: &PermissionAsked, arm: &ArmOf, cx: &App) -> AnyElement {
+        let answering = self
+            .view
+            .upgrade()
+            .is_some_and(|view| view.read(cx).is_answering(&asked.permission));
+        let prompt = Prompt {
+            asked,
+            agent: &arm.agent,
+            worktree: &arm.worktree,
+            answering,
         };
-        Some((row, worktree))
+        permission_prompt::render(prompt, self.view.clone(), cx)
     }
 
     fn thought(&self, index: usize, text: String, open: bool, cx: &App) -> AnyElement {

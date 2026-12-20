@@ -12,6 +12,7 @@ mod main_area;
 mod measure;
 mod menus;
 mod pages;
+mod permission_prompt;
 mod repo_trust;
 mod retry;
 mod session_view;

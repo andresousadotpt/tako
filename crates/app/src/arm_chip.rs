@@ -17,10 +17,15 @@ pub fn cancel_id(arm: &SessionArm) -> String {
     format!("cancel-{}", arm.arm)
 }
 
+pub fn prompt_dot_id(arm: &SessionArm) -> String {
+    format!("prompt-dot-{}", arm.arm)
+}
+
 pub fn render(
     arm: &SessionArm,
     failure: Option<&ArmFailed>,
     selected: bool,
+    asking: bool,
     cx: &Context<SessionView>,
 ) -> AnyElement {
     let target = Target::Arm(arm.arm.clone());
@@ -40,6 +45,7 @@ pub fn render(
                 .text_color(cx.theme().muted_foreground)
                 .child(labels::chip_state(arm, failure)),
         )
+        .children(asking.then(|| prompt_dot(arm, cx)))
         .children(arm.in_turn.then(|| cancel_button(arm, cx)))
         .into_any_element()
 }
@@ -77,6 +83,13 @@ fn chip(id: String, selected: bool, cx: &Context<SessionView>) -> gpui::Stateful
 
 fn dot(color: Hsla) -> impl IntoElement {
     div().size(px(8.)).rounded(px(4.)).bg(color)
+}
+
+fn prompt_dot(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement {
+    let selector = prompt_dot_id(arm);
+    div()
+        .debug_selector(move || selector)
+        .child(dot(cx.theme().warning))
 }
 
 fn dot_color(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<SessionView>) -> Hsla {

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
@@ -5,8 +6,9 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, img, px,
 };
 use gpui_component::ActiveTheme;
-use tako_protocol::types::SessionSummary;
+use tako_protocol::types::{SessionId, SessionSummary};
 
+use crate::labels;
 use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
 use crate::sessions;
@@ -23,9 +25,14 @@ pub fn session_element_id(summary: &SessionSummary) -> SharedString {
     format!("session-{}", summary.session).into()
 }
 
+pub fn needs_you_id(summary: &SessionSummary) -> String {
+    format!("needs-you-{}", summary.session)
+}
+
 pub fn render(
     selection: &Selection,
     sessions: &[SessionSummary],
+    needing_you: &BTreeSet<SessionId>,
     arms: u32,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
@@ -47,7 +54,7 @@ pub fn render(
         .child(header())
         .children(Page::ALL.map(|page| nav_item(page, selection, cx)))
         .child(section_label("Sessions", cx))
-        .children(session_items(selection, sessions, cx))
+        .children(session_items(selection, sessions, needing_you, cx))
         .child(div().flex_1())
         .child(footer(arms, cx))
 }
@@ -77,6 +84,7 @@ fn nav_item(page: Page, selection: &Selection, cx: &Context<Workspace>) -> AnyEl
 fn session_items(
     selection: &Selection,
     sessions: &[SessionSummary],
+    needing_you: &BTreeSet<SessionId>,
     cx: &Context<Workspace>,
 ) -> Vec<AnyElement> {
     if sessions.is_empty() {
@@ -89,13 +97,17 @@ fn session_items(
     }
     sessions
         .iter()
-        .map(|summary| session_item(summary, selection, cx))
+        .map(|summary| {
+            let needs_you = needing_you.contains(&summary.session);
+            session_item(summary, selection, needs_you, cx)
+        })
         .collect()
 }
 
 fn session_item(
     summary: &SessionSummary,
     selection: &Selection,
+    needs_you: bool,
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let session = summary.session.clone();
@@ -107,8 +119,23 @@ fn session_item(
         .on_click(cx.listener(move |workspace, _, _, cx| {
             workspace.select(Selection::Session(session.clone()), cx)
         }))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
         .child(sessions::title(summary))
+        .children(needs_you.then(|| needs_you_mark(summary, cx)))
         .into_any_element()
+}
+
+fn needs_you_mark(summary: &SessionSummary, cx: &Context<Workspace>) -> impl IntoElement {
+    let selector = needs_you_id(summary);
+    div()
+        .debug_selector(move || selector)
+        .flex_none()
+        .text_xs()
+        .text_color(cx.theme().warning)
+        .child(labels::NEEDS_YOU)
 }
 
 fn row(id: SharedString, selected: bool, cx: &Context<Workspace>) -> gpui::Stateful<gpui::Div> {

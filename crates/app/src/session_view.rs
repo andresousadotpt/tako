@@ -14,6 +14,7 @@ use tako_protocol::CallError;
 use tako_protocol::agent::{Agent, AgentState};
 use tako_protocol::arm::{ArmId, ArmStartParams};
 use tako_protocol::model::ModelSetting;
+use tako_protocol::permission::PermissionId;
 use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
 
@@ -30,10 +31,26 @@ pub enum Target {
     NewArm,
 }
 
+#[derive(PartialEq, Eq)]
+struct Tail {
+    entries: usize,
+    failed: bool,
+    prompts: Vec<PermissionId>,
+}
+
 struct Shown {
     arm: ArmId,
     rows: usize,
     revision: u64,
+    tail: Tail,
+}
+
+struct RowsNow {
+    arm: ArmId,
+    rows: usize,
+    revision: u64,
+    changed: Vec<usize>,
+    tail: Tail,
 }
 
 pub struct SessionView {
@@ -47,6 +64,7 @@ pub struct SessionView {
     placeholder: String,
     composer_error: Option<String>,
     sending: bool,
+    answering: BTreeSet<PermissionId>,
     history_error: Option<(ArmId, String)>,
     open_entries: BTreeSet<usize>,
     scroller: Entity<MessageScrollerState>,
@@ -86,6 +104,7 @@ impl SessionView {
             placeholder: labels::NEW_ARM_PLACEHOLDER.to_string(),
             composer_error: None,
             sending: false,
+            answering: BTreeSet::new(),
             history_error: None,
             open_entries: BTreeSet::new(),
             scroller,
@@ -125,6 +144,37 @@ impl SessionView {
             }
         })
         .detach();
+    }
+
+    pub fn answer(
+        &mut self,
+        permission: PermissionId,
+        option: String,
+        cx: &mut Context<SessionView>,
+    ) {
+        if !self.answering.insert(permission.clone()) {
+            return;
+        }
+        let answering = self.connection.update(cx, |connection, cx| {
+            connection.answer_permission(permission.clone(), option, cx)
+        });
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let answered = answering.await;
+            view.update(cx, |view, cx| {
+                view.answering.remove(&permission);
+                if let Err(error) = answered {
+                    view.composer_error = Some(error.to_string());
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn is_answering(&self, permission: &PermissionId) -> bool {
+        self.answering.contains(permission)
     }
 
     pub fn is_open(&self, index: usize) -> bool {
@@ -209,7 +259,14 @@ impl SessionView {
     }
 
     fn sync_scroller(&mut self, cx: &mut Context<SessionView>) {
-        let Some((arm, rows, revision, changed)) = self.rows_now(cx) else {
+        let Some(RowsNow {
+            arm,
+            rows,
+            revision,
+            changed,
+            tail,
+        }) = self.rows_now(cx)
+        else {
             self.shown = None;
             return;
         };
@@ -220,9 +277,13 @@ impl SessionView {
         match grows {
             Some(shown) => {
                 let before = shown.rows;
+                let moved_tail = (shown.tail != tail).then_some(shown.tail.entries..before);
                 self.scroller.update(cx, |scroller, cx| {
                     for index in changed.into_iter().filter(|index| *index < before) {
                         scroller.remeasure_items(index..index + 1, cx);
+                    }
+                    if let Some(moved_tail) = moved_tail.filter(|tail| !tail.is_empty()) {
+                        scroller.remeasure_items(moved_tail, cx);
                     }
                     if rows > before {
                         scroller.append(rows - before, cx);
@@ -241,10 +302,11 @@ impl SessionView {
             arm,
             rows,
             revision,
+            tail,
         });
     }
 
-    fn rows_now(&self, cx: &Context<SessionView>) -> Option<(ArmId, usize, u64, Vec<usize>)> {
+    fn rows_now(&self, cx: &Context<SessionView>) -> Option<RowsNow> {
         let Target::Arm(arm) = self.target(cx) else {
             return None;
         };
@@ -253,10 +315,33 @@ impl SessionView {
             return None;
         }
         let transcript = live.transcript();
-        let rows = transcript.entries().len() + usize::from(live.failure().is_some());
+        let tail = Tail {
+            entries: transcript.entries().len(),
+            failed: live.failure().is_some(),
+            prompts: self.prompts_of(&arm, cx),
+        };
+        let rows = tail.entries + usize::from(tail.failed) + tail.prompts.len();
         let seen = self.shown.as_ref().map_or(0, |shown| shown.revision);
-        let changed = transcript.changed_since(seen).collect();
-        Some((arm, rows, transcript.revision(), changed))
+        Some(RowsNow {
+            arm,
+            rows,
+            revision: transcript.revision(),
+            changed: transcript.changed_since(seen).collect(),
+            tail,
+        })
+    }
+
+    fn prompts_of(&self, arm: &ArmId, cx: &Context<SessionView>) -> Vec<PermissionId> {
+        let Some(session) = self.session.as_ref() else {
+            return Vec::new();
+        };
+        self.connection
+            .read(cx)
+            .live_sessions()
+            .prompts(session)
+            .filter(|prompt| &prompt.arm == arm)
+            .map(|prompt| prompt.permission.clone())
+            .collect()
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
@@ -446,7 +531,8 @@ impl SessionView {
                     .and_then(|live| live.arm(&arm.arm))
                     .and_then(|live| live.failure());
                 let selected = target == &Target::Arm(arm.arm.clone());
-                arm_chip::render(arm, failure, selected, cx)
+                let asking = !self.prompts_of(&arm.arm, cx).is_empty();
+                arm_chip::render(arm, failure, selected, asking, cx)
             }))
             .child(arm_chip::new_arm(target == &Target::NewArm, cx))
     }

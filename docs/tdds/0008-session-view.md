@@ -109,12 +109,12 @@ All of it lives in the app's memory. The app writes no file.
 ```rust
 pub struct LiveSessions {
     sessions: BTreeMap<SessionId, LiveSession>,
+    prompts: BTreeMap<SessionId, BTreeMap<PermissionId, PermissionAsked>>,
 }
 
 pub struct LiveSession {
     info: SessionInfo,
     arms: BTreeMap<ArmId, LiveArm>,
-    prompts: BTreeMap<PermissionId, PermissionAsked>,
 }
 
 pub struct LiveArm {
@@ -136,6 +136,7 @@ pub enum Entry {
 }
 ```
 
+- **Open prompts** sit beside the sessions, not in them, so the sidebar can mark a session you haven't opened.
 - **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, and `arm.stopped` change it there, so each value has one home. `session.changed` replaces `info` and keeps each listed arm's transcript.
 - **In a turn.** `takod` sends no notification when a turn starts. Your prompt in `arm.update` sets `in_turn`. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it.
 - **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
@@ -239,12 +240,13 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 
 A prompt shows in its arm's transcript, at the end, and stays there until `permission.closed`.
 
-- **Title:** "claude-code-1 (Claude Code) wants to run `pnpm test sync`", from the tool call's `title`, `kind`, and `rawInput`. The arm's name comes first, as the [design fixes](../../design/fixes.md) ask.
+- **Title:** "claude-code-1 (Claude Code) wants to run `pnpm test sync`". The arm's name comes first, as the [design fixes](../../design/fixes.md) ask. The rest depends on the tool call's `kind`. `execute` shows `rawInput.command`, and `fetch` shows `rawInput.url`. `read`, `edit`, `delete`, and `move` show the first path in `locations`, relative to the worktree. Any other prompt shows its `title`: "claude-code-1 (Claude Code) asks: linear/create_issue". Until [display names](#open), it shows the agent's ID.
 - **Buttons:** **Allow once**, **Always allow**, and **Deny**. **Allow once** sends the agent's `allow_once` option ID, picked by `kind`. **Deny** sends `reject_once`, or `reject_always` when the agent offers no `reject_once`. The agent's own `allow_always` and `reject_always` never show ([TDD 0006](0006-gates.md#always-allow)).
 - **Always allow** opens an editor in the prompt: one text field per rule in `suggested`, ready to edit, and **Global** or **Repo**. **Repo** shows only when `repo_folder` isn't `null`. **Add and allow** calls `permission_rule.add` for each rule, then `permission.answer` with `allow_once`. A rule that doesn't parse gets `-32013`, and the field shows the message. Nothing reaches the agent until every rule is added.
 - **No `allow_once` option:** **Allow once** and **Always allow** are off, with "Claude Code offers no one-time yes here".
+- **After you answer,** the buttons are off until the reply. The prompt stays until `permission.closed`. Another error shows under the composer.
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
-- **The sidebar** marks a session with an open prompt, like "Needs you" in screen 1.
+- **The sidebar** marks a session with an open prompt with "Needs you", like screen 1. So it knows about sessions you haven't opened, the app calls `permission.list` for each session after `session.list`. `permission.asked` names only the arm, so a prompt for an arm the app doesn't know calls `permission.list` for each session again.
 
 ### Mode switch
 
@@ -333,7 +335,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 ## Checks
 
 - **Speed:**
-    - Selecting a session makes two calls, `session.get` and `permission.list`, and draws from them. `arm.history` loads after the first frame, for one arm only. Start's "loads the last session" stays inside 300 ms.
+    - Selecting a session makes two calls, `session.get` and `permission.list`, and draws from them. Listing the sessions adds one `permission.list` per session, after the first frame. `arm.history` loads after the first frame, for one arm only. Start's "loads the last session" stays inside 300 ms.
     - `takod` sends text at most every 50 ms per arm ([TDD 0005](0005-agents.md#interfaces)). The app parses Markdown again only for the entry that changed. Earlier entries keep their parsed form.
     - `MessageScroller` draws only the visible rows, so a long transcript scrolls at 120 fps `[AI INFERRED]`. The release check scrolls a 10,000-entry transcript.
     - Typing in the composer touches no `takod` call, so key to screen stays under 16 ms.

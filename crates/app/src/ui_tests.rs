@@ -704,7 +704,10 @@ fn type_in_composer(harness: &Harness, text: &str, cx: &mut TestAppContext) {
 fn selecting_a_session_loads_it_and_the_first_arms_history(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
     assert_eq!(harness.calls_to(method::SESSION_GET), 1);
-    assert_eq!(harness.calls_to(method::PERMISSION_LIST), 1);
+    assert_eq!(
+        harness.takod.sent(method::PERMISSION_LIST),
+        [json!({"session": "api"}), json!({"session": "api"})]
+    );
     assert_eq!(
         harness.takod.sent(method::ARM_HISTORY),
         [json!({"arm": "codex-1"})]
@@ -838,4 +841,173 @@ fn the_view_loads_the_session_again_after_a_reconnect(cx: &mut TestAppContext) {
     assert_eq!(harness.state(cx), LinkState::Connected);
     assert_eq!(harness.calls_to(method::SESSION_GET), 2);
     assert_eq!(harness.calls_to(method::ARM_HISTORY), 2);
+}
+
+fn asked_to_run(permission: &str, arm: &str, options: serde_json::Value) -> serde_json::Value {
+    json!({
+        "permission": permission,
+        "arm": arm,
+        "tool_call": {
+            "toolCallId": "call-1",
+            "title": "`pnpm test sync`",
+            "kind": "execute",
+            "rawInput": {"command": "pnpm test sync"},
+        },
+        "options": options,
+        "suggested": ["run(pnpm test *)"],
+        "repo_folder": null,
+    })
+}
+
+fn claude_options() -> serde_json::Value {
+    json!([
+        {"optionId": "allow_always", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+        {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+    ])
+}
+
+fn ask(harness: &Harness, asked: serde_json::Value, cx: &mut TestAppContext) {
+    harness
+        .takod
+        .notify_app(method::PERMISSION_ASKED, Some(asked));
+    cx.run_until_parked();
+}
+
+fn close(harness: &Harness, permission: &str, cx: &mut TestAppContext) {
+    harness.takod.notify_app(
+        method::PERMISSION_CLOSED,
+        Some(json!({"permission": permission, "outcome": "selected"})),
+    );
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_prompt_shows_at_the_end_of_its_arms_transcript(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    ask(
+        &harness,
+        asked_to_run("p1", "codex-1", claude_options()),
+        cx,
+    );
+    assert!(harness.is_on_screen("prompt-p1", cx));
+    assert!(harness.is_on_screen("entry-3", cx));
+    assert!(harness.is_on_screen("allow-once-p1", cx));
+    assert!(harness.is_on_screen("deny-p1", cx));
+    assert!(harness.is_on_screen("prompt-title-p1", cx));
+}
+
+#[gpui::test]
+fn allow_once_sends_the_agents_allow_once_option(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    ask(
+        &harness,
+        asked_to_run("p1", "codex-1", claude_options()),
+        cx,
+    );
+    harness.click("allow-once-p1", cx);
+    assert_eq!(
+        harness.takod.sent(method::PERMISSION_ANSWER),
+        [json!({"permission": "p1", "option": "allow"})]
+    );
+    assert!(harness.is_on_screen("prompt-p1", cx));
+}
+
+#[gpui::test]
+fn deny_sends_reject_once_or_else_reject_always(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    ask(
+        &harness,
+        asked_to_run("p1", "codex-1", claude_options()),
+        cx,
+    );
+    let only_always = json!([
+        {"optionId": "approved", "name": "Yes", "kind": "allow_once"},
+        {"optionId": "abort", "name": "No, and stop", "kind": "reject_always"},
+    ]);
+    ask(&harness, asked_to_run("p2", "codex-1", only_always), cx);
+    harness.click("deny-p1", cx);
+    harness.click("deny-p2", cx);
+    assert_eq!(
+        harness.takod.sent(method::PERMISSION_ANSWER),
+        [
+            json!({"permission": "p1", "option": "reject"}),
+            json!({"permission": "p2", "option": "abort"}),
+        ]
+    );
+}
+
+#[gpui::test]
+fn permission_closed_removes_the_prompt(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    ask(
+        &harness,
+        asked_to_run("p1", "codex-1", claude_options()),
+        cx,
+    );
+    close(&harness, "p1", cx);
+    assert!(!harness.is_on_screen("prompt-p1", cx));
+    assert!(!harness.is_on_screen("entry-3", cx));
+}
+
+#[gpui::test]
+fn an_answer_to_a_closed_prompt_removes_it(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    ask(
+        &harness,
+        asked_to_run("p1", "codex-1", claude_options()),
+        cx,
+    );
+    harness.takod.fail_with(
+        method::PERMISSION_ANSWER,
+        RpcError::not_found("permission", "p1"),
+    );
+    harness.click("allow-once-p1", cx);
+    assert!(!harness.is_on_screen("prompt-p1", cx));
+    assert!(!harness.is_on_screen("composer-error", cx));
+}
+
+#[gpui::test]
+fn the_chip_dot_and_the_sidebar_mark_show_while_a_prompt_is_open(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![
+            listed_arm("codex-1", "codex", true),
+            listed_arm("claude-code-1", "claude-code", true),
+        ],
+        cx,
+    );
+    assert!(!harness.is_on_screen("prompt-dot-claude-code-1", cx));
+    assert!(!harness.is_on_screen("needs-you-api", cx));
+    ask(
+        &harness,
+        asked_to_run("p1", "claude-code-1", claude_options()),
+        cx,
+    );
+    assert!(harness.is_on_screen("prompt-dot-claude-code-1", cx));
+    assert!(!harness.is_on_screen("prompt-dot-codex-1", cx));
+    assert!(!harness.is_on_screen("prompt-p1", cx));
+    assert!(harness.is_on_screen("needs-you-api", cx));
+    close(&harness, "p1", cx);
+    assert!(!harness.is_on_screen("prompt-dot-claude-code-1", cx));
+    assert!(!harness.is_on_screen("needs-you-api", cx));
+}
+
+#[gpui::test]
+fn the_sidebar_marks_a_session_the_app_didnt_open(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("api", API_FOLDER)]);
+    let harness = Harness::start_with(cx, takod, true);
+    assert!(!harness.is_on_screen("needs-you-api", cx));
+    harness.takod.set_reply(
+        method::PERMISSION_LIST,
+        json!({"permissions": [asked_to_run("p1", "codex-1", claude_options())]}),
+    );
+    ask(
+        &harness,
+        asked_to_run("p1", "codex-1", claude_options()),
+        cx,
+    );
+    assert!(harness.is_on_screen("needs-you-api", cx));
+    close(&harness, "p1", cx);
+    assert!(!harness.is_on_screen("needs-you-api", cx));
 }
