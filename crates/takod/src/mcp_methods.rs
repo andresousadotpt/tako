@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use tako_platform::secrets::SecretStore;
-use tako_protocol::mcp_server::{McpScope, McpServerList, NameTakenData, secret_name};
+use tako_protocol::mcp_server::{
+    McpScope, McpServerList, McpServerSignInResult, NameTakenData, SignInAnswer, SignInId,
+    secret_name,
+};
 use tako_protocol::types::{Empty, InvalidParamsData, SessionId};
 use tako_protocol::{RpcError, code};
 
@@ -11,6 +14,7 @@ use crate::daemon::Daemon;
 use crate::mcp::edit::{self, EditError};
 use crate::mcp::found::{self, FoundEntry};
 use crate::mcp::list::{self, Entry, Source};
+pub use crate::mcp::reconnect::reconnect;
 use crate::mcp::{agent_add, yours};
 use crate::params::field;
 use crate::rules::repo;
@@ -55,6 +59,17 @@ pub async fn report_sign_in(daemon: Arc<Daemon>, params: Option<Value>) -> Resul
         yours::notify_changed(&daemon).await;
     }
     Ok(Empty {})
+}
+
+pub async fn sign_in(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<McpServerSignInResult, RpcError> {
+    let sign_in: SignInId = field(params.as_ref(), "sign_in")?;
+    let answer: SignInAnswer = field(params.as_ref(), "answer")?;
+    let url = daemon.mcp().sign_ins().answer(&sign_in, answer)?;
+    yours::notify_changed(&daemon).await;
+    Ok(McpServerSignInResult { url })
 }
 
 pub async fn add(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {

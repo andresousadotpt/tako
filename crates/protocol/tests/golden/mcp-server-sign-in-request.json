@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"mcp_server.sign_in","params":{"answer":"accept","sign_in":"3"}}

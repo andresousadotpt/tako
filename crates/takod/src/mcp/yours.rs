@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::{AgentCapabilities, McpCapabilities};
 use tako_platform::secrets::SecretStore;
-use tako_protocol::mcp_server::{FoundServer, McpServerList, McpServerRow, SecretState};
+use tako_protocol::mcp_server::{
+    FoundServer, McpServerList, McpServerRow, SecretState, ServerSignIn,
+};
 use tako_protocol::method;
 use tako_protocol::types::SessionId;
 
@@ -30,11 +32,12 @@ struct ListView {
     user_home: Option<PathBuf>,
     store: Arc<dyn SecretStore>,
     tako_cli: PathBuf,
+    sign_ins: Vec<(String, ServerSignIn)>,
 }
 
 pub async fn add_yours(
     daemon: &Daemon,
-    session: &SessionId,
+    session: Option<&SessionId>,
     agent: &str,
     capabilities: &AgentCapabilities,
     mut tako: TakoSetup,
@@ -43,10 +46,11 @@ pub async fn add_yours(
     let mcp = daemon.mcp();
     let seen_new = mcp.capabilities().remember(agent, &capabilities);
     let cleared = mcp.sign_in_needed().clear_agent(agent);
-    if seen_new || cleared {
+    let signed_in_cleared = mcp.sign_ins().clear_agent(agent);
+    if seen_new || cleared || signed_in_cleared {
         notify_changed(daemon).await;
     }
-    let sources = sources(daemon, Some(session));
+    let sources = sources(daemon, session);
     let env = daemon.agents().env().await;
     let home = daemon.config().home.clone();
     let store = Arc::clone(&daemon.config().secrets);
@@ -115,6 +119,7 @@ pub async fn server_list(daemon: &Daemon, session: Option<&SessionId>) -> McpSer
         user_home: daemon.config().agent_env.user_home.clone(),
         store: Arc::clone(&daemon.config().secrets),
         tako_cli: daemon.config().tako_cli.clone(),
+        sign_ins: daemon.mcp().sign_ins().rows(),
     };
     tokio::task::spawn_blocking(move || build_list(&view))
         .await
@@ -159,6 +164,7 @@ fn row(server: &Server, view: &ListView) -> McpServerRow {
         secrets: entry
             .map(|entry| secret_states(&entry.secret_names(), view.store.as_ref()))
             .unwrap_or_default(),
+        sign_in: sign_ins_of(&server.name, &view.sign_ins),
         error: entry.err().cloned(),
     }
 }
@@ -182,6 +188,14 @@ fn delivery(
         needs_sign_in: &agent.needs_sign_in,
     };
     deliver::preview(server, entry, &target)
+}
+
+fn sign_ins_of(name: &str, sign_ins: &[(String, ServerSignIn)]) -> Vec<ServerSignIn> {
+    sign_ins
+        .iter()
+        .filter(|(server, _)| server == name)
+        .map(|(_, row)| row.clone())
+        .collect()
 }
 
 fn secret_states(names: &[String], store: &dyn SecretStore) -> Vec<SecretState> {

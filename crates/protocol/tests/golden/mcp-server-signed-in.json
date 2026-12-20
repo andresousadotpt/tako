@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"mcp_server.signed_in","params":{"agent":"claude-code","server":"linear","sign_in":"3"}}

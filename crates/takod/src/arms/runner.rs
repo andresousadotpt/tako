@@ -44,7 +44,9 @@ use crate::agents::requests::Requests;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 use crate::mcp;
+use crate::mcp::asked::{self, Asker};
 use crate::mcp::entry::{SetupFor, TakoSetup};
+use crate::mcp::sign_in::Owner;
 
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -237,7 +239,14 @@ async fn set_up(
         .await
         .map_err(|error| agent_failure(&error))?;
     let tako = tako_setup(daemon, spec, &capabilities);
-    let tako = mcp::yours::add_yours(daemon, &spec.session, &spec.agent, &capabilities, tako).await;
+    let tako = mcp::yours::add_yours(
+        daemon,
+        Some(&spec.session),
+        &spec.agent,
+        &capabilities,
+        tako,
+    )
+    .await;
     let setup = session_setup(spec, worktree, &capabilities, &tako);
     let session = open_agent_session(client, spec, &capabilities, &setup).await?;
     if let Some(context) = tako.context {
@@ -601,7 +610,22 @@ impl Runner {
                 self.handle_update(update);
             }
             AgentEvent::Permission(request) => self.handle_permission(*request),
+            AgentEvent::SignIn(request) => {
+                let asker = Asker {
+                    owner: self.sign_in_owner(),
+                    agent: &self.spec.agent,
+                    session: Some(&self.spec.session),
+                };
+                asked::ask(&self.daemon, asker, *request).await;
+            }
+            AgentEvent::SignedIn(elicitation) => {
+                asked::complete(&self.daemon, &self.sign_in_owner(), &elicitation).await;
+            }
         }
+    }
+
+    fn sign_in_owner(&self) -> Owner {
+        Owner::Arm(self.spec.arm.clone())
     }
 
     fn handle_update(&mut self, update: Value) {
@@ -829,6 +853,7 @@ impl Runner {
         }
         self.process.stop().await;
         self.cancel_permissions();
+        asked::cancel(&self.daemon, &self.sign_in_owner());
     }
 
     async fn crashed(mut self) {

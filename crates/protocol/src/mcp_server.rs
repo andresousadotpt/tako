@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::storage::FileError;
@@ -53,6 +54,34 @@ pub struct SecretState {
     pub set: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SignInId(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInAnswer {
+    Accept,
+    Decline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInState {
+    Asked,
+    Opened,
+    SignedIn,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerSignIn {
+    pub sign_in: SignInId,
+    pub agent: String,
+    pub host: String,
+    pub state: SignInState,
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerRow {
     pub name: String,
@@ -61,6 +90,7 @@ pub struct McpServerRow {
     pub transport: Option<McpTransport>,
     pub agents: Vec<AgentDelivery>,
     pub secrets: Vec<SecretState>,
+    pub sign_in: Vec<ServerSignIn>,
     pub error: Option<String>,
 }
 
@@ -122,6 +152,46 @@ pub struct McpServerReportSignInParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerSignInParams {
+    pub sign_in: SignInId,
+    pub answer: SignInAnswer,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerSignInResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerReconnectParams {
+    pub agent: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignInAsked {
+    pub sign_in: SignInId,
+    pub arm: Option<ArmId>,
+    pub agent: String,
+    pub server: Option<String>,
+    pub host: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedIn {
+    pub sign_in: SignInId,
+    pub agent: String,
+    pub server: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CantSignInData {
+    pub agent: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NameTakenData {
     pub name: String,
     pub file: PathBuf,
@@ -165,6 +235,13 @@ impl RpcError {
 
     pub fn cant_add(agent: &str, reason: &str) -> RpcError {
         RpcError::new(code::CANT_ADD, reason.to_string()).with_data(CantAddData {
+            agent: agent.to_string(),
+            reason: reason.to_string(),
+        })
+    }
+
+    pub fn cant_sign_in(agent: &str, reason: &str) -> RpcError {
+        RpcError::new(code::CANT_SIGN_IN, reason.to_string()).with_data(CantSignInData {
             agent: agent.to_string(),
             reason: reason.to_string(),
         })
@@ -217,6 +294,25 @@ impl Client {
             agent: agent.to_string(),
         };
         self.call_with(method::MCP_SERVER_REPORT_SIGN_IN, &params)
+    }
+
+    pub fn answer_mcp_sign_in(
+        &self,
+        sign_in: &SignInId,
+        answer: SignInAnswer,
+    ) -> Result<McpServerSignInResult, CallError> {
+        let params = McpServerSignInParams {
+            sign_in: sign_in.clone(),
+            answer,
+        };
+        self.call_with(method::MCP_SERVER_SIGN_IN, &params)
+    }
+
+    pub fn reconnect_mcp_servers(&self, agent: &str) -> Result<Empty, CallError> {
+        let params = McpServerReconnectParams {
+            agent: agent.to_string(),
+        };
+        self.call_with(method::MCP_SERVER_RECONNECT, &params)
     }
 }
 

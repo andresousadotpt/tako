@@ -1,0 +1,222 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use agent_client_protocol::Error;
+use agent_client_protocol::v1::schema::{
+    AgentCapabilities, PromptResponse, RequestPermissionOutcome, RequestPermissionResponse,
+    SessionId,
+};
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::types::Empty;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep_until, timeout};
+
+use super::asked::{self, Asker};
+use super::entry::TakoSetup;
+use super::sign_in::Owner;
+use super::yours;
+use crate::acp::client::{self, AcpClient, AgentEvent, Driver, SessionSetup};
+use crate::acp::process::{self, AgentProcess};
+use crate::arm_methods;
+use crate::arms::runner::CLOSE_WAIT;
+use crate::daemon::Daemon;
+use crate::params::field;
+
+pub const SIGN_IN_GRACE: Duration = Duration::from_secs(5);
+pub const SIGN_IN_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+struct Short {
+    daemon: Arc<Daemon>,
+    agent: String,
+    owner: Owner,
+    client: AcpClient,
+    driver: Driver,
+    process: AgentProcess,
+    capabilities: AgentCapabilities,
+    session: Option<SessionId>,
+    events: mpsc::UnboundedReceiver<AgentEvent>,
+}
+
+pub async fn reconnect(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let agent: String = field(params.as_ref(), "agent")?;
+    daemon.refuse_new_work()?;
+    let profile = yours::usable_profiles(&daemon)
+        .into_iter()
+        .find(|profile| profile.name == agent)
+        .ok_or_else(|| RpcError::not_found("agent", &agent))?;
+    let prompt = profile
+        .mcp_reconnect
+        .ok_or_else(|| RpcError::cant_sign_in(&agent, &no_reconnect(&agent)))?;
+    let mut short = start(&daemon, &agent).await?;
+    let turn = short.run_turn(&prompt).await;
+    tokio::spawn(short.linger());
+    turn
+}
+
+fn no_reconnect(agent: &str) -> String {
+    format!("{agent} can't sign in through tako. Sign in from its terminal, in its /mcp panel.")
+}
+
+async fn start(daemon: &Arc<Daemon>, agent: &str) -> Result<Short, RpcError> {
+    let plan = arm_methods::plan(daemon, agent).await?;
+    let home = daemon.config().home.clone();
+    let spawned = process::spawn(&plan, &home)
+        .map_err(|error| RpcError::internal(format!("Can't start {agent}: {error}.")))?;
+    let (sender, events) = mpsc::unbounded_channel();
+    let process = spawned.process;
+    let (client, driver) = match client::connect(spawned.streams, sender).await {
+        Ok(connected) => connected,
+        Err(error) => {
+            process.stop().await;
+            return Err(agent_error(&error));
+        }
+    };
+    let capabilities = match client.initialize().await {
+        Ok(capabilities) => capabilities,
+        Err(error) => {
+            driver.close().await;
+            process.stop().await;
+            return Err(agent_error(&error));
+        }
+    };
+    let short = Short {
+        daemon: Arc::clone(daemon),
+        agent: agent.to_string(),
+        owner: daemon.mcp().sign_ins().next_owner(),
+        client,
+        driver,
+        process,
+        capabilities,
+        session: None,
+        events,
+    };
+    short.open_session(home, plan.meta).await
+}
+
+fn agent_error(error: &Error) -> RpcError {
+    RpcError::new(i32::from(error.code), error.message.clone())
+}
+
+impl Short {
+    async fn open_session(
+        mut self,
+        home: PathBuf,
+        meta: serde_json::Map<String, Value>,
+    ) -> Result<Short, RpcError> {
+        let servers = yours::add_yours(
+            &self.daemon,
+            None,
+            &self.agent,
+            &self.capabilities,
+            TakoSetup::default(),
+        )
+        .await
+        .mcp_servers;
+        let setup = SessionSetup {
+            cwd: home,
+            additional_directories: Vec::new(),
+            mcp_servers: servers,
+            system_prompt: None,
+            meta,
+        };
+        match self.client.new_session(&setup).await {
+            Ok(session) => {
+                self.session = Some(session.id);
+                Ok(self)
+            }
+            Err(error) => {
+                self.stop().await;
+                Err(agent_error(&error))
+            }
+        }
+    }
+
+    async fn run_turn(&mut self, prompt: &str) -> Result<Empty, RpcError> {
+        let Some(session) = self.session.clone() else {
+            return Err(RpcError::internal("The agent session didn't start."));
+        };
+        let client = self.client.clone();
+        let text = prompt.to_string();
+        let mut turn: JoinHandle<Result<PromptResponse, Error>> =
+            tokio::spawn(async move { client.prompt(&session, &text).await });
+        loop {
+            tokio::select! {
+                ended = &mut turn => {
+                    return match ended {
+                        Ok(Ok(_)) => Ok(Empty {}),
+                        Ok(Err(error)) => Err(agent_error(&error)),
+                        Err(error) => Err(RpcError::internal(error.to_string())),
+                    };
+                }
+                Some(event) = self.events.recv() => self.handle(event).await,
+                () = self.process.exited() => {
+                    turn.abort();
+                    return Err(RpcError::internal(format!("{} stopped.", self.agent)));
+                }
+            }
+        }
+    }
+
+    async fn linger(mut self) {
+        let mut changes = self.daemon.mcp().sign_ins().subscribe();
+        let grace_ends = Instant::now() + SIGN_IN_GRACE;
+        let limit = Instant::now() + SIGN_IN_LIMIT;
+        loop {
+            let has_open = self.daemon.mcp().sign_ins().has_open(&self.owner);
+            if !has_open && Instant::now() >= grace_ends {
+                break;
+            }
+            let until = if has_open { limit } else { grace_ends };
+            tokio::select! {
+                Some(event) = self.events.recv() => self.handle(event).await,
+                changed = changes.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                }
+                () = sleep_until(until) => {
+                    if until == limit {
+                        break;
+                    }
+                }
+                () = self.process.exited() => break,
+            }
+        }
+        self.stop().await;
+    }
+
+    async fn handle(&self, event: AgentEvent) {
+        match event {
+            AgentEvent::Update(_) => {}
+            AgentEvent::Permission(request) => {
+                let response = RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled);
+                let _ = request.responder.respond(response);
+            }
+            AgentEvent::SignIn(request) => {
+                let asker = Asker {
+                    owner: self.owner.clone(),
+                    agent: &self.agent,
+                    session: None,
+                };
+                asked::ask(&self.daemon, asker, *request).await;
+            }
+            AgentEvent::SignedIn(elicitation) => {
+                asked::complete(&self.daemon, &self.owner, &elicitation).await;
+            }
+        }
+    }
+
+    async fn stop(self) {
+        asked::cancel(&self.daemon, &self.owner);
+        if let Some(session) = &self.session
+            && client::can_close(&self.capabilities)
+        {
+            let _ = timeout(CLOSE_WAIT, self.client.close_session(session)).await;
+        }
+        let _ = timeout(CLOSE_WAIT, self.driver.close()).await;
+        self.process.stop().await;
+    }
+}

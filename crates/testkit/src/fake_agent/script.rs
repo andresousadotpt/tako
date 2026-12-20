@@ -25,6 +25,7 @@ pub enum Step {
     Text(String),
     Send(SessionUpdate),
     AskPermission(Permission),
+    ElicitUrl(ElicitUrl),
     Handoff(Handoff),
     Write(WriteFile),
     Error(ScriptedError),
@@ -114,6 +115,32 @@ pub enum Answer {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ElicitUrl {
+    pub url: String,
+    pub message: String,
+    pub expect: ElicitAnswer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ElicitAnswer {
+    Accept,
+    Decline,
+    Cancel,
+}
+
+impl ElicitAnswer {
+    pub fn name(self) -> &'static str {
+        match self {
+            ElicitAnswer::Accept => "accept",
+            ElicitAnswer::Decline => "decline",
+            ElicitAnswer::Cancel => "cancel",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Handoff {
     pub summary: String,
     #[serde(default)]
@@ -161,6 +188,7 @@ impl Step {
             Step::Text(_) => "text".to_string(),
             Step::Send(_) => "send".to_string(),
             Step::AskPermission(_) => "ask_permission".to_string(),
+            Step::ElicitUrl(_) => "elicit_url".to_string(),
             Step::Handoff(_) => "handoff".to_string(),
             Step::Write(_) => "write".to_string(),
             Step::Error(_) => "error".to_string(),
@@ -314,6 +342,19 @@ mod tests {
                 "crash"
             ]
         );
+    }
+
+    #[test]
+    fn reads_a_url_elicitation() {
+        let script = Script::parse(
+            "steps:\n    - elicit_url: { url: \"https://auth.example.com/authorize\", message: Authenticate with MCP server linear, expect: accept }\n",
+        )
+        .unwrap();
+        let Step::ElicitUrl(elicit) = &script.steps[0] else {
+            panic!("expected an elicit_url, got {:?}", script.steps[0]);
+        };
+        assert_eq!(elicit.url, "https://auth.example.com/authorize");
+        assert_eq!(elicit.expect, ElicitAnswer::Accept);
     }
 
     #[test]

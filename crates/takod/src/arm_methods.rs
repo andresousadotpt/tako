@@ -246,7 +246,7 @@ fn notify_not_restored(daemon: &Daemon, arm: &ArmId, error: RpcError) {
     daemon.notify_apps(method::ARM_FAILED, failed);
 }
 
-async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
+pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
     let env = daemon.agents().env().await;
     let planner = Arc::clone(daemon);
     let name = agent.to_string();

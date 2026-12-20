@@ -67,6 +67,10 @@ pub const MCP_SERVER_COPY: &str = "mcp_server.copy";
 pub const MCP_SERVER_ADD_TO_AGENT: &str = "mcp_server.add_to_agent";
 pub const MCP_SERVER_CHANGED: &str = "mcp_server.changed";
 pub const MCP_SERVER_REPORT_SIGN_IN: &str = "mcp_server.report_sign_in";
+pub const MCP_SERVER_SIGN_IN: &str = "mcp_server.sign_in";
+pub const MCP_SERVER_RECONNECT: &str = "mcp_server.reconnect";
+pub const MCP_SERVER_SIGN_IN_ASKED: &str = "mcp_server.sign_in_asked";
+pub const MCP_SERVER_SIGNED_IN: &str = "mcp_server.signed_in";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

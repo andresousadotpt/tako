@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, CancelNotification, ClientCapabilities, ClientSessionCapabilities,
-    CloseSessionRequest, ContentBlock, InitializeRequest, LoadSessionRequest, McpServer,
-    NewSessionRequest, NoticeCapabilities, PromptRequest, PromptResponse, RequestPermissionRequest,
-    RequestPermissionResponse, ResumeSessionRequest, SessionConfigOption, SessionConfigValueId,
-    SessionId, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
-    SystemPrompt,
+    CloseSessionRequest, CompleteElicitationNotification, ContentBlock, CreateElicitationRequest,
+    CreateElicitationResponse, ElicitationCapabilities, ElicitationUrlCapabilities,
+    InitializeRequest, LoadSessionRequest, McpServer, NewSessionRequest, NoticeCapabilities,
+    PromptRequest, PromptResponse, RequestPermissionRequest, RequestPermissionResponse,
+    ResumeSessionRequest, SessionConfigOption, SessionConfigValueId, SessionId, SessionModeState,
+    SetSessionConfigOptionRequest, SetSessionModeRequest, SystemPrompt,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error, UntypedMessage};
@@ -20,6 +21,13 @@ pub const SESSION_UPDATE: &str = "session/update";
 pub enum AgentEvent {
     Update(Value),
     Permission(Box<PermissionRequest>),
+    SignIn(Box<SignInRequest>),
+    SignedIn(String),
+}
+
+pub struct SignInRequest {
+    pub request: CreateElicitationRequest,
+    pub responder: Responder<CreateElicitationResponse>,
 }
 
 pub struct PermissionRequest {
@@ -92,6 +100,8 @@ async fn drive(
     closed: oneshot::Receiver<()>,
 ) -> Result<(), Error> {
     let permissions = events.clone();
+    let sign_ins = events.clone();
+    let completions = events.clone();
     Client
         .v1()
         .name("takod")
@@ -102,6 +112,22 @@ async fn drive(
                 Ok(())
             },
             agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: CreateElicitationRequest, responder, _connection| {
+                let asked = SignInRequest { request, responder };
+                let _ = sign_ins.send(AgentEvent::SignIn(Box::new(asked)));
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_notification(
+            async move |complete: CompleteElicitationNotification, _connection| {
+                let id = complete.elicitation_id.0.to_string();
+                let _ = completions.send(AgentEvent::SignedIn(id));
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
         )
         .on_receive_notification(
             async move |message: UntypedMessage, _connection| {
@@ -249,7 +275,10 @@ impl AcpClient {
 
 fn client_capabilities() -> ClientCapabilities {
     let notices = ClientSessionCapabilities::new().notices(NoticeCapabilities::new());
-    ClientCapabilities::new().session(notices)
+    let elicitation = ElicitationCapabilities::new().url(ElicitationUrlCapabilities::new());
+    ClientCapabilities::new()
+        .session(notices)
+        .elicitation(elicitation)
 }
 
 pub fn restore_kind(capabilities: &AgentCapabilities) -> Restore {
@@ -278,7 +307,9 @@ mod tests {
     use std::time::Duration;
 
     use agent_client_protocol::Channel;
-    use agent_client_protocol::v1::schema::StopReason;
+    use agent_client_protocol::v1::schema::{
+        ElicitationAcceptAction, ElicitationAction, ElicitationMode, StopReason,
+    };
     use tako_testkit::fake_agent::{self, Script};
     use tokio::task::JoinHandle;
 
@@ -371,11 +402,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn offers_notices_so_they_stay_out_of_the_agents_text() {
+    async fn offers_notices_and_url_elicitation() {
         let fake = fake(concat!(
             "    - expect:\n",
             "          method: initialize\n",
-            "          params: { clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, auth: { terminal: false } } }\n",
+            "          params: { clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, auth: { terminal: false }, elicitation: { url: {} } } }\n",
         ))
         .await;
         within(fake.client.initialize()).await.unwrap();
@@ -440,6 +471,39 @@ mod tests {
             update,
             serde_json::json!({"sessionUpdate": "plan", "entries": []})
         );
+    }
+
+    #[tokio::test]
+    async fn passes_a_url_elicitation_on_and_then_its_completion() {
+        let mut fake = fake(concat!(
+            "    - expect: session/new\n",
+            "    - expect: session/prompt\n",
+            "    - elicit_url: { url: \"https://auth.example.com/authorize\", message: Authenticate with MCP server linear, expect: accept }\n",
+            "    - end_turn\n",
+        ))
+        .await;
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
+        let client = fake.client.clone();
+        let turn = tokio::spawn(async move { client.prompt(&session.id, "Run").await });
+        let Some(AgentEvent::SignIn(asked)) = within(fake.events.recv()).await else {
+            panic!("expected a sign-in");
+        };
+        let ElicitationMode::Url(mode) = &asked.request.mode else {
+            panic!("expected url mode");
+        };
+        assert_eq!(mode.url, "https://auth.example.com/authorize");
+        assert_eq!(asked.request.message, "Authenticate with MCP server linear");
+        let accept = ElicitationAction::Accept(ElicitationAcceptAction::new());
+        asked
+            .responder
+            .respond(CreateElicitationResponse::new(accept))
+            .unwrap();
+        let Some(AgentEvent::SignedIn(id)) = within(fake.events.recv()).await else {
+            panic!("expected the sign-in to complete");
+        };
+        assert_eq!(id, mode.elicitation_id.0.as_ref());
+        let response = within(turn).await.unwrap().unwrap();
+        assert_eq!(response.stop_reason, StopReason::EndTurn);
     }
 
     #[tokio::test]

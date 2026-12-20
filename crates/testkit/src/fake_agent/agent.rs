@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientRequest, ContentBlock, ContentChunk, InitializeResponse,
-    PermissionOption, PromptResponse, RequestPermissionRequest, SessionId, SessionNotification,
-    SessionUpdate, StopReason,
+    CancelNotification, ClientRequest, CompleteElicitationNotification, ContentBlock, ContentChunk,
+    CreateElicitationRequest, ElicitationAction, ElicitationSessionScope, ElicitationUrlMode,
+    InitializeResponse, PermissionOption, PromptResponse, RequestPermissionRequest, SessionId,
+    SessionNotification, SessionUpdate, StopReason,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error};
@@ -18,7 +19,8 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::script::{
-    Answer, Expect, Method, OFFERED_ANSWERS, Permission, Script, ScriptedError, Step, WriteFile,
+    Answer, ElicitAnswer, ElicitUrl, Expect, Method, OFFERED_ANSWERS, Permission, Script,
+    ScriptedError, Step, WriteFile,
 };
 
 pub const SESSION_ID: &str = "fake-session";
@@ -308,6 +310,7 @@ async fn play_turn(
             Step::Handoff(handoff) => notify(connection, session, agent_text(handoff.markdown()))?,
             Step::Write(write) => run.write(number, &write)?,
             Step::AskPermission(permission) => ask(connection, session, number, permission).await?,
+            Step::ElicitUrl(elicit) => elicit_url(connection, session, number, elicit).await?,
             Step::Error(error) => return Ok(TurnEnd::Error(error.into_error())),
             Step::EndTurn => return Ok(TurnEnd::Stop(StopReason::EndTurn)),
             Step::WaitForCancel => {
@@ -342,6 +345,40 @@ async fn ask(
         permission.expect.name(),
         response.outcome
     )))
+}
+
+async fn elicit_url(
+    connection: &ConnectionTo<Client>,
+    session: &SessionId,
+    number: usize,
+    elicit: ElicitUrl,
+) -> Result<(), Error> {
+    let id = format!("fake-elicitation-{number}");
+    let scope = ElicitationSessionScope::new(session.clone());
+    let mode = ElicitationUrlMode::new(scope, id.clone(), elicit.url);
+    let request = CreateElicitationRequest::new(mode, elicit.message);
+    let response = connection.send_request(request).block_task().await?;
+    let got = elicit_answer(&response.action);
+    if got != Some(elicit.expect) {
+        return Err(script_failed(format!(
+            "Step {number} expects the answer {}, but the fake agent got {:?}",
+            elicit.expect.name(),
+            response.action
+        )));
+    }
+    if got == Some(ElicitAnswer::Accept) {
+        connection.send_notification(CompleteElicitationNotification::new(id))?;
+    }
+    Ok(())
+}
+
+fn elicit_answer(action: &ElicitationAction) -> Option<ElicitAnswer> {
+    match action {
+        ElicitationAction::Accept(_) => Some(ElicitAnswer::Accept),
+        ElicitationAction::Decline => Some(ElicitAnswer::Decline),
+        ElicitationAction::Cancel => Some(ElicitAnswer::Cancel),
+        _ => None,
+    }
 }
 
 fn offered_options() -> Vec<PermissionOption> {

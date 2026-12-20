@@ -35,14 +35,14 @@ tako ships a profile for eight agents: Claude Code, Codex, Gemini CLI, Antigravi
 - **Folder trust on attach.** Codex's `attach_trusted` is `-c projects={{quoted_worktree}={trust_level="trusted"}}`, so a repo you trust opens without Codex's trust question. Claude Code has no flag for it, so its `attach_note` says that it may ask once per repo ([0003](0003-agents.md#changes)).
 - **Session IDs.** The code shows the ACP session ID is the CLI's ID for Claude Code, Codex, Gemini CLI, and OpenCode. For the others, it's `[AI INFERRED]`. [0003](0003-agents.md) already says to test each profile.
 
-For an http server and the agent's own server list ([TDD 0007](../tdds/0007-mcp.md#agents-own-configs)), known so far:
+For an http server, the agent's own server list ([TDD 0007](../tdds/0007-mcp.md#agents-own-configs)), and **Sign in again** ([TDD 0007](../tdds/0007-mcp.md#sign-in-through-the-agent)), known so far:
 
-| Agent       | `mcp_add_http`                                              | `mcp_config`                                   |
-| ----------- | ----------------------------------------------------------- | ---------------------------------------------- |
-| Claude Code | `claude mcp add --transport http --scope user {name} {url}` | `~/.claude.json`, `json`, `/mcpServers`        |
-| Codex       | `codex mcp add {name} --url {url}`                          | `~/.codex/config.toml`, `toml`, `/mcp_servers` |
+| Agent       | `mcp_add_http`                                              | `mcp_config`                                   | `mcp_reconnect`  |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------------- | ---------------- |
+| Claude Code | `claude mcp add --transport http --scope user {name} {url}` | `~/.claude.json`, `json`, `/mcpServers`        | `/mcp reconnect` |
+| Codex       | `codex mcp add {name} --url {url}`                          | `~/.codex/config.toml`, `toml`, `/mcp_servers` | `/mcp reconnect` |
 
-Both `mcp_add_http` values come from `--help` in Claude Code 2.1.353 and Codex 0.162.1.
+Both `mcp_add_http` values come from `--help` in Claude Code 2.1.353 and Codex 0.162.1. Both `mcp_reconnect` values come from the adapters' source: `src/mcp-command.ts` in `claude-agent-acp` v0.118.1, and `src/mcp/McpCommand.ts` in `codex-acp` v2.16.1.
 
 ### Login
 
@@ -150,7 +150,7 @@ No shipped profile lists [`efforts`](0003-agents.md#efforts). Each adapter gets 
 - **Copilot.** Whether `--deny-tool` holds in ACP mode. Its terminal login method ID.
 - **Kiro.** Which MCP transports it takes. Check `mcpCapabilities` in `initialize`.
 - **Session IDs** for Antigravity, Kiro, Copilot, and Grok Build. Test `attach` on each.
-- **`mcp_add_http` and `mcp_config`** for the six other agents. [0012](0012-mcp-servers.md#context) lists the user files of Antigravity and Grok Build.
+- **`mcp_add_http`, `mcp_config`, and `mcp_reconnect`** for the six other agents. [0012](0012-mcp-servers.md#context) lists the user files of Antigravity and Grok Build.
 
 ## Sources
 

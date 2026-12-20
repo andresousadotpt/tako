@@ -8,6 +8,7 @@ attach: claude --resume {session}
 attach_note: Claude Code may ask once per repo whether you trust it. Pick Yes.
 mcp_add: claude mcp add --scope user {name} -- {command}
 mcp_add_http: claude mcp add --transport http --scope user {name} {url}
+mcp_reconnect: /mcp reconnect
 mcp_config:
     - { path: ~/.claude.json, format: json, pointer: /mcpServers }
 models: [opus, fable, sonnet, haiku]

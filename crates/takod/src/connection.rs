@@ -270,6 +270,14 @@ impl Connection {
                 id,
                 mcp_methods::report_sign_in(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::MCP_SERVER_SIGN_IN => self.reply_later(
+                id,
+                mcp_methods::sign_in(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::MCP_SERVER_RECONNECT => self.reply_later(
+                id,
+                mcp_methods::reconnect(Arc::clone(&self.daemon), params.cloned()),
+            ),
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }

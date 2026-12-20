@@ -19,7 +19,9 @@ use tako_protocol::index::{
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
     McpServerAddToAgentParams, McpServerCopyParams, McpServerList, McpServerListParams,
-    McpServerRemoveParams, McpServerReportSignInParams, McpServerRow, McpTransport, SecretState,
+    McpServerReconnectParams, McpServerRemoveParams, McpServerReportSignInParams, McpServerRow,
+    McpServerSignInParams, McpServerSignInResult, McpTransport, SecretState, ServerSignIn,
+    SignInAnswer, SignInAsked, SignInId, SignInState, SignedIn,
 };
 use tako_protocol::mode::{
     ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
@@ -284,6 +286,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(rule_messages());
     all.extend(model_messages());
     all.extend(mcp_server_messages());
+    all.extend(sign_in_messages());
     all
 }
 
@@ -1350,6 +1353,13 @@ fn mcp_server_list() -> McpServerList {
                     name: "linear-token".to_string(),
                     set: true,
                 }],
+                sign_in: vec![ServerSignIn {
+                    sign_in: sign_in_id(),
+                    agent: "claude-code".to_string(),
+                    host: "mcp.linear.app".to_string(),
+                    state: SignInState::Asked,
+                    reason: None,
+                }],
                 error: None,
             },
             McpServerRow {
@@ -1365,6 +1375,7 @@ fn mcp_server_list() -> McpServerList {
                     ),
                 }],
                 secrets: Vec::new(),
+                sign_in: Vec::new(),
                 error: None,
             },
         ],
@@ -1377,6 +1388,73 @@ fn mcp_server_list() -> McpServerList {
         }],
         broken: Vec::new(),
     }
+}
+
+fn sign_in_id() -> SignInId {
+    SignInId("3".to_string())
+}
+
+fn sign_in_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "mcp-server-sign-in-request",
+            request(
+                method::MCP_SERVER_SIGN_IN,
+                Some(value(McpServerSignInParams {
+                    sign_in: sign_in_id(),
+                    answer: SignInAnswer::Accept,
+                })),
+            ),
+        ),
+        (
+            "mcp-server-sign-in-result",
+            result(McpServerSignInResult {
+                url: Some("https://mcp.linear.app/authorize?state=example".to_string()),
+            }),
+        ),
+        (
+            "mcp-server-reconnect-request",
+            request(
+                method::MCP_SERVER_RECONNECT,
+                Some(value(McpServerReconnectParams {
+                    agent: "codex".to_string(),
+                })),
+            ),
+        ),
+        ("mcp-server-reconnect-result", result(Empty {})),
+        (
+            "mcp-server-sign-in-asked",
+            notification(
+                method::MCP_SERVER_SIGN_IN_ASKED,
+                SignInAsked {
+                    sign_in: sign_in_id(),
+                    arm: Some(arm()),
+                    agent: "claude-code".to_string(),
+                    server: Some("linear".to_string()),
+                    host: "mcp.linear.app".to_string(),
+                    reason: None,
+                },
+            ),
+        ),
+        (
+            "mcp-server-signed-in",
+            notification(
+                method::MCP_SERVER_SIGNED_IN,
+                SignedIn {
+                    sign_in: sign_in_id(),
+                    agent: "claude-code".to_string(),
+                    server: Some("linear".to_string()),
+                },
+            ),
+        ),
+        (
+            "error-cant-sign-in",
+            error(RpcError::cant_sign_in(
+                "grok",
+                "grok can't sign in through tako. Sign in from its terminal, in its /mcp panel.",
+            )),
+        ),
+    ]
 }
 
 fn mcp_server_messages() -> Vec<(&'static str, String)> {
