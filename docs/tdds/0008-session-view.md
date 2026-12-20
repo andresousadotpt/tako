@@ -24,17 +24,18 @@ Each M2 issue below has its `takod` side built. Each says "Still open: the app U
 
 It follows these docs:
 
-| Doc                                          | What it decides for this build                                                                                              |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| [ADR 0001](../adrs/0001-app-shell.md)        | GPUI 0.3.0 and gpui-component 1.0.0, pinned. Long lists draw only the visible rows                                          |
-| [ADR 0013](../adrs/0013-permission-modes.md) | Five modes. A mode the agent doesn't offer is grayed out, with the reason. Change one session's mode from its header        |
-| [ADR 0016](../adrs/0016-model-settings.md)   | Each arm shows its model, effort, and level. You pick a model when you start a session                                      |
-| [TDD 0002](0002-takod.md)                    | Method names, error codes, the `snake_case` rule                                                                            |
-| [TDD 0004](0004-tests.md)                    | UI tests on GPUI's test platform, with the fake `takod`                                                                     |
-| [TDD 0005](0005-agents.md#interfaces)        | `session.*`, `arm.*`, and `permission.*`. `arm.update` carries ACP's JSON as is, and the app reads it with the schema types |
-| [TDD 0006](0006-gates.md#always-allow)       | **Allow**, **Always allow…**, and **Reject**. The suggested rule. Global or Repo. The deny warning                          |
-| [TDD 0001](0001-token-use.md#ui)             | The arm chip, its context ring, and the paused text. This TDD builds the chip. TDD 0001 adds the ring later                 |
-| [Design](../../design/README.md)             | Screens 1 (Workspace), 8 (New session), 10 (Plan), and 36 (Model picker), and the fixes for them                            |
+| Doc                                          | What it decides for this build                                                                                        |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [ADR 0001](../adrs/0001-app-shell.md)        | GPUI 0.3.0 and gpui-component 1.0.0, pinned. Long lists draw only the visible rows                                    |
+| [ADR 0013](../adrs/0013-permission-modes.md) | Five modes. A mode the agent doesn't offer is grayed out, with the reason. Change one session's mode from its header  |
+| [ADR 0016](../adrs/0016-model-settings.md)   | Each arm shows its model, effort, and level. You pick a model for the session                                         |
+| [TDD 0002](0002-takod.md)                    | Method names, error codes, the `snake_case` rule                                                                      |
+| [TDD 0004](0004-tests.md)                    | UI tests on GPUI's test platform, with the fake `takod`                                                               |
+| [TDD 0005](0005-agents.md#interfaces)        | `session.*`, `arm.*`, and `permission.*`. `arm.update` carries ACP's JSON, and the app reads it with the schema types |
+| [ADR 0006](../adrs/0006-system.md)           | tako removes secrets from text before it shows it. One redaction function, `tako-redact`                              |
+| [TDD 0006](0006-gates.md#always-allow)       | **Allow once**, **Always allow**, and **Deny**. The suggested rule. Global or Repo. The deny warning                  |
+| [TDD 0001](0001-token-use.md#ui)             | The arm chip, its context ring, and the paused text. This TDD builds the chip. TDD 0001 adds the ring later           |
+| [Design](../../design/README.md)             | Screens 1 (Workspace), 8 (New session), 10 (Plan), and 36 (Model picker), and the fixes for them                      |
 
 Facts this design starts from, read on 2026-12-20:
 
@@ -53,13 +54,14 @@ Facts this design starts from, read on 2026-12-20:
 
 - You see each arm's text, thoughts, and tool calls as they stream, within one frame of `arm.update` (#22).
 - An app that connects late shows every arm's state, mode, model, pause, open prompts, and transcript, your prompts included (#22).
-- You answer a permission prompt with **Allow**, **Always allow…**, or **Reject**. **Always allow…** shows the suggested rule, lets you edit it, and writes it to the scope you pick (#22, #27).
+- You answer a permission prompt with **Allow once**, **Always allow**, or **Deny**. **Always allow** shows the suggested rule, lets you edit it, and writes it to the scope you pick (#22, #27).
 - The header switch changes the session's mode. A mode no arm offers is grayed out, with the reason. Auto review and Full access show the deny warning (#26, #27).
 - Each arm's chip shows "Sonnet 5.5 · low · from the session" (#31).
-- Before the first arm starts, you pick the agent, model, and effort for the session (#31).
+- You pick the agent, model, and effort for the session, before or after its first arm starts. Arms that start after a change use the new model (#31).
 - A paused arm shows "Paused: Claude Code limit. Resumes at 14:00", and the text goes away on `arm.resumed` (#22).
 - You stop one arm or all arms, and add a folder, from the view (#23).
-- An attached arm shows "Open in Claude Code's CLI", and takes no prompt. The attach button tells you how to open it (#24).
+- An attached arm shows "Open in Claude Code's CLI", and takes no prompt. **Attach** copies `tako attach api-2`, so you can open the arm in a terminal (#24).
+- Secrets in arm output show as `[REDACTED]`: `takod` removes them before it sends an update.
 - Selecting a session stays inside the start budget: the view shows the session before any transcript loads.
 
 ## Non-goals
@@ -90,7 +92,7 @@ Facts this design starts from, read on 2026-12-20:
 | Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end. No GPUI |
 | Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                      |
 | Arm chip          | `arm_chip.rs`            | One arm: its state, model label, mode note, pause, and its Stop and Attach actions              |
-| Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow…** rule editor                            |
+| Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                             |
 | Mode switch       | `mode_switch.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function |
 | Model picker      | `model_picker.rs`        | The composer's model button and its popover: agent, model, effort                               |
 | Labels            | `labels.rs`              | Every text the view builds from data, like the model label and the paused text. Pure functions  |
@@ -142,21 +144,25 @@ pub enum Entry {
 
 Small additions, so the view works when the app connects late. All follow [TDD 0002's rules](0002-takod.md#names).
 
-| Change                                   | What it adds                                                                                                                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `session.get` and `session.changed` arms | `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                                                           |
-| `arm.history`                            | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` also sends one as `arm.update`, so a second app sees it                                            |
-| `permission.asked`                       | `suggested`: the rules **Always allow…** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted |
-| `agent.list`                             | `attach`: `true` when the profile has an `attach` command                                                                                                                |
-| `session.set_model`                      | New request: `session`, `model`. Sets the session's model setting before its first arm starts. After that, `-32021` Model locked                                         |
-
-New error code, after TDD 0005's:
-
-| Code     | Name         | When                                                      | `data`             |
-| -------- | ------------ | --------------------------------------------------------- | ------------------ |
-| `-32021` | Model locked | `session.set_model` after the session's first arm started | `session`, `model` |
+| Change                                   | What it adds                                                                                                                                                            |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.get` and `session.changed` arms | `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                                                          |
+| `arm.history`                            | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` also sends one as `arm.update`, so a second app sees it                                           |
+| `arm.update`                             | No secrets. `takod` runs `tako-redact` on the text and the tool call content first. See [Redaction](#redaction)                                                         |
+| `permission.asked`                       | `suggested`: the rules **Always allow** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted |
+| `agent.list`                             | `attach`: `true` when the profile has an `attach` command                                                                                                               |
+| `session.set_model`                      | New request: `session`, `model`. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows       |
 
 `suggested` follows [TDD 0006's table](0006-gates.md#always-allow): one rule per action no rule allows yet. `takod` computes it with the same request reader and shell splitter the gate uses, so the app never parses a command.
+
+#### Redaction
+
+[ADR 0006](../adrs/0006-system.md) says tako removes secrets before it shows text. So `takod` runs `tako_redact::redact` on every `arm.update` before it sends it to the app:
+
+- **What it redacts:** the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and the text and terminal output in a tool call's `content`.
+- **Known values:** every value in the secret store, as for crash reports ([`crates/README.md`](../../crates/README.md#redaction)).
+- **Once:** `takod` redacts an update before it sends it and keeps it in the arm's history, so `arm.history` returns the same text.
+- **The app** gets each secret as `[REDACTED]`, and shows it as is.
 
 ### Interfaces
 
@@ -195,7 +201,7 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 │ ✓ Read lib/net.ts                                                           │
 │ I found withRetry() in lib/net.ts …                                         │
 │ ┌ claude-code-1 (Claude Code) wants to run `pnpm test sync` ──────────────┐ │
-│ │ [Allow]  [Always allow…]  [Reject]                                      │ │
+│ │ [Allow once]  [Always allow]  [Deny]                                    │ │
 │ └─────────────────────────────────────────────────────────────────────────┘ │
 ├ composer ───────────────────────────────────────────────────────────────────┤
 │ Tell claude-code-1 something…            [Sonnet 5.5 · medium ▾]   [Send] │
@@ -227,9 +233,9 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 A prompt shows in its arm's transcript, at the end, and stays there until `permission.closed`.
 
 - **Title:** "claude-code-1 (Claude Code) wants to run `pnpm test sync`", from the tool call's `title`, `kind`, and `rawInput`. The arm's name comes first, as the [design fixes](../../design/fixes.md) ask.
-- **Buttons:** **Allow**, **Always allow…**, and **Reject**. **Allow** sends the agent's `allow_once` option ID, picked by `kind`. **Reject** sends `reject_once`, or `reject_always` when the agent offers no `reject_once`. The agent's own `allow_always` and `reject_always` never show ([TDD 0006](0006-gates.md#always-allow)).
-- **Always allow…** opens an editor in the prompt: one text field per rule in `suggested`, ready to edit, and **Global** or **Repo**. **Repo** shows only when `repo_folder` isn't `null`. **Add and allow** calls `permission_rule.add` for each rule, then `permission.answer` with `allow_once`. A rule that doesn't parse gets `-32013`, and the field shows the message. Nothing reaches the agent until every rule is added.
-- **No `allow_once` option:** **Allow** and **Always allow…** are off, with "Claude Code offers no one-time yes here".
+- **Buttons:** **Allow once**, **Always allow**, and **Deny**. **Allow once** sends the agent's `allow_once` option ID, picked by `kind`. **Deny** sends `reject_once`, or `reject_always` when the agent offers no `reject_once`. The agent's own `allow_always` and `reject_always` never show ([TDD 0006](0006-gates.md#always-allow)).
+- **Always allow** opens an editor in the prompt: one text field per rule in `suggested`, ready to edit, and **Global** or **Repo**. **Repo** shows only when `repo_folder` isn't `null`. **Add and allow** calls `permission_rule.add` for each rule, then `permission.answer` with `allow_once`. A rule that doesn't parse gets `-32013`, and the field shows the message. Nothing reaches the agent until every rule is added.
+- **No `allow_once` option:** **Allow once** and **Always allow** are off, with "Claude Code offers no one-time yes here".
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
 - **The sidebar** marks a session with an open prompt, like "Needs you" in screen 1.
 
@@ -263,7 +269,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 
 `from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
 
-**The picker** is the composer's model button, like screen 36. It lists the agents from `agent.list`, then the chosen agent's `models`, then the efforts. `grayed_out_models` show grayed out, with the reason. It's on only until the session's first arm starts, since `session.set_model` locks then. After that, the button shows the session's model as text.
+**The picker** is the composer's model button, like screen 36. It lists the agents from `agent.list`, then the chosen agent's `models`, then the efforts. `grayed_out_models` show grayed out, with the reason. It stays on after arms start. A pick calls `session.set_model`. Arms that start after it use the new model. Running arms keep theirs, so their chips don't change. The popover says so: "New arms use this model. Running arms keep theirs."
 
 `agent.list` holds no efforts per model: the agent lists them only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). So the effort row offers the efforts the agent listed in its last agent session, from the arms' `arm.model`, and "The agent's default" when tako knows none.
 
@@ -281,7 +287,8 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 ### Attach
 
 - **Attached state:** an arm whose `state` is `attached` shows "Open in Claude Code's CLI" on its chip. The composer is off for it, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
-- **Attach button:** **Open in terminal** on the chip opens a popover with the command, `tako attach api-2`, and **Copy**. The CLI then lets you pick the arm. When `agent.list` says the agent has no `attach`, the popover says "This agent can't open in a terminal" instead, as the [design fixes](../../design/fixes.md) ask. When the terminal pane comes (#32), the same button opens the arm there ([TDD 0005](0005-agents.md#attach)).
+- **Attach button (M2):** **Attach** on the chip copies `tako attach api-2` and shows "Copied. Run it in a terminal, then pick the arm." When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal", as the [design fixes](../../design/fixes.md) ask. This closes #24.
+- **Open in terminal (M3):** comes with the terminal pane (#32). It opens the arm in a tako pane ([TDD 0005](0005-agents.md#attach)).
 
 ### Errors
 
@@ -292,7 +299,6 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 | `arm.failed`                                    | The chip turns red. The transcript ends with the message, the last stderr lines, and **Start again** |
 | `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                  |
 | `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access"                   |
-| `session.set_model` gets `-32021` Model locked  | The model button turns to text. The picker closes                                                    |
 | `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                              |
 | `session.add_folder` fails                      | A line under the header with the message                                                             |
 | The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                      |
@@ -310,9 +316,10 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 | **The app reads `arm.update` with `agent-client-protocol-schema`**         | **Chosen.** [TDD 0005](0005-agents.md#interfaces) decided the app uses the schema types. The schema crate alone has no runtime         |
 | The whole `agent-client-protocol` crate                                    | No: brings a runtime the app doesn't use `[AI INFERRED]`                                                                               |
 | tako's own types for each update                                           | No: each new ACP update type would need app code first                                                                                 |
-| **`session.set_model` before the first arm**                               | **Chosen.** The model stays a session level, as [ADR 0016](../adrs/0016-model-settings.md) says, and the label says "from the session" |
+| **`session.set_model`, any time, for arms that start later**               | **Chosen.** The model stays a session level, as [ADR 0016](../adrs/0016-model-settings.md) says, and the label says "from the session" |
+| `session.set_model` before the first arm only                              | No: to try another model, you'd need a new session                                                                                     |
 | Send the picked model on every `arm.start`                                 | No: the label would say "from the arm", and a restored arm would lose the session level                                                |
-| **Attach: copy `tako attach` now, the terminal pane later**                | **Chosen.** Works today, with no new process code in the app                                                                           |
+| **Attach: copy `tako attach` in M2, Open in terminal in M3**               | **Chosen.** Works today, with no new process code in the app                                                                           |
 | Open Terminal.app with the command                                         | No: needs Apple Events and your terminal of choice. The pane comes in M3                                                               |
 | Wait for the terminal pane                                                 | No: #24 would wait for M3                                                                                                              |
 
@@ -323,42 +330,40 @@ A `Select` in the header, with the five modes from strictest to most open. The s
     - `takod` sends text at most every 50 ms per arm ([TDD 0005](0005-agents.md#interfaces)). The app parses Markdown again only for the entry that changed. Earlier entries keep their parsed form.
     - `MessageScroller` draws only the visible rows, so a long transcript scrolls at 120 fps `[AI INFERRED]`. The release check scrolls a 10,000-entry transcript.
     - Typing in the composer touches no `takod` call, so key to screen stays under 16 ms.
+    - Redaction adds work to each `arm.update` in `takod`. `make check-speed` gets a redaction measure: the median time to redact one 16 KB tool call output with 20 values in the secret store. It must stay under 2 ms, far inside the 50 ms batch `[AI INFERRED]`.
 - **Security and privacy:**
-    - The app shows what the agent sent. `takod` doesn't remove secrets from `arm.update` today. See Open.
+    - The app shows what the agent sent, minus secrets: `takod` redacts each `arm.update` first. A secret split across two updates can pass, since each update is checked alone.
     - The app writes no file. Rules go through `permission_rule.add`, so `takod` keeps the trust record right ([TDD 0006](0006-gates.md#always-allow)).
     - Nothing new leaves your Mac.
 - **Tests:**
     - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.
     - **Unit, labels and gray-out:** each row of the label table, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
-    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow**, and check the `permission.answer` call and its option ID. **Always allow…** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off.
-    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `suggested` for a compound command, `session.set_model` before and after the first arm.
-    - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow…**, the mode switches, and `tako attach` from the copied command opens the arm.
+    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off, and **Attach** copies the command.
+    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A fake agent update with a sample token reaches the app as `[REDACTED]`, in `arm.update` and in `arm.history`.
+    - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode switches, and `tako attach` from the copied command opens the arm.
 
 ## Plan
 
 Each step ships on its own and leaves tako working. The last column says which issue's app part the step lets close.
 
-| Step | What ships                                                                                                                                                                                    | Issue    |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| 1    | **`takod` additions.** Arm state in `session.get`, prompts in `arm.history`, `suggested` and `repo_folder` in `permission.asked`, `attach` in `agent.list`, `session.set_model`. Socket tests | None     |
-| 2    | **Trait and fake.** The M2 calls on `Takod` and `FakeTakod`. The schema crate in the app. `LiveSessions` and `Transcript`, with unit tests. Nothing on screen yet                             | None     |
-| 3    | **Session view.** The header, chips, and transcript from `session.get`, `arm.history`, and `arm.update`. The composer with `arm.start`, `arm.prompt`, and `arm.cancel`                        | #22      |
-| 4    | **Permission prompts.** **Allow** and **Reject**, `permission.list` on select, `permission.closed`, and the sidebar mark                                                                      | #22      |
-| 5    | **Rate-limit pause.** The paused text on the chip, and "Waits for the limit" in the transcript. #22 closes after a real-Mac run                                                               | #22      |
-| 6    | **Always allow.** The rule editor with `suggested`, **Global** or **Repo**, and the error on a bad rule                                                                                       | #27      |
-| 7    | **Mode switch.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                        | #26, #27 |
-| 8    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`. The loop levels stay on #31 for M4                                              | #31      |
-| 9    | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                | #23      |
-| 10   | **Attach.** The attached state, and **Open in terminal** with the command to copy                                                                                                             | #24      |
+| Step | What ships                                                                                                                                                                                                                                               | Issue    |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1    | **`takod` additions.** Arm state in `session.get`, prompts in `arm.history`, `suggested` and `repo_folder` in `permission.asked`, `attach` in `agent.list`, `session.set_model`. Socket tests                                                            | None     |
+| 2    | **Redaction in `arm.update`.** `takod` runs `tako-redact` on each update before it sends it and keeps it. The redaction measure in `make check-speed`, the [speed budget](../adrs/README.md#speed-budget), and [TDD 0004's speed step](0004-tests.md#ci) | None     |
+| 3    | **Trait and fake.** The M2 calls on `Takod` and `FakeTakod`. The schema crate in the app. `LiveSessions` and `Transcript`, with unit tests. Nothing on screen yet                                                                                        | None     |
+| 4    | **Session view.** The header, chips, and transcript from `session.get`, `arm.history`, and `arm.update`. The composer with `arm.start`, `arm.prompt`, and `arm.cancel`                                                                                   | #22      |
+| 5    | **Permission prompts.** **Allow once** and **Deny**, `permission.list` on select, `permission.closed`, and the sidebar mark                                                                                                                              | #22      |
+| 6    | **Rate-limit pause.** The paused text on the chip, and "Waits for the limit" in the transcript. #22 closes after a real-Mac run                                                                                                                          | #22      |
+| 7    | **Always allow.** The rule editor with `suggested`, **Global** or **Repo**, and the error on a bad rule                                                                                                                                                  | #27      |
+| 8    | **Mode switch.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                                                                                   | #26, #27 |
+| 9    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`, before and after arms start. The loop levels stay on #31 for M4                                                                            | #31      |
+| 10   | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                                                                           | #23      |
+| 11   | **Attach.** The attached state, and **Attach**, which copies `tako attach`. **Open in terminal** waits for #32 (M3)                                                                                                                                      | #24      |
 
 ## Open
 
-- **Attach in M2.** Is a button that copies `tako attach api-2` enough to close #24, or should #24 wait for the terminal pane (#32, M3)?
 - **Display names.** The chip should say "Claude Code" and "Sonnet 5.5". `takod` knows `claude-code` and `sonnet`. Should the profile get a display name field (an [ADR 0003](../adrs/0003-agents.md#agent-profiles) change), and `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, the chip shows the IDs.
-- **Button names.** [TDD 0006](0006-gates.md#always-allow) says **Allow**, **Always allow…**, and **Reject**. The [design fixes](../../design/fixes.md) say **Allow once**, **Always allow**, and **Deny**. Which one, so the other doc changes too?
-- **Change the session's model later.** This design locks it when the first arm starts. Should you change it for arms that start later?
-- **Secrets in arm output.** [ADR 0006](../adrs/0006-system.md) says tako removes secrets before it shows text. `takod` passes `arm.update` on as is. Should `takod` run redaction on text and tool call content before it sends them, and what does that cost per update?
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 
 ## Sources

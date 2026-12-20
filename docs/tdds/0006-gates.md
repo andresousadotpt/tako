@@ -268,9 +268,9 @@ Then the answer:
 
 ### Always allow
 
-The app shows tako's own buttons on a prompt, not the agent's: **Allow**, **Always allow…**, and **Reject**. It hides the agent's `allow_always` and `reject_always`, so "always" lives in tako, not in the agent ([ADR 0013](../adrs/0013-permission-modes.md#how-tako-applies-rules)).
+The app shows tako's own buttons on a prompt, not the agent's: **Allow once**, **Always allow**, and **Deny**. It hides the agent's `allow_always` and `reject_always`, so "always" lives in tako, not in the agent ([ADR 0013](../adrs/0013-permission-modes.md#how-tako-applies-rules)).
 
-1. **Always allow…** opens the rule, ready to edit:
+1. **Always allow** opens the rule, ready to edit:
 
     | Action           | Suggested rule                                                                       |
     | ---------------- | ------------------------------------------------------------------------------------ |
@@ -582,7 +582,7 @@ New error codes, after TDD 0005's:
 3. `git push` matches the shipped deny rule `run(git push *)`. The gate answers `reject_once`. You see no prompt. The tool call shows as refused, with the rule.
 4. The arm runs `npm test` alone. `run(npm test *)` allows it. The gate answers `allow_once`.
 5. The arm asks to run `cargo fmt`. No rule covers it, so the gate returns `Ask`, and `permission.asked` goes to the app.
-6. You pick **Always allow…**, keep `cargo fmt *`, and pick **Repo**. The rule lands in `.tako/permissions.yaml`, the trust record follows it, and the agent gets `allow_once`.
+6. You pick **Always allow**, keep `cargo fmt *`, and pick **Repo**. The rule lands in `.tako/permissions.yaml`, the trust record follows it, and the agent gets `allow_once`.
 
 ### Errors
 

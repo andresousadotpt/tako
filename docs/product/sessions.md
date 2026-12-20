@@ -19,7 +19,7 @@ tako ~/repos/api ~/repos/web   # one session, two folders
 
 You can also add a folder from the UI while the session runs.
 
-When you start a session, you can pick a model for it. Arms that don't set their own use it. See [ADR 0016](../adrs/0016-model-settings.md).
+When you start a session, you can pick a model for it. Arms that don't set their own use it. You can change it later: arms that start after the change use the new model, and running arms keep theirs. See [ADR 0016](../adrs/0016-model-settings.md).
 
 ## Open in a terminal
 
@@ -28,6 +28,8 @@ Every arm can move to its agent's own CLI in a terminal, with the same history a
 ```sh
 tako attach add-retry   # picks an arm in the session "add-retry" and opens it in your terminal
 ```
+
+In the app, **Attach** on an arm copies this command.
 
 A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
 

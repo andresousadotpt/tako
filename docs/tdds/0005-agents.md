@@ -487,7 +487,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.attach`         | Request      | `arm`                                               | `command`, `args`, `folder`, `env`, and `note` if the profile has one                     |
 | `arm.detach`         | Request      | `arm`                                               | `{}`                                                                                      |
 | `arm.started`        | Notification |                                                     | `arm`, `session`, `agent`, `worktree`                                                     |
-| `arm.update`         | Notification |                                                     | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it                            |
+| `arm.update`         | Notification |                                                     | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed      |
 | `arm.turn_ended`     | Notification |                                                     | `arm`, `stop_reason`                                                                      |
 | `arm.failed`         | Notification |                                                     | `arm`, `code`, `message`, `stderr`: its last lines                                        |
 | `arm.paused`         | Notification |                                                     | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces)) |
@@ -597,6 +597,7 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
     - **No tokens.** tako never reads an agent's login, and the start plan holds no secret. `${keychain:…}` values reach only MCP server headers ([ADR 0012](../adrs/0012-mcp-servers.md)).
     - **Repo trust.** A repo's MCP servers and rules reach `session/new` only after you trust it ([ADR 0014](../adrs/0014-trust-sandbox.md)). `codex-acp` still loads a repo's `.codex/config.toml` itself.
     - **Session files** hold paths, IDs, and queued prompts, not transcripts. The agent keeps the transcript.
+    - **No secrets in `arm.update`.** `takod` runs `tako-redact` on the text and tool call content of each update before it sends it and keeps it in the history ([TDD 0008](0008-session-view.md#redaction)).
     - **What leaves your Mac:** the npm fetch, to the npm registry. Agents talk to their own APIs.
 - **Tests:** around the [fake agent](0004-tests.md#fake-agent), at the levels in [TDD 0004](0004-tests.md#levels):
     - **Unit, profiles:** both `start` forms, a profile in `~/.tako/agents/` over a shipped one, a broken file, two files with one name, `modes` rows, `refuse_all`.
