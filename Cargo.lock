@@ -6784,6 +6784,7 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui_platform",
+ "jiff 0.2.46",
  "png",
  "serde",
  "serde_json",

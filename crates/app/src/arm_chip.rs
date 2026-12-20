@@ -3,6 +3,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::ActiveTheme;
+use jiff::tz::TimeZone;
 use tako_protocol::arm::ArmFailed;
 use tako_protocol::session::{ArmState, SessionArm};
 
@@ -19,6 +20,10 @@ pub fn cancel_id(arm: &SessionArm) -> String {
 
 pub fn prompt_dot_id(arm: &SessionArm) -> String {
     format!("prompt-dot-{}", arm.arm)
+}
+
+pub fn paused_id(arm: &SessionArm) -> String {
+    format!("paused-{}", arm.arm)
 }
 
 pub fn render(
@@ -40,11 +45,7 @@ pub fn render(
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(arm.arm.to_string()),
         )
-        .child(
-            div()
-                .text_color(cx.theme().muted_foreground)
-                .child(labels::chip_state(arm, failure)),
-        )
+        .child(state(arm, failure, cx))
         .children(asking.then(|| prompt_dot(arm, cx)))
         .children(arm.in_turn.then(|| cancel_button(arm, cx)))
         .into_any_element()
@@ -81,6 +82,18 @@ fn chip(id: String, selected: bool, cx: &Context<SessionView>) -> gpui::Stateful
     }
 }
 
+fn state(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<SessionView>) -> AnyElement {
+    let text = div()
+        .text_color(cx.theme().muted_foreground)
+        .child(labels::chip_state(arm, failure, &TimeZone::system()));
+    if labels::shown_pause(arm, failure).is_some() {
+        let selector = paused_id(arm);
+        text.debug_selector(move || selector).into_any_element()
+    } else {
+        text.into_any_element()
+    }
+}
+
 fn dot(color: Hsla) -> impl IntoElement {
     div().size(px(8.)).rounded(px(4.)).bg(color)
 }
@@ -98,6 +111,7 @@ fn dot_color(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<Session
         return theme.danger;
     }
     match arm.state {
+        ArmState::Running if arm.paused.is_some() => theme.warning,
         ArmState::Running if arm.in_turn => theme.primary,
         ArmState::Running => theme.success,
         ArmState::Attached | ArmState::Stopped => theme.muted_foreground,

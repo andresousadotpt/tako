@@ -1,10 +1,12 @@
 use std::path::Path;
 
 use agent_client_protocol_schema::v1::{ToolCallLocation, ToolCallStatus};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde_json::Value;
 use tako_app::transcript::ToolContent;
 use tako_protocol::arm::{ArmFailed, ArmId};
-use tako_protocol::session::{ArmState, SessionArm};
+use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 
 pub const NEW_ARM: &str = "+ Arm";
 pub const LOADING_SESSION: &str = "Loading the session…";
@@ -18,16 +20,37 @@ pub const SEND: &str = "Send";
 pub const ALLOW_ONCE: &str = "Allow once";
 pub const DENY: &str = "Deny";
 pub const NEEDS_YOU: &str = "Needs you";
+pub const WAITS_FOR_THE_LIMIT: &str = "Waits for the limit";
 
-pub fn chip_state(arm: &SessionArm, failure: Option<&ArmFailed>) -> String {
+pub fn chip_state(arm: &SessionArm, failure: Option<&ArmFailed>, zone: &TimeZone) -> String {
     if failure.is_some() {
         return "Failed".to_string();
+    }
+    if let Some(pause) = shown_pause(arm, failure) {
+        return paused(pause, zone);
     }
     match arm.state {
         ArmState::Stopped => "Stopped".to_string(),
         ArmState::Attached => format!("Open in {}'s CLI", arm.agent),
         ArmState::Running if arm.in_turn => "Working".to_string(),
         ArmState::Running => "Ready".to_string(),
+    }
+}
+
+pub fn shown_pause<'a>(arm: &'a SessionArm, failure: Option<&ArmFailed>) -> Option<&'a ArmPause> {
+    let running = arm.state == ArmState::Running && failure.is_none();
+    arm.paused.as_ref().filter(|_| running)
+}
+
+pub fn paused(pause: &ArmPause, zone: &TimeZone) -> String {
+    let resumes = pause
+        .until
+        .as_deref()
+        .and_then(|until| until.parse::<Timestamp>().ok())
+        .map(|until| until.to_zoned(zone.clone()).strftime("%H:%M").to_string());
+    match resumes {
+        Some(time) => format!("Paused: {} limit. Resumes at {time}", pause.agent),
+        None => format!("Paused: {} limit. Tries again soon", pause.agent),
     }
 }
 
@@ -222,13 +245,27 @@ mod tests {
         }
     }
 
+    fn state(arm: &SessionArm) -> String {
+        chip_state(arm, None, &TimeZone::UTC)
+    }
+
+    fn paused_arm(until: Option<&str>) -> SessionArm {
+        SessionArm {
+            paused: Some(ArmPause {
+                agent: "claude-code".to_string(),
+                until: until.map(str::to_string),
+            }),
+            ..arm(ArmState::Running, true)
+        }
+    }
+
     #[test]
     fn the_chip_says_what_the_arm_is_doing() {
-        assert_eq!(chip_state(&arm(ArmState::Running, true), None), "Working");
-        assert_eq!(chip_state(&arm(ArmState::Running, false), None), "Ready");
-        assert_eq!(chip_state(&arm(ArmState::Stopped, false), None), "Stopped");
+        assert_eq!(state(&arm(ArmState::Running, true)), "Working");
+        assert_eq!(state(&arm(ArmState::Running, false)), "Ready");
+        assert_eq!(state(&arm(ArmState::Stopped, false)), "Stopped");
         assert_eq!(
-            chip_state(&arm(ArmState::Attached, false), None),
+            state(&arm(ArmState::Attached, false)),
             "Open in claude-code's CLI"
         );
     }
@@ -237,8 +274,31 @@ mod tests {
     fn a_failure_wins_over_the_state() {
         let failed = failure("");
         assert_eq!(
-            chip_state(&arm(ArmState::Running, true), Some(&failed)),
+            chip_state(&paused_arm(None), Some(&failed), &TimeZone::UTC),
             "Failed"
+        );
+    }
+
+    #[test]
+    fn a_paused_arm_says_when_it_resumes_in_your_time() {
+        let arm = paused_arm(Some("2026-12-20T13:00:00Z"));
+        assert_eq!(state(&arm), "Paused: claude-code limit. Resumes at 13:00");
+        let one_hour_east = TimeZone::fixed(jiff::tz::offset(1));
+        assert_eq!(
+            chip_state(&arm, None, &one_hour_east),
+            "Paused: claude-code limit. Resumes at 14:00"
+        );
+    }
+
+    #[test]
+    fn a_pause_with_no_time_tries_again_soon() {
+        assert_eq!(
+            state(&paused_arm(None)),
+            "Paused: claude-code limit. Tries again soon"
+        );
+        assert_eq!(
+            state(&paused_arm(Some("soon"))),
+            "Paused: claude-code limit. Tries again soon"
         );
     }
 

@@ -17,6 +17,7 @@ use tako_testkit::FakeTakod;
 
 use crate::actions::{InstallCli, UseDarkAppearance, UseLightAppearance};
 use crate::connector::{Connector, StartError};
+use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
 use crate::shell;
@@ -1023,4 +1024,97 @@ fn a_late_app_marks_sessions_from_one_list_of_every_prompt(cx: &mut TestAppConte
     assert!(harness.is_on_screen("needs-you-api", cx));
     assert!(!harness.is_on_screen("needs-you-web", cx));
     assert_eq!(harness.takod.sent(method::PERMISSION_LIST), [json!({})]);
+}
+
+fn pause(harness: &Harness, arm: &str, cx: &mut TestAppContext) {
+    harness.takod.notify_app(
+        method::ARM_PAUSED,
+        Some(json!({"arm": arm, "agent": "codex", "until": "2026-12-20T14:00:00Z"})),
+    );
+    cx.run_until_parked();
+}
+
+fn resume(harness: &Harness, arm: &str, cx: &mut TestAppContext) {
+    harness
+        .takod
+        .notify_app(method::ARM_RESUMED, Some(json!({"arm": arm})));
+    cx.run_until_parked();
+}
+
+fn send_your_prompt(harness: &Harness, arm: &str, text: &str, cx: &mut TestAppContext) {
+    harness.takod.notify_app(
+        method::ARM_UPDATE,
+        Some(json!({
+            "arm": arm,
+            "update": {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": text},
+            },
+        })),
+    );
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_pause_shows_on_the_chip_until_the_arm_resumes(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    assert!(!harness.is_on_screen("paused-codex-1", cx));
+    pause(&harness, "codex-1", cx);
+    assert!(harness.is_on_screen("paused-codex-1", cx));
+    resume(&harness, "codex-1", cx);
+    assert!(!harness.is_on_screen("paused-codex-1", cx));
+}
+
+#[gpui::test]
+fn your_prompt_to_a_paused_arm_waits_for_the_limit(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    pause(&harness, "codex-1", cx);
+    assert!(!harness.is_on_screen("waits-codex-1", cx));
+    send_your_prompt(&harness, "codex-1", "Add a test.", cx);
+    assert!(harness.is_on_screen("entry-3", cx));
+    assert!(harness.is_on_screen("waits-codex-1", cx));
+    assert!(harness.is_on_screen("entry-4", cx));
+    resume(&harness, "codex-1", cx);
+    assert!(!harness.is_on_screen("waits-codex-1", cx));
+    assert!(!harness.is_on_screen("entry-4", cx));
+}
+
+#[gpui::test]
+fn the_turn_starting_drops_the_wait(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    pause(&harness, "codex-1", cx);
+    send_your_prompt(&harness, "codex-1", "Add a test.", cx);
+    harness.takod.notify_app(
+        method::ARM_UPDATE,
+        Some(json!({
+            "arm": "codex-1",
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "On it."},
+            },
+        })),
+    );
+    cx.run_until_parked();
+    assert!(!harness.is_on_screen("waits-codex-1", cx));
+    assert!(harness.is_on_screen("entry-4", cx));
+}
+
+#[gpui::test]
+fn a_late_app_gets_the_pause_from_session_get(cx: &mut TestAppContext) {
+    let mut paused = listed_arm("codex-1", "codex", false);
+    paused["paused"] = json!({"agent": "codex", "until": null});
+    let harness = open_api_session(vec![paused], cx);
+    assert!(harness.is_on_screen("paused-codex-1", cx));
+    let state = cx.update(|cx| {
+        let connection = shell::connection(cx).read(cx);
+        let session = connection
+            .live_sessions()
+            .session(&SessionId("api".to_string()))
+            .expect("the session isn't live");
+        let arm = session
+            .arm_info(&ArmId("codex-1".to_string()))
+            .expect("the arm isn't listed");
+        labels::chip_state(arm, None, &jiff::tz::TimeZone::UTC)
+    });
+    assert_eq!(state, "Paused: codex limit. Tries again soon");
 }

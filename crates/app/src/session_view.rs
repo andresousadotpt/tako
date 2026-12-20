@@ -34,6 +34,7 @@ pub enum Target {
 #[derive(PartialEq, Eq)]
 struct Tail {
     entries: usize,
+    waits: bool,
     failed: bool,
     prompts: Vec<PermissionId>,
 }
@@ -310,17 +311,20 @@ impl SessionView {
         let Target::Arm(arm) = self.target(cx) else {
             return None;
         };
-        let live = self.live(cx)?.arm(&arm)?;
+        let session = self.live(cx)?;
+        let live = session.arm(&arm)?;
         if live.history() != History::Loaded {
             return None;
         }
         let transcript = live.transcript();
         let tail = Tail {
             entries: transcript.entries().len(),
+            waits: session.waits_for_the_limit(&arm),
             failed: live.failure().is_some(),
             prompts: self.prompts_of(&arm, cx),
         };
-        let rows = tail.entries + usize::from(tail.failed) + tail.prompts.len();
+        let rows =
+            tail.entries + usize::from(tail.waits) + usize::from(tail.failed) + tail.prompts.len();
         let seen = self.shown.as_ref().map_or(0, |shown| shown.revision);
         Some(RowsNow {
             arm,

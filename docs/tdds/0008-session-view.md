@@ -289,6 +289,10 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 
 `arm.paused` sets the chip's state to paused: "Paused: Claude Code limit. Resumes at 14:00", in your local time. With `until: null`: "Paused: Claude Code limit. Tries again soon". `arm.resumed` clears it. A prompt you send to a paused arm shows in the transcript as "Waits for the limit" until its turn starts.
 
+- **The chip** shows the paused text in place of "Working" or "Ready", with an amber dot. "Failed", "Stopped", and the attached state win over it. Until [display names](#open), it shows the agent's ID: "Paused: claude-code limit".
+- **Your local time:** `labels::paused` reads `until` with `jiff`, which GPUI already uses, and shows it in the system time zone. The `time` crate can't read the local offset in a program with several threads.
+- **"Waits for the limit"** is a row after your prompt. It shows while the arm is paused and your prompt is the last entry. The agent's first update or `arm.resumed` removes it.
+
 ### Stop, cancel, and folders
 
 - **Stop an arm:** **Stop** on its chip calls `arm.stop`. The chip shows "Stopping…" until `arm.stopped`, then "Stopped". The transcript stays, read only.

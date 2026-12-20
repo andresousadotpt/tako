@@ -12,7 +12,7 @@ use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId}
 use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
 use tako_protocol::types::SessionId;
 
-use crate::transcript::Transcript;
+use crate::transcript::{Entry, Transcript};
 
 const YOUR_PROMPT: &str = "user_message_chunk";
 
@@ -285,6 +285,14 @@ impl LiveSession {
         self.arms.get(arm)
     }
 
+    pub fn waits_for_the_limit(&self, arm: &ArmId) -> bool {
+        let paused = self.arm_info(arm).is_some_and(|info| info.paused.is_some());
+        let ends_with_your_prompt = self
+            .arm(arm)
+            .is_some_and(|live| matches!(live.transcript.entries().last(), Some(Entry::You(_))));
+        paused && ends_with_your_prompt
+    }
+
     fn new(info: SessionInfo) -> LiveSession {
         let arms = info
             .arms
@@ -398,7 +406,6 @@ mod tests {
     use tako_protocol::storage::RepoId;
 
     use super::*;
-    use crate::transcript::Entry;
 
     fn session_id() -> SessionId {
         SessionId("api".to_string())
@@ -665,6 +672,28 @@ mod tests {
         assert!(live.start_history(&arm_id()));
         live.finish_history(&arm_id(), &[]);
         assert!(entries(&live).is_empty());
+    }
+
+    #[test]
+    fn your_prompt_waits_for_the_limit_until_its_turn_starts() {
+        let mut live = started();
+        let paused = json!({"arm": arm_id(), "agent": "claude-code", "until": null});
+        note(&mut live, method::ARM_PAUSED, paused);
+        assert!(!session(&live).waits_for_the_limit(&arm_id()));
+        update(&mut live, your_prompt("Add retry."));
+        assert!(session(&live).waits_for_the_limit(&arm_id()));
+        update(&mut live, text("On it."));
+        assert!(!session(&live).waits_for_the_limit(&arm_id()));
+    }
+
+    #[test]
+    fn a_resumed_arm_doesnt_wait_for_the_limit() {
+        let mut live = started();
+        let paused = json!({"arm": arm_id(), "agent": "claude-code", "until": null});
+        note(&mut live, method::ARM_PAUSED, paused);
+        update(&mut live, your_prompt("Add retry."));
+        note(&mut live, method::ARM_RESUMED, json!({"arm": arm_id()}));
+        assert!(!session(&live).waits_for_the_limit(&arm_id()));
     }
 
     #[test]

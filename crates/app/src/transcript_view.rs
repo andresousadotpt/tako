@@ -25,6 +25,7 @@ pub struct Rows {
 
 enum Row {
     Entry(Entry),
+    WaitsForTheLimit,
     Failure(ArmFailed),
     Prompt(PermissionAsked),
 }
@@ -50,6 +51,7 @@ impl Rows {
             Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm.worktree, open, cx),
             Row::Entry(Entry::Notice(text)) => notice(text, cx),
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
+            Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
             Row::Failure(failure) => failed(&failure, cx),
             Row::Prompt(asked) => self.prompt(&asked, &arm, cx),
         };
@@ -80,14 +82,18 @@ impl Rows {
         if let Some(entry) = entries.get(index) {
             return Some((Row::Entry(entry.clone()), arm_of));
         }
+        let waits = live
+            .waits_for_the_limit(&self.arm)
+            .then_some(Row::WaitsForTheLimit);
         let failure = arm.failure().cloned().map(Row::Failure);
         let prompts = sessions
             .prompts(&self.session)
             .filter(|prompt| prompt.arm == self.arm)
             .cloned()
             .map(Row::Prompt);
-        let row = failure
+        let row = waits
             .into_iter()
+            .chain(failure)
             .chain(prompts)
             .nth(index - entries.len())?;
         Some((row, arm_of))
@@ -105,6 +111,16 @@ impl Rows {
             answering,
         };
         permission_prompt::render(prompt, self.view.clone(), cx)
+    }
+
+    fn waits_for_the_limit(&self, cx: &App) -> AnyElement {
+        let selector = waits_id(&self.arm);
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .justify_end()
+            .child(muted(labels::WAITS_FOR_THE_LIMIT.to_string(), cx))
+            .into_any_element()
     }
 
     fn thought(&self, index: usize, text: String, open: bool, cx: &App) -> AnyElement {
@@ -185,6 +201,10 @@ impl Rows {
                 details.map(|details| div().text_color(cx.theme().muted_foreground).child(details)),
             )
     }
+}
+
+pub fn waits_id(arm: &ArmId) -> String {
+    format!("waits-{arm}")
 }
 
 fn you(text: String, cx: &App) -> AnyElement {
