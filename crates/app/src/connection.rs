@@ -262,6 +262,29 @@ impl Connection {
         })
     }
 
+    pub fn set_session_model(
+        &mut self,
+        session: SessionId,
+        model: Option<ModelSetting>,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<(), CallError>> {
+        let setting = session.clone();
+        let sent = model.clone();
+        let set = self.call(cx, move |takod| takod.set_session_model(&setting, sent));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            set.await?;
+            this.update(cx, |connection, cx| {
+                if connection.generation == generation && connection.live.set_model(&session, model)
+                {
+                    cx.notify();
+                }
+            })
+            .ok();
+            Ok(())
+        })
+    }
+
     pub fn add_rule(
         &mut self,
         change: PermissionRuleChangeParams,

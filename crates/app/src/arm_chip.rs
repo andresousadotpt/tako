@@ -3,9 +3,11 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::ActiveTheme;
+use gpui_component::tooltip::Tooltip;
 use jiff::tz::TimeZone;
 use tako_protocol::arm::ArmFailed;
 use tako_protocol::mode::ArmModeOutcome;
+use tako_protocol::model::ArmModel;
 use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::labels;
@@ -29,6 +31,10 @@ pub fn paused_id(arm: &SessionArm) -> String {
 
 pub fn mode_id(arm: &SessionArm) -> String {
     format!("chip-mode-{}", arm.arm)
+}
+
+pub fn model_id(arm: &SessionArm) -> String {
+    format!("chip-model-{}", arm.arm)
 }
 
 pub struct ChipState<'a> {
@@ -58,6 +64,7 @@ pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>
                 .child(arm.arm.to_string()),
         )
         .child(state(arm, failure, cx))
+        .children(arm.model.as_ref().map(|model| model_label(arm, model, cx)))
         .children(labels::mode_note(arm, mode_outcome).map(|note| mode_note(arm, note, cx)))
         .children(asking.then(|| prompt_dot(arm, cx)))
         .children(arm.in_turn.then(|| cancel_button(arm, cx)))
@@ -114,6 +121,23 @@ fn mode_note(arm: &SessionArm, note: String, cx: &Context<SessionView>) -> impl 
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(note)
+}
+
+fn model_label(arm: &SessionArm, model: &ArmModel, cx: &Context<SessionView>) -> impl IntoElement {
+    let id = model_id(arm);
+    let selector = id.clone();
+    let label = div()
+        .id(gpui::SharedString::from(id))
+        .debug_selector(move || selector)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(labels::model_label(model));
+    match model.reason.clone() {
+        Some(reason) => {
+            label.tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
+        }
+        None => label,
+    }
 }
 
 fn dot(color: Hsla) -> impl IntoElement {

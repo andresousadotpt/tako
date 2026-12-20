@@ -12,6 +12,7 @@ mod main_area;
 mod measure;
 mod menus;
 mod mode_switch;
+mod model_picker;
 mod pages;
 mod permission_prompt;
 mod repo_trust;

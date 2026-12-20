@@ -8,6 +8,7 @@ use tako_app::transcript::ToolContent;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
+use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 
 pub const NEW_ARM: &str = "+ Arm";
@@ -32,6 +33,14 @@ pub const MODE_PREFIX: &str = "Mode: ";
 pub const MODE_SET_BY_AGENT: &str = "Mode set by the agent";
 pub const SWITCHES_AFTER_TURN: &str = "Switches after this turn";
 pub const MODE_NOT_SWITCHED: &str = "Can't switch to the new mode";
+pub const MODEL_SET_BY_AGENT: &str = "Model set by the agent";
+pub const AGENTS_DEFAULT: &str = "The agent's default";
+pub const AGENTS_DEFAULT_MODEL: &str = "The agent's default model";
+pub const AGENT_HEADING: &str = "Agent";
+pub const MODEL_HEADING: &str = "Model";
+pub const EFFORT_HEADING: &str = "Effort";
+pub const NEW_ARMS_USE_THIS_MODEL: &str = "New arms use this model. Running arms keep theirs.";
+pub const CLEAR_SESSION_MODEL: &str = "Clear the session's model";
 
 pub fn chip_state(arm: &SessionArm, failure: Option<&ArmFailed>, zone: &TimeZone) -> String {
     if failure.is_some() {
@@ -94,6 +103,42 @@ pub fn keeps_mode(arm: &ArmId, mode: Option<PermissionMode>) -> String {
         Some(mode) => format!("{arm} keeps {}", mode.name()),
         None => format!("{arm} keeps its mode"),
     }
+}
+
+pub fn model_label(model: &ArmModel) -> String {
+    let Some(name) = &model.model else {
+        return MODEL_SET_BY_AGENT.to_string();
+    };
+    let source = model.from.map(|from| match from {
+        ModelSource::You => from.name().to_string(),
+        _ => format!("from {}", from.name()),
+    });
+    [Some(name.clone()), model.effort.clone(), source]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+pub fn model_button(setting: Option<&ModelSetting>, yours: bool) -> String {
+    let Some(setting) = setting else {
+        return AGENTS_DEFAULT_MODEL.to_string();
+    };
+    let head = setting
+        .name
+        .clone()
+        .or_else(|| setting.agent.clone())
+        .unwrap_or_else(|| AGENTS_DEFAULT_MODEL.to_string());
+    let tail = yours.then(|| ModelSource::You.name().to_string());
+    [Some(head), setting.effort.clone(), tail]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+pub fn agent_not_ready(agent: &str) -> String {
+    format!("{agent} isn't ready.")
 }
 
 pub fn session_folders(names: &[String]) -> String {
@@ -407,6 +452,68 @@ mod tests {
         );
         let set = outcome(ModeOutcome::Set, None);
         assert_eq!(mode_note(&ready, Some(&set)).as_deref(), Some("Ask"));
+    }
+
+    fn arm_model(model: Option<&str>, effort: Option<&str>, from: Option<ModelSource>) -> ArmModel {
+        ArmModel {
+            arm: ArmId("claude-code-1".to_string()),
+            agent: "claude-code".to_string(),
+            model: model.map(str::to_string),
+            effort: effort.map(str::to_string),
+            from,
+            reason: None,
+            grayed_out: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_model_label_says_the_model_the_effort_and_where_they_came_from() {
+        let cases = [
+            (
+                arm_model(Some("sonnet"), Some("low"), Some(ModelSource::Session)),
+                "sonnet · low · from the session",
+            ),
+            (
+                arm_model(Some("sonnet"), Some("low"), Some(ModelSource::You)),
+                "sonnet · low · your default",
+            ),
+            (
+                arm_model(Some("sonnet"), None, Some(ModelSource::Arm)),
+                "sonnet · from the arm",
+            ),
+            (
+                arm_model(Some("sonnet"), Some("high"), None),
+                "sonnet · high",
+            ),
+            (
+                arm_model(None, Some("high"), Some(ModelSource::Session)),
+                "Model set by the agent",
+            ),
+        ];
+        for (model, label) in cases {
+            assert_eq!(model_label(&model), label);
+        }
+    }
+
+    #[test]
+    fn the_model_button_shows_the_setting_and_marks_your_default() {
+        let setting = |agent: &str, name: Option<&str>, effort: Option<&str>| ModelSetting {
+            agent: Some(agent.to_string()),
+            name: name.map(str::to_string),
+            effort: effort.map(str::to_string),
+        };
+        assert_eq!(model_button(None, false), "The agent's default model");
+        assert_eq!(
+            model_button(
+                Some(&setting("claude-code", Some("sonnet"), Some("medium"))),
+                false
+            ),
+            "sonnet · medium"
+        );
+        assert_eq!(
+            model_button(Some(&setting("codex", None, None)), true),
+            "codex · your default"
+        );
     }
 
     #[test]

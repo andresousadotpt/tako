@@ -8,7 +8,7 @@ use tako_protocol::arm::{
 };
 use tako_protocol::method;
 use tako_protocol::mode::ArmMode;
-use tako_protocol::model::ArmModel;
+use tako_protocol::model::{ArmModel, ModelSetting};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
 use tako_protocol::types::SessionId;
@@ -102,6 +102,16 @@ impl LiveSessions {
         match self.sessions.get_mut(session) {
             Some(live) => {
                 live.info.mode = mode;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_model(&mut self, session: &SessionId, model: Option<ModelSetting>) -> bool {
+        match self.sessions.get_mut(session) {
+            Some(live) => {
+                live.info.model = model;
                 true
             }
             None => false,
@@ -731,6 +741,26 @@ mod tests {
             live.session(&session_id()).map(|live| live.info().mode),
             Some(PermissionMode::FullAccess)
         );
+    }
+
+    #[test]
+    fn set_model_changes_and_clears_the_model_of_a_live_session_only() {
+        let sonnet = ModelSetting {
+            agent: Some("claude-code".to_string()),
+            name: Some("sonnet".to_string()),
+            effort: None,
+        };
+        let mut live = LiveSessions::default();
+        assert!(!live.set_model(&session_id(), Some(sonnet.clone())));
+        live.apply_session(session_info(Vec::new()));
+        assert!(live.set_model(&session_id(), Some(sonnet.clone())));
+        let model = |live: &LiveSessions| {
+            live.session(&session_id())
+                .and_then(|live| live.info().model.clone())
+        };
+        assert_eq!(model(&live), Some(sonnet));
+        assert!(live.set_model(&session_id(), None));
+        assert_eq!(model(&live), None);
     }
 
     #[test]

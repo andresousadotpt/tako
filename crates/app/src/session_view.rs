@@ -26,6 +26,7 @@ use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::mode_switch::{self, ModeOption};
+use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
 use crate::permission_prompt::{Choices, RuleEditor};
 use crate::transcript_view::Rows;
@@ -83,6 +84,8 @@ pub struct SessionView {
     setting_mode: Option<PermissionMode>,
     mode_outcomes: BTreeMap<ArmId, ArmModeOutcome>,
     mode_error: Option<String>,
+    setting_model: bool,
+    model_error: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -138,6 +141,8 @@ impl SessionView {
             setting_mode: None,
             mode_outcomes: BTreeMap::new(),
             mode_error: None,
+            setting_model: false,
+            model_error: None,
             _subscriptions: subscriptions,
         }
     }
@@ -156,6 +161,8 @@ impl SessionView {
         self.setting_mode = None;
         self.mode_outcomes.clear();
         self.mode_error = None;
+        self.setting_model = false;
+        self.model_error = None;
         self.sync(cx);
         cx.notify();
     }
@@ -188,6 +195,79 @@ impl SessionView {
                 .ok();
         })
         .detach();
+    }
+
+    pub fn pick_model(&mut self, model: Option<ModelSetting>, cx: &mut Context<SessionView>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let current = self.live(cx).map(|live| live.info().model.clone());
+        if self.setting_model || current == Some(model.clone()) {
+            return;
+        }
+        self.setting_model = true;
+        self.model_error = None;
+        let setting = self.connection.update(cx, |connection, cx| {
+            connection.set_session_model(session.clone(), model, cx)
+        });
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let set = setting.await;
+            view.update(cx, |view, cx| {
+                if view.session.as_ref() != Some(&session) {
+                    return;
+                }
+                view.setting_model = false;
+                view.model_error = set.err().map(|error| error.to_string());
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn refresh_agents(&mut self, cx: &mut Context<SessionView>) {
+        let listing = self
+            .connection
+            .update(cx, |connection, cx| connection.list_agents(cx));
+        cx.spawn(async move |view, cx| {
+            if let Ok(listed) = listing.await {
+                view.update(cx, |view, cx| {
+                    view.agents = listed.agents;
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    #[cfg(test)]
+    pub fn model_button_label(&self, cx: &gpui::App) -> Option<String> {
+        let session = self.session.as_ref()?;
+        let connection = self.connection.read(cx);
+        let info = connection.live_sessions().session(session)?.info();
+        Some(self.model_picker(info, connection.your_model()).label)
+    }
+
+    #[cfg(test)]
+    pub fn chip_model_label(&self, arm: &ArmId, cx: &gpui::App) -> Option<String> {
+        let session = self.session.as_ref()?;
+        let connection = self.connection.read(cx);
+        let info = connection.live_sessions().session(session)?.arm_info(arm)?;
+        info.model.as_ref().map(labels::model_label)
+    }
+
+    fn model_picker(&self, info: &SessionInfo, your_model: Option<&ModelSetting>) -> Picker {
+        let session_model = info.model.as_ref();
+        let shown = session_model.or(your_model);
+        let agent = agent_for_new_arm(session_model, your_model, &self.agents);
+        Picker {
+            choices: model_picker::choices(shown, agent.as_deref(), &self.agents, &info.arms),
+            label: labels::model_button(shown, session_model.is_none() && shown.is_some()),
+            can_clear: session_model.is_some(),
+            busy: self.setting_model,
+        }
     }
 
     #[cfg(test)]
@@ -927,6 +1007,9 @@ impl SessionView {
         cx: &mut Context<SessionView>,
     ) -> impl IntoElement {
         let (placeholder, note, state) = self.composer_state(target, cx);
+        let picker = self
+            .live(cx)
+            .map(|live| self.model_picker(live.info(), self.connection.read(cx).your_model()));
         if self.placeholder != placeholder {
             self.placeholder = placeholder.clone();
             self.composer.update(cx, |composer, cx| {
@@ -966,11 +1049,16 @@ impl SessionView {
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
                             .gap_2()
+                            .children(picker.map(|picker| {
+                                model_picker::render(picker, cx.entity().downgrade())
+                            }))
                             .child(
                                 div()
                                     .debug_selector(|| "composer-note".to_string())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child(note),
@@ -981,6 +1069,13 @@ impl SessionView {
             .children(self.composer_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "composer-error".to_string())
+                    .text_sm()
+                    .text_color(cx.theme().danger)
+                    .child(error)
+            }))
+            .children(self.model_error.clone().map(|error| {
+                div()
+                    .debug_selector(|| "model-error".to_string())
                     .text_sm()
                     .text_color(cx.theme().danger)
                     .child(error)

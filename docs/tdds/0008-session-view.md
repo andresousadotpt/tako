@@ -221,13 +221,13 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 - **Transcript.** A `MessageScroller` that follows the end while you're at the end, and stays put when you scroll up. Text renders as Markdown. Thoughts fold closed. A tool call is one line with its status icon, and opens to show its content.
 - **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. During a turn, **Send** is off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the chip, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
-- **The agent for a new arm.** Until the model picker (step 9), a new arm uses the agent of the session's model, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new claude-code arm".
+- **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new claude-code arm".
 
 ### Flow: start a session and its first arm
 
 1. `tako ~/repos/api` opens the session. The app selects it (M1).
 2. The view calls `session.get` and `permission.list`, and draws the header. No arms yet: the transcript area shows "What are we working on?", like screen 8.
-3. The model button shows the session's model, or your default from `settings.get`, marked "your default". You open it and pick Claude Code, Sonnet, and medium. The app calls `session.set_model`.
+3. The model button shows the session's model, or your default from `settings.get`, marked "your default". You open it and pick Claude Code, then Sonnet. The app calls `session.set_model` for each pick.
 4. You type a task and press Enter. The app calls `arm.start` with the session, the model's agent, and the prompt.
 5. `arm.started`, then `arm.update` with your prompt, then `arm.mode` and `arm.model` arrive. The transcript shows your prompt from that `arm.update`, so it shows once in every app. The chip shows "Sonnet 5.5 · medium · from the session" and the mode.
 6. `arm.update` streams text and tool calls into the transcript. `arm.turn_ended` adds the stop reason, and the composer is free again.
@@ -273,19 +273,33 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 
 **The label** on each chip comes from `arm.model`:
 
-| `arm.model`                        | Label                                                                                                        |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `model`, `effort`, `from: session` | "Sonnet 5.5 · low · from the session"                                                                        |
-| `from: you`                        | "Sonnet 5.5 · low · your default"                                                                            |
-| `effort: null`                     | "Sonnet 5.5 · from the arm"                                                                                  |
-| `model: null`                      | "Model set by the agent"                                                                                     |
-| `reason` set                       | The label, then the reason in its hover card, like "Effort `max` isn't offered. Runs on the agent's default" |
+| `arm.model`                        | Label                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `model`, `effort`, `from: session` | "Sonnet 5.5 · low · from the session"                                                                     |
+| `from: you`                        | "Sonnet 5.5 · low · your default"                                                                         |
+| `effort: null`                     | "Sonnet 5.5 · from the arm"                                                                               |
+| `model: null`                      | "Model set by the agent"                                                                                  |
+| `reason` set                       | The label, then the reason in its tooltip, like "Effort `max` isn't offered. Runs on the agent's default" |
 
-`from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
+`from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. Until [display names](#open), the label shows the IDs: "sonnet · low · from the session". An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
 
-**The picker** is the composer's model button, like screen 36. It lists the agents from `agent.list`, then the chosen agent's `models`, then the efforts. `grayed_out_models` show grayed out, with the reason. It stays on after arms start. A pick calls `session.set_model`. Arms that start after it use the new model. Running arms keep theirs, so their chips don't change. The popover says so: "New arms use this model. Running arms keep theirs."
+**The picker** is the composer's model button, like screen 36. The button shows the session's model, like "sonnet · medium". With none, it shows your default from `settings.get`, like "sonnet · your default", or "The agent's default model". It stays on after arms start.
 
-`agent.list` holds no efforts per model: the agent lists them only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). So the effort row offers the efforts the agent listed in its last agent session, from the arms' `arm.model`, and "The agent's default" when tako knows none.
+Its popover has three lists, and a pick calls `session.set_model` at once:
+
+| List   | Rows                                                                                                  | A pick sends                  |
+| ------ | ----------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Agent  | Every agent in `agent.list`. An agent that isn't ready is grayed out, with its `reason`               | `agent` only                  |
+| Model  | "The agent's default", the agent's `models`, then its `grayed_out_models`, grayed out with the reason | `agent` and `name`            |
+| Effort | "The agent's default", then the efforts the agent ran on, as below                                    | `agent`, `name`, and `effort` |
+
+- **The picked row** has a check. With no model set, the agent is the one a new arm uses ([The screen](#the-screen)).
+- **Running arms keep their model,** so their chips don't change. The popover says so: "New arms use this model. Running arms keep theirs."
+- **Clear the session's model** shows when the session has one. It sends `null`, and new arms use your default again.
+- **A fresh list.** The popover calls `agent.list` each time it opens, since an agent's models change after its first agent session.
+- **During the call,** the rows are off. An error shows under the composer, and the button keeps the old model.
+
+`agent.list` holds no efforts per model: the agent lists them only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). `arm.model` holds only the effort the arm runs on, not the agent's list. So the effort row offers "The agent's default", the efforts of this session's arms on the same agent and model, and the effort you picked.
 
 ### Rate-limit pause
 
@@ -317,6 +331,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 | `arm.failed`                                    | The chip turns red. The transcript ends with the message, the last stderr lines, and **Start again** |
 | `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                  |
 | `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access" next to it        |
+| `session.set_model` fails                       | Under the composer. The model button keeps the old model                                             |
 | `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                              |
 | `session.add_folder` fails                      | A line under the header with the message                                                             |
 | The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                      |
@@ -355,9 +370,9 @@ A `Select` in the header, with the five modes from strictest to most open. The s
     - Nothing new leaves your Mac.
 - **Tests:**
     - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.
-    - **Unit, labels and gray-out:** each row of the label table, the paused text with and without `until`, and each `header_modes` case.
+    - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
-    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off, and **Attach** copies the command.
+    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off, and **Attach** copies the command.
     - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode switches, and `tako attach` from the copied command opens the arm.
 

@@ -1451,3 +1451,233 @@ fn a_mode_no_arm_offers_keeps_the_old_mode_and_shows_the_error(cx: &mut TestAppC
     assert!(!harness.is_on_screen("composer-error", cx));
     assert_eq!(shown_mode(&harness, cx), Some(PermissionMode::Ask));
 }
+
+fn arm_on_model(arm: &str, model: &str, effort: Option<&str>) -> serde_json::Value {
+    let mut listed = listed_arm(arm, "claude-code", false);
+    listed["model"] = json!({
+        "arm": arm,
+        "agent": "claude-code",
+        "model": model,
+        "effort": effort,
+        "from": "session",
+        "reason": null,
+        "grayed_out": [],
+    });
+    listed
+}
+
+fn agents_with_models() -> serde_json::Value {
+    let mut claude = ready_agent("claude-code");
+    claude["models"] = json!(["opus", "sonnet"]);
+    claude["grayed_out_models"] =
+        json!([{"model": "haiku", "reason": "claude-code doesn't list haiku."}]);
+    let mut codex = ready_agent("codex");
+    codex["state"] = json!("needs_node");
+    codex["reason"] = json!("codex needs Node. Install it, then try again.");
+    json!({"agents": [claude, codex]})
+}
+
+fn open_model_session(
+    model: serde_json::Value,
+    arms: Vec<serde_json::Value>,
+    cx: &mut TestAppContext,
+) -> Harness {
+    let harness = open_api_session(arms.clone(), cx);
+    let mut info = api_session(arms);
+    info["model"] = model;
+    harness
+        .takod
+        .set_reply(method::AGENT_LIST, agents_with_models());
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(info));
+    cx.run_until_parked();
+    harness.click("model-button", cx);
+    harness
+}
+
+fn chip_model_label(harness: &Harness, arm: &str, cx: &mut TestAppContext) -> Option<String> {
+    let arm = ArmId(arm.to_string());
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).chip_model_label(&arm, cx)
+        })
+        .unwrap()
+}
+
+fn model_button_label(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).model_button_label(cx)
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+fn each_chip_shows_its_arms_model_effort_and_level(cx: &mut TestAppContext) {
+    let mut yours = arm_on_model("claude-code-2", "opus", None);
+    yours["model"]["from"] = json!("you");
+    let harness = open_api_session(
+        vec![arm_on_model("claude-code-1", "sonnet", Some("low")), yours],
+        cx,
+    );
+    assert!(harness.is_on_screen("chip-model-claude-code-1", cx));
+    assert_eq!(
+        chip_model_label(&harness, "claude-code-1", cx).as_deref(),
+        Some("sonnet · low · from the session")
+    );
+    assert_eq!(
+        chip_model_label(&harness, "claude-code-2", cx).as_deref(),
+        Some("opus · your default")
+    );
+}
+
+#[gpui::test]
+fn the_model_button_lists_agents_models_and_efforts_and_says_why_one_is_grayed_out(
+    cx: &mut TestAppContext,
+) {
+    let harness = open_model_session(json!(null), Vec::new(), cx);
+    assert!(harness.calls_to(method::AGENT_LIST) >= 2);
+    for row in [
+        "model-agent-claude-code",
+        "model-name-default",
+        "model-name-sonnet",
+        "model-effort-default",
+        "model-picker-note",
+    ] {
+        assert!(harness.is_on_screen(row, cx), "{row} isn't on screen");
+    }
+    assert!(harness.is_on_screen("model-name-haiku-note", cx));
+    assert!(harness.is_on_screen("model-agent-codex-note", cx));
+    assert!(!harness.is_on_screen("model-name-sonnet-note", cx));
+    assert!(!harness.is_on_screen("model-clear", cx));
+    harness.click("model-name-haiku", cx);
+    harness.click("model-agent-codex", cx);
+    assert!(harness.takod.sent(method::SESSION_SET_MODEL).is_empty());
+}
+
+#[gpui::test]
+fn a_pick_before_any_arm_sets_the_session_model_and_the_agent_of_the_new_arm(
+    cx: &mut TestAppContext,
+) {
+    let harness = open_model_session(json!(null), Vec::new(), cx);
+    harness.click("model-name-sonnet", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_SET_MODEL),
+        [json!({"session": "api", "model": {"agent": "claude-code", "name": "sonnet"}})]
+    );
+    assert_eq!(model_button_label(&harness, cx).as_deref(), Some("sonnet"));
+    type_in_composer(&harness, "Add retry.", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    let started = harness.takod.sent(method::ARM_START);
+    assert_eq!(started[0]["agent"], json!("claude-code"));
+    assert_eq!(started[0]["model"], json!(null));
+}
+
+#[gpui::test]
+fn a_pick_after_arms_start_leaves_running_arms_and_the_next_arm_follows(cx: &mut TestAppContext) {
+    let running = arm_on_model("claude-code-1", "sonnet", Some("low"));
+    let harness = open_model_session(
+        json!({"agent": "claude-code", "name": "sonnet"}),
+        vec![running.clone()],
+        cx,
+    );
+    assert!(harness.is_on_screen("model-effort-low", cx));
+    harness.click("model-name-opus", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_SET_MODEL),
+        [json!({"session": "api", "model": {"agent": "claude-code", "name": "opus"}})]
+    );
+    assert_eq!(
+        chip_model_label(&harness, "claude-code-1", cx).as_deref(),
+        Some("sonnet · low · from the session")
+    );
+    let mut info = api_session(vec![
+        running,
+        listed_arm("claude-code-2", "claude-code", false),
+    ]);
+    info["model"] = json!({"agent": "claude-code", "name": "opus"});
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(info));
+    harness.takod.notify_app(
+        method::ARM_MODEL,
+        Some(json!({
+            "arm": "claude-code-2",
+            "agent": "claude-code",
+            "model": "opus",
+            "effort": null,
+            "from": "session",
+            "reason": null,
+            "grayed_out": [],
+        })),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        chip_model_label(&harness, "claude-code-1", cx).as_deref(),
+        Some("sonnet · low · from the session")
+    );
+    assert_eq!(
+        chip_model_label(&harness, "claude-code-2", cx).as_deref(),
+        Some("opus · from the session")
+    );
+}
+
+#[gpui::test]
+fn an_effort_pick_keeps_the_agent_and_the_model(cx: &mut TestAppContext) {
+    let harness = open_model_session(
+        json!({"agent": "claude-code", "name": "sonnet"}),
+        vec![arm_on_model("claude-code-1", "sonnet", Some("low"))],
+        cx,
+    );
+    harness.click("model-effort-low", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_SET_MODEL),
+        [json!({
+            "session": "api",
+            "model": {"agent": "claude-code", "name": "sonnet", "effort": "low"},
+        })]
+    );
+}
+
+#[gpui::test]
+fn clear_sends_null_and_the_button_falls_back(cx: &mut TestAppContext) {
+    let harness = open_model_session(
+        json!({"agent": "claude-code", "name": "sonnet", "effort": "low"}),
+        Vec::new(),
+        cx,
+    );
+    assert_eq!(
+        model_button_label(&harness, cx).as_deref(),
+        Some("sonnet · low")
+    );
+    harness.click("model-clear", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_SET_MODEL),
+        [json!({"session": "api", "model": null})]
+    );
+    assert_eq!(
+        model_button_label(&harness, cx).as_deref(),
+        Some(labels::AGENTS_DEFAULT_MODEL)
+    );
+}
+
+#[gpui::test]
+fn a_model_error_shows_next_to_the_composer(cx: &mut TestAppContext) {
+    let harness = open_model_session(json!(null), Vec::new(), cx);
+    harness.takod.fail_with(
+        method::SESSION_SET_MODEL,
+        RpcError::new(code::NOT_FOUND, "No session named api."),
+    );
+    harness.click("model-name-sonnet", cx);
+    assert!(harness.is_on_screen("model-error", cx));
+    assert!(!harness.is_on_screen("composer-error", cx));
+    assert_eq!(
+        model_button_label(&harness, cx).as_deref(),
+        Some(labels::AGENTS_DEFAULT_MODEL)
+    );
+}
