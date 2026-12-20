@@ -78,6 +78,29 @@ fn stream_and_ask() -> String {
 }
 
 #[test]
+fn a_prompt_names_its_session_and_lists_with_no_session() {
+    let arms = one_agent(&stream_and_ask());
+    let arm = arms.start("fake", "Fix the bug");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    assert_eq!(asked.session, arms.session);
+    assert_eq!(
+        arms.app.list_permissions(None).unwrap().permissions,
+        std::slice::from_ref(&asked)
+    );
+    arms.app
+        .answer_permission(&asked.permission, "allow-once")
+        .unwrap();
+    let _: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
+    assert!(
+        arms.app
+            .list_permissions(None)
+            .unwrap()
+            .permissions
+            .is_empty()
+    );
+}
+
+#[test]
 fn an_arm_streams_asks_and_stops() {
     let arms = one_agent(&stream_and_ask());
     let arm = arms.start("fake", "Fix the bug");
@@ -86,7 +109,7 @@ fn an_arm_streams_asks_and_stops() {
     assert_eq!(asked.tool_call["toolCallId"], "edit-1");
     assert_eq!(
         arms.app
-            .list_permissions(&arms.session)
+            .list_permissions(Some(&arms.session))
             .unwrap()
             .permissions,
         std::slice::from_ref(&asked)

@@ -136,7 +136,7 @@ pub enum Entry {
 }
 ```
 
-- **Open prompts** sit beside the sessions, not in them, so the sidebar can mark a session you haven't opened.
+- **Open prompts** sit beside the sessions, not in them, so the sidebar can mark a session you haven't opened. Each prompt goes under the `session` that `permission.asked` names.
 - **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, and `arm.stopped` change it there, so each value has one home. `session.changed` replaces `info` and keeps each listed arm's transcript.
 - **In a turn.** `takod` sends no notification when a turn starts. Your prompt in `arm.update` sets `in_turn`. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it.
 - **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
@@ -148,14 +148,15 @@ pub enum Entry {
 
 Small additions, so the view works when the app connects late. All follow [TDD 0002's rules](0002-takod.md#names).
 
-| Change                              | What it adds                                                                                                                                                                                   |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session.get` and `session.changed` | `model`: the session's model setting. Each arm gets `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                             |
-| `arm.history`                       | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` and `arm.start` also send one as `arm.update`, so every app sees it. For `arm.start`, it comes right after `arm.started` |
-| `arm.update`                        | No secrets. `takod` runs `tako-redact` on the text and the tool calls first. See [Redaction](#redaction)                                                                                       |
-| `permission.asked`                  | `suggested`: the rules **Always allow** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted                        |
-| `agent.list`                        | `attach`: `true` when the profile has an `attach` command                                                                                                                                      |
-| `session.set_model`                 | New request: `session`, `model`, or `null` to clear it. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows       |
+| Change                              | What it adds                                                                                                                                                                                          |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.get` and `session.changed` | `model`: the session's model setting. Each arm gets `mode` (the `arm.mode` payload), `model` (the `arm.model` payload), `paused` (`agent`, `until`), and `in_turn`                                    |
+| `arm.history`                       | Your prompts, as `user_message_chunk` updates, in order. `arm.prompt` and `arm.start` also send one as `arm.update`, so every app sees it. For `arm.start`, it comes right after `arm.started`        |
+| `arm.update`                        | No secrets. `takod` runs `tako-redact` on the text and the tool calls first. See [Redaction](#redaction)                                                                                              |
+| `permission.asked`                  | `session`: the arm's session. `suggested`: the rules **Always allow** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted |
+| `permission.list`                   | `session` is optional. With no `session`, it lists the open prompts of every session                                                                                                                  |
+| `agent.list`                        | `attach`: `true` when the profile has an `attach` command                                                                                                                                             |
+| `session.set_model`                 | New request: `session`, `model`, or `null` to clear it. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows              |
 
 `suggested` follows [TDD 0006's table](0006-gates.md#always-allow): one rule per action no rule allows yet. `takod` computes it with the same request reader and shell splitter the gate uses, so the app never parses a command. A command the splitter gives up on gets no rule. A path inside the arm's worktree or a session folder is relative to it.
 
@@ -189,6 +190,8 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 | `list_permissions`  | `permission.list`     |
 | `answer_permission` | `permission.answer`   |
 | `add_rule`          | `permission_rule.add` |
+
+`list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 
 `Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once.
 
@@ -246,7 +249,7 @@ A prompt shows in its arm's transcript, at the end, and stays there until `permi
 - **No `allow_once` option:** **Allow once** and **Always allow** are off, with "Claude Code offers no one-time yes here".
 - **After you answer,** the buttons are off until the reply. The prompt stays until `permission.closed`. Another error shows under the composer.
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
-- **The sidebar** marks a session with an open prompt with "Needs you", like screen 1. So it knows about sessions you haven't opened, the app calls `permission.list` for each session after `session.list`. `permission.asked` names only the arm, so a prompt for an arm the app doesn't know calls `permission.list` for each session again.
+- **The sidebar** marks a session with an open prompt with "Needs you", like screen 1. `permission.asked` names the session, so a prompt for a session you haven't opened still marks it. For prompts that opened before the app connected, the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
 ### Mode switch
 
@@ -335,7 +338,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 ## Checks
 
 - **Speed:**
-    - Selecting a session makes two calls, `session.get` and `permission.list`, and draws from them. Listing the sessions adds one `permission.list` per session, after the first frame. `arm.history` loads after the first frame, for one arm only. Start's "loads the last session" stays inside 300 ms.
+    - Selecting a session makes two calls, `session.get` and `permission.list`, and draws from them. Listing the sessions adds one `permission.list` with no `session`, after the first frame. `arm.history` loads after the first frame, for one arm only. Start's "loads the last session" stays inside 300 ms.
     - `takod` sends text at most every 50 ms per arm ([TDD 0005](0005-agents.md#interfaces)). The app parses Markdown again only for the entry that changed. Earlier entries keep their parsed form.
     - `MessageScroller` draws only the visible rows, so a long transcript scrolls at 120 fps `[AI INFERRED]`. The release check scrolls a 10,000-entry transcript.
     - Typing in the composer touches no `takod` call, so key to screen stays under 16 ms.
@@ -349,7 +352,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
     - **Unit, labels and gray-out:** each row of the label table, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off, and **Attach** copies the command.
-    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`.
+    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode switches, and `tako attach` from the copied command opens the arm.
 
 ## Plan
@@ -362,7 +365,7 @@ Each step ships on its own and leaves tako working. The last column says which i
 | 2    | **Redaction.** `takod` runs `tako-redact` on each `arm.update` and each permission prompt's tool call before it sends or keeps them. The redaction measure in `make check-speed`, the [speed budget](../adrs/README.md#speed-budget), and [TDD 0004's speed step](0004-tests.md#ci) | None     |
 | 3    | **Trait and fake.** The M2 calls on `Takod` and `FakeTakod`. The schema crate in the app. `LiveSessions` and `Transcript`, with unit tests. Nothing on screen yet                                                                                                                   | None     |
 | 4    | **Session view.** The header, chips, and transcript from `session.get`, `arm.history`, and `arm.update`. The composer with `arm.start`, `arm.prompt`, and `arm.cancel`                                                                                                              | #22      |
-| 5    | **Permission prompts.** **Allow once** and **Deny**, `permission.list` on select, `permission.closed`, and the sidebar mark                                                                                                                                                         | #22      |
+| 5    | **Permission prompts.** **Allow once** and **Deny**, `permission.list` on select, `permission.closed`, and the sidebar mark. `session` in `permission.asked`, and `permission.list` with no `session`                                                                               | #22      |
 | 6    | **Rate-limit pause.** The paused text on the chip, and "Waits for the limit" in the transcript. #22 closes after a real-Mac run                                                                                                                                                     | #22      |
 | 7    | **Always allow.** The rule editor with `suggested`, **Global** or **Repo**, and the error on a bad rule                                                                                                                                                                             | #27      |
 | 8    | **Mode switch.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                                                                                                              | #26, #27 |

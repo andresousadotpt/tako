@@ -315,8 +315,15 @@ impl Takod for FakeTakod {
         })
     }
 
-    fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError> {
-        self.answer(method::PERMISSION_LIST, json!({"session": session}), || {
+    fn list_permissions(
+        &self,
+        session: Option<&SessionId>,
+    ) -> Result<PermissionListResult, CallError> {
+        let params = match session {
+            Some(session) => json!({"session": session}),
+            None => json!({}),
+        };
+        self.answer(method::PERMISSION_LIST, params, || {
             Ok(PermissionListResult::default())
         })
     }
@@ -393,7 +400,7 @@ mod tests {
         let session = SessionId("api".to_string());
         assert!(
             takod
-                .list_permissions(&session)
+                .list_permissions(Some(&session))
                 .unwrap()
                 .permissions
                 .is_empty()

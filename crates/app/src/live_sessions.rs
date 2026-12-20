@@ -71,15 +71,11 @@ impl LiveSessions {
         self.prompts.keys().cloned().collect()
     }
 
-    pub fn ask(&mut self, asked: PermissionAsked) -> bool {
-        let Some(session) = self.session_of_arm(&asked.arm) else {
-            return false;
-        };
+    pub fn ask(&mut self, asked: PermissionAsked) {
         self.prompts
-            .entry(session)
+            .entry(asked.session.clone())
             .or_default()
             .insert(asked.permission.clone(), asked);
-        true
     }
 
     pub fn close(&mut self, permission: &PermissionId) -> bool {
@@ -111,6 +107,13 @@ impl LiveSessions {
             .map(|prompt| (prompt.permission.clone(), prompt))
             .collect();
         self.prompts.insert(session.clone(), open);
+    }
+
+    pub fn apply_all_prompts(&mut self, prompts: Vec<PermissionAsked>) {
+        self.prompts.clear();
+        for prompt in prompts {
+            self.ask(prompt);
+        }
     }
 
     pub fn start_history(&mut self, arm: &ArmId) -> bool {
@@ -154,6 +157,7 @@ impl LiveSessions {
             method::ARM_STOPPED => read(params).is_some_and(|stopped| self.arm_stopped(stopped)),
             method::ARM_MODE => read(params).is_some_and(|mode| self.arm_mode(mode)),
             method::ARM_MODEL => read(params).is_some_and(|model| self.arm_model(model)),
+            method::PERMISSION_ASKED => read(params).map(|asked| self.ask(asked)).is_some(),
             method::PERMISSION_CLOSED => read::<PermissionClosed>(params)
                 .is_some_and(|closed| self.close(&closed.permission)),
             _ => false,
@@ -244,20 +248,6 @@ impl LiveSessions {
     fn arm_model(&mut self, model: ArmModel) -> bool {
         let arm = model.arm.clone();
         self.change_arm(&arm, |info| info.model = Some(model))
-    }
-
-    fn session_of_arm(&self, arm: &ArmId) -> Option<SessionId> {
-        let loaded = self
-            .sessions
-            .values()
-            .find(|live| live.has_arm(arm))
-            .map(|live| live.info.session.clone());
-        loaded.or_else(|| {
-            self.prompts
-                .iter()
-                .find(|(_, open)| open.values().any(|prompt| &prompt.arm == arm))
-                .map(|(session, _)| session.clone())
-        })
     }
 
     fn change_arm(&mut self, arm: &ArmId, change: impl FnOnce(&mut SessionArm)) -> bool {
@@ -726,6 +716,7 @@ mod tests {
     fn prompt(permission: &str, arm: &str) -> PermissionAsked {
         PermissionAsked {
             permission: PermissionId(permission.to_string()),
+            session: session_id(),
             arm: ArmId(arm.to_string()),
             tool_call: json!({"toolCallId": "call-1", "title": "pnpm test"}),
             options: json!([]),
@@ -742,7 +733,7 @@ mod tests {
     fn prompts_open_and_close() {
         let mut live = started();
         let asked = prompt("p1", "claude-code-1");
-        assert!(live.ask(asked.clone()));
+        live.ask(asked.clone());
         assert_eq!(open_prompts(&live), [&asked]);
         assert_eq!(live.needing_you(), BTreeSet::from([session_id()]));
         let closed = json!({"permission": "p1", "outcome": "cancelled"});
@@ -763,14 +754,24 @@ mod tests {
     }
 
     #[test]
+    fn the_list_of_every_prompt_replaces_all_open_prompts() {
+        let mut live = LiveSessions::default();
+        live.ask(prompt("p1", "codex-1"));
+        let listed = prompt("p2", "codex-1");
+        live.apply_all_prompts(vec![listed.clone()]);
+        assert_eq!(open_prompts(&live), [&listed]);
+        live.apply_all_prompts(Vec::new());
+        assert!(live.needing_you().is_empty());
+    }
+
+    #[test]
     fn a_session_the_app_didnt_load_keeps_its_prompts() {
         let mut live = LiveSessions::default();
         let listed = prompt("p1", "codex-1");
         live.apply_prompts(&session_id(), vec![listed.clone()]);
         assert_eq!(open_prompts(&live), [&listed]);
-        assert!(live.ask(prompt("p2", "codex-1")));
+        live.ask(prompt("p2", "codex-1"));
         assert_eq!(open_prompts(&live).len(), 2);
-        assert!(!live.ask(prompt("p3", "gemini-1")));
         assert!(live.close(&PermissionId("p1".to_string())));
         assert!(!live.close(&PermissionId("p1".to_string())));
     }

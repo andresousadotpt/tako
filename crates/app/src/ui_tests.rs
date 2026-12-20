@@ -453,6 +453,7 @@ fn install_cli_outside_tako_app_says_so(cx: &mut TestAppContext) {
 }
 
 const API_FOLDER: &str = "/Users/example/repos/api";
+const WEB_FOLDER: &str = "/Users/example/repos/web";
 
 fn trust_report(state: TrustState) -> RepoTrust {
     RepoTrust {
@@ -706,7 +707,7 @@ fn selecting_a_session_loads_it_and_the_first_arms_history(cx: &mut TestAppConte
     assert_eq!(harness.calls_to(method::SESSION_GET), 1);
     assert_eq!(
         harness.takod.sent(method::PERMISSION_LIST),
-        [json!({"session": "api"}), json!({"session": "api"})]
+        [json!({}), json!({"session": "api"})]
     );
     assert_eq!(
         harness.takod.sent(method::ARM_HISTORY),
@@ -846,6 +847,7 @@ fn the_view_loads_the_session_again_after_a_reconnect(cx: &mut TestAppContext) {
 fn asked_to_run(permission: &str, arm: &str, options: serde_json::Value) -> serde_json::Value {
     json!({
         "permission": permission,
+        "session": "api",
         "arm": arm,
         "tool_call": {
             "toolCallId": "call-1",
@@ -998,16 +1000,27 @@ fn the_sidebar_marks_a_session_the_app_didnt_open(cx: &mut TestAppContext) {
     takod.set_sessions(vec![session("api", API_FOLDER)]);
     let harness = Harness::start_with(cx, takod, true);
     assert!(!harness.is_on_screen("needs-you-api", cx));
-    harness.takod.set_reply(
-        method::PERMISSION_LIST,
-        json!({"permissions": [asked_to_run("p1", "codex-1", claude_options())]}),
-    );
     ask(
         &harness,
         asked_to_run("p1", "codex-1", claude_options()),
         cx,
     );
     assert!(harness.is_on_screen("needs-you-api", cx));
+    assert_eq!(harness.takod.sent(method::PERMISSION_LIST), [json!({})]);
     close(&harness, "p1", cx);
     assert!(!harness.is_on_screen("needs-you-api", cx));
+}
+
+#[gpui::test]
+fn a_late_app_marks_sessions_from_one_list_of_every_prompt(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("api", API_FOLDER), session("web", WEB_FOLDER)]);
+    takod.set_reply(
+        method::PERMISSION_LIST,
+        json!({"permissions": [asked_to_run("p1", "codex-1", claude_options())]}),
+    );
+    let harness = Harness::start_with(cx, takod, true);
+    assert!(harness.is_on_screen("needs-you-api", cx));
+    assert!(!harness.is_on_screen("needs-you-web", cx));
+    assert_eq!(harness.takod.sent(method::PERMISSION_LIST), [json!({})]);
 }

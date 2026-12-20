@@ -78,7 +78,7 @@ fn a_secret_reaches_the_app_redacted() {
     assert_eq!(asked.tool_call["title"], format!("curl -u {REDACTED}"));
     let listed = arms
         .app
-        .list_permissions(&arms.session)
+        .list_permissions(Some(&arms.session))
         .unwrap()
         .permissions;
     assert_eq!(listed, std::slice::from_ref(&asked));

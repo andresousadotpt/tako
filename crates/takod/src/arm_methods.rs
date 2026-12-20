@@ -372,8 +372,10 @@ pub fn list_permissions(
     let params = PermissionListParams {
         session: field(params, "session")?,
     };
-    daemon.session_folders(&params.session)?;
+    if let Some(session) = &params.session {
+        daemon.session_folders(session)?;
+    }
     Ok(PermissionListResult {
-        permissions: daemon.arms().list_permissions(&params.session),
+        permissions: daemon.arms().list_permissions(params.session.as_ref()),
     })
 }

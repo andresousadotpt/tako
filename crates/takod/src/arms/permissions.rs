@@ -22,7 +22,6 @@ pub struct AlwaysAllow {
 struct OpenPermission {
     asked: PermissionAsked,
     request: RequestPermissionRequest,
-    session: SessionId,
     option_ids: Vec<String>,
     reply: Reply,
 }
@@ -47,6 +46,7 @@ impl Permissions {
         let tool_call = serde_json::to_value(&request.tool_call).unwrap_or_default();
         let asked = PermissionAsked {
             permission: PermissionId(self.last_id.to_string()),
+            session: session.clone(),
             arm: arm.clone(),
             tool_call: redact_shown(tool_call, known_values),
             options: serde_json::to_value(&request.options).unwrap_or_default(),
@@ -63,7 +63,6 @@ impl Permissions {
             OpenPermission {
                 asked: asked.clone(),
                 request: request.clone(),
-                session: session.clone(),
                 option_ids,
                 reply,
             },
@@ -121,10 +120,10 @@ impl Permissions {
             .collect()
     }
 
-    pub fn list(&self, session: &SessionId) -> Vec<PermissionAsked> {
+    pub fn list(&self, session: Option<&SessionId>) -> Vec<PermissionAsked> {
         self.open
             .values()
-            .filter(|open| open.session == *session)
+            .filter(|open| session.is_none_or(|session| open.asked.session == *session))
             .map(|open| open.asked.clone())
             .collect()
     }
@@ -205,7 +204,7 @@ mod tests {
                 SelectedPermissionOutcome::new("allow-once")
             )]
         );
-        assert!(permissions.list(&session("api")).is_empty());
+        assert!(permissions.list(Some(&session("api"))).is_empty());
     }
 
     #[test]
@@ -229,7 +228,7 @@ mod tests {
             .answer(&asked.permission, "allow_once")
             .unwrap_err();
         assert_eq!(error.code, code::OPTION_NOT_OFFERED);
-        assert_eq!(permissions.list(&session("api")).len(), 1);
+        assert_eq!(permissions.list(Some(&session("api"))).len(), 1);
     }
 
     #[test]
@@ -257,7 +256,7 @@ mod tests {
             answers.lock().unwrap().as_slice(),
             [RequestPermissionOutcome::Cancelled]
         );
-        assert_eq!(permissions.list(&session("api")), [other]);
+        assert_eq!(permissions.list(Some(&session("api"))), [other]);
     }
 
     #[test]
@@ -265,7 +264,16 @@ mod tests {
         let mut permissions = Permissions::default();
         let answers = Answers::default();
         open_one(&mut permissions, &answers, "a");
-        assert!(permissions.list(&session("web")).is_empty());
+        assert!(permissions.list(Some(&session("web"))).is_empty());
+    }
+
+    #[test]
+    fn lists_every_sessions_requests_with_no_session() {
+        let mut permissions = Permissions::default();
+        let answers = Answers::default();
+        let asked = open_one(&mut permissions, &answers, "a");
+        assert_eq!(asked.session, session("api"));
+        assert_eq!(permissions.list(None), [asked]);
     }
 
     #[test]
@@ -286,7 +294,7 @@ mod tests {
             recorder(&answers),
         );
         assert_eq!(asked.tool_call["title"], "curl -u [REDACTED]");
-        assert_eq!(permissions.list(&session("api")), [asked]);
+        assert_eq!(permissions.list(Some(&session("api"))), [asked]);
         let (_, kept) = &permissions.open_requests(&arm("a"))[0];
         assert_eq!(
             kept.tool_call.fields.title,

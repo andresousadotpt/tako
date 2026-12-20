@@ -496,9 +496,9 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.stopped`        | Notification |                                                          | `arm`                                                                                     |
 | `arm.mode`           | Notification |                                                          | `arm`, `mode`, `reason`, `deny_warning`, `grayed_out`: each with `mode` and `reason`      |
 | `arm.model`          | Notification |                                                          | `arm`, `agent`, `model`, `effort`, `from`, `reason`, `grayed_out`. See [Models](#models)  |
-| `permission.asked`   | Notification |                                                          | `permission`, `arm`, `tool_call`, `options`, `suggested`, `repo_folder`                   |
+| `permission.asked`   | Notification |                                                          | `permission`, `session`, `arm`, `tool_call`, `options`, `suggested`, `repo_folder`        |
 | `permission.answer`  | Request      | `permission`, `option`: an `optionId`                    | `{}`, or `-32004` if it's already closed                                                  |
-| `permission.list`    | Request      | `session`                                                | `permissions`: the open ones                                                              |
+| `permission.list`    | Request      | `session`, or none for every session                     | `permissions`: the open ones                                                              |
 | `permission.closed`  | Notification |                                                          | `permission`, `outcome`                                                                   |
 
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.

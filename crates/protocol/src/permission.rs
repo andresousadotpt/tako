@@ -26,6 +26,7 @@ impl fmt::Display for PermissionId {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PermissionAsked {
     pub permission: PermissionId,
+    pub session: SessionId,
     pub arm: ArmId,
     pub tool_call: Value,
     pub options: Value,
@@ -41,7 +42,8 @@ pub struct PermissionAnswerParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionListParams {
-    pub session: SessionId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -93,9 +95,12 @@ impl Client {
         self.call_with(method::PERMISSION_ANSWER, &params)
     }
 
-    pub fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError> {
+    pub fn list_permissions(
+        &self,
+        session: Option<&SessionId>,
+    ) -> Result<PermissionListResult, CallError> {
         let params = PermissionListParams {
-            session: session.clone(),
+            session: session.cloned(),
         };
         self.call_with(method::PERMISSION_LIST, &params)
     }

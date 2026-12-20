@@ -768,6 +768,7 @@ fn permission() -> PermissionId {
 fn permission_asked() -> PermissionAsked {
     PermissionAsked {
         permission: permission(),
+        session: session(),
         arm: arm(),
         tool_call: json!({"toolCallId": "edit-1", "title": "Edit src/lib.rs", "kind": "edit"}),
         options: json!([
@@ -800,7 +801,16 @@ fn permission_messages() -> Vec<(&'static str, String)> {
             "permission-list-request",
             request(
                 method::PERMISSION_LIST,
-                Some(value(PermissionListParams { session: session() })),
+                Some(value(PermissionListParams {
+                    session: Some(session()),
+                })),
+            ),
+        ),
+        (
+            "permission-list-all-request",
+            request(
+                method::PERMISSION_LIST,
+                Some(value(PermissionListParams { session: None })),
             ),
         ),
         (

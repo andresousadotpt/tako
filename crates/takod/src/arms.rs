@@ -270,7 +270,7 @@ impl Arms {
         self.registry().permissions.cancel_arm(arm)
     }
 
-    pub fn list_permissions(&self, session: &SessionId) -> Vec<PermissionAsked> {
+    pub fn list_permissions(&self, session: Option<&SessionId>) -> Vec<PermissionAsked> {
         self.registry().permissions.list(session)
     }
 

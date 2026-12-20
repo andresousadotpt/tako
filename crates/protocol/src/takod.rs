@@ -58,7 +58,10 @@ pub trait Takod: Send + Sync {
     fn cancel_arm(&self, arm: &ArmId) -> Result<Empty, CallError>;
     fn stop_arm(&self, arm: &ArmId) -> Result<Empty, CallError>;
     fn arm_history(&self, arm: &ArmId) -> Result<ArmHistoryResult, CallError>;
-    fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError>;
+    fn list_permissions(
+        &self,
+        session: Option<&SessionId>,
+    ) -> Result<PermissionListResult, CallError>;
     fn answer_permission(
         &self,
         permission: &PermissionId,
@@ -162,7 +165,10 @@ impl Takod for Client {
         Client::arm_history(self, arm)
     }
 
-    fn list_permissions(&self, session: &SessionId) -> Result<PermissionListResult, CallError> {
+    fn list_permissions(
+        &self,
+        session: Option<&SessionId>,
+    ) -> Result<PermissionListResult, CallError> {
         Client::list_permissions(self, session)
     }
 
