@@ -330,6 +330,132 @@ fn a_restart_restores_the_arm_and_its_pause_queue() {
     assert!(!session_file(&arms).contains("- Fix the bug"));
 }
 
+const LOADS_ON_INITIALIZE: &str = "    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true } }\n";
+
+const RATE_LIMITED: &str = "    - expect: session/new\n    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          data: { resetsAt: \"2999-01-01T00:00:00Z\" }\n";
+
+fn logged(log: &Path, steps: &str) -> String {
+    format!(
+        "log: {}\nsteps:\n{LOADS_ON_INITIALIZE}{steps}",
+        serde_json::to_string(&log.display().to_string()).unwrap()
+    )
+}
+
+fn logged_methods(log: &Path) -> Vec<String> {
+    fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| {
+            let request: serde_json::Value = serde_json::from_str(line).unwrap();
+            request["method"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+fn states(arms: &Arms, wanted: &[&ArmId]) -> Vec<ArmState> {
+    let session = arms.app.get_session(&arms.session).unwrap();
+    wanted
+        .iter()
+        .map(|arm| {
+            session
+                .arms
+                .iter()
+                .find(|listed| listed.arm == **arm)
+                .unwrap()
+                .state
+        })
+        .collect()
+}
+
+fn restart(home: Arc<TempHome>, folders: &[&Path]) -> Arms {
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    Arms::open(takod, folders)
+}
+
+#[test]
+fn opening_a_session_starts_only_the_arms_with_a_queue_until_you_prompt_one() {
+    let home = Arc::new(TempHome::new());
+    let api = repo_with_readme("# api\n");
+    let log = home.path().join("requests.jsonl");
+    let finishes = format!(
+        "steps:\n{LOADS_ON_INITIALIZE}    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n"
+    );
+    let limited = format!("steps:\n{LOADS_ON_INITIALIZE}{RATE_LIMITED}");
+    let agents = [
+        fake(&finishes),
+        FakeAgent {
+            name: "limited",
+            script: &limited,
+            extra: "",
+        },
+    ];
+    let arms = start(Arc::clone(&home), &agents, &[api.path()], |_| {});
+    let first = arms.start("fake", "Fix the bug");
+    let second = arms.start("fake", "Write the docs");
+    let _: Vec<ArmTurnEnded> = arms.each_of(method::ARM_TURN_ENDED, &[&first, &second]);
+    let paused = arms.start("limited", "Add a test");
+    let _: ArmPaused = arms.next_of(method::ARM_PAUSED, &paused);
+    drop(arms);
+    let loads = logged(
+        &log,
+        "    - expect:\n          method: session/load\n          params: { sessionId: fake-session }\n    - expect: session/prompt\n    - end_turn\n",
+    );
+    fs::write(script_path(home.path(), "fake"), loads).unwrap();
+    let resumes = format!(
+        "steps:\n{LOADS_ON_INITIALIZE}    - expect: session/load\n    - expect: session/prompt\n    - end_turn\n"
+    );
+    fs::write(script_path(home.path(), "limited"), resumes).unwrap();
+    let arms = restart(home, &[api.path()]);
+    let resumed: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &paused);
+    assert_eq!(resumed.stop_reason, "end_turn");
+    assert_eq!(
+        states(&arms, &[&first, &second]),
+        [ArmState::Stopped, ArmState::Stopped]
+    );
+    assert!(logged_methods(&log).is_empty());
+    arms.app.prompt_arm(&second, "Go on").unwrap();
+    let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &second);
+    assert_eq!(ended.stop_reason, "end_turn");
+    assert_eq!(
+        logged_methods(&log),
+        ["initialize", "session/load", "session/prompt"]
+    );
+    assert_eq!(
+        states(&arms, &[&first, &second]),
+        [ArmState::Stopped, ArmState::Running]
+    );
+}
+
+#[test]
+fn opening_a_stopped_arm_loads_its_agent_session() {
+    let home = Arc::new(TempHome::new());
+    let api = repo_with_readme("# api\n");
+    let log = home.path().join("requests.jsonl");
+    let arms = start(
+        Arc::clone(&home),
+        &[fake(&one_turn())],
+        &[api.path()],
+        |_| {},
+    );
+    let arm = arms.start("fake", "Fix the bug");
+    let worktree = started(&arms, &arm);
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    drop(arms);
+    let loads = logged(
+        &log,
+        &format!(
+            "    - expect:\n          method: session/load\n          params: {{ sessionId: fake-session, cwd: \"{}\" }}\n",
+            worktree.display()
+        ),
+    );
+    fs::write(script_path(home.path(), "fake"), loads).unwrap();
+    let arms = restart(home, &[api.path()]);
+    assert_eq!(states(&arms, &[&arm]), [ArmState::Stopped]);
+    arms.app.arm_history(&arm).unwrap();
+    assert_eq!(started(&arms, &arm), worktree);
+    assert_eq!(logged_methods(&log), ["initialize", "session/load"]);
+}
+
 const CODEX_MODES: &str = "modes:\n    option: mode\n    ask: { value: read-only }\n    accept_edits: { value: workspace-write }\n";
 
 const MODE_OPTIONS: &str = "configOptions: [{ id: mode, name: Mode, type: select, currentValue: agent, options: [{ value: read-only, name: Read }, { value: workspace-write, name: Write }] }]";
@@ -358,8 +484,8 @@ fn a_restored_arm_starts_in_the_saved_session_mode() {
         "steps:\n    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/load\n          reply: {{ {MODE_OPTIONS} }}\n    - expect:\n          method: session/set_config_option\n          params: {{ value: read-only }}\n"
     );
     fs::write(script_path(home.path(), "fake"), restored).unwrap();
-    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
-    let arms = Arms::open(takod, &[api.path()]);
+    let arms = restart(home, &[api.path()]);
+    arms.app.arm_history(&arm).unwrap();
     let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
     assert_eq!(mode.mode, Some(PermissionMode::Ask));
 }

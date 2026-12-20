@@ -85,7 +85,7 @@ Facts this design starts from, checked on 2026-12-19:
 - **Loops, the planner, and handoffs.** [TDD 0001](0001-token-use.md) and the loops work (M4) start arms through this TDD's runner.
 - **ACP `fs` and `terminal` for sessions.** tako doesn't offer them, for sessions or bots. Agents use their own file and shell tools, so arms and bots act the same way.
 - **Agent login.** tako never signs an agent in ([ADR 0003](../adrs/0003-agents.md#consequences)). It only says the agent isn't signed in, and how to sign in with the agent's own CLI.
-- **Arms that survive a `takod` crash.** As in [TDD 0002](0002-takod.md#non-goals). After a restart, tako starts each arm's agent again and loads its agent session.
+- **Arms that survive a `takod` crash.** As in [TDD 0002](0002-takod.md#non-goals). After a restart, tako loads each arm's agent session again when you use the arm.
 - **Bundled Node.** tako uses the Node and npm on your Mac.
 
 ## Design
@@ -275,7 +275,13 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 
 **When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone.
 
-**Restore after a restart.** The session file keeps each arm's agent session ID. When you open the session again, `takod` starts the agent and calls `session/load` when the agent has `loadSession`, so the app gets the whole history again. With only `resume`, it calls `session/resume`, and the app shows "History is in the agent's CLI" above the new turns. With neither, the arm can't come back: it shows **Start again**, with the old transcript kept read only. Both calls send the MCP servers, the `systemPrompt`, and the full `additionalDirectories` list again, as ACP requires.
+**Restore after a restart.** The session file keeps each arm's agent session ID. When you open the session again, the app shows its arms from the session file, as `stopped`, and no agent starts. An arm comes back when you use it:
+
+- **Open it:** `arm.history` starts the agent. It replies with the updates so far, and the loaded history follows as `arm.update`.
+- **Prompt it:** `arm.prompt` starts the agent, then sends the prompt.
+- **Its queue:** an arm with prompts in its `queue` comes back when the session opens, and sends them (see [Pause queue](#pause-queue)).
+
+To come back, `takod` starts the agent and calls `session/load` when the agent has `loadSession`, so the app gets the whole history again. With only `resume`, it calls `session/resume`, and the app shows "History is in the agent's CLI" above the new turns. With neither, the arm can't come back: it shows **Start again**, with the old transcript kept read only. Both calls send the MCP servers, the `systemPrompt`, and the full `additionalDirectories` list again, as ACP requires.
 
 ### Permission gate
 
@@ -376,7 +382,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **Repo ID per folder,** from [TDD 0003](0003-storage.md#repo-id). Two folders with one repo ID are one repo in the session: the second folder is only a place you work. `takod` runs `git` for them after `session.open` replies, and again at each `arm.start`. `session.changed` sends the new list.
 - **Add a folder** while the session runs: `session.add_folder`. New arms get it. A running arm gets it in `additionalDirectories` the next time its agent session loads, since ACP only takes the list at the start.
 - **Context text:** each arm's `context`, the text sent as tako's server instructions and the `systemPrompt`. `session/load` and `session/resume` send it again ([TDD 0007](0007-mcp.md#context-text)).
-- **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` comes back when you open the session again.
+- **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` can come back after a restart.
 - **Arm IDs** go on past the arms in the session files, so a new arm never gets an old arm's branch.
 
 ```yaml
@@ -477,7 +483,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.prompt`         | Request      | `arm`, `prompt`                                     | `{}` once sent or queued                                                                  |
 | `arm.cancel`         | Request      | `arm`                                               | `{}`                                                                                      |
 | `arm.stop`           | Request      | `arm`                                               | `{}` once the process exits                                                               |
-| `arm.history`        | Request      | `arm`                                               | `updates`: every `arm.update` so far                                                      |
+| `arm.history`        | Request      | `arm`                                               | `updates`: every `arm.update` so far. Brings a stopped arm back                           |
 | `arm.attach`         | Request      | `arm`                                               | `command`, `args`, `folder`, `env`, and `note` if the profile has one                     |
 | `arm.detach`         | Request      | `arm`                                               | `{}`                                                                                      |
 | `arm.started`        | Notification |                                                     | `arm`, `session`, `agent`, `worktree`                                                     |
@@ -613,7 +619,7 @@ Each step ships on its own and leaves tako working.
 5. **Modes.** Map, check, and set the mode before the first prompt. The header switch with `session.set_mode`. Model and effort go through the same call ([TDD 0001](0001-token-use.md#plan) step 1, see [Models](#models)).
 6. **Adapters and shipped profiles.** The npm fetch, the SHA-256, the lockfile install, the manifest check, and the Claude Code and Codex profiles with their lockfiles. Now real agents run (#21, #22).
 7. **Pause queue.** Rate-limit pauses, backoff, the queue, and `arm.paused` and `arm.resumed` (#22, #50).
-8. **Restore.** Load or resume each arm's agent session when a session opens again, and the queue after a restart.
+8. **Restore.** Load or resume an arm's agent session when you open or prompt the arm, and the queue after a restart.
 9. **Attach.** `arm.attach`, `arm.detach`, the lock, `tako attach`, and **Open in terminal** (#24).
 10. **PTY arms,** after the terminal work (#32, #81).
 

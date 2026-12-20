@@ -273,6 +273,7 @@ fn a_restored_arm_sets_its_model_again() {
     fs::write(script_path(home.path(), "fake"), restored).unwrap();
     let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
     let arms = Arms::open(takod, &[repo.path()]);
+    arms.app.arm_history(&arm).unwrap();
     let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
     assert_eq!(
         (model.model.as_deref(), model.from),

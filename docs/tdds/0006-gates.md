@@ -382,7 +382,7 @@ An agent loads its own config from the repo, like Claude Code's `.claude/setting
 - **Only open folders.** `repo_trust.get` and `repo_trust.set` take a folder of an open session. Any other folder gets `-32004`.
 - **The diff** shows 3 lines around each change.
 - **A file tako can't read** keeps the repo untrusted. `repo_trust.set` refuses with its path.
-- **Arms come back after the check.** When a session opens again, or an arm comes back after `arm.detach`, the arm starts after the trust check ends. So an arm in a trusted repo doesn't get `untrusted`.
+- **Arms come back after the check.** When an arm comes back after a restart or after `arm.detach`, it starts after the trust check ends. So an arm in a trusted repo doesn't get `untrusted`.
 - **Readers check trust first.** The gate reads `.tako/permissions.yaml` only from `trusted` folders (#27). [TDD 0007](0007-mcp.md#plan) step 2 does the same for servers, and `secrets::fill` waits for the server list too.
 - **Always allow in a repo** keeps the repo trusted. In a `trusted` repo, `record_own_write` updates the record only when the file still matched it. In a repo with no config (`none`), tako's or any agent's, tako writes a first record that holds only the new file. In an `untrusted` or `changed` repo, tako refuses with `-32015` and writes nothing.
 

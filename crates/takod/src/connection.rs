@@ -192,7 +192,10 @@ impl Connection {
                 arm_methods::prompt(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::ARM_CANCEL => self.reply(id, arm_methods::cancel(&self.daemon, params)),
-            method::ARM_HISTORY => self.reply(id, arm_methods::history(&self.daemon, params)),
+            method::ARM_HISTORY => self.reply_later(
+                id,
+                arm_methods::history(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::ARM_STOP => self.reply_later(
                 id,
                 arm_methods::stop(Arc::clone(&self.daemon), params.cloned()),

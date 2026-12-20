@@ -170,12 +170,15 @@ fn arm_spec(
     }
 }
 
-pub async fn restore_arms(daemon: &Arc<Daemon>, file: &SessionFile, identified: &Identified) {
-    let restorable = file
-        .arms
-        .iter()
-        .filter(|record| record.agent_session.is_some() && !is_live(daemon, &record.arm));
-    for record in restorable {
+pub async fn restore_queued_arms(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    identified: &Identified,
+) {
+    let queued = file.arms.iter().filter(|record| {
+        record.agent_session.is_some() && !record.queue.is_empty() && !is_live(daemon, &record.arm)
+    });
+    for record in queued {
         restore_arm(daemon, file, record, identified).await;
     }
 }
@@ -291,10 +294,14 @@ pub fn cancel(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError
     Ok(Empty {})
 }
 
-pub fn history(daemon: &Daemon, params: Option<&Value>) -> Result<ArmHistoryResult, RpcError> {
+pub async fn history(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<ArmHistoryResult, RpcError> {
     let params = ArmParams {
-        arm: field(params, "arm")?,
+        arm: field(params.as_ref(), "arm")?,
     };
+    attach_methods::bring_back(&daemon, &params.arm).await;
     let updates = daemon.arms().history(&params.arm)?;
     Ok(ArmHistoryResult { updates })
 }
