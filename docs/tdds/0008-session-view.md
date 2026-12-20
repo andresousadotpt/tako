@@ -91,6 +91,7 @@ Facts this design starts from, read on 2026-12-20:
 | Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript and failure. No GPUI             |
 | Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end. No GPUI |
 | Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                      |
+| Session header    | `session_header.rs`      | The folder badges, **+ Folder**, **Stop all** and its question, and the error line under it     |
 | Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, a folded thought or tool call, a failure   |
 | Arm chip          | `arm_chip.rs`            | One arm: its state, model label, mode note, pause, and its Stop and Attach actions              |
 | Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                             |
@@ -312,9 +313,9 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 ### Stop, cancel, and folders
 
 - **Stop an arm:** **Stop** on its chip calls `arm.stop`. The chip shows "Stopping…" until `arm.stopped`, then "Stopped". The transcript stays, read only.
-- **Stop all:** calls `session.stop`. It asks first when an arm is in a turn: "Stop 3 arms? Their work so far stays in their worktrees."
+- **Stop all:** calls `session.stop`. It asks first when an arm is in a turn: "Stop 3 arms? Their work so far stays in their worktrees." The number counts the arms that haven't stopped. Each running arm's chip shows "Stopping…" until its `arm.stopped`. With no arm left to stop, **Stop all** is off.
 - **Cancel a turn:** Esc in the composer, or **Cancel** on the chip, calls `arm.cancel`.
-- **Add a folder:** **+ Folder** opens the macOS folder picker (`prompt_for_paths`, folders only). The app calls `session.add_folder`. `session.changed` adds the badge. A repo that needs trust gets the trust prompt through `repo_trust.asked`, as today.
+- **Add a folder:** **+ Folder** opens the macOS folder picker (`prompt_for_paths`, folders only). The app calls `session.add_folder`. `session.changed` adds the badge. A repo that needs trust gets the trust prompt through `repo_trust.asked`, as today. If you cancel the picker, the app sends nothing.
 
 ### Attach
 
@@ -334,6 +335,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 | `session.set_model` fails                       | Under the composer. The model button keeps the old model                                             |
 | `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                              |
 | `session.add_folder` fails                      | A line under the header with the message                                                             |
+| `arm.stop` or `session.stop` fails              | A line under the header with the message. The chip goes back to its state                            |
 | The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                      |
 
 ## Options
@@ -372,7 +374,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
     - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.
     - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
-    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Click **Stop**. An attached arm turns the composer off, and **Attach** copies the command.
+    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. **Stop** sends `arm.stop`, and the chip shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command.
     - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode switches, and `tako attach` from the copied command opens the arm.
 

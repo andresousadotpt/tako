@@ -21,6 +21,10 @@ pub fn cancel_id(arm: &SessionArm) -> String {
     format!("cancel-{}", arm.arm)
 }
 
+pub fn stop_id(arm: &SessionArm) -> String {
+    format!("stop-{}", arm.arm)
+}
+
 pub fn prompt_dot_id(arm: &SessionArm) -> String {
     format!("prompt-dot-{}", arm.arm)
 }
@@ -42,6 +46,7 @@ pub struct ChipState<'a> {
     pub mode_outcome: Option<&'a ArmModeOutcome>,
     pub selected: bool,
     pub asking: bool,
+    pub stopping: bool,
 }
 
 pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>) -> AnyElement {
@@ -50,6 +55,7 @@ pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>
         mode_outcome,
         selected,
         asking,
+        stopping,
     } = chip_state;
     let target = Target::Arm(arm.arm.clone());
     let id = chip_id(arm);
@@ -63,11 +69,12 @@ pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(arm.arm.to_string()),
         )
-        .child(state(arm, failure, cx))
+        .child(state(arm, failure, stopping, cx))
         .children(arm.model.as_ref().map(|model| model_label(arm, model, cx)))
         .children(labels::mode_note(arm, mode_outcome).map(|note| mode_note(arm, note, cx)))
         .children(asking.then(|| prompt_dot(arm, cx)))
         .children(arm.in_turn.then(|| cancel_button(arm, cx)))
+        .children(can_stop(arm, stopping).then(|| stop_button(arm, cx)))
         .into_any_element()
 }
 
@@ -102,10 +109,20 @@ fn chip(id: String, selected: bool, cx: &Context<SessionView>) -> gpui::Stateful
     }
 }
 
-fn state(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<SessionView>) -> AnyElement {
+fn state(
+    arm: &SessionArm,
+    failure: Option<&ArmFailed>,
+    stopping: bool,
+    cx: &Context<SessionView>,
+) -> AnyElement {
     let text = div()
         .text_color(cx.theme().muted_foreground)
-        .child(labels::chip_state(arm, failure, &TimeZone::system()));
+        .child(labels::chip_state(
+            arm,
+            failure,
+            stopping,
+            &TimeZone::system(),
+        ));
     if labels::shown_pause(arm, failure).is_some() {
         let selector = paused_id(arm);
         text.debug_selector(move || selector).into_any_element()
@@ -164,10 +181,32 @@ fn dot_color(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<Session
     }
 }
 
+fn can_stop(arm: &SessionArm, stopping: bool) -> bool {
+    arm.state == ArmState::Running && !stopping
+}
+
 fn cancel_button(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement {
-    let id = cancel_id(arm);
-    let selector = id.clone();
     let canceling = arm.arm.clone();
+    chip_action(cancel_id(arm), labels::CANCEL, cx).on_click(cx.listener(move |view, _, _, cx| {
+        cx.stop_propagation();
+        view.cancel(canceling.clone(), cx);
+    }))
+}
+
+fn stop_button(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement {
+    let stopping = arm.arm.clone();
+    chip_action(stop_id(arm), labels::STOP, cx).on_click(cx.listener(move |view, _, _, cx| {
+        cx.stop_propagation();
+        view.stop_arm(stopping.clone(), cx);
+    }))
+}
+
+fn chip_action(
+    id: String,
+    label: &'static str,
+    cx: &Context<SessionView>,
+) -> gpui::Stateful<gpui::Div> {
+    let selector = id.clone();
     div()
         .id(gpui::SharedString::from(id))
         .debug_selector(move || selector)
@@ -177,9 +216,5 @@ fn cancel_button(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElemen
         .bg(cx.theme().background)
         .border_1()
         .border_color(cx.theme().border)
-        .on_click(cx.listener(move |view, _, _, cx| {
-            cx.stop_propagation();
-            view.cancel(canceling.clone(), cx);
-        }))
-        .child(labels::CANCEL)
+        .child(label)
 }

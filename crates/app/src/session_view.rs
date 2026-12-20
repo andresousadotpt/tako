@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription,
+    Window, div, px,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
@@ -17,7 +18,7 @@ use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
 use tako_protocol::rule::{PermissionRuleChangeParams, RuleList, RuleScope};
-use tako_protocol::session::SessionInfo;
+use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
@@ -29,6 +30,7 @@ use crate::mode_switch::{self, ModeOption};
 use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
 use crate::permission_prompt::{Choices, RuleEditor};
+use crate::session_header::{self, StopAll};
 use crate::transcript_view::Rows;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +88,10 @@ pub struct SessionView {
     mode_error: Option<String>,
     setting_model: bool,
     model_error: Option<String>,
+    stopping: BTreeSet<ArmId>,
+    stopping_all: bool,
+    adding_folder: bool,
+    header_error: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -143,6 +149,10 @@ impl SessionView {
             mode_error: None,
             setting_model: false,
             model_error: None,
+            stopping: BTreeSet::new(),
+            stopping_all: false,
+            adding_folder: false,
+            header_error: None,
             _subscriptions: subscriptions,
         }
     }
@@ -163,6 +173,10 @@ impl SessionView {
         self.mode_error = None;
         self.setting_model = false;
         self.model_error = None;
+        self.stopping.clear();
+        self.stopping_all = false;
+        self.adding_folder = false;
+        self.header_error = None;
         self.sync(cx);
         cx.notify();
     }
@@ -271,6 +285,19 @@ impl SessionView {
     }
 
     #[cfg(test)]
+    pub fn chip_state(&self, arm: &ArmId, cx: &gpui::App) -> Option<String> {
+        let session = self.session.as_ref()?;
+        let live = self.connection.read(cx).live_sessions().session(session)?;
+        let failure = live.arm(arm).and_then(|live| live.failure());
+        Some(labels::chip_state(
+            live.arm_info(arm)?,
+            failure,
+            self.stopping.contains(arm),
+            &jiff::tz::TimeZone::UTC,
+        ))
+    }
+
+    #[cfg(test)]
     pub fn shown_mode(&self, cx: &gpui::App) -> Option<PermissionMode> {
         self.mode_select.read(cx).selected_value().copied()
     }
@@ -346,6 +373,151 @@ impl SessionView {
             }
         })
         .detach();
+    }
+
+    pub fn stop_arm(&mut self, arm: ArmId, cx: &mut Context<SessionView>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        if !self.stopping.insert(arm.clone()) {
+            return;
+        }
+        self.header_error = None;
+        let stopping = self
+            .connection
+            .update(cx, |connection, cx| connection.stop_arm(arm.clone(), cx));
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let stopped = stopping.await.map(|_| ());
+            view.update(cx, |view, cx| view.stopped(&session, &[arm], stopped, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    pub fn stop_all(&mut self, cx: &mut Context<SessionView>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        if self.stopping_all {
+            return;
+        }
+        let running: Vec<ArmId> = self
+            .live(cx)
+            .map(|live| running_arms(live.info()))
+            .unwrap_or_default();
+        self.stopping_all = true;
+        self.stopping.extend(running.iter().cloned());
+        self.header_error = None;
+        let stopping = self.connection.update(cx, |connection, cx| {
+            connection.stop_session(session.clone(), cx)
+        });
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let stopped = stopping.await.map(|_| ());
+            view.update(cx, |view, cx| {
+                if view.session.as_ref() == Some(&session) {
+                    view.stopping_all = false;
+                }
+                view.stopped(&session, &running, stopped, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn stopped(
+        &mut self,
+        session: &SessionId,
+        arms: &[ArmId],
+        stopped: Result<(), CallError>,
+        cx: &mut Context<SessionView>,
+    ) {
+        if self.session.as_ref() != Some(session) {
+            return;
+        }
+        if let Err(error) = stopped {
+            for arm in arms {
+                self.stopping.remove(arm);
+            }
+            self.header_error = Some(error.to_string());
+        }
+        cx.notify();
+    }
+
+    pub fn add_folder(&mut self, cx: &mut Context<SessionView>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        if self.adding_folder {
+            return;
+        }
+        self.adding_folder = true;
+        self.header_error = None;
+        let picking = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(labels::ADD_FOLDER_PROMPT.into()),
+        });
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let picked = match picking.await {
+                Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Ok(None),
+            };
+            view.update(cx, |view, cx| view.folder_picked(session, picked, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn folder_picked(
+        &mut self,
+        session: SessionId,
+        picked: Result<Option<PathBuf>, String>,
+        cx: &mut Context<SessionView>,
+    ) {
+        if self.session.as_ref() != Some(&session) {
+            return;
+        }
+        let folder = match picked {
+            Ok(Some(folder)) => folder,
+            Ok(None) => return self.folder_added(&session, Ok(()), cx),
+            Err(error) => return self.folder_added(&session, Err(error), cx),
+        };
+        let adding = self.connection.update(cx, |connection, cx| {
+            connection.add_folder(session.clone(), folder, cx)
+        });
+        cx.spawn(async move |view, cx| {
+            let added = adding.await.map(|_| ()).map_err(|error| error.to_string());
+            view.update(cx, |view, cx| view.folder_added(&session, added, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn folder_added(
+        &mut self,
+        session: &SessionId,
+        added: Result<(), String>,
+        cx: &mut Context<SessionView>,
+    ) {
+        if self.session.as_ref() != Some(session) {
+            return;
+        }
+        self.adding_folder = false;
+        self.header_error = added.err();
+        cx.notify();
+    }
+
+    fn drop_stopped_arms(&mut self, cx: &Context<SessionView>) {
+        let Some(live) = self.live(cx) else {
+            return;
+        };
+        let running: BTreeSet<ArmId> = running_arms(live.info()).into_iter().collect();
+        self.stopping.retain(|arm| running.contains(arm));
     }
 
     pub fn answer(
@@ -596,6 +768,7 @@ impl SessionView {
         }
         self.load_history(cx);
         self.drop_closed_editors(cx);
+        self.drop_stopped_arms(cx);
         self.sync_scroller(cx);
     }
 
@@ -900,7 +1073,14 @@ impl SessionView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(session.to_string()),
             )
-            .children(folders.iter().map(|folder| folder_badge(folder, cx)))
+            .children(
+                folders
+                    .iter()
+                    .map(|folder| session_header::folder_badge(folder, cx)),
+            )
+            .children(info.map(|_| {
+                session_header::add_folder_button(self.adding_folder, cx.entity().downgrade())
+            }))
             .child(div().flex_1())
             .children(self.mode_error.clone().map(|error| {
                 div()
@@ -919,6 +1099,12 @@ impl SessionView {
                             .menu_width(px(420.))
                             .disabled(self.setting_mode.is_some()),
                     )
+            }))
+            .children(info.map(|info| {
+                session_header::stop_all_button(
+                    StopAll::of(&info.arms, self.stopping_all),
+                    cx.entity().downgrade(),
+                )
             }))
     }
 
@@ -947,6 +1133,7 @@ impl SessionView {
                     mode_outcome: self.mode_outcomes.get(&arm.arm),
                     selected: target == &Target::Arm(arm.arm.clone()),
                     asking: !self.prompts_of(&arm.arm, cx).is_empty(),
+                    stopping: self.stopping.contains(&arm.arm),
                 };
                 arm_chip::render(arm, state, cx)
             }))
@@ -1132,6 +1319,11 @@ impl Render for SessionView {
             .min_h_0()
             .size_full()
             .child(self.header(&session, info.as_ref(), cx))
+            .children(
+                self.header_error
+                    .clone()
+                    .map(|error| session_header::header_error(error, cx)),
+            )
             .children(info.as_ref().map(|info| self.chips(info, &target, cx)))
             .child(div().flex().flex_col().flex_1().min_h_0().child(self.body(
                 &target,
@@ -1159,6 +1351,14 @@ pub fn agent_for_new_arm(
         })
 }
 
+fn running_arms(info: &SessionInfo) -> Vec<ArmId> {
+    info.arms
+        .iter()
+        .filter(|arm| arm.state == ArmState::Running)
+        .map(|arm| arm.arm.clone())
+        .collect()
+}
+
 fn send_button(enabled: bool, cx: &Context<SessionView>) -> impl IntoElement {
     let theme = cx.theme();
     let button = div()
@@ -1178,20 +1378,6 @@ fn send_button(enabled: bool, cx: &Context<SessionView>) -> impl IntoElement {
     } else {
         button.bg(theme.muted).text_color(theme.muted_foreground)
     }
-}
-
-fn folder_badge(folder: &Path, cx: &Context<SessionView>) -> impl IntoElement {
-    let name = folder.file_name().map_or_else(
-        || folder.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    div()
-        .px_2()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .text_xs()
-        .child(name)
 }
 
 fn line(text: String, cx: &Context<SessionView>) -> AnyElement {

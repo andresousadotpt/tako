@@ -1,0 +1,198 @@
+use std::path::PathBuf;
+
+use gpui::TestAppContext;
+use serde_json::json;
+use tako_protocol::arm::ArmId;
+use tako_protocol::{RpcError, code, method};
+
+use super::{API_FOLDER, Harness, api_session, listed_arm, open_api_session};
+
+const WEB_FOLDER: &str = "/Users/example/repos/web";
+
+fn chip_state(harness: &Harness, arm: &str, cx: &mut TestAppContext) -> Option<String> {
+    let arm = ArmId(arm.to_string());
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).chip_state(&arm, cx)
+        })
+        .unwrap()
+}
+
+fn arm_stopped(harness: &Harness, arm: &str, cx: &mut TestAppContext) {
+    harness
+        .takod
+        .notify_app(method::ARM_STOPPED, Some(json!({"arm": arm})));
+    cx.run_until_parked();
+}
+
+fn pick_folder(folder: Option<&str>, cx: &mut TestAppContext) {
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && !options.multiple);
+        folder.map(|folder| vec![PathBuf::from(folder)])
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn stop_on_a_chip_stops_its_arm_and_the_chip_shows_stopped(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![
+            listed_arm("codex-1", "codex", false),
+            listed_arm("claude-code-1", "claude-code", false),
+        ],
+        cx,
+    );
+    harness.click("stop-claude-code-1", cx);
+    assert_eq!(
+        harness.takod.sent(method::ARM_STOP),
+        [json!({"arm": "claude-code-1"})]
+    );
+    assert_eq!(
+        chip_state(&harness, "claude-code-1", cx).as_deref(),
+        Some("Stopping…")
+    );
+    assert!(!harness.is_on_screen("stop-claude-code-1", cx));
+    assert_eq!(
+        chip_state(&harness, "codex-1", cx).as_deref(),
+        Some("Ready")
+    );
+
+    arm_stopped(&harness, "claude-code-1", cx);
+    assert_eq!(
+        chip_state(&harness, "claude-code-1", cx).as_deref(),
+        Some("Stopped")
+    );
+    assert!(!harness.is_on_screen("stop-claude-code-1", cx));
+    assert!(harness.is_on_screen("stop-codex-1", cx));
+}
+
+#[gpui::test]
+fn a_stop_that_fails_shows_under_the_header(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.takod.fail_with(
+        method::ARM_STOP,
+        RpcError::new(code::NOT_FOUND, "No arm named codex-1."),
+    );
+    harness.click("stop-codex-1", cx);
+    assert!(harness.is_on_screen("header-error", cx));
+    assert_eq!(
+        chip_state(&harness, "codex-1", cx).as_deref(),
+        Some("Ready")
+    );
+    assert!(harness.is_on_screen("stop-codex-1", cx));
+}
+
+#[gpui::test]
+fn stop_all_with_no_turn_stops_the_session_at_once(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![
+            listed_arm("codex-1", "codex", false),
+            listed_arm("claude-code-1", "claude-code", false),
+        ],
+        cx,
+    );
+    harness.click("stop-all", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_STOP),
+        [json!({"session": "api"})]
+    );
+    assert_eq!(
+        chip_state(&harness, "codex-1", cx).as_deref(),
+        Some("Stopping…")
+    );
+    arm_stopped(&harness, "codex-1", cx);
+    arm_stopped(&harness, "claude-code-1", cx);
+    assert_eq!(
+        chip_state(&harness, "codex-1", cx).as_deref(),
+        Some("Stopped")
+    );
+    assert_eq!(
+        chip_state(&harness, "claude-code-1", cx).as_deref(),
+        Some("Stopped")
+    );
+}
+
+#[gpui::test]
+fn stop_all_asks_first_when_an_arm_is_in_a_turn(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![
+            listed_arm("codex-1", "codex", true),
+            listed_arm("claude-code-1", "claude-code", false),
+        ],
+        cx,
+    );
+    harness.click("stop-all", cx);
+    assert!(harness.is_on_screen("stop-all-question", cx));
+    assert_eq!(harness.calls_to(method::SESSION_STOP), 0);
+
+    harness.click("stop-all-confirm", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_STOP),
+        [json!({"session": "api"})]
+    );
+    assert!(!harness.is_on_screen("stop-all-question", cx));
+}
+
+#[gpui::test]
+fn a_stop_all_that_fails_shows_under_the_header(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.takod.fail_with(
+        method::SESSION_STOP,
+        RpcError::new(code::NOT_FOUND, "No session named api."),
+    );
+    harness.click("stop-all", cx);
+    assert!(harness.is_on_screen("header-error", cx));
+    assert_eq!(
+        chip_state(&harness, "codex-1", cx).as_deref(),
+        Some("Ready")
+    );
+}
+
+#[gpui::test]
+fn add_folder_sends_the_picked_folder_and_its_badge_shows(cx: &mut TestAppContext) {
+    let harness = open_api_session(Vec::new(), cx);
+    assert!(harness.is_on_screen("folder-api", cx));
+    harness.click("add-folder", cx);
+    pick_folder(Some(WEB_FOLDER), cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_ADD_FOLDER),
+        [json!({"session": "api", "folder": WEB_FOLDER})]
+    );
+    assert!(!harness.is_on_screen("folder-web", cx));
+
+    let mut changed = api_session(Vec::new());
+    changed["folders"] = json!([API_FOLDER, WEB_FOLDER]);
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(changed));
+    cx.run_until_parked();
+    assert!(harness.is_on_screen("folder-web", cx));
+    assert!(!harness.is_on_screen("header-error", cx));
+}
+
+#[gpui::test]
+fn a_canceled_folder_pick_sends_nothing(cx: &mut TestAppContext) {
+    let harness = open_api_session(Vec::new(), cx);
+    harness.click("add-folder", cx);
+    pick_folder(None, cx);
+    assert_eq!(harness.calls_to(method::SESSION_ADD_FOLDER), 0);
+    assert!(!harness.is_on_screen("header-error", cx));
+
+    harness.click("add-folder", cx);
+    assert!(cx.did_prompt_for_paths());
+}
+
+#[gpui::test]
+fn a_folder_takod_refuses_shows_under_the_header(cx: &mut TestAppContext) {
+    let harness = open_api_session(Vec::new(), cx);
+    harness.takod.fail_with(
+        method::SESSION_ADD_FOLDER,
+        RpcError::new(code::BAD_FOLDER, "/Users/example/repos/web isn't a folder."),
+    );
+    harness.click("add-folder", cx);
+    pick_folder(Some(WEB_FOLDER), cx);
+    assert!(harness.is_on_screen("header-error", cx));
+    assert!(!harness.is_on_screen("folder-web", cx));
+}

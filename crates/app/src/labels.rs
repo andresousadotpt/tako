@@ -41,10 +41,23 @@ pub const MODEL_HEADING: &str = "Model";
 pub const EFFORT_HEADING: &str = "Effort";
 pub const NEW_ARMS_USE_THIS_MODEL: &str = "New arms use this model. Running arms keep theirs.";
 pub const CLEAR_SESSION_MODEL: &str = "Clear the session's model";
+pub const STOP: &str = "Stop";
+pub const STOP_ALL: &str = "Stop all";
+pub const STOPPING: &str = "Stopping…";
+pub const ADD_FOLDER: &str = "+ Folder";
+pub const ADD_FOLDER_PROMPT: &str = "Add to the session";
 
-pub fn chip_state(arm: &SessionArm, failure: Option<&ArmFailed>, zone: &TimeZone) -> String {
+pub fn chip_state(
+    arm: &SessionArm,
+    failure: Option<&ArmFailed>,
+    stopping: bool,
+    zone: &TimeZone,
+) -> String {
     if failure.is_some() {
         return "Failed".to_string();
+    }
+    if stopping && arm.state == ArmState::Running {
+        return STOPPING.to_string();
     }
     if let Some(pause) = shown_pause(arm, failure) {
         return paused(pause, zone);
@@ -146,6 +159,13 @@ pub fn session_folders(names: &[String]) -> String {
         "This session has no folders yet.".to_string()
     } else {
         format!("This session works in {}.", names.join(", "))
+    }
+}
+
+pub fn stop_all_question(arms: usize) -> String {
+    match arms {
+        1 => "Stop 1 arm? Its work so far stays in its worktree.".to_string(),
+        arms => format!("Stop {arms} arms? Their work so far stays in their worktrees."),
     }
 }
 
@@ -333,7 +353,7 @@ mod tests {
     }
 
     fn state(arm: &SessionArm) -> String {
-        chip_state(arm, None, &TimeZone::UTC)
+        chip_state(arm, None, false, &TimeZone::UTC)
     }
 
     fn paused_arm(until: Option<&str>) -> SessionArm {
@@ -358,10 +378,29 @@ mod tests {
     }
 
     #[test]
+    fn a_stopping_arm_says_so_until_it_stops() {
+        let stopping = |arm: &SessionArm| chip_state(arm, None, true, &TimeZone::UTC);
+        assert_eq!(stopping(&paused_arm(None)), "Stopping…");
+        assert_eq!(stopping(&arm(ArmState::Stopped, false)), "Stopped");
+    }
+
+    #[test]
+    fn stop_all_asks_with_the_number_of_arms() {
+        assert_eq!(
+            stop_all_question(3),
+            "Stop 3 arms? Their work so far stays in their worktrees."
+        );
+        assert_eq!(
+            stop_all_question(1),
+            "Stop 1 arm? Its work so far stays in its worktree."
+        );
+    }
+
+    #[test]
     fn a_failure_wins_over_the_state() {
         let failed = failure("");
         assert_eq!(
-            chip_state(&paused_arm(None), Some(&failed), &TimeZone::UTC),
+            chip_state(&paused_arm(None), Some(&failed), false, &TimeZone::UTC),
             "Failed"
         );
     }
@@ -372,7 +411,7 @@ mod tests {
         assert_eq!(state(&arm), "Paused: claude-code limit. Resumes at 13:00");
         let one_hour_east = TimeZone::fixed(jiff::tz::offset(1));
         assert_eq!(
-            chip_state(&arm, None, &one_hour_east),
+            chip_state(&arm, None, false, &one_hour_east),
             "Paused: claude-code limit. Resumes at 14:00"
         );
     }

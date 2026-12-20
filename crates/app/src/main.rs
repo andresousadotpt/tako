@@ -17,6 +17,7 @@ mod pages;
 mod permission_prompt;
 mod repo_trust;
 mod retry;
+mod session_header;
 mod session_view;
 mod sessions;
 mod shell;

@@ -24,6 +24,8 @@ use crate::pages::Page;
 use crate::shell;
 use crate::workspace::{Selection, Workspace};
 
+mod stop_and_folders;
+
 struct FakeConnector {
     takod: Arc<FakeTakod>,
     reachable: AtomicBool,
@@ -1115,7 +1117,7 @@ fn a_late_app_gets_the_pause_from_session_get(cx: &mut TestAppContext) {
         let arm = session
             .arm_info(&ArmId("codex-1".to_string()))
             .expect("the arm isn't listed");
-        labels::chip_state(arm, None, &jiff::tz::TimeZone::UTC)
+        labels::chip_state(arm, None, false, &jiff::tz::TimeZone::UTC)
     });
     assert_eq!(state, "Paused: codex limit. Tries again soon");
 }

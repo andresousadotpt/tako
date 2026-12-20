@@ -9,11 +9,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tako_app::live_sessions::LiveSessions;
 use tako_protocol::agent::{AgentListResult, PermissionMode};
-use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
+use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::rule::PermissionRuleChangeParams;
+use tako_protocol::session::SessionAddFolderResult;
 use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
@@ -214,6 +215,31 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.cancel_arm(&arm))
+    }
+
+    pub fn stop_arm(
+        &mut self,
+        arm: ArmId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.stop_arm(&arm))
+    }
+
+    pub fn stop_session(
+        &mut self,
+        session: SessionId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionStopResult, CallError>> {
+        self.call(cx, move |takod| takod.stop_session(&session))
+    }
+
+    pub fn add_folder(
+        &mut self,
+        session: SessionId,
+        folder: PathBuf,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionAddFolderResult, CallError>> {
+        self.call(cx, move |takod| takod.add_folder(&session, &folder))
     }
 
     pub fn answer_permission(
