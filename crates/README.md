@@ -313,7 +313,7 @@ The app is a program and a library. The library holds the parts with no GPUI in 
 | `tray`              | The menu bar item, with **Open tako** and **Stop all and quit**                                                                                                                                                                        |
 | `install_cli`       | Link `/usr/local/bin/tako` to the CLI in the bundle, after an admin prompt                                                                                                                                                             |
 | `bundle`            | Find `tako.app` from the running program                                                                                                                                                                                               |
-| `launch`            | The dev-only flag `--quit-after <seconds>`                                                                                                                                                                                             |
+| `launch`            | The dev-only flags `--quit-after <seconds>`, and `--background`, which opens the window without taking focus from the app you use                                                                                                      |
 
 The LaunchAgent plist is in [app/bundle/LaunchAgents/](app/bundle/LaunchAgents). The release build copies it to `tako.app/Contents/Library/LaunchAgents/`. `tako_platform::launch_agent` registers it, runs `launchctl kickstart`, and opens the app with `open -b`.
 
@@ -322,7 +322,7 @@ To run the app without touching launchd, start `takod` yourself on a temp home, 
 ```sh
 export TAKO_HOME="$(mktemp -d)"
 cargo run -p takod &
-cargo run -p tako-app -- --quit-after 10
+cargo run -p tako-app -- --quit-after 10 --background
 kill %1
 ```
 

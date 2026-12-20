@@ -70,6 +70,9 @@ fn main() -> ExitCode {
     app.run(move |cx| {
         match launch.measure_start {
             Some(measure) => measure::start(measure, connector, cx),
+            None if launch.background => {
+                shell::start_in_background(connector, Rc::new(|cx: &mut App| cx.quit()), cx)
+            }
             None => shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx),
         }
         if let Err(error) = tray::add(cx) {
@@ -78,7 +81,7 @@ fn main() -> ExitCode {
         if let Some(delay) = launch.quit_after {
             quit_after(delay, cx);
         }
-        if launch.measure_start != Some(StartMeasure::NoDraw) {
+        if !launch.background && launch.measure_start != Some(StartMeasure::NoDraw) {
             cx.activate(true);
         }
     });

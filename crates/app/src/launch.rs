@@ -2,6 +2,7 @@ use std::fmt;
 use std::time::Duration;
 
 const QUIT_AFTER: &str = "--quit-after";
+const BACKGROUND: &str = "--background";
 const MEASURE_START: &str = "--measure-start";
 const MEASURE_START_WINDOW: &str = "--measure-start-window";
 
@@ -14,6 +15,7 @@ pub enum StartMeasure {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub quit_after: Option<Duration>,
+    pub background: bool,
     pub measure_start: Option<StartMeasure>,
 }
 
@@ -21,7 +23,7 @@ pub struct Launch {
 pub enum LaunchError {
     MissingSeconds,
     BadSeconds(String),
-    DevBuildOnly,
+    DevBuildOnly(&'static str),
 }
 
 impl fmt::Display for LaunchError {
@@ -33,8 +35,8 @@ impl fmt::Display for LaunchError {
             LaunchError::BadSeconds(value) => {
                 write!(formatter, "{QUIT_AFTER} needs whole seconds, not {value}")
             }
-            LaunchError::DevBuildOnly => {
-                write!(formatter, "{QUIT_AFTER} works only in a dev build")
+            LaunchError::DevBuildOnly(flag) => {
+                write!(formatter, "{flag} works only in a dev build")
             }
         }
     }
@@ -50,6 +52,7 @@ impl Launch {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 QUIT_AFTER => launch.quit_after = Some(read_seconds(args.next(), dev_build)?),
+                BACKGROUND => launch.background = dev_only(BACKGROUND, dev_build)?,
                 MEASURE_START => launch.measure_start = Some(StartMeasure::NoDraw),
                 MEASURE_START_WINDOW => launch.measure_start = Some(StartMeasure::Window),
                 _ => {}
@@ -59,10 +62,15 @@ impl Launch {
     }
 }
 
-fn read_seconds(value: Option<String>, dev_build: bool) -> Result<Duration, LaunchError> {
-    if !dev_build {
-        return Err(LaunchError::DevBuildOnly);
+fn dev_only(flag: &'static str, dev_build: bool) -> Result<bool, LaunchError> {
+    match dev_build {
+        true => Ok(true),
+        false => Err(LaunchError::DevBuildOnly(flag)),
     }
+}
+
+fn read_seconds(value: Option<String>, dev_build: bool) -> Result<Duration, LaunchError> {
+    dev_only(QUIT_AFTER, dev_build)?;
     let value = value.ok_or(LaunchError::MissingSeconds)?;
     value
         .parse()
@@ -105,7 +113,16 @@ mod tests {
     fn quit_after_is_refused_in_a_release_build() {
         assert_eq!(
             parse(&["--quit-after", "5"], false),
-            Err(LaunchError::DevBuildOnly)
+            Err(LaunchError::DevBuildOnly("--quit-after"))
+        );
+    }
+
+    #[test]
+    fn background_works_only_in_a_dev_build() {
+        assert!(parse(&["--background"], true).unwrap().background);
+        assert_eq!(
+            parse(&["--background"], false),
+            Err(LaunchError::DevBuildOnly("--background"))
         );
     }
 

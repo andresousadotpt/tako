@@ -32,6 +32,15 @@ pub fn start(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
     show_window(cx);
 }
 
+pub fn start_in_background(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
+    set_up(connector, quit, cx);
+    let options = WindowOptions {
+        focus: false,
+        ..window_options(cx)
+    };
+    open_window_with(options, cx).detach();
+}
+
 pub fn set_up(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
     gpui_component::init(cx);
     appearance::init(cx);
