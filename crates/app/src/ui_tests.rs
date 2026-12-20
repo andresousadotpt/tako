@@ -652,6 +652,7 @@ fn ready_agent(name: &str) -> serde_json::Value {
         "modes": ["ask"],
         "models": [],
         "grayed_out_models": [],
+        "efforts": [],
         "attach": true,
     })
 }
@@ -1479,6 +1480,7 @@ fn agents_with_models() -> serde_json::Value {
     claude["models"] = json!(["opus", "sonnet"]);
     claude["grayed_out_models"] =
         json!([{"model": "haiku", "reason": "claude-code doesn't list haiku."}]);
+    claude["efforts"] = json!([{"model": "sonnet", "efforts": ["low", "medium", "high"]}]);
     let mut codex = ready_agent("codex");
     codex["state"] = json!("needs_node");
     codex["reason"] = json!("codex needs Node. Install it, then try again.");
@@ -1632,6 +1634,32 @@ fn a_pick_after_arms_start_leaves_running_arms_and_the_next_arm_follows(cx: &mut
     assert_eq!(
         chip_model_label(&harness, "claude-code-2", cx).as_deref(),
         Some("opus · from the session")
+    );
+}
+
+#[gpui::test]
+fn before_any_arm_the_effort_row_lists_the_efforts_the_agent_offers_for_the_model(
+    cx: &mut TestAppContext,
+) {
+    let harness = open_model_session(
+        json!({"agent": "claude-code", "name": "sonnet"}),
+        Vec::new(),
+        cx,
+    );
+    for row in [
+        "model-effort-low",
+        "model-effort-medium",
+        "model-effort-high",
+    ] {
+        assert!(harness.is_on_screen(row, cx), "{row} isn't on screen");
+    }
+    harness.click("model-effort-high", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_SET_MODEL),
+        [json!({
+            "session": "api",
+            "model": {"agent": "claude-code", "name": "sonnet", "effort": "high"},
+        })]
     );
 }
 

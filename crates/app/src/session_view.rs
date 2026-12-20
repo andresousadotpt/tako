@@ -1476,6 +1476,7 @@ mod tests {
             modes: Vec::new(),
             models: Vec::new(),
             grayed_out_models: Vec::new(),
+            efforts: Vec::new(),
             attach: true,
         }
     }

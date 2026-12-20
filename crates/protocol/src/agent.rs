@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
 use crate::method;
-use crate::model::GrayedOutModel;
+use crate::model::{GrayedOutModel, ModelEfforts};
 use crate::types::Empty;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +63,7 @@ pub struct Agent {
     pub modes: Vec<PermissionMode>,
     pub models: Vec<String>,
     pub grayed_out_models: Vec<GrayedOutModel>,
+    pub efforts: Vec<ModelEfforts>,
     pub attach: bool,
 }
 

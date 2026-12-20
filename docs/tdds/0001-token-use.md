@@ -104,7 +104,7 @@ It returns the setting and its source, like `{agent: claude-code, name: sonnet, 
 
 `takod` reads the arm, session, and your default levels today ([TDD 0005](0005-agents.md#models)). The loop and loop stage levels come with loop files.
 
-Before the plan shows, tako grays out models that aren't in the profile's `models` list. It also grays out models and efforts the agent didn't list in its last agent session, when there was one: `takod` keeps the `model` and `thought_level` options from each agent's last `session/new` result. `session/options` would list them before any agent session, but it's unstable ACP, so tako doesn't call it.
+Before the plan shows, tako grays out models that aren't in the profile's `models` list. It also grays out models the agent didn't list in its last agent session, when there was one, and offers the efforts the agent listed for each model. `takod` keeps the `model` option and each model's `thought_level` option from its agent sessions ([TDD 0005](0005-agents.md#models)). `session/options` would list them before any agent session, but it's unstable ACP, so tako doesn't call it.
 
 ### Prompt builder
 

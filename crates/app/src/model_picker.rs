@@ -60,7 +60,7 @@ pub fn choices(
     Choices {
         agents: agent_choices(Some(agent), agents),
         models: model_choices(agent, name, agents),
-        efforts: effort_choices(agent, name, effort, arms),
+        efforts: effort_choices(agent, name, effort, agents, arms),
     }
 }
 
@@ -119,16 +119,24 @@ fn effort_choices(
     agent: &str,
     name: Option<&str>,
     picked: Option<&str>,
+    agents: &[Agent],
     arms: &[SessionArm],
 ) -> Vec<Choice> {
     let mut efforts: Vec<String> = Vec::new();
+    let offered = name
+        .and_then(|name| offered_efforts(agent, name, agents))
+        .unwrap_or_default();
     let seen = arms
         .iter()
         .filter(|arm| arm.agent == agent)
         .filter_map(|arm| arm.model.as_ref())
         .filter(|model| name.is_none() || model.model.as_deref() == name)
         .filter_map(|model| model.effort.clone());
-    for effort in seen.chain(picked.map(str::to_string)) {
+    for effort in offered
+        .into_iter()
+        .chain(seen)
+        .chain(picked.map(str::to_string))
+    {
         if !efforts.contains(&effort) {
             efforts.push(effort);
         }
@@ -148,6 +156,16 @@ fn effort_choices(
         grayed_out: None,
     });
     std::iter::once(default).chain(named).collect()
+}
+
+fn offered_efforts(agent: &str, name: &str, agents: &[Agent]) -> Option<Vec<String>> {
+    agents
+        .iter()
+        .find(|listed| listed.name == agent)?
+        .efforts
+        .iter()
+        .find(|listed| listed.model == name)
+        .map(|listed| listed.efforts.clone())
 }
 
 fn setting(agent: &str, name: Option<&str>, effort: Option<&str>) -> ModelSetting {
@@ -316,7 +334,7 @@ mod tests {
 
     use tako_protocol::agent::AgentSource;
     use tako_protocol::arm::ArmId;
-    use tako_protocol::model::{ArmModel, GrayedOutModel, ModelSource};
+    use tako_protocol::model::{ArmModel, GrayedOutModel, ModelEfforts, ModelSource};
     use tako_protocol::session::ArmState;
     use tako_protocol::storage::RepoId;
 
@@ -335,6 +353,16 @@ mod tests {
                 model: "haiku".to_string(),
                 reason: format!("{name} doesn't list haiku."),
             }],
+            efforts: vec![
+                ModelEfforts {
+                    model: "sonnet".to_string(),
+                    efforts: vec!["low".to_string(), "medium".to_string()],
+                },
+                ModelEfforts {
+                    model: "opus".to_string(),
+                    efforts: vec!["max".to_string()],
+                },
+            ],
             attach: true,
         }
     }
@@ -411,7 +439,9 @@ mod tests {
 
     #[test]
     fn the_efforts_come_from_arms_on_the_same_model() {
-        let agents = [agent("claude-code", AgentState::Ready)];
+        let mut claude = agent("claude-code", AgentState::Ready);
+        claude.efforts.clear();
+        let agents = [claude];
         let arms = [
             arm_on("claude-code-1", "sonnet", "low"),
             arm_on("claude-code-2", "opus", "max"),
@@ -425,6 +455,26 @@ mod tests {
         );
         assert_eq!(picked(&choices.efforts), ["high"]);
         assert_eq!(choices.efforts[1].setting, sonnet(Some("low")));
+    }
+
+    #[test]
+    fn with_no_arm_the_efforts_are_the_ones_the_agent_lists_for_the_model() {
+        let agents = [agent("claude-code", AgentState::Ready)];
+        let shown = sonnet(None);
+        let choices = choices(Some(&shown), Some("claude-code"), &agents, &[]);
+        assert_eq!(
+            labels_of(&choices.efforts),
+            ["The agent's default", "low", "medium"]
+        );
+        assert_eq!(choices.efforts[2].setting, sonnet(Some("medium")));
+    }
+
+    #[test]
+    fn a_model_the_agent_hasnt_listed_efforts_for_offers_only_the_default() {
+        let agents = [agent("claude-code", AgentState::Ready)];
+        let shown = setting("claude-code", Some("haiku"), None);
+        let choices = choices(Some(&shown), Some("claude-code"), &agents, &[]);
+        assert_eq!(labels_of(&choices.efforts), ["The agent's default"]);
     }
 
     #[test]

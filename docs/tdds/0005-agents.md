@@ -350,6 +350,8 @@ Loops and loop stages come between the arm and the session once loop files exist
 
 **Grayed-out models.** `takod` keeps the values of each agent's `model` option from its last agent session. `agent.list` puts the profile's `models` that the agent also listed in `models`, and the rest in `grayed_out_models`, each with its reason. Before an agent's first agent session, `models` is the profile's whole list.
 
+**Efforts per model.** The agent's `thought_level` option lists the efforts of its current model only. So `takod` keeps them per model: after `session/new`, and again after it sets the model. `agent.list` returns them in `efforts`, each with `model` and `efforts`, like `{model: sonnet, efforts: [low, medium, high]}`. An empty list means the model has no efforts. A model `takod` hasn't run on yet has no row. `takod` keeps the models and the efforts in memory, so a restart forgets them.
+
 ### Pause queue
 
 A rate limit pauses an agent, not an arm. The key is the profile's `name`.
@@ -508,7 +510,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 - **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` says whether the profile has an `attach` command. See [TDD 0008](0008-session-view.md#what-takod-adds).
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
-- **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `session.set_model` changes the session's model setting any time. Running arms keep theirs. `agent.list` also lists `models` and `grayed_out_models`.
+- **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `session.set_model` changes the session's model setting any time. Running arms keep theirs. `agent.list` also lists `models`, `grayed_out_models`, and `efforts`.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
 - **`arm.start` picks the repo.** `repo` is optional: with no `repo`, the arm edits the first folder's repo. With `worktree_of`, the arm joins that arm's worktree and repo. A repo that isn't in the session gets `-32602`.
 

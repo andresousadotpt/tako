@@ -25,7 +25,7 @@ use tako_protocol::mode::{
     ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
 };
 use tako_protocol::model::{
-    ArmModel, GrayedOutModel, ModelSetting, ModelSource, SessionSetModelParams,
+    ArmModel, GrayedOutModel, ModelEfforts, ModelSetting, ModelSource, SessionSetModelParams,
 };
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
@@ -525,6 +525,16 @@ fn claude_code() -> Agent {
             model: "fable".to_string(),
             reason: "claude-code doesn't list the model `fable`.".to_string(),
         }],
+        efforts: vec![
+            ModelEfforts {
+                model: "sonnet".to_string(),
+                efforts: vec!["low".to_string(), "medium".to_string(), "high".to_string()],
+            },
+            ModelEfforts {
+                model: "haiku".to_string(),
+                efforts: Vec::new(),
+            },
+        ],
         attach: true,
     }
 }
@@ -539,6 +549,7 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         modes: Vec::new(),
         models: Vec::new(),
         grayed_out_models: Vec::new(),
+        efforts: Vec::new(),
         attach: false,
     };
     vec![

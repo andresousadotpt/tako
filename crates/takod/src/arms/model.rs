@@ -1,7 +1,7 @@
 use agent_client_protocol::Error;
 use agent_client_protocol::v1::schema::{SessionConfigOption, SessionId};
 use tako_protocol::arm::ArmId;
-use tako_protocol::model::ArmModel;
+use tako_protocol::model::{ArmModel, ModelEfforts};
 
 use crate::acp::client::AcpClient;
 use crate::acp::model::{current_value, effort_option, id, model_option, values};
@@ -31,6 +31,7 @@ pub struct Applied {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub listed: Option<Vec<String>>,
+    pub efforts: Vec<ModelEfforts>,
     reasons: Vec<String>,
 }
 
@@ -68,6 +69,7 @@ pub async fn apply(
 ) -> Result<Applied, ModelFailure> {
     let mut reasons = Vec::new();
     let mut options = options;
+    let mut efforts: Vec<ModelEfforts> = model_efforts(&options).into_iter().collect();
     if let Step::Set { option, value } =
         model_step(agent, plan, &options).map_err(ModelFailure::NotOffered)?
     {
@@ -75,6 +77,7 @@ pub async fn apply(
         if current(model_option(&options)).as_deref() != Some(value.as_str()) {
             return Err(ModelFailure::NotOffered(not_taken(agent, &value)));
         }
+        efforts.extend(model_efforts(&options));
     }
     if plan.name().is_some() && model_option(&options).is_none() {
         reasons.push(format!("{agent} lists no models, so it picks its own."));
@@ -91,7 +94,15 @@ pub async fn apply(
         model: current(model_option(&options)),
         effort: current(effort_option(&options)),
         listed: model_option(&options).map(values),
+        efforts,
         reasons,
+    })
+}
+
+fn model_efforts(options: &[SessionConfigOption]) -> Option<ModelEfforts> {
+    Some(ModelEfforts {
+        model: current(model_option(options))?,
+        efforts: effort_option(options).map(values).unwrap_or_default(),
     })
 }
 
@@ -292,11 +303,38 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_efforts_the_agent_lists_for_its_current_model() {
+        assert_eq!(
+            model_efforts(&options()),
+            Some(ModelEfforts {
+                model: "big".to_string(),
+                efforts: vec!["medium".to_string(), "low".to_string()],
+            })
+        );
+    }
+
+    #[test]
+    fn a_model_with_no_effort_option_has_no_efforts() {
+        let only_model = &options()[..1];
+        assert_eq!(
+            model_efforts(only_model).map(|listed| listed.efforts),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn with_no_model_option_the_efforts_belong_to_no_model() {
+        let only_effort = &options()[1..];
+        assert_eq!(model_efforts(only_effort), None);
+    }
+
+    #[test]
     fn the_notice_names_the_level_and_grays_out_unlisted_models() {
         let applied = Applied {
             model: Some("small".to_string()),
             effort: Some("medium".to_string()),
             listed: Some(vec!["small".to_string()]),
+            efforts: Vec::new(),
             reasons: vec!["One.".to_string(), "Two.".to_string()],
         };
         let plan = plan(Some("small"), None, &["big", "small"]);

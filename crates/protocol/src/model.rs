@@ -62,6 +62,12 @@ pub struct GrayedOutModel {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEfforts {
+    pub model: String,
+    pub efforts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelNotOfferedData {
     pub agent: String,
     pub from: ModelSource,

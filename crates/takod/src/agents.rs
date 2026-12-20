@@ -18,6 +18,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value};
 use tako_protocol::agent::{Agent, AgentState};
+use tako_protocol::model::ModelEfforts;
 use tokio::sync::watch;
 
 use self::env::AgentEnv;
@@ -53,6 +54,7 @@ pub struct Agents {
     hashes: Mutex<HashCache>,
     env: watch::Sender<Option<AgentEnv>>,
     listed_models: Mutex<BTreeMap<String, Vec<String>>>,
+    listed_efforts: Mutex<BTreeMap<String, BTreeMap<String, Vec<String>>>>,
 }
 
 impl Agents {
@@ -64,6 +66,7 @@ impl Agents {
             hashes: Mutex::new(HashCache::default()),
             env: watch::Sender::new(None),
             listed_models: Mutex::new(BTreeMap::new()),
+            listed_efforts: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -172,6 +175,19 @@ impl Agents {
         true
     }
 
+    pub fn remember_efforts(&self, name: &str, listed: &[ModelEfforts]) -> bool {
+        let mut remembered = self.listed_efforts();
+        let per_model = remembered.entry(name.to_string()).or_default();
+        let mut changed = false;
+        for model in listed {
+            if per_model.get(&model.model) != Some(&model.efforts) {
+                per_model.insert(model.model.clone(), model.efforts.clone());
+                changed = true;
+            }
+        }
+        changed
+    }
+
     pub fn attach(&self, name: &str) -> Option<Attach> {
         match self.registry().profiles.get(name)? {
             Loaded::Usable(definition) => definition.profile.attach.clone(),
@@ -241,7 +257,23 @@ impl Agents {
         let offer = self.offer(&snapshot.name, &snapshot.loaded);
         agent.models = offer.models;
         agent.grayed_out_models = offer.grayed_out;
+        agent.efforts = self.efforts(&snapshot.name, &snapshot.loaded);
         agent
+    }
+
+    fn efforts(&self, name: &str, loaded: &Loaded) -> Vec<ModelEfforts> {
+        let Loaded::Usable(_) = loaded else {
+            return Vec::new();
+        };
+        self.listed_efforts()
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|(model, efforts)| ModelEfforts {
+                model: model.clone(),
+                efforts: efforts.clone(),
+            })
+            .collect()
     }
 
     fn offer(&self, name: &str, loaded: &Loaded) -> Offer {
@@ -254,6 +286,12 @@ impl Agents {
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn listed_efforts(&self) -> MutexGuard<'_, BTreeMap<String, BTreeMap<String, Vec<String>>>> {
+        self.listed_efforts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn listed_models(&self) -> MutexGuard<'_, BTreeMap<String, Vec<String>>> {
@@ -420,5 +458,28 @@ mod tests {
     fn an_unknown_agent_has_no_start_plan() {
         let (_home, agents) = agents_with(&[]);
         assert!(agents.start_plan("nobody", &AgentEnv::default()).is_err());
+    }
+
+    fn efforts_for(model: &str, efforts: &[&str]) -> ModelEfforts {
+        ModelEfforts {
+            model: model.to_string(),
+            efforts: efforts.iter().map(|effort| effort.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn keeps_the_efforts_each_model_listed() {
+        let (_home, agents) = agents_with(&[("a.yaml", "name: a\nstart:\n    command: a\n")]);
+        assert!(agents.remember_efforts("a", &[efforts_for("big", &["low", "high"])]));
+        assert!(agents.remember_efforts("a", &[efforts_for("small", &[])]));
+        assert!(!agents.remember_efforts("a", &[efforts_for("big", &["low", "high"])]));
+        let loaded = agents.snapshot("a").unwrap().loaded;
+        assert_eq!(
+            agents.efforts("a", &loaded),
+            [
+                efforts_for("big", &["low", "high"]),
+                efforts_for("small", &[])
+            ]
+        );
     }
 }

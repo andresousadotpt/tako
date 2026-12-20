@@ -6,7 +6,9 @@ use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, script_path, write_agents};
 use tako_integration::git::repo_with_readme;
 use tako_protocol::arm::{ArmFailed, ArmStartParams, ArmTurnEnded};
-use tako_protocol::model::{ArmModel, ModelNotOfferedData, ModelSetting, ModelSource};
+use tako_protocol::model::{
+    ArmModel, ModelEfforts, ModelNotOfferedData, ModelSetting, ModelSource,
+};
 use tako_protocol::session::SessionInfo;
 use tako_protocol::{code, method};
 use tako_testkit::TempHome;
@@ -292,6 +294,47 @@ fn the_agent_list_grays_out_models_the_last_agent_session_didnt_list() {
     let after = arms.app.list_agents().unwrap().agents;
     assert_eq!(after[0].models, ["big", "small"]);
     assert_eq!(after[0].grayed_out_models[0].model, "huge");
+}
+
+fn options_with_efforts(model: &str, efforts: &[&str]) -> String {
+    let choices: Vec<String> = efforts
+        .iter()
+        .map(|effort| format!("{{ value: {effort}, name: {effort} }}"))
+        .collect();
+    format!(
+        "configOptions: [{{ id: model, name: Model, category: model, type: select, currentValue: {model}, options: [{{ value: big, name: Big }}, {{ value: small, name: Small }}] }}, {{ id: effort, name: Effort, category: thought_level, type: select, currentValue: {}, options: [{}] }}]",
+        efforts[0],
+        choices.join(", ")
+    )
+}
+
+fn listed(model: &str, efforts: &[&str]) -> ModelEfforts {
+    ModelEfforts {
+        model: model.to_string(),
+        efforts: efforts.iter().map(|effort| effort.to_string()).collect(),
+    }
+}
+
+#[test]
+fn the_agent_list_carries_the_efforts_each_model_listed() {
+    let script = format!(
+        "steps:\n    - expect: initialize\n    - expect:\n          method: session/new\n          reply: {{ {} }}\n    - expect:\n          method: session/set_config_option\n          params: {{ configId: model, value: small }}\n          reply: {{ {} }}\n{ONE_TURN}",
+        options_with_efforts("big", &["medium", "low"]),
+        options_with_efforts("small", &["high", "max"])
+    );
+    let arms = start(&[agent("fake", &script)], "", None);
+    let before = arms.app.list_agents().unwrap().agents;
+    assert!(before[0].efforts.is_empty());
+    let arm = start_arm(&arms, "fake", named("small"));
+    let _: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    let after = arms.app.list_agents().unwrap().agents;
+    assert_eq!(
+        after[0].efforts,
+        [
+            listed("big", &["medium", "low"]),
+            listed("small", &["high", "max"])
+        ]
+    );
 }
 
 #[test]

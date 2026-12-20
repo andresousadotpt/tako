@@ -292,7 +292,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 | ------ | ----------------------------------------------------------------------------------------------------- | ----------------------------- |
 | Agent  | Every agent in `agent.list`. An agent that isn't ready is grayed out, with its `reason`               | `agent` only                  |
 | Model  | "The agent's default", the agent's `models`, then its `grayed_out_models`, grayed out with the reason | `agent` and `name`            |
-| Effort | "The agent's default", then the efforts the agent ran on, as below                                    | `agent`, `name`, and `effort` |
+| Effort | "The agent's default", then the agent's efforts for the picked model, as below                        | `agent`, `name`, and `effort` |
 
 - **The picked row** has a check. With no model set, the agent is the one a new arm uses ([The screen](#the-screen)).
 - **Running arms keep their model,** so their chips don't change. The popover says so: "New arms use this model. Running arms keep theirs."
@@ -300,7 +300,13 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 - **A fresh list.** The popover calls `agent.list` each time it opens, since an agent's models change after its first agent session.
 - **During the call,** the rows are off. An error shows under the composer, and the button keeps the old model.
 
-`agent.list` holds no efforts per model: the agent lists them only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). `arm.model` holds only the effort the arm runs on, not the agent's list. So the effort row offers "The agent's default", the efforts of this session's arms on the same agent and model, and the effort you picked.
+The effort row offers "The agent's default", then, without repeats:
+
+1. The efforts `agent.list` lists for the agent and the picked model, in `efforts` ([TDD 0005](0005-agents.md#models)). So the row lists them before any arm in this session starts.
+2. The efforts of this session's arms on the same agent and model.
+3. The effort you picked.
+
+The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/0016-model-settings.md)). So a model `takod` hasn't run on yet, and "The agent's default" model, get only items 2 and 3.
 
 ### Rate-limit pause
 

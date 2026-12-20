@@ -38,6 +38,7 @@ pub fn describe(
             modes: Vec::new(),
             models: Vec::new(),
             grayed_out_models: Vec::new(),
+            efforts: Vec::new(),
             attach: false,
         },
         Loaded::Usable(definition) => {
@@ -69,6 +70,7 @@ fn describe_usable(home: &Path, definition: &Definition, env: &AgentEnv) -> Agen
         modes: profile.offered_modes(),
         models: Vec::new(),
         grayed_out_models: Vec::new(),
+        efforts: Vec::new(),
         attach: profile.attach.is_some(),
     }
 }

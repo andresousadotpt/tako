@@ -281,7 +281,10 @@ async fn set_model(
 }
 
 fn remember_models(daemon: &Arc<Daemon>, agent: &str, model: &Applied) {
-    if !daemon.agents().remember_models(agent, model.listed.clone()) {
+    let agents = daemon.agents();
+    let models_changed = agents.remember_models(agent, model.listed.clone());
+    let efforts_changed = agents.remember_efforts(agent, &model.efforts);
+    if !models_changed && !efforts_changed {
         return;
     }
     let daemon = Arc::clone(daemon);
