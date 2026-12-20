@@ -12,6 +12,8 @@ use crate::storage::RepoId;
 use crate::types::{Empty, SessionId};
 use crate::{code, method};
 
+pub const QUEUED: &str = "queued";
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ArmId(pub String);

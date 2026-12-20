@@ -12,7 +12,9 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{Error, is_connection_terminated, is_incoming_transport_closed};
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::{ArmFailed, ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate};
+use tako_protocol::arm::{
+    ArmFailed, ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED,
+};
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId as TakoSessionId;
@@ -737,6 +739,7 @@ impl Runner {
                 prompt,
             })
             .collect();
+        self.notify_stop_reason(QUEUED.to_string());
         super::rate_limited(&self.daemon, &self.spec.agent, &limit, failed, later);
     }
 

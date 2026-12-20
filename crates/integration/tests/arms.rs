@@ -7,7 +7,7 @@ use tako_integration::arms::{Arms, FakeAgent, arm_of, params, rpc_error, write_a
 use tako_integration::git::repo_with_readme;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
-    AgentNotReadyData, ArmFailed, ArmParams, ArmPaused, ArmTurnEnded, ArmUpdate,
+    AgentNotReadyData, ArmFailed, ArmParams, ArmPaused, ArmTurnEnded, ArmUpdate, QUEUED,
 };
 use tako_protocol::mode::{ArmMode, ModeNotOfferedData, ModeOutcome};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
@@ -237,12 +237,14 @@ fn session_get_holds_each_arms_mode_model_and_turn() {
 }
 
 #[test]
-fn session_get_holds_the_pause_of_a_rate_limited_arm() {
+fn a_rate_limited_turn_ends_and_session_get_holds_the_pause() {
     let limited = format!(
         "{HANDSHAKE}    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          data: {{ resetsAt: \"2999-01-01T00:00:00Z\" }}\n"
     );
     let arms = one_agent(&limited);
     let arm = arms.start("fake", "Fix the bug");
+    let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    assert_eq!(ended.stop_reason, QUEUED);
     let _: ArmPaused = arms.next_of(method::ARM_PAUSED, &arm);
     let session = arms.app.get_session(&arms.session).unwrap();
     let paused = session.arms[0].paused.clone().unwrap();
@@ -381,6 +383,11 @@ fn a_rate_limit_pauses_only_that_agents_arms_and_goes_on() {
     let seen = arms.until(|notification| {
         notification.method == method::ARM_TURN_ENDED
             && arm_of(notification) == Some(arm.0.as_str())
+            && notification
+                .params
+                .as_ref()
+                .and_then(|ended| ended.get("stop_reason"))
+                == Some(&json!("end_turn"))
     });
     assert!(
         seen.iter()
@@ -564,6 +571,11 @@ fn sets_a_more_open_agent_mode_back() {
     let seen = arms.until(|notification| {
         notification.method == method::ARM_TURN_ENDED
             && arm_of(notification) == Some(arm.0.as_str())
+            && notification
+                .params
+                .as_ref()
+                .and_then(|ended| ended.get("stop_reason"))
+                == Some(&json!("end_turn"))
     });
     assert!(
         seen.iter()

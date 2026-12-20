@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tako_protocol::arm::{
-    ArmFailed, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate,
+    ArmFailed, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED,
 };
 use tako_protocol::method;
 use tako_protocol::mode::ArmMode;
@@ -347,6 +347,7 @@ impl LiveArm {
     fn show(&mut self, waiting: Waiting) -> bool {
         match waiting {
             Waiting::Update(update) => self.transcript.apply(&update),
+            Waiting::TurnEnded(stop_reason) if stop_reason == QUEUED => false,
             Waiting::TurnEnded(stop_reason) => {
                 self.transcript.end_turn(&stop_reason);
                 true
@@ -684,6 +685,20 @@ mod tests {
         assert!(session(&live).waits_for_the_limit(&arm_id()));
         update(&mut live, text("On it."));
         assert!(!session(&live).waits_for_the_limit(&arm_id()));
+    }
+
+    #[test]
+    fn a_turn_back_in_the_queue_ends_and_waits_for_the_limit() {
+        let mut live = started();
+        update(&mut live, your_prompt("Add retry."));
+        assert!(info(&live).in_turn);
+        let ended = json!({"arm": arm_id(), "stop_reason": "queued"});
+        note(&mut live, method::ARM_TURN_ENDED, ended);
+        let paused = json!({"arm": arm_id(), "agent": "claude-code", "until": null});
+        note(&mut live, method::ARM_PAUSED, paused);
+        assert!(!info(&live).in_turn);
+        assert_eq!(entries(&live), [Entry::You("Add retry.".to_string())]);
+        assert!(session(&live).waits_for_the_limit(&arm_id()));
     }
 
     #[test]
