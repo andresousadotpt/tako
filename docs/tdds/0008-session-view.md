@@ -47,7 +47,7 @@ Facts this design starts from, read on 2026-12-20:
     - `agent.list` doesn't say whether a profile has `attach`.
     - A session's model is set only on `session.open`. The CLI opens sessions with no model, so you can't pick one in the app.
 - **ACP schema 1.25.0** lists these `SessionUpdate` types: `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `plan_update`, `plan_removed`, `available_commands_update`, `current_mode_update`, `config_option_update`, `session_info_update`, `usage_update`, and `notice`. A tool call has `toolCallId`, `title`, `kind`, `status` (`pending`, `in_progress`, `completed`, `failed`), `content` (text, a diff, or a terminal), and `locations`. A permission option has `optionId`, `name`, and `kind` (`allow_once`, `allow_always`, `reject_once`, `reject_always`).
-- **gpui-component 1.0.0** has what the view needs: `MessageScroller`, a virtual list that follows the end as text streams in, `text::markdown`, `Select`, `Popover`, `HoverCard`, and `Button`. GPUI 0.3.0 has `prompt_for_paths` for the folder picker.
+- **gpui-component 1.0.0** has what the view needs: `MessageScroller`, a virtual list that follows the end as text streams in, `text::markdown`, `Select`, `Popover`, `HoverCard`, and `Button`. Its icons, like the `Select` chevron, come from `gpui-kit-assets`. The app registers that crate's `Assets` as its asset source, or the icons draw blank (#122). GPUI 0.3.0 has `prompt_for_paths` for the folder picker.
 - **The terminal pane isn't built.** **Open in terminal** in a tako pane needs #32 (M3).
 
 ## Goals

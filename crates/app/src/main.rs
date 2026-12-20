@@ -1,6 +1,7 @@
 mod actions;
 mod appearance;
 mod arm_chip;
+mod assets;
 mod bundle;
 mod connection;
 mod connector;
@@ -65,7 +66,7 @@ fn main() -> ExitCode {
         env::var_os(home::HOME_VARIABLE).is_some(),
     );
     let connector = Arc::new(SocketConnector::new(home::socket_path(&home), policy));
-    let app = application();
+    let app = application().with_assets(assets::source());
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
         match launch.measure_start {

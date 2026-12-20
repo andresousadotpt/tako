@@ -26,6 +26,7 @@ agent-client-protocol-schema.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
+gpui-kit-assets.workspace = true
 gpui_platform.workspace = true
 jiff.workspace = true
 png.workspace = true
