@@ -100,15 +100,14 @@ impl Rows {
     }
 
     fn prompt(&self, asked: &PermissionAsked, arm: &ArmOf, cx: &App) -> AnyElement {
-        let answering = self
-            .view
-            .upgrade()
-            .is_some_and(|view| view.read(cx).is_answering(&asked.permission));
+        let view = self.view.upgrade();
+        let view = view.as_ref().map(|view| view.read(cx));
         let prompt = Prompt {
             asked,
             agent: &arm.agent,
             worktree: &arm.worktree,
-            answering,
+            answering: view.is_some_and(|view| view.is_answering(&asked.permission)),
+            editor: view.and_then(|view| view.rule_editor(&asked.permission)),
         };
         permission_prompt::render(prompt, self.view.clone(), cx)
     }

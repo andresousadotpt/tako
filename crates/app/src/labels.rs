@@ -18,7 +18,12 @@ pub const THOUGHT: &str = "Thought";
 pub const CANCEL: &str = "Cancel";
 pub const SEND: &str = "Send";
 pub const ALLOW_ONCE: &str = "Allow once";
+pub const ALWAYS_ALLOW: &str = "Always allow";
 pub const DENY: &str = "Deny";
+pub const GLOBAL_SCOPE: &str = "Global";
+pub const REPO_SCOPE: &str = "Repo";
+pub const ADD_AND_ALLOW: &str = "Add and allow";
+pub const NO_RULE: &str = "Write a rule, or cancel.";
 pub const NEEDS_YOU: &str = "Needs you";
 pub const WAITS_FOR_THE_LIMIT: &str = "Waits for the limit";
 

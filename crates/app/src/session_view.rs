@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -10,19 +10,21 @@ use gpui_component::ActiveTheme;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use tako_app::live_sessions::{History, LiveSession};
-use tako_protocol::CallError;
 use tako_protocol::agent::{Agent, AgentState};
 use tako_protocol::arm::{ArmId, ArmStartParams};
 use tako_protocol::model::ModelSetting;
-use tako_protocol::permission::PermissionId;
+use tako_protocol::permission::{PermissionAsked, PermissionId};
+use tako_protocol::rule::{PermissionRuleChangeParams, RuleList, RuleScope};
 use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
+use tako_protocol::{CallError, code};
 
 use crate::arm_chip;
 use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::pages::NO_SESSION;
+use crate::permission_prompt::{Choices, RuleEditor};
 use crate::transcript_view::Rows;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +39,7 @@ struct Tail {
     waits: bool,
     failed: bool,
     prompts: Vec<PermissionId>,
+    editors: u64,
 }
 
 struct Shown {
@@ -66,6 +69,8 @@ pub struct SessionView {
     composer_error: Option<String>,
     sending: bool,
     answering: BTreeSet<PermissionId>,
+    editors: BTreeMap<PermissionId, RuleEditor>,
+    editor_changes: u64,
     history_error: Option<(ArmId, String)>,
     open_entries: BTreeSet<usize>,
     scroller: Entity<MessageScrollerState>,
@@ -106,6 +111,8 @@ impl SessionView {
             composer_error: None,
             sending: false,
             answering: BTreeSet::new(),
+            editors: BTreeMap::new(),
+            editor_changes: 0,
             history_error: None,
             open_entries: BTreeSet::new(),
             scroller,
@@ -124,6 +131,7 @@ impl SessionView {
         self.picked = None;
         self.composer_error = None;
         self.history_error = None;
+        self.editors.clear();
         self.sync(cx);
         cx.notify();
     }
@@ -156,6 +164,15 @@ impl SessionView {
         if !self.answering.insert(permission.clone()) {
             return;
         }
+        self.send_answer(permission, option, cx);
+    }
+
+    fn send_answer(
+        &mut self,
+        permission: PermissionId,
+        option: String,
+        cx: &mut Context<SessionView>,
+    ) {
         let answering = self.connection.update(cx, |connection, cx| {
             connection.answer_permission(permission.clone(), option, cx)
         });
@@ -176,6 +193,184 @@ impl SessionView {
 
     pub fn is_answering(&self, permission: &PermissionId) -> bool {
         self.answering.contains(permission)
+    }
+
+    pub fn rule_editor(&self, permission: &PermissionId) -> Option<&RuleEditor> {
+        self.editors.get(permission)
+    }
+
+    pub fn open_rule_editor(
+        &mut self,
+        permission: PermissionId,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        if self.editors.contains_key(&permission) {
+            return;
+        }
+        let Some(asked) = self.open_prompt(&permission, cx) else {
+            return;
+        };
+        let editor = RuleEditor::open(&asked.suggested, window, cx);
+        self.editors.insert(permission, editor);
+        self.editors_changed(cx);
+    }
+
+    pub fn close_rule_editor(&mut self, permission: &PermissionId, cx: &mut Context<SessionView>) {
+        if self.editors.remove(permission).is_some() {
+            self.editors_changed(cx);
+        }
+    }
+
+    pub fn pick_rule_scope(
+        &mut self,
+        permission: &PermissionId,
+        scope: RuleScope,
+        cx: &mut Context<SessionView>,
+    ) {
+        if let Some(editor) = self.editors.get_mut(permission) {
+            editor.scope = scope;
+            cx.notify();
+        }
+    }
+
+    pub fn add_rules(&mut self, permission: PermissionId, cx: &mut Context<SessionView>) {
+        let Some(asked) = self.open_prompt(&permission, cx) else {
+            return;
+        };
+        let Some(allow_once) = Choices::of(&asked.options).allow_once else {
+            return;
+        };
+        let Some(editor) = self.editors.get_mut(&permission) else {
+            return;
+        };
+        if editor.saving {
+            return;
+        }
+        let rules: Vec<(usize, String)> = editor
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| !field.added)
+            .map(|(index, field)| (index, field.input.read(cx).value().trim().to_string()))
+            .collect();
+        for field in &mut editor.fields {
+            field.error = None;
+        }
+        if let Some((empty, _)) = rules.iter().find(|(_, rule)| rule.is_empty()) {
+            editor.fields[*empty].error = Some(labels::NO_RULE.to_string());
+            self.editors_changed(cx);
+            return;
+        }
+        let scope = editor.scope;
+        let folder = asked.repo_folder.filter(|_| scope == RuleScope::Repo);
+        editor.saving = true;
+        self.answering.insert(permission.clone());
+        self.editors_changed(cx);
+        cx.spawn(async move |view, cx| {
+            for (index, rule) in rules {
+                let change = PermissionRuleChangeParams {
+                    scope,
+                    folder: folder.clone(),
+                    list: RuleList::Allow,
+                    rule,
+                };
+                let Ok(adding) = view.update(cx, |view, cx| {
+                    view.connection
+                        .update(cx, |connection, cx| connection.add_rule(change, cx))
+                }) else {
+                    return;
+                };
+                let added = adding.await.map(|_| ());
+                let goes_on = view.update(cx, |view, cx| {
+                    view.rule_added(&permission, index, added, cx)
+                });
+                if !matches!(goes_on, Ok(true)) {
+                    return;
+                }
+            }
+            view.update(cx, |view, cx| {
+                view.editors.remove(&permission);
+                view.editors_changed(cx);
+                view.send_answer(permission, allow_once, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn rule_added(
+        &mut self,
+        permission: &PermissionId,
+        index: usize,
+        added: Result<(), CallError>,
+        cx: &mut Context<SessionView>,
+    ) -> bool {
+        let Some(editor) = self.editors.get_mut(permission) else {
+            self.answering.remove(permission);
+            cx.notify();
+            return false;
+        };
+        let error = match added {
+            Ok(()) => {
+                if let Some(field) = editor.fields.get_mut(index) {
+                    field.added = true;
+                }
+                return true;
+            }
+            Err(error) => error,
+        };
+        match error {
+            CallError::Rpc(error)
+                if error.code == code::BAD_RULE || error.code == code::NOT_TRUSTED =>
+            {
+                if let Some(field) = editor.fields.get_mut(index) {
+                    field.error = Some(error.message);
+                }
+            }
+            error => self.composer_error = Some(error.to_string()),
+        }
+        if let Some(editor) = self.editors.get_mut(permission) {
+            editor.saving = false;
+        }
+        self.answering.remove(permission);
+        self.editors_changed(cx);
+        false
+    }
+
+    fn editors_changed(&mut self, cx: &mut Context<SessionView>) {
+        self.editor_changes += 1;
+        self.sync_scroller(cx);
+        cx.notify();
+    }
+
+    fn open_prompt(
+        &self,
+        permission: &PermissionId,
+        cx: &Context<SessionView>,
+    ) -> Option<PermissionAsked> {
+        let session = self.session.as_ref()?;
+        self.connection
+            .read(cx)
+            .live_sessions()
+            .prompts(session)
+            .find(|prompt| &prompt.permission == permission)
+            .cloned()
+    }
+
+    fn drop_closed_editors(&mut self, cx: &Context<SessionView>) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let open: BTreeSet<PermissionId> = self
+            .connection
+            .read(cx)
+            .live_sessions()
+            .prompts(session)
+            .map(|prompt| prompt.permission.clone())
+            .collect();
+        self.editors
+            .retain(|permission, _| open.contains(permission));
     }
 
     pub fn is_open(&self, index: usize) -> bool {
@@ -207,6 +402,7 @@ impl SessionView {
             self.load(session, cx);
         }
         self.load_history(cx);
+        self.drop_closed_editors(cx);
         self.sync_scroller(cx);
     }
 
@@ -322,6 +518,7 @@ impl SessionView {
             waits: session.waits_for_the_limit(&arm),
             failed: live.failure().is_some(),
             prompts: self.prompts_of(&arm, cx),
+            editors: self.editor_changes,
         };
         let rows =
             tail.entries + usize::from(tail.waits) + usize::from(tail.failed) + tail.prompts.len();

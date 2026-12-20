@@ -12,6 +12,7 @@ use tako_protocol::agent::AgentListResult;
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
+use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
@@ -237,6 +238,14 @@ impl Connection {
             }
             Err(error) => Err(error),
         })
+    }
+
+    pub fn add_rule(
+        &mut self,
+        change: PermissionRuleChangeParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.add_rule(&change))
     }
 
     fn list_prompts(&mut self, cx: &mut Context<Connection>) {

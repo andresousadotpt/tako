@@ -1,12 +1,14 @@
 use std::path::Path;
 
 use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, WeakEntity, div, px,
+    AnyElement, App, AppContext, Entity, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
 };
 use gpui_component::ActiveTheme;
+use gpui_component::input::{Input, InputState};
 use serde_json::Value;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
+use tako_protocol::rule::RuleScope;
 
 use crate::labels;
 use crate::session_view::SessionView;
@@ -39,6 +41,41 @@ impl Choices {
     }
 }
 
+pub struct RuleEditor {
+    pub fields: Vec<RuleField>,
+    pub scope: RuleScope,
+    pub saving: bool,
+}
+
+pub struct RuleField {
+    pub input: Entity<InputState>,
+    pub error: Option<String>,
+    pub added: bool,
+}
+
+impl RuleEditor {
+    pub fn open(suggested: &[String], window: &mut Window, cx: &mut App) -> RuleEditor {
+        let rules = if suggested.is_empty() {
+            vec![String::new()]
+        } else {
+            suggested.to_vec()
+        };
+        let fields = rules
+            .into_iter()
+            .map(|rule| RuleField {
+                input: cx.new(|cx| InputState::new(window, cx).default_value(rule)),
+                error: None,
+                added: false,
+            })
+            .collect();
+        RuleEditor {
+            fields,
+            scope: RuleScope::Global,
+            saving: false,
+        }
+    }
+}
+
 pub fn prompt_id(permission: &PermissionId) -> String {
     format!("prompt-{permission}")
 }
@@ -51,8 +88,35 @@ pub fn allow_once_id(permission: &PermissionId) -> String {
     format!("allow-once-{permission}")
 }
 
+pub fn always_allow_id(permission: &PermissionId) -> String {
+    format!("always-allow-{permission}")
+}
+
 pub fn deny_id(permission: &PermissionId) -> String {
     format!("deny-{permission}")
+}
+
+pub fn rule_field_id(permission: &PermissionId, index: usize) -> String {
+    format!("rule-field-{permission}-{index}")
+}
+
+pub fn rule_error_id(permission: &PermissionId, index: usize) -> String {
+    format!("rule-error-{permission}-{index}")
+}
+
+pub fn scope_id(permission: &PermissionId, scope: RuleScope) -> String {
+    match scope {
+        RuleScope::Repo => format!("scope-repo-{permission}"),
+        _ => format!("scope-global-{permission}"),
+    }
+}
+
+pub fn add_and_allow_id(permission: &PermissionId) -> String {
+    format!("add-and-allow-{permission}")
+}
+
+pub fn cancel_rules_id(permission: &PermissionId) -> String {
+    format!("cancel-rules-{permission}")
 }
 
 pub struct Prompt<'a> {
@@ -60,6 +124,7 @@ pub struct Prompt<'a> {
     pub agent: &'a str,
     pub worktree: &'a Path,
     pub answering: bool,
+    pub editor: Option<&'a RuleEditor>,
 }
 
 pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyElement {
@@ -71,20 +136,33 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
         .allow_once
         .is_none()
         .then(|| labels::no_one_time_yes(prompt.agent));
-    let button = |id: String, label: &'static str, option: Option<String>, primary: bool| {
-        let option = option.filter(|_| !prompt.answering);
-        answer_button(
-            id,
-            label,
-            option,
-            primary,
-            &asked.permission,
-            view.clone(),
-            cx,
-        )
+    let free = !prompt.answering;
+    let permission = &asked.permission;
+    let answer = |option: Option<String>| {
+        let view = view.clone();
+        let permission = permission.clone();
+        option.filter(|_| free).map(|option| {
+            move |_: &mut Window, cx: &mut App| {
+                view.update(cx, |view, cx| {
+                    view.answer(permission.clone(), option.clone(), cx)
+                })
+                .ok();
+            }
+        })
     };
-    let selector = prompt_id(&asked.permission);
-    let title_selector = title_id(&asked.permission);
+    let always_allow =
+        (free && prompt.editor.is_none() && choices.allow_once.is_some()).then(|| {
+            let view = view.clone();
+            let permission = permission.clone();
+            move |window: &mut Window, cx: &mut App| {
+                view.update(cx, |view, cx| {
+                    view.open_rule_editor(permission.clone(), window, cx)
+                })
+                .ok();
+            }
+        });
+    let selector = prompt_id(permission);
+    let title_selector = title_id(permission);
     div()
         .debug_selector(move || selector)
         .flex()
@@ -103,16 +181,25 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
                 .items_center()
                 .gap_2()
                 .child(button(
-                    allow_once_id(&asked.permission),
+                    allow_once_id(permission),
                     labels::ALLOW_ONCE,
-                    choices.allow_once.clone(),
                     true,
+                    answer(choices.allow_once.clone()),
+                    cx,
                 ))
                 .child(button(
-                    deny_id(&asked.permission),
-                    labels::DENY,
-                    choices.deny.clone(),
+                    always_allow_id(permission),
+                    labels::ALWAYS_ALLOW,
                     false,
+                    always_allow,
+                    cx,
+                ))
+                .child(button(
+                    deny_id(permission),
+                    labels::DENY,
+                    false,
+                    answer(choices.deny.clone()),
+                    cx,
                 ))
                 .children(no_one_time_yes.map(|reason| {
                     div()
@@ -121,16 +208,134 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
                         .child(reason)
                 })),
         )
+        .children(
+            prompt
+                .editor
+                .map(|editor| rule_editor(editor, asked, view, cx)),
+        )
         .into_any_element()
 }
 
-fn answer_button(
+fn rule_editor(
+    editor: &RuleEditor,
+    asked: &PermissionAsked,
+    view: WeakEntity<SessionView>,
+    cx: &App,
+) -> impl IntoElement {
+    let permission = &asked.permission;
+    let free = !editor.saving;
+    let scopes = std::iter::once(RuleScope::Global)
+        .chain(asked.repo_folder.is_some().then_some(RuleScope::Repo));
+    let scope_button = |scope: RuleScope| {
+        let view = view.clone();
+        let picked = permission.clone();
+        let pick = free.then_some(move |_: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| view.pick_rule_scope(&picked, scope, cx))
+                .ok();
+        });
+        let label = match scope {
+            RuleScope::Repo => labels::REPO_SCOPE,
+            _ => labels::GLOBAL_SCOPE,
+        };
+        button(
+            scope_id(permission, scope),
+            label,
+            editor.scope == scope,
+            pick,
+            cx,
+        )
+    };
+    let save = free.then(|| {
+        let view = view.clone();
+        let permission = permission.clone();
+        move |_: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| view.add_rules(permission.clone(), cx))
+                .ok();
+        }
+    });
+    let cancel = free.then(|| {
+        let view = view.clone();
+        let permission = permission.clone();
+        move |_: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| view.close_rule_editor(&permission, cx))
+                .ok();
+        }
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .pt_2()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .children(
+            editor
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(index, field)| rule_field(permission, index, field, free, cx)),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .children(scopes.map(scope_button)),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(button(
+                    add_and_allow_id(permission),
+                    labels::ADD_AND_ALLOW,
+                    true,
+                    save,
+                    cx,
+                ))
+                .child(button(
+                    cancel_rules_id(permission),
+                    labels::CANCEL,
+                    false,
+                    cancel,
+                    cx,
+                )),
+        )
+}
+
+fn rule_field(
+    permission: &PermissionId,
+    index: usize,
+    field: &RuleField,
+    free: bool,
+    cx: &App,
+) -> impl IntoElement {
+    let selector = rule_field_id(permission, index);
+    let error_selector = rule_error_id(permission, index);
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .debug_selector(move || selector)
+                .child(Input::new(&field.input).disabled(field.added || !free)),
+        )
+        .children(field.error.clone().map(|error| {
+            div()
+                .debug_selector(move || error_selector)
+                .text_xs()
+                .text_color(cx.theme().danger)
+                .child(error)
+        }))
+}
+
+fn button(
     id: String,
     label: &'static str,
-    option: Option<String>,
     primary: bool,
-    permission: &PermissionId,
-    view: WeakEntity<SessionView>,
+    on_click: Option<impl Fn(&mut Window, &mut App) + 'static>,
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
@@ -143,10 +348,9 @@ fn answer_button(
         .rounded(px(6.))
         .text_sm()
         .child(label);
-    let Some(option) = option else {
+    let Some(on_click) = on_click else {
         return button.bg(theme.muted).text_color(theme.muted_foreground);
     };
-    let permission = permission.clone();
     let button = if primary {
         button
             .bg(theme.primary)
@@ -154,12 +358,9 @@ fn answer_button(
     } else {
         button.border_1().border_color(theme.border)
     };
-    button.cursor_pointer().on_click(move |_, _, cx| {
-        view.update(cx, |view, cx| {
-            view.answer(permission.clone(), option.clone(), cx)
-        })
-        .ok();
-    })
+    button
+        .cursor_pointer()
+        .on_click(move |_, window, cx| on_click(window, cx))
 }
 
 #[cfg(test)]

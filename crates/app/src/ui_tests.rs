@@ -1118,3 +1118,171 @@ fn a_late_app_gets_the_pause_from_session_get(cx: &mut TestAppContext) {
     });
     assert_eq!(state, "Paused: codex limit. Tries again soon");
 }
+
+fn asked_with_rules(
+    suggested: serde_json::Value,
+    repo_folder: Option<&str>,
+    options: serde_json::Value,
+) -> serde_json::Value {
+    let mut asked = asked_to_run("p1", "codex-1", options);
+    asked["suggested"] = suggested;
+    asked["repo_folder"] = json!(repo_folder);
+    asked
+}
+
+fn open_rule_editor(asked: serde_json::Value, cx: &mut TestAppContext) -> Harness {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    ask(&harness, asked, cx);
+    harness.click("always-allow-p1", cx);
+    harness
+}
+
+fn rule_added(scope: &str, folder: Option<&str>, rule: &str) -> serde_json::Value {
+    json!({"scope": scope, "folder": folder, "list": "allow", "rule": rule})
+}
+
+#[gpui::test]
+fn always_allow_opens_the_editor_with_each_suggested_rule(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(
+            json!(["run(pnpm test *)", "run(git status *)"]),
+            None,
+            claude_options(),
+        ),
+        cx,
+    );
+    assert!(harness.is_on_screen("rule-field-p1-0", cx));
+    assert!(harness.is_on_screen("rule-field-p1-1", cx));
+    assert!(harness.is_on_screen("scope-global-p1", cx));
+    assert!(!harness.is_on_screen("scope-repo-p1", cx));
+    assert!(harness.takod.sent(method::PERMISSION_RULE_ADD).is_empty());
+}
+
+#[gpui::test]
+fn add_and_allow_adds_each_rule_then_answers_allow_once(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(
+            json!(["run(pnpm test *)", "run(git status *)"]),
+            None,
+            claude_options(),
+        ),
+        cx,
+    );
+    harness.click("add-and-allow-p1", cx);
+    assert_eq!(
+        harness.takod.sent(method::PERMISSION_RULE_ADD),
+        [
+            rule_added("global", None, "run(pnpm test *)"),
+            rule_added("global", None, "run(git status *)"),
+        ]
+    );
+    assert_eq!(
+        harness.takod.sent(method::PERMISSION_ANSWER),
+        [json!({"permission": "p1", "option": "allow"})]
+    );
+    assert_eq!(
+        harness.takod.calls().last().copied(),
+        Some(method::PERMISSION_ANSWER)
+    );
+    assert!(!harness.is_on_screen("rule-field-p1-0", cx));
+}
+
+#[gpui::test]
+fn repo_adds_the_rule_to_the_session_folder(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(
+            json!(["run(pnpm test *)"]),
+            Some(API_FOLDER),
+            claude_options(),
+        ),
+        cx,
+    );
+    harness.click("scope-repo-p1", cx);
+    harness.click("add-and-allow-p1", cx);
+    assert_eq!(
+        harness.takod.sent(method::PERMISSION_RULE_ADD),
+        [rule_added("repo", Some(API_FOLDER), "run(pnpm test *)")]
+    );
+}
+
+#[gpui::test]
+fn an_edited_rule_is_the_rule_tako_adds(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(json!(["run(pnpm test *)"]), None, claude_options()),
+        cx,
+    );
+    harness.click("rule-field-p1-0", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-a");
+    cx.simulate_input(window.into(), "run(pnpm *)");
+    cx.run_until_parked();
+    harness.click("add-and-allow-p1", cx);
+    assert_eq!(
+        harness.takod.sent(method::PERMISSION_RULE_ADD),
+        [rule_added("global", None, "run(pnpm *)")]
+    );
+}
+
+#[gpui::test]
+fn a_bad_rule_shows_in_its_field_and_sends_no_answer(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(json!(["run(pnpm test *"]), None, claude_options()),
+        cx,
+    );
+    harness.takod.fail_with(
+        method::PERMISSION_RULE_ADD,
+        RpcError::bad_rule("run(pnpm test *", "a rule ends with )"),
+    );
+    harness.click("add-and-allow-p1", cx);
+    assert!(harness.is_on_screen("rule-error-p1-0", cx));
+    assert!(harness.is_on_screen("rule-field-p1-0", cx));
+    assert!(harness.takod.sent(method::PERMISSION_ANSWER).is_empty());
+    assert!(!harness.is_on_screen("composer-error", cx));
+}
+
+#[gpui::test]
+fn an_untrusted_repo_shows_in_the_field(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(
+            json!(["run(pnpm test *)"]),
+            Some(API_FOLDER),
+            claude_options(),
+        ),
+        cx,
+    );
+    harness.takod.fail_with(
+        method::PERMISSION_RULE_ADD,
+        RpcError::not_trusted(std::path::Path::new(API_FOLDER)),
+    );
+    harness.click("scope-repo-p1", cx);
+    harness.click("add-and-allow-p1", cx);
+    assert!(harness.is_on_screen("rule-error-p1-0", cx));
+    assert!(harness.takod.sent(method::PERMISSION_ANSWER).is_empty());
+}
+
+#[gpui::test]
+fn cancel_closes_the_editor_and_sends_nothing(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(json!(["run(pnpm test *)"]), None, claude_options()),
+        cx,
+    );
+    harness.click("cancel-rules-p1", cx);
+    assert!(!harness.is_on_screen("rule-field-p1-0", cx));
+    assert!(harness.is_on_screen("prompt-p1", cx));
+    assert!(harness.takod.sent(method::PERMISSION_RULE_ADD).is_empty());
+    assert!(harness.takod.sent(method::PERMISSION_ANSWER).is_empty());
+}
+
+#[gpui::test]
+fn always_allow_is_off_with_no_one_time_yes(cx: &mut TestAppContext) {
+    let only_always = json!([
+        {"optionId": "allow_always", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+    ]);
+    let harness = open_rule_editor(
+        asked_with_rules(json!(["run(pnpm test *)"]), None, only_always),
+        cx,
+    );
+    assert!(harness.is_on_screen("always-allow-p1", cx));
+    assert!(!harness.is_on_screen("rule-field-p1-0", cx));
+}
