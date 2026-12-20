@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"mcp_server.report_sign_in","params":{"agent":"codex","server":"sentry"}}

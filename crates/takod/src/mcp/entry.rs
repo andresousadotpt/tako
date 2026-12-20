@@ -1,10 +1,13 @@
 use std::net::SocketAddr;
+use std::path::Path;
 
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, ContentBlock, HttpHeader, McpServer, McpServerHttp, SystemPrompt,
 };
 use tako_protocol::arm::ArmId;
+use tako_protocol::mcp_server::McpTransport;
 
+use super::relay::{self, Relayed};
 use super::token::Grant;
 use super::{SERVER_NAME, context, server};
 use crate::daemon::Daemon;
@@ -32,9 +35,9 @@ pub fn tako_setup(
     let Some(address) = daemon.mcp().address() else {
         return TakoSetup::default();
     };
-    if !capabilities.mcp_capabilities.http {
+    let Some(reach) = reach(daemon, capabilities) else {
         return TakoSetup::default();
-    }
+    };
     let text = caller
         .saved_context
         .map_or_else(|| context_text(daemon), str::to_string);
@@ -46,7 +49,7 @@ pub fn tako_setup(
     };
     match daemon.mcp().tokens().issue(grant) {
         Ok(token) => TakoSetup {
-            mcp_servers: vec![http_entry(address, &token)],
+            mcp_servers: vec![reach.entry(address, &token)],
             system_prompt: takes_system_prompt(capabilities).then(|| append(text.clone())),
             context: Some(text),
         },
@@ -57,6 +60,30 @@ pub fn tako_setup(
     }
 }
 
+enum Reach<'a> {
+    Http,
+    Relay(&'a Path),
+}
+
+impl Reach<'_> {
+    fn entry(&self, address: SocketAddr, token: &str) -> McpServer {
+        match self {
+            Reach::Http => http_entry(address, token),
+            Reach::Relay(program) => relay_entry(program, address, token),
+        }
+    }
+}
+
+fn reach<'a>(daemon: &'a Daemon, capabilities: &AgentCapabilities) -> Option<Reach<'a>> {
+    if capabilities.mcp_capabilities.http {
+        return Some(Reach::Http);
+    }
+    relay::program(&daemon.config().tako_cli)
+        .inspect_err(|reason| tracing::warn!(reason, "can't give tako's MCP server to an agent"))
+        .ok()
+        .map(Reach::Relay)
+}
+
 fn context_text(daemon: &Daemon) -> String {
     context::build(&context::source_names(&daemon.settings().values))
 }
@@ -64,6 +91,16 @@ fn context_text(daemon: &Daemon) -> String {
 pub fn http_entry(address: SocketAddr, token: &str) -> McpServer {
     let header = HttpHeader::new(TOKEN_HEADER, format!("Bearer {token}"));
     McpServer::Http(McpServerHttp::new(SERVER_NAME, server::url(address)).headers(vec![header]))
+}
+
+pub fn relay_entry(program: &Path, address: SocketAddr, token: &str) -> McpServer {
+    let relayed = Relayed {
+        name: SERVER_NAME,
+        transport: McpTransport::Http,
+        url: server::url(address),
+        headers: vec![(TOKEN_HEADER.to_string(), format!("Bearer {token}"))],
+    };
+    relay::entry(program, relayed, None)
 }
 
 fn takes_system_prompt(capabilities: &AgentCapabilities) -> bool {
@@ -77,6 +114,7 @@ fn append(text: String) -> SystemPrompt {
 #[cfg(test)]
 mod tests {
     use std::net::{Ipv4Addr, SocketAddrV4};
+    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     use agent_client_protocol::v1::schema::{
@@ -90,7 +128,13 @@ mod tests {
     const ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 49_152));
 
     fn daemon() -> Daemon {
-        let daemon = Daemon::new(Config::new(PathBuf::from("/unused")));
+        daemon_with_cli(PathBuf::from("/unused/tako"))
+    }
+
+    fn daemon_with_cli(tako_cli: PathBuf) -> Daemon {
+        let mut config = Config::new(PathBuf::from("/unused"));
+        config.tako_cli = tako_cli;
+        let daemon = Daemon::new(config);
         daemon.mcp().listening_at(ADDRESS);
         daemon
     }
@@ -151,7 +195,34 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_without_http_gets_nothing_until_the_mcp_relay() {
+    fn an_agent_without_http_gets_takos_server_through_the_mcp_relay() {
+        let folder = tempfile::tempdir().unwrap();
+        let tako_cli = folder.path().join("tako");
+        std::fs::write(&tako_cli, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tako_cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let daemon = daemon_with_cli(tako_cli.clone());
+        let setup = setup_for(&daemon, None, &capabilities(false, true));
+        let entry = serde_json::to_value(&setup.mcp_servers).unwrap();
+        assert_eq!(entry[0]["name"], "tako");
+        assert_eq!(entry[0]["command"], json!(tako_cli));
+        assert_eq!(
+            entry[0]["args"],
+            json!(["mcp", "relay", "--http", "http://127.0.0.1:49152/mcp"])
+        );
+        assert_eq!(entry[0]["env"][0]["name"], "TAKO_MCP_HEADERS");
+        let headers: serde_json::Value =
+            serde_json::from_str(entry[0]["env"][0]["value"].as_str().unwrap()).unwrap();
+        let token = headers["Authorization"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("Bearer ")
+            .unwrap();
+        assert_eq!(daemon.mcp().tokens().find(token).unwrap().arm, arm());
+        assert!(setup.system_prompt.is_some());
+    }
+
+    #[test]
+    fn an_agent_without_http_gets_nothing_without_the_relay_program() {
         let setup = setup_for(&daemon(), None, &capabilities(false, true));
         assert!(setup.mcp_servers.is_empty());
         assert!(setup.system_prompt.is_none());

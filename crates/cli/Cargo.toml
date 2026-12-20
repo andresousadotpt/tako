@@ -16,6 +16,8 @@ tako-protocol.workspace = true
 tako-crash.workspace = true
 tako-trace.workspace = true
 libc.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tako-platform.workspace = true

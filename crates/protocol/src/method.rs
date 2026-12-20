@@ -64,6 +64,7 @@ pub const MCP_SERVER_REMOVE: &str = "mcp_server.remove";
 pub const MCP_SERVER_COPY: &str = "mcp_server.copy";
 pub const MCP_SERVER_ADD_TO_AGENT: &str = "mcp_server.add_to_agent";
 pub const MCP_SERVER_CHANGED: &str = "mcp_server.changed";
+pub const MCP_SERVER_REPORT_SIGN_IN: &str = "mcp_server.report_sign_in";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

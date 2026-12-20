@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
 use tako_integration::git::repo_with_readme;
+use tako_integration::remote_mcp::{RelayRun, TestServer};
 use tako_platform::secrets::SecretStore;
 use tako_protocol::arm::ArmTurnEnded;
 use tako_protocol::mcp_server::{
@@ -17,7 +18,9 @@ use tako_protocol::{code, method};
 use tako_testkit::{MemorySecretStore, TempHome, sample};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const TAKO_CLI: &str = env!("CARGO_BIN_EXE_tako-cli");
 const TAKES_HTTP: &str = "{ agentCapabilities: { mcpCapabilities: { http: true } } }";
+const TAKES_NO_HTTP: &str = "{ agentCapabilities: { mcpCapabilities: {} } }";
 const LINEAR_URL: &str = "https://mcp.linear.app/mcp";
 const KEYCHAIN_HEADER: &str = "Bearer ${keychain:linear-token}";
 
@@ -29,9 +32,9 @@ struct Setup {
     user_home: tempfile::TempDir,
 }
 
-fn script(log: &Path) -> String {
+fn script(log: &Path, initialize_reply: &str) -> String {
     format!(
-        "log: {}\nsteps:\n    - expect:\n          method: initialize\n          reply: {TAKES_HTTP}\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n",
+        "log: {}\nsteps:\n    - expect:\n          method: initialize\n          reply: {initialize_reply}\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n",
         serde_json::to_string(&log.display().to_string()).unwrap()
     )
 }
@@ -54,9 +57,18 @@ fn executable(folder: &Path, name: &str, text: &str) -> PathBuf {
 }
 
 fn start(global: Value, repo_servers: Option<Value>, extra: &str) -> Setup {
+    start_with_reply(global, repo_servers, extra, TAKES_HTTP)
+}
+
+fn start_with_reply(
+    global: Value,
+    repo_servers: Option<Value>,
+    extra: &str,
+    initialize_reply: &str,
+) -> Setup {
     let home = Arc::new(TempHome::new());
     let log = home.path().join("requests.jsonl");
-    let script = script(&log);
+    let script = script(&log, initialize_reply);
     let agent = FakeAgent {
         name: "fake",
         script: &script,
@@ -77,6 +89,7 @@ fn start(global: Value, repo_servers: Option<Value>, extra: &str) -> Setup {
         config.shipped_agents = Vec::new();
         config.secrets = shared;
         config.agent_env.user_home = Some(agent_home);
+        config.tako_cli = PathBuf::from(TAKO_CLI);
     });
     let arms = Arms::open(takod, &[repo.path()]);
     Setup {
@@ -232,21 +245,80 @@ fn a_keychain_value_is_filled_from_the_global_file_but_refused_from_a_repo_file(
     );
 }
 
-#[test]
-fn an_sse_server_is_left_out_for_an_agent_without_sse_with_the_reason() {
-    let setup = start(
-        json!({ "sentry": { "type": "sse", "url": "https://mcp.sentry.dev/sse" } }),
-        None,
-        "",
-    );
-    assert!(setup.servers_of_next_arm().is_empty());
+fn sse_server(url: &str) -> Value {
+    json!({ "type": "sse", "url": url, "headers": { "Authorization": "Bearer ${keychain:sentry-token}" } })
+}
+
+fn row_of_fake(setup: &Setup) -> tako_protocol::mcp_server::AgentDelivery {
     let list = setup.arms.app.list_mcp_servers(None).unwrap();
     let row = &list.servers[0];
     assert_eq!(row.agents[0].agent, "fake");
-    assert_eq!(row.agents[0].state, DeliveryState::LeftOut);
+    row.agents[0].clone()
+}
+
+#[test]
+fn an_sse_server_reaches_an_agent_without_sse_through_the_mcp_relay() {
+    let server = TestServer::sse();
+    let setup = start(json!({ "sentry": sse_server(&server.url) }), None, "");
+    setup.store.set("sentry-token", "tok").unwrap();
+    let servers = setup.servers_of_next_arm();
+    assert_eq!(servers[0]["command"], TAKO_CLI);
+    assert_eq!(servers[0]["args"], json!(["mcp", "relay", server.url]));
+    let mut relay = RelayRun::from_entry(&servers[0]);
+    relay.send(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+    assert_eq!(relay.next_message()["result"]["echo"], "tools/list");
+    assert!(relay.finish().status.success());
+    let row = row_of_fake(&setup);
+    assert_eq!(row.state, DeliveryState::Relayed);
     assert_eq!(
-        row.agents[0].reason.as_deref(),
-        Some("Needs the MCP relay: fake doesn't take sse servers.")
+        row.reason.as_deref(),
+        Some("Through the MCP relay: fake doesn't take sse servers.")
+    );
+}
+
+#[test]
+fn an_http_server_reaches_an_agent_without_http_through_the_mcp_relay() {
+    let setup = start_with_reply(
+        json!({ "linear": { "url": LINEAR_URL, "headers": { "Authorization": KEYCHAIN_HEADER } } }),
+        None,
+        "",
+        TAKES_NO_HTTP,
+    );
+    let servers = setup.servers_of_next_arm();
+    assert_eq!(servers[0]["command"], TAKO_CLI);
+    assert_eq!(
+        servers[0]["args"],
+        json!(["mcp", "relay", "--http", LINEAR_URL])
+    );
+    assert_eq!(
+        servers[0]["env"][0],
+        json!({ "name": "TAKO_MCP_HEADERS", "value": "{\"Authorization\":\"Bearer lin_123\"}" })
+    );
+    assert_eq!(row_of_fake(&setup).state, DeliveryState::Relayed);
+}
+
+#[test]
+fn a_relayed_server_that_needs_sign_in_says_so_on_its_row() {
+    let server = TestServer::always_unauthorized();
+    let setup = start(
+        json!({ "sentry": { "type": "sse", "url": server.url } }),
+        None,
+        "",
+    );
+    let servers = setup.servers_of_next_arm();
+    let end = RelayRun::from_entry(&servers[0]).wait_for_exit();
+    assert!(!end.status.success());
+    assert!(end.errors.contains("Needs sign-in"), "{}", end.errors);
+    let row = row_of_fake(&setup);
+    assert_eq!(row.state, DeliveryState::Relayed);
+    assert_eq!(
+        row.reason.as_deref(),
+        Some("Needs sign-in. fake can reach it only with a token in its headers.")
+    );
+    setup.servers_of_next_arm();
+    assert_eq!(
+        row_of_fake(&setup).reason.as_deref(),
+        Some("Through the MCP relay: fake doesn't take sse servers.")
     );
 }
 

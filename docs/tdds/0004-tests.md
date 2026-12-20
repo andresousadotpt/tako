@@ -67,17 +67,17 @@ Six levels, from fast and many to slow and few. CI runs the first five on every 
 
 ### Parts
 
-| Part               | Where                                   | Job                                                                                                         |
-| ------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `tako-testkit`     | `crates/testkit/`, a library            | The fakes as code: temp home, secret store, fake `takod` for UI tests, script and fixture formats           |
-| `tako-integration` | `crates/integration/`, never shipped    | The socket tests and the end-to-end test in `tests/`, and the `fake-agent` and `fake-cli` programs they run |
-| Fixtures           | `crates/testkit/fixtures/`              | Fake agent scripts in `fake-agent/`, recorded `gh` and `glab` output, sample `~/.tako` files                |
-| Golden files       | `crates/protocol/tests/golden/`         | One JSON file per protocol message, exactly as it goes on the wire                                          |
-| UI tests           | `#[cfg(test)]` modules in `crates/app/` | `#[gpui::test]` tests next to the views they test                                                           |
+| Part               | Where                                   | Job                                                                                                                      |
+| ------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `tako-testkit`     | `crates/testkit/`, a library            | The fakes as code: temp home, secret store, fake `takod` for UI tests, script and fixture formats                        |
+| `tako-integration` | `crates/integration/`, never shipped    | The socket tests and the end-to-end test in `tests/`, and the `fake-agent`, `fake-cli`, and `tako-cli` programs they run |
+| Fixtures           | `crates/testkit/fixtures/`              | Fake agent scripts in `fake-agent/`, recorded `gh` and `glab` output, sample `~/.tako` files                             |
+| Golden files       | `crates/protocol/tests/golden/`         | One JSON file per protocol message, exactly as it goes on the wire                                                       |
+| UI tests           | `#[cfg(test)]` modules in `crates/app/` | `#[gpui::test]` tests next to the views they test                                                                        |
 
 Every other crate takes `tako-testkit` as a dev-dependency only. Release builds name the three programs with `-p`, so the fakes never reach `tako.app`.
 
-Why two crates: Cargo gives an integration test the path to a program (`CARGO_BIN_EXE_<name>`) only for programs in its own package. The socket tests run `fake-agent` and `fake-cli`, so they live in the same package. `tako-testkit` stays a plain library that every crate can use without a dependency loop.
+Why two crates: Cargo gives an integration test the path to a program (`CARGO_BIN_EXE_<name>`) only for programs in its own package. The socket tests run `fake-agent`, `fake-cli`, and `tako-cli`, the `tako` CLI built as a test program for the MCP relay, so they live in the same package. `tako-testkit` stays a plain library that every crate can use without a dependency loop.
 
 ### What the code must allow
 

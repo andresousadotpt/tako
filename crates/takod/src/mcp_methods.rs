@@ -48,6 +48,15 @@ pub async fn list(daemon: Arc<Daemon>, params: Option<Value>) -> Result<McpServe
     Ok(yours::server_list(&daemon, session.as_ref()).await)
 }
 
+pub async fn report_sign_in(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let server: String = field(params.as_ref(), "server")?;
+    let agent: String = field(params.as_ref(), "agent")?;
+    if daemon.mcp().sign_in_needed().mark(&server, &agent) {
+        yours::notify_changed(&daemon).await;
+    }
+    Ok(Empty {})
+}
+
 pub async fn add(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
     let params = params.as_ref();
     let name = server_name(params)?;

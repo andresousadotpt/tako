@@ -19,6 +19,7 @@ use crate::daemon::Daemon;
 struct AgentView {
     profile: Profile,
     capabilities: Option<McpCapabilities>,
+    needs_sign_in: Vec<String>,
 }
 
 struct ListView {
@@ -28,6 +29,7 @@ struct ListView {
     home: PathBuf,
     user_home: Option<PathBuf>,
     store: Arc<dyn SecretStore>,
+    tako_cli: PathBuf,
 }
 
 pub async fn add_yours(
@@ -38,13 +40,17 @@ pub async fn add_yours(
     mut tako: TakoSetup,
 ) -> TakoSetup {
     let capabilities = capabilities.mcp_capabilities.clone();
-    if daemon.mcp().capabilities().remember(agent, &capabilities) {
+    let mcp = daemon.mcp();
+    let seen_new = mcp.capabilities().remember(agent, &capabilities);
+    let cleared = mcp.sign_in_needed().clear_agent(agent);
+    if seen_new || cleared {
         notify_changed(daemon).await;
     }
     let sources = sources(daemon, Some(session));
     let env = daemon.agents().env().await;
     let home = daemon.config().home.clone();
     let store = Arc::clone(&daemon.config().secrets);
+    let tako_cli = daemon.config().tako_cli.clone();
     let agent = agent.to_string();
     let sent = tokio::task::spawn_blocking(move || {
         let target = Target {
@@ -53,6 +59,8 @@ pub async fn add_yours(
             env: &env,
             home: &home,
             store: store.as_ref(),
+            tako_cli: &tako_cli,
+            needs_sign_in: &[],
         };
         deliver::send(&list::read_all(&sources), &target)
     })
@@ -95,6 +103,7 @@ pub async fn server_list(daemon: &Daemon, session: Option<&SessionId>) -> McpSer
         .into_iter()
         .map(|profile| AgentView {
             capabilities: daemon.mcp().capabilities().of(&profile.name),
+            needs_sign_in: daemon.mcp().sign_in_needed().servers_of(&profile.name),
             profile,
         })
         .collect();
@@ -105,6 +114,7 @@ pub async fn server_list(daemon: &Daemon, session: Option<&SessionId>) -> McpSer
         home: daemon.config().home.clone(),
         user_home: daemon.config().agent_env.user_home.clone(),
         store: Arc::clone(&daemon.config().secrets),
+        tako_cli: daemon.config().tako_cli.clone(),
     };
     tokio::task::spawn_blocking(move || build_list(&view))
         .await
@@ -168,6 +178,8 @@ fn delivery(
         env: &view.env,
         home: &view.home,
         store: view.store.as_ref(),
+        tako_cli: &view.tako_cli,
+        needs_sign_in: &agent.needs_sign_in,
     };
     deliver::preview(server, entry, &target)
 }

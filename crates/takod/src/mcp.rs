@@ -9,8 +9,10 @@ pub mod handler;
 pub mod list;
 pub mod output;
 pub mod problems;
+pub mod relay;
 pub mod seen;
 pub mod server;
+pub mod sign_in_needed;
 pub mod token;
 pub mod tools;
 pub mod yours;
@@ -19,6 +21,7 @@ use std::net::SocketAddr;
 use std::sync::OnceLock;
 
 use self::seen::SeenCapabilities;
+use self::sign_in_needed::SignInNeeded;
 use self::token::Tokens;
 
 pub const SERVER_NAME: &str = "tako";
@@ -27,6 +30,7 @@ pub const SERVER_NAME: &str = "tako";
 pub struct Mcp {
     tokens: Tokens,
     capabilities: SeenCapabilities,
+    sign_in_needed: SignInNeeded,
     address: OnceLock<SocketAddr>,
 }
 
@@ -37,6 +41,10 @@ impl Mcp {
 
     pub fn capabilities(&self) -> &SeenCapabilities {
         &self.capabilities
+    }
+
+    pub fn sign_in_needed(&self) -> &SignInNeeded {
+        &self.sign_in_needed
     }
 
     pub fn address(&self) -> Option<SocketAddr> {

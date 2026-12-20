@@ -1,6 +1,6 @@
 use std::env;
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, BufReader};
 use std::path::PathBuf;
 
 use tako_protocol::Launcher;
@@ -17,7 +17,7 @@ pub fn run_on_this_system(args: Vec<OsString>) -> u8 {
             return EXIT_FAILED;
         }
     };
-    let mut input = io::stdin().lock();
+    let mut input = BufReader::new(io::stdin());
     let mut cli = Cli {
         home,
         current_folder,

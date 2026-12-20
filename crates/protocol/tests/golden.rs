@@ -19,7 +19,7 @@ use tako_protocol::index::{
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
     McpServerAddToAgentParams, McpServerCopyParams, McpServerList, McpServerListParams,
-    McpServerRemoveParams, McpServerRow, McpTransport, SecretState,
+    McpServerRemoveParams, McpServerReportSignInParams, McpServerRow, McpTransport, SecretState,
 };
 use tako_protocol::mode::{
     ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
@@ -1390,6 +1390,17 @@ fn mcp_server_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         ("mcp-server-add-to-agent-result", result(Empty {})),
+        (
+            "mcp-server-report-sign-in-request",
+            request(
+                method::MCP_SERVER_REPORT_SIGN_IN,
+                Some(value(McpServerReportSignInParams {
+                    server: "sentry".to_string(),
+                    agent: "codex".to_string(),
+                })),
+            ),
+        ),
+        ("mcp-server-report-sign-in-result", result(Empty {})),
         (
             "mcp-server-changed",
             notification(method::MCP_SERVER_CHANGED, mcp_server_list()),

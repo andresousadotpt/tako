@@ -18,8 +18,10 @@ tako's code is under the **MIT License**. The text is in [LICENSE](../../LICENSE
 
 ```toml
 [licenses]
-allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Zlib", "Unicode-3.0", "BSL-1.0", "CC0-1.0"]
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC", "Zlib", "Unicode-3.0", "BSL-1.0", "CC0-1.0"]
 ```
+
+- ISC is on the list for the MCP relay's TLS: `rustls-webpki`, `untrusted`, and `aws-lc-rs` use it. Its terms match MIT.
 
 - Two exceptions may be MPL-2.0. `deny.toml` allows MPL-2.0 for these crates alone:
     - `cbindgen`. It only runs at build time, so none of its code ships.

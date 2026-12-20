@@ -263,6 +263,10 @@ impl Connection {
                 id,
                 mcp_methods::add_to_agent(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::MCP_SERVER_REPORT_SIGN_IN => self.reply_later(
+                id,
+                mcp_methods::report_sign_in(Arc::clone(&self.daemon), params.cloned()),
+            ),
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }
     }

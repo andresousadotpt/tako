@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tako_integration::arms::{Arms, FakeAgent, script_path, write_agents};
 use tako_integration::git::repo_with_readme;
+use tako_integration::remote_mcp::RelayRun;
 use tako_integration::{TestTakod, WAIT};
 use tako_protocol::arm::{ArmId, ArmPaused, ArmTurnEnded};
 use tako_protocol::method;
@@ -14,6 +15,7 @@ use tako_testkit::TempHome;
 use tako_testkit::http::{self, HttpReply};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const TAKO_CLI: &str = env!("CARGO_BIN_EXE_tako-cli");
 const POLL: Duration = Duration::from_millis(50);
 const OAUTH_NOTE: &str = "# OAuth refresh\n\nRefresh tokens expire after thirty days.\n";
 const MCP_VERSION: &str = "2025-11-25";
@@ -63,6 +65,7 @@ fn start_in(home: &Arc<TempHome>, repo: tempfile::TempDir, script_text: &str) ->
     write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
     let takod = TestTakod::start_shared(Arc::clone(home), |config| {
         config.shipped_agents = Vec::new();
+        config.tako_cli = PathBuf::from(TAKO_CLI);
     });
     let arms = Arms::open(takod, &[repo.path()]);
     Running {
@@ -224,12 +227,44 @@ fn takos_server_refuses_a_missing_token_an_origin_and_another_host() {
 }
 
 #[test]
-fn an_agent_without_http_gets_no_tako_entry_and_no_system_prompt() {
+fn an_agent_without_http_reaches_takos_server_through_the_mcp_relay() {
     let running = start("{ agentCapabilities: { sessionCapabilities: { systemPrompt: {} } } }");
-    running.run_one_turn();
+    let arm = running.run_one_turn();
     let params = running.params_of("session/new");
-    assert_eq!(params["mcpServers"], json!([]));
-    assert!(params.get("systemPrompt").is_none_or(Value::is_null));
+    let entry = &params["mcpServers"][0];
+    assert_eq!(entry["name"], "tako");
+    assert_eq!(entry["command"], TAKO_CLI);
+    assert_eq!(entry["args"][2], "--http");
+    assert_eq!(entry["env"][0]["name"], "TAKO_MCP_HEADERS");
+    let mut relay = RelayRun::from_entry(entry);
+    relay.send(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": MCP_VERSION,
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "1.0" }
+        }
+    }));
+    let initialized = relay.next_message();
+    assert_eq!(
+        initialized["result"]["instructions"],
+        params["systemPrompt"]["content"][0]["text"]
+    );
+    relay.send(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }));
+    let tools = relay.next_message();
+    let names: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"search"), "{names:?}");
+    running.arms.app.stop_arm(&arm).unwrap();
+    relay.send(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {} }));
+    let end = relay.wait_for_exit();
+    assert!(!end.status.success());
 }
 
 #[test]

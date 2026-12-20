@@ -8,6 +8,7 @@ use tako_platform::secrets::{SecretError, SecretStore};
 use tako_protocol::mcp_server::{AgentDelivery, DeliveryState, McpTransport};
 
 use super::list::{Entry, Server, ServerList};
+use super::relay::{self, Relayed, SignInReport};
 use crate::agents::env::AgentEnv;
 use crate::secrets::fill::{self, FillError};
 
@@ -17,6 +18,8 @@ pub struct Target<'a> {
     pub env: &'a AgentEnv,
     pub home: &'a Path,
     pub store: &'a dyn SecretStore,
+    pub tako_cli: &'a Path,
+    pub needs_sign_in: &'a [String],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +30,12 @@ enum Planned {
         env: Vec<(String, String)>,
     },
     Remote {
+        transport: McpTransport,
+        url: String,
+        headers: Vec<(String, String)>,
+    },
+    Relayed {
+        program: PathBuf,
         transport: McpTransport,
         url: String,
         headers: Vec<(String, String)>,
@@ -58,16 +67,22 @@ fn deliver_one(server: &Server, entry: &Entry, target: &Target<'_>) -> Result<Mc
 }
 
 pub fn preview(server: &Server, entry: &Entry, target: &Target<'_>) -> AgentDelivery {
-    let checked =
-        plan(entry, &server.file, target).and_then(|_| check_secrets(entry, &server.file, target));
+    let checked = plan(entry, &server.file, target).and_then(|planned| {
+        check_secrets(entry, &server.file, target)?;
+        Ok(planned)
+    });
+    let (state, reason) = match checked {
+        Ok(Planned::Relayed { transport, .. }) => (
+            DeliveryState::Relayed,
+            Some(relayed_reason(&server.name, transport, target)),
+        ),
+        Ok(_) => (DeliveryState::Sent, None),
+        Err(reason) => (DeliveryState::LeftOut, Some(reason)),
+    };
     AgentDelivery {
         agent: target.agent.to_string(),
-        state: if checked.is_ok() {
-            DeliveryState::Sent
-        } else {
-            DeliveryState::LeftOut
-        },
-        reason: checked.err(),
+        state,
+        reason,
     }
 }
 
@@ -76,6 +91,18 @@ pub fn unchecked(agent: &str) -> AgentDelivery {
         agent: agent.to_string(),
         state: DeliveryState::Unchecked,
         reason: Some(format!("Checked when {agent} first starts.")),
+    }
+}
+
+fn relayed_reason(name: &str, transport: McpTransport, target: &Target<'_>) -> String {
+    let agent = target.agent;
+    if target.needs_sign_in.iter().any(|server| server == name) {
+        format!("Needs sign-in. {agent} can reach it only with a token in its headers.")
+    } else {
+        format!(
+            "Through the MCP relay: {agent} doesn't take {} servers.",
+            kind(transport)
+        )
     }
 }
 
@@ -91,30 +118,37 @@ fn plan(entry: &Entry, file: &Path, target: &Target<'_>) -> Result<Planned, Stri
             transport,
             url,
             headers,
-        } => {
-            check_transport(*transport, target)?;
-            Ok(Planned::Remote {
-                transport: *transport,
-                url: url.clone(),
-                headers: headers.clone(),
-            })
-        }
+        } if takes(*transport, target.capabilities) => Ok(Planned::Remote {
+            transport: *transport,
+            url: url.clone(),
+            headers: headers.clone(),
+        }),
+        Entry::Remote {
+            transport,
+            url,
+            headers,
+        } => Ok(Planned::Relayed {
+            program: relay::program(target.tako_cli)?.to_path_buf(),
+            transport: *transport,
+            url: url.clone(),
+            headers: headers.clone(),
+        }),
     }
 }
 
-fn check_transport(transport: McpTransport, target: &Target<'_>) -> Result<(), String> {
-    let (takes, kind) = match transport {
-        McpTransport::Http => (target.capabilities.http, "http"),
-        McpTransport::Sse => (target.capabilities.sse, "sse"),
-        McpTransport::Stdio => (true, "stdio"),
-    };
-    if takes {
-        Ok(())
-    } else {
-        Err(format!(
-            "Needs the MCP relay: {} doesn't take {kind} servers.",
-            target.agent
-        ))
+fn takes(transport: McpTransport, capabilities: &McpCapabilities) -> bool {
+    match transport {
+        McpTransport::Http => capabilities.http,
+        McpTransport::Sse => capabilities.sse,
+        McpTransport::Stdio => true,
+    }
+}
+
+fn kind(transport: McpTransport) -> &'static str {
+    match transport {
+        McpTransport::Http => "http",
+        McpTransport::Sse => "sse",
+        McpTransport::Stdio => "stdio",
     }
 }
 
@@ -153,16 +187,22 @@ fn to_acp(
     target: &Target<'_>,
 ) -> Result<McpServer, FillError> {
     let filled = |value: &str| fill::fill(value, file, target.home, target.store);
+    let filled_pairs = |pairs: &[(String, String)]| {
+        pairs
+            .iter()
+            .map(|(key, value)| Ok((key.clone(), filled(value)?)))
+            .collect::<Result<Vec<_>, FillError>>()
+    };
     match planned {
         Planned::Stdio { command, args, env } => {
             let args = args
                 .iter()
                 .map(|arg| filled(arg))
                 .collect::<Result<_, _>>()?;
-            let env = env
-                .iter()
-                .map(|(key, value)| Ok(EnvVariable::new(key, filled(value)?)))
-                .collect::<Result<_, FillError>>()?;
+            let env = filled_pairs(&env)?
+                .into_iter()
+                .map(|(key, value)| EnvVariable::new(key, value))
+                .collect();
             Ok(McpServer::Stdio(
                 McpServerStdio::new(name, command).args(args).env(env),
             ))
@@ -173,16 +213,34 @@ fn to_acp(
             headers,
         } => {
             let url = filled(&url)?;
-            let headers = headers
-                .iter()
-                .map(|(key, value)| Ok(HttpHeader::new(key, filled(value)?)))
-                .collect::<Result<_, FillError>>()?;
+            let headers = filled_pairs(&headers)?
+                .into_iter()
+                .map(|(key, value)| HttpHeader::new(key, value))
+                .collect();
             Ok(match transport {
                 McpTransport::Sse => McpServer::Sse(McpServerSse::new(name, url).headers(headers)),
                 McpTransport::Http | McpTransport::Stdio => {
                     McpServer::Http(McpServerHttp::new(name, url).headers(headers))
                 }
             })
+        }
+        Planned::Relayed {
+            program,
+            transport,
+            url,
+            headers,
+        } => {
+            let relayed = Relayed {
+                name,
+                transport,
+                url: filled(&url)?,
+                headers: filled_pairs(&headers)?,
+            };
+            let report = SignInReport {
+                agent: target.agent,
+                home: target.home,
+            };
+            Ok(relay::entry(&program, relayed, Some(report)))
         }
     }
 }
@@ -193,7 +251,6 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use serde_json::{Value, json};
-    use tako_protocol::mcp_server::McpScope;
     use tako_testkit::MemorySecretStore;
 
     use super::*;
@@ -215,10 +272,16 @@ mod tests {
                 store: MemorySecretStore::new(),
             };
             places.store.set("linear-token", "lin_123").unwrap();
-            let program = places.bin.path().join("postgres-mcp");
-            fs::write(&program, "#!/bin/sh\n").unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            for name in ["postgres-mcp", "tako"] {
+                let program = places.bin.path().join(name);
+                fs::write(&program, "#!/bin/sh\n").unwrap();
+                fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            }
             places
+        }
+
+        fn tako_cli(&self) -> PathBuf {
+            self.bin.path().join("tako")
         }
 
         fn global(&self, servers: Value) {
@@ -243,6 +306,10 @@ mod tests {
         }
 
         fn send(&self, capabilities: &McpCapabilities) -> Value {
+            self.send_with(capabilities, &self.tako_cli())
+        }
+
+        fn send_with(&self, capabilities: &McpCapabilities, tako_cli: &Path) -> Value {
             let list = list::read_all(&[
                 Source::global(self.home.path()),
                 Source::repo(self.repo.path(), true),
@@ -254,8 +321,30 @@ mod tests {
                 env: &env,
                 home: self.home.path(),
                 store: &self.store,
+                tako_cli,
+                needs_sign_in: &[],
             };
             serde_json::to_value(send(&list, &target)).unwrap()
+        }
+
+        fn preview_all(&self, needs_sign_in: &[String]) -> Vec<AgentDelivery> {
+            let list = list::read_all(&[Source::global(self.home.path())]);
+            let env = self.env();
+            let capabilities = http_only();
+            let tako_cli = self.tako_cli();
+            let target = Target {
+                agent: "codex",
+                capabilities: &capabilities,
+                env: &env,
+                home: self.home.path(),
+                store: &self.store,
+                tako_cli: &tako_cli,
+                needs_sign_in,
+            };
+            list.servers
+                .iter()
+                .map(|server| preview(server, server.entry.as_ref().unwrap(), &target))
+                .collect()
         }
     }
 
@@ -263,16 +352,19 @@ mod tests {
         McpCapabilities::new().http(true)
     }
 
-    fn names(sent: &Value) -> Vec<&str> {
+    fn kinds(sent: &Value) -> Vec<(&str, &str)> {
         sent.as_array()
             .unwrap()
             .iter()
-            .map(|server| server["name"].as_str().unwrap())
+            .map(|server| {
+                let kind = server["type"].as_str().unwrap_or("stdio");
+                (server["name"].as_str().unwrap(), kind)
+            })
             .collect()
     }
 
     #[test]
-    fn sends_each_transport_the_agent_takes() {
+    fn sends_each_transport_the_agent_takes_and_relays_the_rest() {
         let places = Places::new();
         places.global(json!({
             "linear": { "url": "https://mcp.linear.app/mcp" },
@@ -280,9 +372,67 @@ mod tests {
             "postgres": { "command": "postgres-mcp" }
         }));
         let all = McpCapabilities::new().http(true).sse(true);
-        assert_eq!(names(&places.send(&all)), ["linear", "sentry", "postgres"]);
-        assert_eq!(names(&places.send(&http_only())), ["linear", "postgres"]);
-        assert_eq!(names(&places.send(&McpCapabilities::new())), ["postgres"]);
+        assert_eq!(
+            kinds(&places.send(&all)),
+            [("linear", "http"), ("sentry", "sse"), ("postgres", "stdio")]
+        );
+        assert_eq!(
+            kinds(&places.send(&http_only())),
+            [
+                ("linear", "http"),
+                ("sentry", "stdio"),
+                ("postgres", "stdio")
+            ]
+        );
+        assert_eq!(
+            kinds(&places.send(&McpCapabilities::new())),
+            [
+                ("linear", "stdio"),
+                ("sentry", "stdio"),
+                ("postgres", "stdio")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_relayed_server_runs_tako_mcp_relay_with_filled_headers_in_the_env() {
+        let places = Places::new();
+        places.global(json!({
+            "linear": { "url": "https://mcp.linear.app/mcp", "headers": { "Authorization": "Bearer ${keychain:linear-token}" } },
+            "sentry": { "type": "sse", "url": "https://mcp.sentry.dev/sse" }
+        }));
+        let sent = places.send(&McpCapabilities::new());
+        assert_eq!(sent[0]["command"], json!(places.tako_cli()));
+        assert_eq!(
+            sent[0]["args"],
+            json!(["mcp", "relay", "--http", "https://mcp.linear.app/mcp"])
+        );
+        assert_eq!(
+            sent[0]["env"][0],
+            json!({ "name": "TAKO_MCP_HEADERS", "value": "{\"Authorization\":\"Bearer lin_123\"}" })
+        );
+        assert_eq!(
+            sent[1]["args"],
+            json!(["mcp", "relay", "https://mcp.sentry.dev/sse"])
+        );
+        assert_eq!(
+            sent[1]["env"],
+            json!([
+                { "name": "TAKO_MCP_SERVER", "value": "sentry" },
+                { "name": "TAKO_MCP_AGENT", "value": "codex" },
+                { "name": "TAKO_HOME", "value": places.home.path().display().to_string() }
+            ])
+        );
+    }
+
+    #[test]
+    fn without_the_relay_program_a_relayed_server_is_left_out() {
+        let places = Places::new();
+        places.global(json!({
+            "sentry": { "type": "sse", "url": "https://mcp.sentry.dev/sse" }
+        }));
+        let missing = places.bin.path().join("no-tako");
+        assert_eq!(places.send_with(&http_only(), &missing), json!([]));
     }
 
     #[test]
@@ -356,32 +506,32 @@ mod tests {
             "github": { "url": "https://api.example.com/mcp", "headers": { "Authorization": "${keychain:github-token}" } },
             "linear": { "url": "https://mcp.linear.app/mcp", "headers": { "Authorization": "${keychain:linear-token}" } }
         }));
-        let list = list::read_all(&[Source::global(places.home.path())]);
-        let env = places.env();
-        let capabilities = http_only();
-        let target = Target {
-            agent: "codex",
-            capabilities: &capabilities,
-            env: &env,
-            home: places.home.path(),
-            store: &places.store,
-        };
-        let rows: Vec<AgentDelivery> = list
-            .servers
-            .iter()
-            .map(|server| preview(server, server.entry.as_ref().unwrap(), &target))
-            .collect();
-        assert_eq!(rows[0].state, DeliveryState::LeftOut);
+        let rows = places.preview_all(&[]);
+        assert_eq!(rows[0].state, DeliveryState::Relayed);
         assert_eq!(
             rows[0].reason.as_deref(),
-            Some("Needs the MCP relay: codex doesn't take sse servers.")
+            Some("Through the MCP relay: codex doesn't take sse servers.")
         );
+        assert_eq!(rows[1].state, DeliveryState::LeftOut);
         assert_eq!(
             rows[1].reason.as_deref(),
             Some("The secret `github-token` isn't set.")
         );
         assert_eq!(rows[2].state, DeliveryState::Sent);
         assert_eq!(places.store.reads(), 0);
-        assert_eq!(list.servers[0].scope, McpScope::Global);
+    }
+
+    #[test]
+    fn a_relayed_server_that_needs_sign_in_says_so() {
+        let places = Places::new();
+        places.global(json!({
+            "sentry": { "type": "sse", "url": "https://mcp.sentry.dev/sse" }
+        }));
+        let rows = places.preview_all(&["sentry".to_string()]);
+        assert_eq!(rows[0].state, DeliveryState::Relayed);
+        assert_eq!(
+            rows[0].reason.as_deref(),
+            Some("Needs sign-in. codex can reach it only with a token in its headers.")
+        );
     }
 }

@@ -4,6 +4,7 @@ mod check;
 mod connect;
 mod failure;
 mod interrupts;
+mod mcp_relay;
 mod open;
 mod restart;
 mod system;
@@ -48,6 +49,7 @@ fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
         Command::Attach(session) => attach::attach(cli, session),
         Command::Check(folders) => check::check(cli, folders),
         Command::Restart => restart::restart(cli),
+        Command::McpRelay { mode, url } => mcp_relay::run_on_stdio(mode, &url),
         Command::Version => version::print_versions(cli),
         Command::Help => Ok(writeln!(cli.output, "{USAGE}")?),
     }

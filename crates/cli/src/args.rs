@@ -1,6 +1,9 @@
 use std::ffi::OsString;
 
+use tako_protocol::mcp_server::{RELAY_ARGS, RELAY_HTTP_FLAG};
+
 use crate::failure::Failure;
+use crate::mcp_relay::Mode;
 
 pub const USAGE: &str = "\
 Usage:
@@ -10,11 +13,14 @@ Usage:
   tako check [folder]...
                      Check your tako files, and those of these folders
   tako restart       Restart takod
+  tako mcp relay [--http] <url>
+                     Hand an sse server, or with --http a streamable HTTP
+                     server, to an agent as a stdio MCP server
   tako --version     Print the versions of tako, takod, and the protocol
   tako --help        Print this help
 
-To open a folder named attach, check, or restart, write ./attach, ./check,
-or ./restart.";
+To open a folder named attach, check, mcp, or restart, write ./attach,
+./check, ./mcp, or ./restart.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -22,6 +28,7 @@ pub enum Command {
     Attach(OsString),
     Check(Vec<OsString>),
     Restart,
+    McpRelay { mode: Mode, url: String },
     Version,
     Help,
 }
@@ -34,6 +41,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, Failure> {
         "attach" => attach(&args),
         "check" => check(&args),
         "restart" => alone(Command::Restart, &args),
+        "mcp" => mcp(&args),
         "--version" | "-V" => alone(Command::Version, &args),
         "--help" | "-h" => alone(Command::Help, &args),
         _ => open(args),
@@ -62,6 +70,25 @@ fn check(args: &[OsString]) -> Result<Command, Failure> {
     match folders {
         [] => Ok(Command::Check(vec![OsString::from(".")])),
         _ => Ok(Command::Check(folders.to_vec())),
+    }
+}
+
+fn mcp(args: &[OsString]) -> Result<Command, Failure> {
+    let words: Vec<&str> = args.iter().filter_map(|arg| arg.to_str()).collect();
+    let relay = RELAY_ARGS[1];
+    let command = match words.as_slice() {
+        [_, word, url] if *word == relay && !url.starts_with('-') => Some((Mode::Sse, *url)),
+        [_, word, flag, url] if *word == relay && *flag == RELAY_HTTP_FLAG => {
+            Some((Mode::Http, *url))
+        }
+        _ => None,
+    };
+    match command {
+        Some((mode, url)) if words.len() == args.len() => Ok(Command::McpRelay {
+            mode,
+            url: url.to_string(),
+        }),
+        _ => Err(usage_failure("takes relay [--http] <url>", &args[0])),
     }
 }
 
@@ -151,6 +178,46 @@ mod tests {
                 .message
                 .starts_with("--all is not an option of tako check.")
         );
+    }
+
+    #[test]
+    fn mcp_relay_takes_a_url_and_an_optional_http_flag() {
+        assert_eq!(
+            parse_words(&["mcp", "relay", "https://mcp.example.com/sse"]).unwrap(),
+            Command::McpRelay {
+                mode: Mode::Sse,
+                url: "https://mcp.example.com/sse".to_string()
+            }
+        );
+        assert_eq!(
+            parse_words(&["mcp", "relay", "--http", "http://127.0.0.1:4000/mcp"]).unwrap(),
+            Command::McpRelay {
+                mode: Mode::Http,
+                url: "http://127.0.0.1:4000/mcp".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn mcp_needs_relay_and_a_url() {
+        for words in [
+            &["mcp"][..],
+            &["mcp", "relay"],
+            &["mcp", "serve", "https://mcp.example.com"],
+            &["mcp", "relay", "--sse", "https://mcp.example.com"],
+        ] {
+            let failure = parse_words(words).unwrap_err();
+            assert!(
+                failure
+                    .message
+                    .starts_with("mcp takes relay [--http] <url>.")
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_named_mcp_needs_a_path() {
+        assert_eq!(parse_words(&["./mcp"]).unwrap(), folders(&["./mcp"]));
     }
 
     #[test]

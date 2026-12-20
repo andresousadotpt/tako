@@ -71,7 +71,7 @@ fn fallback_path(setup: &AgentEnvSetup) -> OsString {
     env::join_paths(folders).unwrap_or_default()
 }
 
-fn is_executable(path: &Path) -> bool {
+pub fn is_executable(path: &Path) -> bool {
     fs::metadata(path)
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & EXECUTABLE != 0)
 }

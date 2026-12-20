@@ -10,6 +10,11 @@ use crate::types::{Empty, SessionId};
 use crate::{code, method};
 
 pub const SECRET_NAME_CHARS: usize = 64;
+pub const RELAY_ARGS: [&str; 2] = ["mcp", "relay"];
+pub const RELAY_HTTP_FLAG: &str = "--http";
+pub const RELAY_HEADERS_VARIABLE: &str = "TAKO_MCP_HEADERS";
+pub const RELAY_SERVER_VARIABLE: &str = "TAKO_MCP_SERVER";
+pub const RELAY_AGENT_VARIABLE: &str = "TAKO_MCP_AGENT";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -111,6 +116,12 @@ pub struct McpServerAddToAgentParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerReportSignInParams {
+    pub server: String,
+    pub agent: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NameTakenData {
     pub name: String,
     pub file: PathBuf,
@@ -198,6 +209,14 @@ impl Client {
             agent: agent.to_string(),
         };
         self.call_with(method::MCP_SERVER_ADD_TO_AGENT, &params)
+    }
+
+    pub fn report_mcp_sign_in(&self, server: &str, agent: &str) -> Result<Empty, CallError> {
+        let params = McpServerReportSignInParams {
+            server: server.to_string(),
+            agent: agent.to_string(),
+        };
+        self.call_with(method::MCP_SERVER_REPORT_SIGN_IN, &params)
     }
 }
 

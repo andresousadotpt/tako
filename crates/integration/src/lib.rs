@@ -1,6 +1,7 @@
 pub mod arms;
 pub mod git;
 pub mod program;
+pub mod remote_mcp;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;

@@ -8,6 +8,7 @@ use crate::agents::env::AgentEnvSetup;
 use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
 use crate::filevault::{DiskEncryption, FdeSetup};
+use crate::mcp::relay;
 use crate::peer;
 
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -28,6 +29,7 @@ pub struct Config {
     pub agent_env: AgentEnvSetup,
     pub installer: Arc<dyn Installer>,
     pub shipped_agents: Vec<ShippedProfile>,
+    pub tako_cli: PathBuf,
 }
 
 impl Config {
@@ -46,6 +48,7 @@ impl Config {
             agent_env: AgentEnvSetup::default(),
             installer: Arc::new(NpmInstaller),
             shipped_agents: SHIPPED.to_vec(),
+            tako_cli: relay::next_to_takod(),
         }
     }
 
