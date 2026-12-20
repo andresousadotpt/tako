@@ -9,9 +9,11 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_component::select::{Select, SelectEvent, SelectState};
 use tako_app::live_sessions::{History, LiveSession};
-use tako_protocol::agent::{Agent, AgentState};
+use tako_protocol::agent::{Agent, AgentState, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams};
+use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
 use tako_protocol::rule::{PermissionRuleChangeParams, RuleList, RuleScope};
@@ -19,10 +21,11 @@ use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
-use crate::arm_chip;
+use crate::arm_chip::{self, ChipState};
 use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
+use crate::mode_switch::{self, ModeOption};
 use crate::pages::NO_SESSION;
 use crate::permission_prompt::{Choices, RuleEditor};
 use crate::transcript_view::Rows;
@@ -75,6 +78,11 @@ pub struct SessionView {
     open_entries: BTreeSet<usize>,
     scroller: Entity<MessageScrollerState>,
     shown: Option<Shown>,
+    mode_select: Entity<SelectState<Vec<ModeOption>>>,
+    mode_options: Vec<ModeOption>,
+    setting_mode: Option<PermissionMode>,
+    mode_outcomes: BTreeMap<ArmId, ArmModeOutcome>,
+    mode_error: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -91,12 +99,20 @@ impl SessionView {
                 .placeholder(labels::NEW_ARM_PLACEHOLDER)
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let mode_options = mode_switch::header_modes(&[], None);
+        let mode_select = cx.new(|cx| SelectState::new(mode_options.clone(), None, window, cx));
         let subscriptions = vec![
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
                     view.send(window, cx);
                 }
+            }),
+            cx.subscribe(&mode_select, |view, _, event, cx| {
+                let SelectEvent::Confirm(Some(mode)) = event else {
+                    return;
+                };
+                view.pick_mode(*mode, cx);
             }),
         ];
         SessionView {
@@ -117,6 +133,11 @@ impl SessionView {
             open_entries: BTreeSet::new(),
             scroller,
             shown: None,
+            mode_select,
+            mode_options,
+            setting_mode: None,
+            mode_outcomes: BTreeMap::new(),
+            mode_error: None,
             _subscriptions: subscriptions,
         }
     }
@@ -132,6 +153,9 @@ impl SessionView {
         self.composer_error = None;
         self.history_error = None;
         self.editors.clear();
+        self.setting_mode = None;
+        self.mode_outcomes.clear();
+        self.mode_error = None;
         self.sync(cx);
         cx.notify();
     }
@@ -141,6 +165,95 @@ impl SessionView {
         self.composer_error = None;
         self.sync(cx);
         cx.notify();
+    }
+
+    pub fn pick_mode(&mut self, mode: PermissionMode, cx: &mut Context<SessionView>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let current = self.live(cx).map(|live| live.info().mode);
+        if self.setting_mode.is_some() || current == Some(mode) {
+            return;
+        }
+        self.setting_mode = Some(mode);
+        self.mode_error = None;
+        self.mode_outcomes.clear();
+        let setting = self.connection.update(cx, |connection, cx| {
+            connection.set_session_mode(session.clone(), mode, cx)
+        });
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let set = setting.await;
+            view.update(cx, |view, cx| view.mode_set(&session, set, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    #[cfg(test)]
+    pub fn shown_mode(&self, cx: &gpui::App) -> Option<PermissionMode> {
+        self.mode_select.read(cx).selected_value().copied()
+    }
+
+    #[cfg(test)]
+    pub fn chip_mode_note(&self, arm: &ArmId, cx: &gpui::App) -> Option<String> {
+        let session = self.session.as_ref()?;
+        let connection = self.connection.read(cx);
+        let info = connection.live_sessions().session(session)?.arm_info(arm)?;
+        labels::mode_note(info, self.mode_outcomes.get(arm))
+    }
+
+    fn mode_set(
+        &mut self,
+        session: &SessionId,
+        set: Result<SessionSetModeResult, CallError>,
+        cx: &mut Context<SessionView>,
+    ) {
+        if self.session.as_ref() != Some(session) {
+            return;
+        }
+        self.setting_mode = None;
+        match set {
+            Ok(set) => {
+                self.mode_outcomes = set
+                    .arms
+                    .into_iter()
+                    .map(|outcome| (outcome.arm.clone(), outcome))
+                    .collect();
+            }
+            Err(error) => self.mode_error = Some(error.to_string()),
+        }
+        cx.notify();
+    }
+
+    fn sync_mode_switch(
+        &mut self,
+        info: Option<&SessionInfo>,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let Some(info) = info else {
+            return;
+        };
+        let session_model = info.model.as_ref();
+        let your_model = self.connection.read(cx).your_model();
+        let next_agent = agent_for_new_arm(session_model, your_model, &self.agents)
+            .and_then(|name| self.agents.iter().find(|agent| agent.name == name));
+        let options = mode_switch::header_modes(&info.arms, next_agent);
+        let shown = self.setting_mode.unwrap_or(info.mode);
+        let changed = self.mode_options != options;
+        let moved = self.mode_select.read(cx).selected_value() != Some(&shown);
+        if changed {
+            self.mode_options = options.clone();
+        }
+        if changed || moved {
+            self.mode_select.update(cx, |select, cx| {
+                if changed {
+                    select.set_items(options, window, cx);
+                }
+                select.set_selected_value(&shown, window, cx);
+            });
+        }
     }
 
     pub fn cancel(&mut self, arm: ArmId, cx: &mut Context<SessionView>) {
@@ -708,6 +821,25 @@ impl SessionView {
                     .child(session.to_string()),
             )
             .children(folders.iter().map(|folder| folder_badge(folder, cx)))
+            .child(div().flex_1())
+            .children(self.mode_error.clone().map(|error| {
+                div()
+                    .debug_selector(|| "mode-error".to_string())
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(error)
+            }))
+            .children(info.map(|_| {
+                div()
+                    .debug_selector(|| "mode-switch".to_string())
+                    .w(px(200.))
+                    .child(
+                        Select::new(&self.mode_select)
+                            .title_prefix(labels::MODE_PREFIX)
+                            .menu_width(px(420.))
+                            .disabled(self.setting_mode.is_some()),
+                    )
+            }))
     }
 
     fn chips(
@@ -728,12 +860,15 @@ impl SessionView {
             .border_b_1()
             .border_color(cx.theme().border)
             .children(info.arms.iter().map(|arm| {
-                let failure = live
-                    .and_then(|live| live.arm(&arm.arm))
-                    .and_then(|live| live.failure());
-                let selected = target == &Target::Arm(arm.arm.clone());
-                let asking = !self.prompts_of(&arm.arm, cx).is_empty();
-                arm_chip::render(arm, failure, selected, asking, cx)
+                let state = ChipState {
+                    failure: live
+                        .and_then(|live| live.arm(&arm.arm))
+                        .and_then(|live| live.failure()),
+                    mode_outcome: self.mode_outcomes.get(&arm.arm),
+                    selected: target == &Target::Arm(arm.arm.clone()),
+                    asking: !self.prompts_of(&arm.arm, cx).is_empty(),
+                };
+                arm_chip::render(arm, state, cx)
             }))
             .child(arm_chip::new_arm(target == &Target::NewArm, cx))
     }
@@ -892,6 +1027,7 @@ impl Render for SessionView {
         };
         let info = self.live(cx).map(|live| live.info().clone());
         let target = self.target(cx);
+        self.sync_mode_switch(info.as_ref(), window, cx);
         div()
             .id("session-view")
             .debug_selector(|| "session-view".to_string())

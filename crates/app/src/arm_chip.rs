@@ -5,6 +5,7 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use jiff::tz::TimeZone;
 use tako_protocol::arm::ArmFailed;
+use tako_protocol::mode::ArmModeOutcome;
 use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::labels;
@@ -26,13 +27,24 @@ pub fn paused_id(arm: &SessionArm) -> String {
     format!("paused-{}", arm.arm)
 }
 
-pub fn render(
-    arm: &SessionArm,
-    failure: Option<&ArmFailed>,
-    selected: bool,
-    asking: bool,
-    cx: &Context<SessionView>,
-) -> AnyElement {
+pub fn mode_id(arm: &SessionArm) -> String {
+    format!("chip-mode-{}", arm.arm)
+}
+
+pub struct ChipState<'a> {
+    pub failure: Option<&'a ArmFailed>,
+    pub mode_outcome: Option<&'a ArmModeOutcome>,
+    pub selected: bool,
+    pub asking: bool,
+}
+
+pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>) -> AnyElement {
+    let ChipState {
+        failure,
+        mode_outcome,
+        selected,
+        asking,
+    } = chip_state;
     let target = Target::Arm(arm.arm.clone());
     let id = chip_id(arm);
     let selector = id.clone();
@@ -46,6 +58,7 @@ pub fn render(
                 .child(arm.arm.to_string()),
         )
         .child(state(arm, failure, cx))
+        .children(labels::mode_note(arm, mode_outcome).map(|note| mode_note(arm, note, cx)))
         .children(asking.then(|| prompt_dot(arm, cx)))
         .children(arm.in_turn.then(|| cancel_button(arm, cx)))
         .into_any_element()
@@ -92,6 +105,15 @@ fn state(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<SessionView
     } else {
         text.into_any_element()
     }
+}
+
+fn mode_note(arm: &SessionArm, note: String, cx: &Context<SessionView>) -> impl IntoElement {
+    let selector = mode_id(arm);
+    div()
+        .debug_selector(move || selector)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(note)
 }
 
 fn dot(color: Hsla) -> impl IntoElement {

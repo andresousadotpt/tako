@@ -5,7 +5,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
 use tako_app::transcript::ToolContent;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 
 pub const NEW_ARM: &str = "+ Arm";
@@ -26,6 +28,10 @@ pub const ADD_AND_ALLOW: &str = "Add and allow";
 pub const NO_RULE: &str = "Write a rule, or cancel.";
 pub const NEEDS_YOU: &str = "Needs you";
 pub const WAITS_FOR_THE_LIMIT: &str = "Waits for the limit";
+pub const MODE_PREFIX: &str = "Mode: ";
+pub const MODE_SET_BY_AGENT: &str = "Mode set by the agent";
+pub const SWITCHES_AFTER_TURN: &str = "Switches after this turn";
+pub const MODE_NOT_SWITCHED: &str = "Can't switch to the new mode";
 
 pub fn chip_state(arm: &SessionArm, failure: Option<&ArmFailed>, zone: &TimeZone) -> String {
     if failure.is_some() {
@@ -56,6 +62,37 @@ pub fn paused(pause: &ArmPause, zone: &TimeZone) -> String {
     match resumes {
         Some(time) => format!("Paused: {} limit. Resumes at {time}", pause.agent),
         None => format!("Paused: {} limit. Tries again soon", pause.agent),
+    }
+}
+
+pub fn mode_note(arm: &SessionArm, outcome: Option<&ArmModeOutcome>) -> Option<String> {
+    let outcome_note = outcome.and_then(|outcome| match outcome.outcome {
+        ModeOutcome::AfterTurn if arm.in_turn => Some(SWITCHES_AFTER_TURN.to_string()),
+        ModeOutcome::NotOffered | ModeOutcome::Failed => Some(
+            outcome
+                .reason
+                .clone()
+                .unwrap_or_else(|| MODE_NOT_SWITCHED.to_string()),
+        ),
+        ModeOutcome::SetByAgent => Some(MODE_SET_BY_AGENT.to_string()),
+        ModeOutcome::Set | ModeOutcome::AfterTurn => None,
+    });
+    outcome_note.or_else(|| {
+        arm.mode.as_ref().map(|mode| match mode.mode {
+            Some(mode) => mode.name().to_string(),
+            None => MODE_SET_BY_AGENT.to_string(),
+        })
+    })
+}
+
+pub fn mode_not_offered(agent: &str, mode: PermissionMode) -> String {
+    format!("{agent} doesn't offer the mode {}.", mode.name())
+}
+
+pub fn keeps_mode(arm: &ArmId, mode: Option<PermissionMode>) -> String {
+    match mode {
+        Some(mode) => format!("{arm} keeps {}", mode.name()),
+        None => format!("{arm} keeps its mode"),
     }
 }
 
@@ -305,6 +342,71 @@ mod tests {
             state(&paused_arm(Some("soon"))),
             "Paused: claude-code limit. Tries again soon"
         );
+    }
+
+    fn with_mode(mode: Option<PermissionMode>, in_turn: bool) -> SessionArm {
+        SessionArm {
+            mode: Some(tako_protocol::mode::ArmMode {
+                arm: ArmId("claude-code-1".to_string()),
+                mode,
+                grayed_out: Vec::new(),
+                reason: None,
+                deny_warning: None,
+            }),
+            ..arm(ArmState::Running, in_turn)
+        }
+    }
+
+    fn outcome(outcome: ModeOutcome, reason: Option<&str>) -> ArmModeOutcome {
+        ArmModeOutcome {
+            arm: ArmId("claude-code-1".to_string()),
+            outcome,
+            reason: reason.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_chip_shows_the_arms_mode() {
+        let ask = with_mode(Some(PermissionMode::Ask), false);
+        assert_eq!(mode_note(&ask, None).as_deref(), Some("Ask"));
+        let by_agent = with_mode(None, false);
+        assert_eq!(
+            mode_note(&by_agent, None).as_deref(),
+            Some("Mode set by the agent")
+        );
+        assert_eq!(mode_note(&arm(ArmState::Running, false), None), None);
+    }
+
+    #[test]
+    fn the_chip_shows_each_outcome_of_a_mode_switch() {
+        let working = with_mode(Some(PermissionMode::Ask), true);
+        let ready = with_mode(Some(PermissionMode::Ask), false);
+        let after_turn = outcome(ModeOutcome::AfterTurn, None);
+        assert_eq!(
+            mode_note(&working, Some(&after_turn)).as_deref(),
+            Some("Switches after this turn")
+        );
+        assert_eq!(mode_note(&ready, Some(&after_turn)).as_deref(), Some("Ask"));
+        let refused = outcome(
+            ModeOutcome::NotOffered,
+            Some("codex doesn't offer the mode Full access."),
+        );
+        assert_eq!(
+            mode_note(&ready, Some(&refused)).as_deref(),
+            Some("codex doesn't offer the mode Full access.")
+        );
+        let failed = outcome(ModeOutcome::Failed, None);
+        assert_eq!(
+            mode_note(&ready, Some(&failed)).as_deref(),
+            Some("Can't switch to the new mode")
+        );
+        let by_agent = outcome(ModeOutcome::SetByAgent, None);
+        assert_eq!(
+            mode_note(&ready, Some(&by_agent)).as_deref(),
+            Some("Mode set by the agent")
+        );
+        let set = outcome(ModeOutcome::Set, None);
+        assert_eq!(mode_note(&ready, Some(&set)).as_deref(), Some("Ask"));
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod link_state;
 mod main_area;
 mod measure;
 mod menus;
+mod mode_switch;
 mod pages;
 mod permission_prompt;
 mod repo_trust;

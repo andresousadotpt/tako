@@ -9,6 +9,7 @@ use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use gpui_component::ActiveTheme;
 use serde_json::json;
 use tako_app::transcript::Entry;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::trust::{RepoTrust, TrustItem, TrustState};
 use tako_protocol::types::{MismatchData, SessionId, SessionSummary, Status, Terminal, TerminalId};
@@ -1285,4 +1286,168 @@ fn always_allow_is_off_with_no_one_time_yes(cx: &mut TestAppContext) {
     );
     assert!(harness.is_on_screen("always-allow-p1", cx));
     assert!(!harness.is_on_screen("rule-field-p1-0", cx));
+}
+
+fn arm_in_mode(arm: &str, agent: &str, grayed_out: serde_json::Value) -> serde_json::Value {
+    let mut listed = listed_arm(arm, agent, false);
+    listed["mode"] = json!({
+        "arm": arm,
+        "mode": "ask",
+        "grayed_out": grayed_out,
+        "reason": null,
+        "deny_warning": null,
+    });
+    listed
+}
+
+fn no_full_access(arm: &str) -> serde_json::Value {
+    json!([{"mode": "full_access", "reason": format!("{arm} doesn't offer the mode Full access.")}])
+}
+
+fn shown_mode(harness: &Harness, cx: &mut TestAppContext) -> Option<PermissionMode> {
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).shown_mode(cx)
+        })
+        .unwrap()
+}
+
+fn chip_mode_note(harness: &Harness, arm: &str, cx: &mut TestAppContext) -> Option<String> {
+    let arm = ArmId(arm.to_string());
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).chip_mode_note(&arm, cx)
+        })
+        .unwrap()
+}
+
+fn pick_mode(harness: &Harness, option: &'static str, cx: &mut TestAppContext) {
+    harness.click("mode-switch", cx);
+    harness.click(option, cx);
+}
+
+#[gpui::test]
+fn the_header_shows_the_sessions_mode(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![arm_in_mode("codex-1", "codex", json!([]))], cx);
+    assert!(harness.is_on_screen("mode-switch", cx));
+    assert_eq!(shown_mode(&harness, cx), Some(PermissionMode::Ask));
+    assert_eq!(
+        chip_mode_note(&harness, "codex-1", cx).as_deref(),
+        Some("Ask")
+    );
+}
+
+#[gpui::test]
+fn picking_a_mode_sends_session_set_mode(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![arm_in_mode("codex-1", "codex", json!([]))], cx);
+    pick_mode(&harness, "mode-option-accept-edits", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_SET_MODE),
+        [json!({"session": "api", "mode": "accept_edits"})]
+    );
+    assert_eq!(shown_mode(&harness, cx), Some(PermissionMode::AcceptEdits));
+}
+
+#[gpui::test]
+fn a_mode_every_arm_grays_out_cant_be_picked_and_says_why(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![arm_in_mode("codex-1", "codex", no_full_access("codex"))],
+        cx,
+    );
+    harness.click("mode-switch", cx);
+    assert!(harness.is_on_screen("mode-option-note-full-access", cx));
+    assert!(!harness.is_on_screen("mode-option-note-ask", cx));
+    harness.click("mode-option-full-access", cx);
+    assert!(harness.takod.sent(method::SESSION_SET_MODE).is_empty());
+    assert_eq!(shown_mode(&harness, cx), Some(PermissionMode::Ask));
+}
+
+#[gpui::test]
+fn a_mode_one_arm_grays_out_can_be_picked_and_says_which_arm_keeps_its_mode(
+    cx: &mut TestAppContext,
+) {
+    let harness = open_api_session(
+        vec![
+            arm_in_mode("codex-1", "codex", no_full_access("codex")),
+            arm_in_mode("claude-code-1", "claude-code", json!([])),
+        ],
+        cx,
+    );
+    harness.click("mode-switch", cx);
+    assert!(harness.is_on_screen("mode-option-note-full-access", cx));
+    harness.click("mode-option-full-access", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_SET_MODE),
+        [json!({"session": "api", "mode": "full_access"})]
+    );
+}
+
+#[gpui::test]
+fn auto_review_and_full_access_show_the_deny_warning(cx: &mut TestAppContext) {
+    let mut codex = arm_in_mode("codex-1", "codex", json!([]));
+    codex["mode"]["deny_warning"] = json!("No deny rules reach codex in this mode");
+    let harness = open_api_session(vec![codex], cx);
+    harness.click("mode-switch", cx);
+    assert!(harness.is_on_screen("mode-option-note-auto-review", cx));
+    assert!(harness.is_on_screen("mode-option-note-full-access", cx));
+    assert!(!harness.is_on_screen("mode-option-note-accept-edits", cx));
+}
+
+#[gpui::test]
+fn before_any_arm_the_next_arms_agent_grays_out_modes(cx: &mut TestAppContext) {
+    let harness = open_api_session(Vec::new(), cx);
+    harness.click("mode-switch", cx);
+    assert!(harness.is_on_screen("mode-option-note-read-only", cx));
+    assert!(!harness.is_on_screen("mode-option-note-ask", cx));
+}
+
+#[gpui::test]
+fn each_arms_outcome_shows_on_its_chip(cx: &mut TestAppContext) {
+    let mut working = arm_in_mode("claude-code-1", "claude-code", json!([]));
+    working["in_turn"] = json!(true);
+    let harness = open_api_session(
+        vec![
+            arm_in_mode("codex-1", "codex", json!([])),
+            working,
+            arm_in_mode("gemini-1", "gemini", json!([])),
+        ],
+        cx,
+    );
+    harness.takod.set_reply(
+        method::SESSION_SET_MODE,
+        json!({"arms": [
+            {"arm": "codex-1", "outcome": "not_offered", "reason": "codex doesn't list `never`."},
+            {"arm": "claude-code-1", "outcome": "after_turn", "reason": null},
+            {"arm": "gemini-1", "outcome": "failed", "reason": "The agent refused the mode."},
+        ]}),
+    );
+    pick_mode(&harness, "mode-option-accept-edits", cx);
+    assert!(harness.is_on_screen("chip-mode-codex-1", cx));
+    assert_eq!(
+        chip_mode_note(&harness, "codex-1", cx).as_deref(),
+        Some("codex doesn't list `never`.")
+    );
+    assert_eq!(
+        chip_mode_note(&harness, "claude-code-1", cx).as_deref(),
+        Some(labels::SWITCHES_AFTER_TURN)
+    );
+    assert_eq!(
+        chip_mode_note(&harness, "gemini-1", cx).as_deref(),
+        Some("The agent refused the mode.")
+    );
+}
+
+#[gpui::test]
+fn a_mode_no_arm_offers_keeps_the_old_mode_and_shows_the_error(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![arm_in_mode("codex-1", "codex", json!([]))], cx);
+    harness.takod.fail_with(
+        method::SESSION_SET_MODE,
+        RpcError::mode_not_offered(PermissionMode::ReadOnly),
+    );
+    pick_mode(&harness, "mode-option-read-only", cx);
+    assert!(harness.is_on_screen("mode-error", cx));
+    assert!(!harness.is_on_screen("composer-error", cx));
+    assert_eq!(shown_mode(&harness, cx), Some(PermissionMode::Ask));
 }

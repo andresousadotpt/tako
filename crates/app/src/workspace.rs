@@ -58,6 +58,11 @@ impl Workspace {
         &self.selection
     }
 
+    #[cfg(test)]
+    pub fn session_view(&self) -> &Entity<SessionView> {
+        &self.session_view
+    }
+
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Workspace>) {
         if let Selection::Session(session) = &selection {
             let session = session.clone();

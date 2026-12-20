@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
     ArmFailed, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED,
 };
@@ -94,6 +95,16 @@ impl LiveSessions {
                 self.sessions
                     .insert(info.session.clone(), LiveSession::new(info));
             }
+        }
+    }
+
+    pub fn set_mode(&mut self, session: &SessionId, mode: PermissionMode) -> bool {
+        match self.sessions.get_mut(session) {
+            Some(live) => {
+                live.info.mode = mode;
+                true
+            }
+            None => false,
         }
     }
 
@@ -402,7 +413,6 @@ mod tests {
     use std::path::PathBuf;
 
     use serde_json::json;
-    use tako_protocol::agent::PermissionMode;
     use tako_protocol::model::ModelSource;
     use tako_protocol::storage::RepoId;
 
@@ -709,6 +719,18 @@ mod tests {
         update(&mut live, your_prompt("Add retry."));
         note(&mut live, method::ARM_RESUMED, json!({"arm": arm_id()}));
         assert!(!session(&live).waits_for_the_limit(&arm_id()));
+    }
+
+    #[test]
+    fn set_mode_changes_the_mode_of_a_live_session_only() {
+        let mut live = LiveSessions::default();
+        assert!(!live.set_mode(&session_id(), PermissionMode::FullAccess));
+        live.apply_session(session_info(Vec::new()));
+        assert!(live.set_mode(&session_id(), PermissionMode::FullAccess));
+        assert_eq!(
+            live.session(&session_id()).map(|live| live.info().mode),
+            Some(PermissionMode::FullAccess)
+        );
     }
 
     #[test]

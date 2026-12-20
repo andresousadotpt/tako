@@ -256,17 +256,18 @@ A prompt shows in its arm's transcript, at the end, and stays there until `permi
 
 A `Select` in the header, with the five modes from strictest to most open. The selected value is the session's `mode` from `session.get`.
 
-**Gray out** comes from one pure function, `header_modes(arms, agents)`:
+**Gray out** comes from one pure function, `header_modes(arms, agent)`. `agent` is the agent a new arm would use ([The screen](#the-screen)). Only arms that aren't stopped and have sent `arm.mode` count:
 
-| Case                              | A mode is grayed out when                                         | Reason shown                |
-| --------------------------------- | ----------------------------------------------------------------- | --------------------------- |
-| No arm yet                        | The session model's agent doesn't list it in `agent.list` `modes` | The agent's reason          |
-| One or more arms                  | Every arm's `arm.mode` lists it in `grayed_out`                   | The first arm's reason      |
-| Some arms gray it out, some don't | Not grayed out. The option shows "codex-1 keeps Ask"              | Each arm that can't take it |
+| Case                              | A mode is grayed out when                               | Reason shown                                    |
+| --------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| No arm yet                        | `agent` lists `modes` in `agent.list`, but not this one | "claude-code doesn't offer the mode Read only." |
+| One or more arms                  | Every arm's `arm.mode` lists it in `grayed_out`         | The first arm's reason                          |
+| Some arms gray it out, some don't | Not grayed out. The option shows "codex-1 keeps Ask"    | Each arm that can't take it                     |
 
-- **Deny warning.** Auto review and Full access show the arms' `deny_warning` under the option, like "No deny rules reach Codex in this mode" ([TDD 0006](0006-gates.md#deny-hand-off)).
-- **Pick a mode:** the app calls `session.set_mode`. Each arm's `outcome` shows on its chip: `after_turn` as "Switches after this turn", `not_offered` and `failed` with the reason, and `set_by_agent` as "Mode set by the agent". `-32012` keeps the old mode and shows the message.
-- **Mode set by the agent:** an arm whose `mode` is `null` shows "Mode set by the agent" on its chip ([TDD 0005](0005-agents.md#modes)).
+- **Notes.** Each option shows its reason or notes after its name, on one line cut short to fit. The list draws every option at the same height.
+- **Deny warning.** Auto review and Full access show the `deny_warning` of each arm that can take the mode, like "No deny rules reach Codex in this mode" ([TDD 0006](0006-gates.md#deny-hand-off)).
+- **Pick a mode:** the app calls `session.set_mode`. The switch is off until the reply comes. Each arm's `outcome` shows on its chip: `set` as the new mode, `after_turn` as "Switches after this turn" until the turn ends, `not_offered` and `failed` with the reason, and `set_by_agent` as "Mode set by the agent". The outcomes stay until the next pick. An error, like `-32012`, keeps the old mode and shows the message next to the switch.
+- **The chip's mode.** With no outcome to show, the chip shows the arm's mode from `arm.mode`. An arm whose `mode` is `null` shows "Mode set by the agent" ([TDD 0005](0005-agents.md#modes)).
 
 ### Model label and picker
 
@@ -315,7 +316,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 | `arm.start` gets `-32019` Model not offered     | Under the composer, with the model's name. The prompt stays in the composer                          |
 | `arm.failed`                                    | The chip turns red. The transcript ends with the message, the last stderr lines, and **Start again** |
 | `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                  |
-| `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access"                   |
+| `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access" next to it        |
 | `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                              |
 | `session.add_folder` fails                      | A line under the header with the message                                                             |
 | The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                      |

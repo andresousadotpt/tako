@@ -8,8 +8,9 @@ use gpui::{AppContext, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tako_app::live_sessions::LiveSessions;
-use tako_protocol::agent::AgentListResult;
+use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
+use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::rule::PermissionRuleChangeParams;
@@ -237,6 +238,27 @@ impl Connection {
                 Ok(())
             }
             Err(error) => Err(error),
+        })
+    }
+
+    pub fn set_session_mode(
+        &mut self,
+        session: SessionId,
+        mode: PermissionMode,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionSetModeResult, CallError>> {
+        let setting = session.clone();
+        let set = self.call(cx, move |takod| takod.set_session_mode(&setting, mode));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let result = set.await?;
+            this.update(cx, |connection, cx| {
+                if connection.generation == generation && connection.live.set_mode(&session, mode) {
+                    cx.notify();
+                }
+            })
+            .ok();
+            Ok(result)
         })
     }
 
