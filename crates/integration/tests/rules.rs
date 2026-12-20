@@ -24,6 +24,8 @@ const DENY_HANDSHAKE: &str = "    - expect: initialize\n    - expect:\n         
 
 const CARGO_FMT_ALLOWED: &str = "allow:\n    - run(cargo fmt *)\n";
 
+const CARGO_FMT_DENIED: &str = "deny:\n    - run(cargo fmt *)\n";
+
 const NPM_TEST_ALLOWED: &str = "permissions:\n    allow:\n        - run(npm test *)\n";
 
 struct Running {
@@ -331,6 +333,25 @@ fn repo_rules_count_only_after_you_trust_the_repo() {
     assert_eq!(closed.permission, asked.permission);
     assert_eq!(closed.outcome, "allow-once");
     assert!(asked_tool_calls(&arms).is_empty());
+}
+
+#[test]
+fn a_repo_deny_rule_rejects_the_open_prompt_when_you_trust_the_repo() {
+    let asks = [ask("fmt", "cargo fmt", "reject_once")];
+    let arms = start_with_repo_rules(
+        &script(&plain_handshake(), &asks),
+        REQUESTS,
+        "",
+        Some(CARGO_FMT_DENIED),
+    );
+    let arm = arms.start("fake", "Format");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    assert_eq!(asked.tool_call["toolCallId"], "fmt");
+    arms.trust_repo();
+    let closed: PermissionClosed = params(&arms.next(method::PERMISSION_CLOSED));
+    assert_eq!(closed.permission, asked.permission);
+    assert_eq!(closed.outcome, "reject-once");
+    assert_eq!(turn_end(&arms).stop_reason, "end_turn");
 }
 
 #[test]
