@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use tako_protocol::arm::ArmId;
 use tako_protocol::method;
 use tako_protocol::types::{SessionId, SessionSummary};
 use tako_testkit::FakeTakod;
@@ -265,7 +266,7 @@ fn appearance_setting(mode: ThemeMode) -> serde_json::Map<String, Value> {
     serde_json::Map::from_iter([(appearance::SETTING.to_string(), json!(appearance))])
 }
 
-fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
+fn render_workspace(mode: ThemeMode, selection: Selection, card: Option<&str>) -> Picture {
     let mut cx = headless_app();
     let takod = sample_takod();
     takod.set_settings_file(appearance_setting(mode));
@@ -282,6 +283,18 @@ fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
     cx.update(|cx| window.update(cx, |workspace, _, cx| workspace.select(selection, cx)))
         .expect("can't select in the window");
     cx.run_until_parked();
+    if let Some(arm) = card {
+        let arm = ArmId(arm.to_string());
+        cx.update(|cx| {
+            window.update(cx, |workspace, _, cx| {
+                workspace
+                    .session_view()
+                    .update(cx, |view, cx| view.set_card(Some(arm), cx))
+            })
+        })
+        .expect("can't open the card");
+        cx.run_until_parked();
+    }
     let image = cx
         .capture_screenshot(window.into())
         .expect("can't render the window");
@@ -292,10 +305,10 @@ fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
     }
 }
 
-fn preview_screen(name: &str, mockup: &str, selection: Selection) {
+fn preview_screen(name: &str, mockup: &str, selection: Selection, card: Option<&str>) {
     let folder = output_folder();
-    let light = render_workspace(ThemeMode::Light, selection.clone());
-    let dark = render_workspace(ThemeMode::Dark, selection);
+    let light = render_workspace(ThemeMode::Light, selection.clone(), card);
+    let dark = render_workspace(ThemeMode::Dark, selection, card);
     write_png(&light, &folder.join(format!("{name}-light.png")));
     write_png(&dark, &folder.join(format!("{name}-dark.png")));
     let mockup = read_png(
@@ -316,6 +329,7 @@ fn workspace_screen() {
         "1-workspace",
         "ship-a-feature/1-workspace.png",
         Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
+        Some("writer"),
     );
 }
 
@@ -326,6 +340,7 @@ fn new_session_screen() {
         "8-new-session",
         "ship-a-feature/8-new-session.png",
         Selection::Home,
+        None,
     );
 }
 

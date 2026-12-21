@@ -3,9 +3,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, AppContext, BoxShadow, ClipboardItem, Context, Entity, Hsla,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Render,
-    StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Window, div, point, px,
+    Anchor, AnyElement, App, AppContext, BoxShadow, ClipboardItem, Context, Entity, Hsla,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Pixels, Point,
+    Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, WeakEntity, Window,
+    div, point, px,
 };
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -23,6 +24,7 @@ use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
+use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
 use crate::connection::Connection;
 use crate::labels::{self, Composer};
@@ -53,6 +55,7 @@ struct Tail {
     failed: bool,
     prompts: Vec<PermissionId>,
     editors: u64,
+    arms: Vec<ArmId>,
 }
 
 struct Shown {
@@ -100,6 +103,7 @@ pub struct SessionView {
     adding_folder: bool,
     header_error: Option<String>,
     copied: Option<ArmId>,
+    card: CardState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -162,6 +166,7 @@ impl SessionView {
             adding_folder: false,
             header_error: None,
             copied: None,
+            card: CardState::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -187,6 +192,7 @@ impl SessionView {
         self.adding_folder = false;
         self.header_error = None;
         self.copied = None;
+        self.card = CardState::default();
         self.sync(cx);
         cx.notify();
     }
@@ -196,6 +202,20 @@ impl SessionView {
         self.composer_error = None;
         self.sync(cx);
         cx.notify();
+    }
+
+    pub fn pick_and_open_card(&mut self, arm: ArmId, cx: &mut Context<SessionView>) {
+        self.card.set_open(Some(arm.clone()));
+        self.pick(Target::Arm(arm), cx);
+    }
+
+    pub fn set_card(&mut self, open: Option<ArmId>, cx: &mut Context<SessionView>) {
+        self.card.set_open(open);
+        cx.notify();
+    }
+
+    pub fn pointer_moved(&mut self, position: Point<Pixels>, cx: &mut Context<SessionView>) {
+        self.card.pointer_moved(position, cx);
     }
 
     pub fn pick_mode(&mut self, mode: PermissionMode, cx: &mut Context<SessionView>) {
@@ -928,9 +948,18 @@ impl SessionView {
             failed: live.failure().is_some(),
             prompts: self.prompts_of(&arm, cx),
             editors: self.editor_changes,
+            arms: session
+                .info()
+                .arms
+                .iter()
+                .map(|arm| arm.arm.clone())
+                .collect(),
         };
-        let rows =
-            tail.entries + usize::from(tail.waits) + usize::from(tail.failed) + tail.prompts.len();
+        let rows = tail.entries
+            + usize::from(tail.waits)
+            + usize::from(tail.failed)
+            + tail.prompts.len()
+            + usize::from(!tail.arms.is_empty());
         let seen = self.shown.as_ref().map_or(0, |shown| shown.revision);
         Some(RowsNow {
             arm,
@@ -941,7 +970,7 @@ impl SessionView {
         })
     }
 
-    fn prompts_of(&self, arm: &ArmId, cx: &Context<SessionView>) -> Vec<PermissionId> {
+    fn prompts_of(&self, arm: &ArmId, cx: &App) -> Vec<PermissionId> {
         let Some(session) = self.session.as_ref() else {
             return Vec::new();
         };
@@ -1071,7 +1100,7 @@ impl SessionView {
         }
     }
 
-    fn live<'a>(&self, cx: &'a Context<SessionView>) -> Option<&'a LiveSession> {
+    fn live<'a>(&self, cx: &'a App) -> Option<&'a LiveSession> {
         let session = self.session.as_ref()?;
         self.connection.read(cx).live_sessions().session(session)
     }
@@ -1080,7 +1109,7 @@ impl SessionView {
         self.live(cx)?.arm(arm).map(|live| live.history())
     }
 
-    fn target(&self, cx: &Context<SessionView>) -> Target {
+    fn target(&self, cx: &App) -> Target {
         let live = self.live(cx);
         let known = |arm: &ArmId| {
             live.is_some_and(|live| live.arm_info(arm).is_some() || live.arm(arm).is_some())
@@ -1167,15 +1196,15 @@ impl SessionView {
             }))
     }
 
-    fn arms_row(
-        &self,
-        info: &SessionInfo,
-        target: &Target,
-        cx: &Context<SessionView>,
-    ) -> impl IntoElement {
-        let live = self.live(cx);
+    pub fn arms_row(&self, view: WeakEntity<SessionView>, cx: &App) -> Option<AnyElement> {
+        let live = self.live(cx)?;
+        let info = live.info();
+        if info.arms.is_empty() {
+            return None;
+        }
+        let target = self.target(cx);
         let palette = cx.palette();
-        div()
+        let row = div()
             .debug_selector(|| "arm-chips".to_string())
             .flex()
             .flex_wrap()
@@ -1189,19 +1218,25 @@ impl SessionView {
             .bg(hsla(palette.subtle))
             .children(info.arms.iter().map(|arm| {
                 let state = ChipState {
-                    failure: live
-                        .and_then(|live| live.arm(&arm.arm))
-                        .and_then(|live| live.failure()),
-                    mode_outcome: self.mode_outcomes.get(&arm.arm),
-                    selected: target == &Target::Arm(arm.arm.clone()),
+                    failure: live.arm(&arm.arm).and_then(|live| live.failure()).cloned(),
+                    mode_note: labels::mode_note(arm, self.mode_outcomes.get(&arm.arm)),
+                    selected: target == Target::Arm(arm.arm.clone()),
                     asking: !self.prompts_of(&arm.arm, cx).is_empty(),
                     stopping: self.stopping.contains(&arm.arm),
                     can_attach: labels::can_attach(arm, &self.agents),
                     copied: self.copied.as_ref() == Some(&arm.arm),
+                    card_open: self.card.is_open(&arm.arm),
+                    bounds: self.card.bounds(),
                 };
-                arm_chip::render(arm, state, cx)
+                arm_chip::render(arm, state, view.clone(), cx)
             }))
-            .child(arm_chip::new_arm(target == &Target::NewArm, cx))
+            .child(arm_chip::new_arm(
+                target == Target::NewArm,
+                view.clone(),
+                cx,
+            ))
+            .child(arm_card::pointer_watch(view));
+        Some(row.into_any_element())
     }
 
     fn loading(&self, cx: &Context<SessionView>) -> AnyElement {
@@ -1212,12 +1247,19 @@ impl SessionView {
         line(text, cx)
     }
 
-    fn thread(&self, arm: &ArmId, info: &SessionInfo, cx: &Context<SessionView>) -> AnyElement {
-        if let Some((_, error)) = self
-            .history_error
+    fn history_error_of(&self, arm: &ArmId) -> Option<&String> {
+        self.history_error
             .as_ref()
             .filter(|(failed, _)| failed == arm)
-        {
+            .map(|(_, error)| error)
+    }
+
+    fn scrolls(&self, arm: &ArmId) -> bool {
+        self.history_error_of(arm).is_none() && self.shown.is_some()
+    }
+
+    fn thread(&self, arm: &ArmId, info: &SessionInfo, cx: &Context<SessionView>) -> AnyElement {
+        if let Some(error) = self.history_error_of(arm) {
             return line(labels::history_failed(error), cx);
         }
         if self.shown.is_none() {
@@ -1341,21 +1383,28 @@ impl SessionView {
     fn thread_layout(
         &mut self,
         content: AnyElement,
-        info: Option<&SessionInfo>,
+        arms_in_thread: bool,
         target: &Target,
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) -> AnyElement {
-        let arms_row = info
-            .filter(|info| !info.arms.is_empty())
-            .map(|info| self.arms_row(info, target, cx));
+        let arms_row = (!arms_in_thread)
+            .then(|| self.arms_row(cx.entity().downgrade(), cx))
+            .flatten();
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(div().flex().flex_col().flex_1().min_h_0().child(content))
-            .children(arms_row.map(|row| div().px_8().pb(px(18.)).child(row)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(content)
+                    .children(arms_row.map(|row| div().px_8().pt(px(18.)).child(row))),
+            )
             .child(div().px_8().pb_6().child(self.composer(target, window, cx)))
             .into_any_element()
     }
@@ -1373,8 +1422,7 @@ impl SessionView {
             .filter_map(|folder| folder.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
-        let arms_row =
-            (!info.arms.is_empty()).then(|| self.arms_row(info, target, cx).into_any_element());
+        let arms_row = self.arms_row(cx.entity().downgrade(), cx);
         div()
             .debug_selector(|| "new-arm-state".to_string())
             .flex()
@@ -1448,11 +1496,12 @@ impl Render for SessionView {
             (Some(info), Target::NewArm) => self.new_arm_layout(info, &target, window, cx),
             (Some(info), Target::Arm(arm)) => {
                 let thread = self.thread(arm, info, cx);
-                self.thread_layout(thread, Some(info), &target, window, cx)
+                let arms_in_thread = self.scrolls(arm);
+                self.thread_layout(thread, arms_in_thread, &target, window, cx)
             }
             (None, _) => {
                 let loading = self.loading(cx);
-                self.thread_layout(loading, None, &target, window, cx)
+                self.thread_layout(loading, false, &target, window, cx)
             }
         };
         div()

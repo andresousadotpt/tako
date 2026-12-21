@@ -30,6 +30,7 @@ enum Row {
     WaitsForTheLimit,
     Failure(ArmFailed),
     Prompt(PermissionAsked),
+    Arms,
 }
 
 struct ArmOf {
@@ -56,6 +57,7 @@ impl Rows {
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
             Row::Failure(failure) => failed(&failure, cx),
             Row::Prompt(asked) => self.prompt(&asked, &arm, cx),
+            Row::Arms => return self.arms(cx),
         };
         div()
             .debug_selector(move || format!("entry-{index}"))
@@ -91,10 +93,12 @@ impl Rows {
             .filter(|prompt| prompt.arm == self.arm)
             .cloned()
             .map(Row::Prompt);
+        let arms = (!live.info().arms.is_empty()).then_some(Row::Arms);
         let row = waits
             .into_iter()
             .chain(failure)
             .chain(prompts)
+            .chain(arms)
             .nth(index - entries.len())?;
         Some((row, arm_of))
     }
@@ -110,6 +114,13 @@ impl Rows {
             editor: view.and_then(|view| view.rule_editor(&asked.permission)),
         };
         permission_prompt::render(prompt, self.view.clone(), cx)
+    }
+
+    fn arms(&self, cx: &App) -> AnyElement {
+        self.view
+            .upgrade()
+            .and_then(|view| view.read(cx).arms_row(self.view.clone(), cx))
+            .unwrap_or_else(|| div().into_any_element())
     }
 
     fn waits_for_the_limit(&self, cx: &App) -> AnyElement {

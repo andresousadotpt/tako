@@ -1,6 +1,10 @@
-use gpui::{App, Div, ParentElement, SharedString, Styled, div, px, relative};
+use gpui::{
+    App, BoxShadow, Div, Hsla, IntoElement, ParentElement, SharedString, Styled, div, point, px,
+    relative,
+};
 
 use crate::parts::context_ring::NEAR_LIMIT;
+use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -45,33 +49,12 @@ pub fn context_card(card: ContextCard, cx: &App) -> Div {
                     .child(value),
             )
     };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .w(px(264.))
-        .p(px(14.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(hsla(palette.border))
-        .bg(hsla(palette.raised))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_role(TextRole::Label, cx)
-                        .text_color(hsla(palette.text))
-                        .child(card.arm),
-                )
-                .child(
-                    div()
-                        .text_role(TextRole::Small, cx)
-                        .text_color(hsla(palette.muted))
-                        .child(card.model),
-                ),
-        )
+    card_frame(cx)
+        .child(card_heading(
+            card.arm,
+            small_note(card.model, palette.muted, cx),
+            cx,
+        ))
         .child(row("Context", card.context, numbers))
         .child(
             div()
@@ -88,10 +71,46 @@ pub fn context_card(card: ContextCard, cx: &App) -> Div {
                 ),
         )
         .child(row("Used in this task", card.used_in_task, palette.text))
+        .child(small_note(card.note, note, cx))
+}
+
+pub fn card_frame(cx: &App) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .w(px(264.))
+        .p(px(14.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.raised))
+        .shadow(vec![BoxShadow {
+            color: Hsla::black().opacity(palette.shadow_alpha),
+            offset: point(px(0.), px(8.)),
+            blur_radius: px(24.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+}
+
+pub fn card_heading(arm: impl Into<SharedString>, model: impl IntoElement, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
         .child(
             div()
-                .text_role(TextRole::Small, cx)
-                .text_color(hsla(note))
-                .child(card.note),
+                .text_role(TextRole::Label, cx)
+                .text_color(hsla(cx.palette().text))
+                .child(arm.into()),
         )
+        .child(model)
+}
+
+pub fn small_note(text: impl Into<SharedString>, color: Color, cx: &App) -> Div {
+    div()
+        .text_role(TextRole::Small, cx)
+        .text_color(hsla(color))
+        .child(text.into())
 }

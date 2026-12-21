@@ -56,7 +56,7 @@ Facts this design starts from, read on 2026-12-20:
 - An app that connects late shows every arm's state, mode, model, pause, open prompts, and transcript, your prompts included (#22).
 - You answer a permission prompt with **Allow once**, **Always allow**, or **Deny**. **Always allow** shows the suggested rule, lets you edit it, and writes it to the scope you pick (#22, #27).
 - The header switch changes the session's mode. A mode no arm offers is grayed out, with the reason. Auto review and Full access show the deny warning (#26, #27).
-- Each arm's chip shows "Sonnet 5.5 · low · from the session" (#31).
+- Each arm's context card shows "Sonnet 5.5 · low · from the session" (#31).
 - You pick the agent, model, and effort for the session, before or after its first arm starts. Arms that start after a change use the new model (#31).
 - A paused arm shows "Paused: Claude Code limit. Resumes at 14:00", and the text goes away on `arm.resumed` (#22).
 - You stop one arm or all arms, and add a folder, from the view (#23).
@@ -93,7 +93,8 @@ Facts this design starts from, read on 2026-12-20:
 | Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                      |
 | Session header    | `session_header.rs`      | The folder badges, **+ Folder**, **Stop all** and its question, and the error line under it     |
 | Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, a folded thought or tool call, a failure   |
-| Arm chip          | `arm_chip.rs`            | One arm: its state, model label, mode note, pause, and its Stop and Attach actions              |
+| Arm chip          | `arm_chip.rs`            | One arm: its state dot, name, repo badge, and a dot for an open prompt                          |
+| Arm card          | `arm_card.rs`            | The context card for one arm: model label, state, pause, mode note, Cancel, Stop, and Attach    |
 | Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                             |
 | Mode picker       | `mode_picker.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function |
 | Model picker      | `model_picker.rs`        | The composer's model button and its popover: agent, model, effort                               |
@@ -221,9 +222,11 @@ It follows design screen 1, without the plan, the guess, and the diff pane:
 A session with no arms shows screen 8's empty state instead: the logo, "What are we working on?", and the composer in the middle. [TDD 0009](0009-theme.md#the-plan-for-131) has the sizes and colors.
 
 - **Top bar.** The session ID, one folder chip per folder, **+ Folder**, the mode picker, and **Stop all**. Its empty space drags the window.
-- **Arms row.** One arm chip per arm, in start order, above the composer. It hides when the session has no arms. Click one to show its transcript. A chip with an open prompt gets a dot, so you see that another arm needs you. **+ Arm** points the composer at a new arm.
+- **Arms row.** One arm chip per arm, in start order, right after the last message of the thread. It scrolls with the thread. It hides when the session has no arms. Click a chip to show its transcript. **+ Arm** points the composer at a new arm.
+- **Arm chip.** A pill with the state dot, the arm's name, and its repo badge. A chip with an open prompt gets a second dot, so you see that another arm needs you. The selected chip has an `active` border. The file and the context ring come with token use (#50).
+- **Context card.** Opens under a chip when you hover it, or when you click it. It closes when the pointer leaves the chip and the card. It shows the arm's name, its model label, its state, the mode note, and **Cancel** during a turn, **Stop**, and **Attach**. Its context rows come with token use (#50).
 - **Transcript.** A `MessageScroller` that follows the end while you're at the end, and stays put when you scroll up. Text renders as Markdown. Thoughts fold closed. A tool call is one line with its status icon, and opens to show its content.
-- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the chip, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
+- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the context card, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
 - **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new claude-code arm".
 
@@ -233,7 +236,7 @@ A session with no arms shows screen 8's empty state instead: the logo, "What are
 2. The view calls `session.get` and `permission.list`, and draws the header. No arms yet: the transcript area shows "What are we working on?", like screen 8.
 3. The model button shows the session's model, or your default from `settings.get`, marked "your default". You open it and pick Claude Code, then Sonnet. The app calls `session.set_model` for each pick.
 4. You type a task and press Enter. The app calls `arm.start` with the session, the model's agent, and the prompt.
-5. `arm.started`, then `arm.update` with your prompt, then `arm.turn_started`, `arm.mode`, and `arm.model` arrive. The transcript shows your prompt from that `arm.update`, so it shows once in every app. The chip shows "Sonnet 5.5 · medium · from the session" and the mode.
+5. `arm.started`, then `arm.update` with your prompt, then `arm.turn_started`, `arm.mode`, and `arm.model` arrive. The transcript shows your prompt from that `arm.update`, so it shows once in every app. The context card shows "Sonnet 5.5 · medium · from the session" and the mode.
 6. `arm.update` streams text and tool calls into the transcript. `arm.turn_ended` adds the stop reason, and the composer is free again.
 
 ### Flow: open a session the app didn't see start
@@ -270,12 +273,12 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 
 - **Notes.** Each option shows its reason or notes after its name, on one line cut short to fit. The list draws every option at the same height.
 - **Deny warning.** Auto review and Full access show the `deny_warning` of each arm that can take the mode, like "No deny rules reach Codex in this mode" ([TDD 0006](0006-gates.md#deny-hand-off)).
-- **Pick a mode:** the app calls `session.set_mode`. The switch is off until the reply comes. Each arm's `outcome` shows on its chip: `set` as the new mode, `after_turn` as "Switches after this turn" until the turn ends, `not_offered` and `failed` with the reason, and `set_by_agent` as "Mode set by the agent". The outcomes stay until the next pick. An error, like `-32012`, keeps the old mode and shows the message next to the switch.
-- **The chip's mode.** With no outcome to show, the chip shows the arm's mode from `arm.mode`. An arm whose `mode` is `null` shows "Mode set by the agent" ([TDD 0005](0005-agents.md#modes)).
+- **Pick a mode:** the app calls `session.set_mode`. The switch is off until the reply comes. Each arm's `outcome` shows on its context card: `set` as the new mode, `after_turn` as "Switches after this turn" until the turn ends, `not_offered` and `failed` with the reason, and `set_by_agent` as "Mode set by the agent". The outcomes stay until the next pick. An error, like `-32012`, keeps the old mode and shows the message next to the switch.
+- **The arm's mode.** With no outcome to show, the context card shows the arm's mode from `arm.mode`. An arm whose `mode` is `null` shows "Mode set by the agent" ([TDD 0005](0005-agents.md#modes)).
 
 ### Model label and picker
 
-**The label** on each chip comes from `arm.model`:
+**The label** on each context card comes from `arm.model`:
 
 | `arm.model`                        | Label                                                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -298,7 +301,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 | Effort | "The agent's default", then the agent's efforts for the picked model, as below                        | `agent`, `name`, and `effort` |
 
 - **The picked row** has a check. With no model set, the agent is the one a new arm uses ([The screen](#the-screen)).
-- **Running arms keep their model,** so their chips don't change. The popover says so: "New arms use this model. Running arms keep theirs."
+- **Running arms keep their model,** so their labels don't change. The popover says so: "New arms use this model. Running arms keep theirs."
 - **Clear the session's model** shows when the session has one. It sends `null`, and new arms use your default again.
 - **A fresh list.** The popover calls `agent.list` each time it opens, since an agent's models change after its first agent session.
 - **During the call,** the rows are off. An error shows under the composer, and the button keeps the old model.
@@ -313,25 +316,25 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 
 ### Rate-limit pause
 
-`arm.paused` sets the chip's state to paused: "Paused: Claude Code limit. Resumes at 14:00", in your local time. With `until: null`: "Paused: Claude Code limit. Tries again soon". `arm.resumed` clears it. A prompt you send to a paused arm shows in the transcript as "Waits for the limit" until its turn starts. The chip shows the arm as in a turn only after `arm.turn_started`.
+`arm.paused` sets the arm's state to paused: "Paused: Claude Code limit. Resumes at 14:00", in your local time. With `until: null`: "Paused: Claude Code limit. Tries again soon". `arm.resumed` clears it. A prompt you send to a paused arm shows in the transcript as "Waits for the limit" until its turn starts. The arm shows as in a turn only after `arm.turn_started`.
 
-- **The chip** shows the paused text in place of "Working" or "Ready", with an amber dot. "Failed", "Stopped", and the attached state win over it. Until [display names](#open), it shows the agent's ID: "Paused: claude-code limit".
+- **The context card** shows the paused text in place of "Working" or "Ready", and the chip's dot turns amber. "Failed", "Stopped", and the attached state win over it. Until [display names](#open), it shows the agent's ID: "Paused: claude-code limit".
 - **Your local time:** `labels::paused` reads `until` with `jiff`, which GPUI already uses, and shows it in the system time zone. The `time` crate can't read the local offset in a program with several threads.
 - **"Waits for the limit"** is a row after your prompt. It shows while the arm is paused and your prompt is the last entry. The agent's first update or `arm.resumed` removes it.
 
 ### Stop, cancel, and folders
 
-- **Stop an arm:** **Stop** on its chip calls `arm.stop`. The chip shows "Stopping…" until `arm.stopped`, then "Stopped". The transcript stays, read only.
-- **Stop all:** calls `session.stop`. It asks first when an arm is in a turn: "Stop 3 arms? Their work so far stays in their worktrees." The number counts the arms that haven't stopped. Each running arm's chip shows "Stopping…" until its `arm.stopped`. With no arm left to stop, **Stop all** is off.
-- **Cancel a turn:** Esc in the composer, or **Cancel** on the chip, calls `arm.cancel`.
+- **Stop an arm:** **Stop** on its context card calls `arm.stop`. The card shows "Stopping…" until `arm.stopped`, then "Stopped". The transcript stays, read only.
+- **Stop all:** calls `session.stop`. It asks first when an arm is in a turn: "Stop 3 arms? Their work so far stays in their worktrees." The number counts the arms that haven't stopped. Each running arm's context card shows "Stopping…" until its `arm.stopped`. With no arm left to stop, **Stop all** is off.
+- **Cancel a turn:** Esc in the composer, or **Cancel** on the context card, calls `arm.cancel`.
 - **Add a folder:** **+ Folder** opens the macOS folder picker (`prompt_for_paths`, folders only). The app calls `session.add_folder`. `session.changed` adds the badge. A repo that needs trust gets the trust prompt through `repo_trust.asked`, as today. If you cancel the picker, the app sends nothing.
 
 ### Attach
 
-- **Attached state:** an arm whose `state` is `attached` shows "Open in Claude Code's CLI" on its chip. The composer is off for it, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
-- **Attach button (M2):** **Attach** on the chip copies `tako attach api-2` and shows "Copied. Run it in a terminal, then pick the arm." When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal", as the [design fixes](../../design/fixes.md) ask. This closes #24.
+- **Attached state:** an arm whose `state` is `attached` shows "Open in Claude Code's CLI" on its context card. The composer is off for it, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
+- **Attach button (M2):** **Attach** on the context card copies `tako attach api-2` and shows "Copied. Run it in a terminal, then pick the arm." When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal", as the [design fixes](../../design/fixes.md) ask. This closes #24.
     - Every arm that isn't attached shows **Attach**, stopped arms too: `takod` can attach them. During a turn, `tako attach` gets `-32010` and says why.
-    - The note stays on the chip until the arm attaches, or you open another session.
+    - The note stays on the context card until the arm attaches, or you open another session.
 - **Open in terminal (M3):** comes with the terminal pane (#32). It opens the arm in a tako pane ([TDD 0005](0005-agents.md#attach)).
 
 ### Errors
@@ -385,7 +388,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.
     - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
-    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. **Stop** sends `arm.stop`, and the chip shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command.
+    - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Hovering or clicking a chip opens its context card. **Stop** sends `arm.stop`, and the card shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command.
     - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode changes, and `tako attach` from the copied command opens the arm.
 

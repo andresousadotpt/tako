@@ -56,7 +56,7 @@ fn change_arms(harness: &Harness, arms: Vec<serde_json::Value>, cx: &mut TestApp
 }
 
 #[gpui::test]
-fn attach_copies_the_command_and_leaves_the_chip_unselected(cx: &mut TestAppContext) {
+fn attach_copies_the_command_and_leaves_the_arm_unselected(cx: &mut TestAppContext) {
     let harness = open_api_session(
         vec![
             listed_arm("claude-code-1", "claude-code", false),
@@ -64,6 +64,7 @@ fn attach_copies_the_command_and_leaves_the_chip_unselected(cx: &mut TestAppCont
         ],
         cx,
     );
+    harness.hover("arm-chip-claude-code-2", cx);
     assert!(!harness.is_on_screen("attach-copied-claude-code-2", cx));
     harness.click("attach-claude-code-2", cx);
     assert_eq!(clipboard(cx).as_deref(), Some("tako attach api"));
@@ -82,6 +83,7 @@ fn attach_is_off_for_an_agent_that_cant_attach(cx: &mut TestAppContext) {
         vec![ready_agent("claude-code"), no_attach],
         cx,
     );
+    harness.hover("arm-chip-codex-1", cx);
     harness.click("attach-codex-1", cx);
     assert_eq!(clipboard(cx), None);
     assert!(!harness.is_on_screen("attach-copied-codex-1", cx));
@@ -91,6 +93,7 @@ fn attach_is_off_for_an_agent_that_cant_attach(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_attached_arm_turns_the_composer_off_until_it_detaches(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("claude-code-1", "claude-code", false)], cx);
+    harness.hover("arm-chip-claude-code-1", cx);
     harness.click("attach-claude-code-1", cx);
 
     change_arms(
@@ -130,6 +133,8 @@ fn an_attached_arm_turns_the_composer_off_until_it_detaches(cx: &mut TestAppCont
 #[gpui::test]
 fn a_session_opened_with_an_attached_arm_shows_it_attached(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![attached_arm("claude-code-1", "claude-code")], cx);
+    harness.hover("arm-chip-claude-code-1", cx);
+    assert!(harness.is_on_screen("arm-card-claude-code-1", cx));
     assert_eq!(
         chip_state(&harness, "claude-code-1", cx).as_deref(),
         Some("Open in claude-code's CLI")

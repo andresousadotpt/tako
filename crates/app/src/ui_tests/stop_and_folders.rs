@@ -36,7 +36,7 @@ fn pick_folder(folder: Option<&str>, cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn stop_on_a_chip_stops_its_arm_and_the_chip_shows_stopped(cx: &mut TestAppContext) {
+fn stop_on_a_card_stops_its_arm_and_the_card_shows_stopped(cx: &mut TestAppContext) {
     let harness = open_api_session(
         vec![
             listed_arm("codex-1", "codex", false),
@@ -44,6 +44,7 @@ fn stop_on_a_chip_stops_its_arm_and_the_chip_shows_stopped(cx: &mut TestAppConte
         ],
         cx,
     );
+    harness.hover("arm-chip-claude-code-1", cx);
     harness.click("stop-claude-code-1", cx);
     assert_eq!(
         harness.takod.sent(method::ARM_STOP),
@@ -65,6 +66,7 @@ fn stop_on_a_chip_stops_its_arm_and_the_chip_shows_stopped(cx: &mut TestAppConte
         Some("Stopped")
     );
     assert!(!harness.is_on_screen("stop-claude-code-1", cx));
+    harness.hover("arm-chip-codex-1", cx);
     assert!(harness.is_on_screen("stop-codex-1", cx));
 }
 
@@ -75,6 +77,7 @@ fn a_stop_that_fails_shows_under_the_header(cx: &mut TestAppContext) {
         method::ARM_STOP,
         RpcError::new(code::NOT_FOUND, "No arm named codex-1."),
     );
+    harness.hover("arm-chip-codex-1", cx);
     harness.click("stop-codex-1", cx);
     assert!(harness.is_on_screen("header-error", cx));
     assert_eq!(

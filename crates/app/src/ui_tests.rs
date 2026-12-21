@@ -17,11 +17,13 @@ use tako_protocol::{Outcome, PROTOCOL, RpcError, code, method};
 use tako_testkit::FakeTakod;
 
 use crate::actions::{InstallCli, UseDarkAppearance, UseLightAppearance};
+use crate::arm_card;
 use crate::connector::Connector;
 use crate::fake_connector::FakeConnector;
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
+use crate::session_view::Target;
 use crate::shell;
 use crate::theme::fonts::{DEFAULT_MONO_FONT, DEFAULT_UI_FONT};
 use crate::theme::palette::{DARK, LIGHT, Palette};
@@ -95,6 +97,16 @@ impl Harness {
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("nothing on screen is named {selector}"));
         window.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    fn hover(&self, selector: &'static str, cx: &mut TestAppContext) {
+        let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
+        let bounds = window
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing on screen is named {selector}"));
+        window.simulate_mouse_move(bounds.center(), None, Modifiers::none());
+        cx.executor().advance_clock(arm_card::CARD_DELAY);
         cx.run_until_parked();
     }
 
@@ -801,6 +813,40 @@ fn chips_follow_the_start_order(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn hovering_or_clicking_a_chip_opens_its_card(cx: &mut TestAppContext) {
+    let harness = open_api_session(
+        vec![
+            listed_arm("codex-1", "codex", false),
+            listed_arm("claude-code-1", "claude-code", false),
+        ],
+        cx,
+    );
+    assert!(!harness.is_on_screen("arm-card-claude-code-1", cx));
+    harness.hover("arm-chip-claude-code-1", cx);
+    assert!(harness.is_on_screen("arm-card-claude-code-1", cx));
+    assert!(!harness.is_on_screen("arm-card-codex-1", cx));
+
+    harness.click("arm-chip-claude-code-1", cx);
+    let picked = harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).picked().cloned()
+        })
+        .unwrap();
+    assert_eq!(
+        picked,
+        Some(Target::Arm(ArmId("claude-code-1".to_string())))
+    );
+    assert!(harness.is_on_screen("arm-card-claude-code-1", cx));
+
+    harness.hover("session-header", cx);
+    assert!(!harness.is_on_screen("arm-card-claude-code-1", cx));
+
+    harness.click("arm-chip-codex-1", cx);
+    assert!(harness.is_on_screen("arm-card-codex-1", cx));
+}
+
+#[gpui::test]
 fn the_transcript_shows_the_prompt_the_tool_call_and_the_text(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
     let entries = cx.update(|cx| {
@@ -897,8 +943,9 @@ fn an_error_from_takod_shows_under_the_composer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn cancel_on_the_chip_and_esc_in_the_composer_cancel_the_turn(cx: &mut TestAppContext) {
+fn cancel_on_the_card_and_esc_in_the_composer_cancel_the_turn(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    harness.hover("arm-chip-codex-1", cx);
     harness.click("cancel-codex-1", cx);
     harness.click("composer-input", cx);
     let window = harness.window(cx);
@@ -1133,8 +1180,9 @@ fn send_your_prompt(harness: &Harness, arm: &str, text: &str, cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_pause_shows_on_the_chip_until_the_arm_resumes(cx: &mut TestAppContext) {
+fn a_pause_shows_on_the_card_until_the_arm_resumes(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.hover("arm-chip-codex-1", cx);
     assert!(!harness.is_on_screen("paused-codex-1", cx));
     pause(&harness, "codex-1", cx);
     assert!(harness.is_on_screen("paused-codex-1", cx));
@@ -1181,6 +1229,7 @@ fn a_late_app_gets_the_pause_from_session_get(cx: &mut TestAppContext) {
     let mut paused = listed_arm("codex-1", "codex", false);
     paused["paused"] = json!({"agent": "codex", "until": null});
     let harness = open_api_session(vec![paused], cx);
+    harness.hover("arm-chip-codex-1", cx);
     assert!(harness.is_on_screen("paused-codex-1", cx));
     let state = cx.update(|cx| {
         let connection = shell::connection(cx).read(cx);
@@ -1480,7 +1529,7 @@ fn before_any_arm_the_next_arms_agent_grays_out_modes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn each_arms_outcome_shows_on_its_chip(cx: &mut TestAppContext) {
+fn each_arms_outcome_shows_on_its_card(cx: &mut TestAppContext) {
     let mut working = arm_in_mode("claude-code-1", "claude-code", json!([]));
     working["in_turn"] = json!(true);
     let harness = open_api_session(
@@ -1500,6 +1549,7 @@ fn each_arms_outcome_shows_on_its_chip(cx: &mut TestAppContext) {
         ]}),
     );
     pick_mode(&harness, "mode-option-accept-edits", cx);
+    harness.hover("arm-chip-codex-1", cx);
     assert!(harness.is_on_screen("chip-mode-codex-1", cx));
     assert_eq!(
         chip_mode_note(&harness, "codex-1", cx).as_deref(),
@@ -1593,13 +1643,14 @@ fn model_button_label(harness: &Harness, cx: &mut TestAppContext) -> Option<Stri
 }
 
 #[gpui::test]
-fn each_chip_shows_its_arms_model_effort_and_level(cx: &mut TestAppContext) {
+fn each_card_shows_its_arms_model_effort_and_level(cx: &mut TestAppContext) {
     let mut yours = arm_on_model("claude-code-2", "opus", None);
     yours["model"]["from"] = json!("you");
     let harness = open_api_session(
         vec![arm_on_model("claude-code-1", "sonnet", Some("low")), yours],
         cx,
     );
+    harness.hover("arm-chip-claude-code-1", cx);
     assert!(harness.is_on_screen("chip-model-claude-code-1", cx));
     assert_eq!(
         chip_model_label(&harness, "claude-code-1", cx).as_deref(),
