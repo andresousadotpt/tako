@@ -27,6 +27,7 @@ pub fn render(policy: &SandboxPolicy) -> Result<Rendered, SandboxError> {
     builder.block("deny file-read*", &folders(&policy.hidden))?;
     builder.block("allow file-read*", &folders(&policy.readable))?;
     builder.block("allow file-read-metadata", &files(&policy.folders))?;
+    builder.block("deny network-outbound", &files(&policy.blocked_sockets))?;
     Ok(Rendered {
         text: builder.lines.join("\n") + "\n",
         params: builder.params,
@@ -105,6 +106,7 @@ mod tests {
             hidden: vec![PathBuf::from("/Users/a/.ssh")],
             readable: vec![PathBuf::from("/Users/a/.tako/adapters/x")],
             folders: vec![PathBuf::from("/Users/a/.tako")],
+            blocked_sockets: vec![PathBuf::from("/Users/a/.tako/takod.sock")],
             env: Vec::new(),
         }
     }
@@ -126,6 +128,8 @@ mod tests {
     (subpath (param "P6")))
 (allow file-read-metadata
     (literal (param "P7")))
+(deny network-outbound
+    (literal (param "P8")))
 "#;
 
     #[test]
@@ -147,6 +151,7 @@ mod tests {
                 ("P5", "/Users/a/.ssh"),
                 ("P6", "/Users/a/.tako/adapters/x"),
                 ("P7", "/Users/a/.tako"),
+                ("P8", "/Users/a/.tako/takod.sock"),
             ]
             .map(|(name, value)| (name.to_string(), value.to_string()))
         );

@@ -298,6 +298,7 @@ tako's sandbox runs a bot's agent under `sandbox-exec` ([TDD 0006](../docs/tdds/
 | `takod/src/bots/scripts.rs`        | Read the scripts that the agent's settings name, through `protect.scripts`, so the policy protects them    |
 
 - **Scripts.** A command that starts with a full path or a `~/` path, like a status line, is protected at its real path. Other commands are listed by file and pointer.
+- **`takod`'s socket.** The policy blocks a connection to it, for a bot and for a `use_own` bot's MCP servers. `Seatbelt::wrap` finds the real path, so a linked `TAKO_HOME` is blocked too.
 - **Agent folders stay in place.** The policy denies writes to each folder above a `protect` path, like `~/.claude`. Files in it stay writable, but a bot can't move the folder and put a new one in its place.
 - **Tests.** Unit tests render the profile, check the escaping, the policy, the fallback table, and the watch. `takod/src/bots/claude-code-bot.golden` holds the Claude Code bot's profile and parameters. [integration/tests/sandbox.rs](integration/tests/sandbox.rs) checks that an arm gets the profile's `sandbox.on`. [integration/tests/mac.rs](integration/tests/mac.rs) runs `sandbox-exec` on a fake home: see `make test-mac`.
 

@@ -47,6 +47,8 @@
     (literal (param "P37"))
     (literal (param "P38"))
     (literal (param "P39")))
+(deny network-outbound
+    (literal (param "P40")))
 
 P0=/Users/a/.tako/worktrees/r1/s1/bot
 P1=/Users/a/.tako/memory/bot
@@ -88,3 +90,4 @@ P36=/Users/a/.tako/memory
 P37=/Users/a/.tako/worktrees
 P38=/Users/a/.tako/worktrees/r1
 P39=/Users/a/.tako/worktrees/r1/s1
+P40=/Users/a/.tako/takod.sock

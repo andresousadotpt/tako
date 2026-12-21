@@ -54,7 +54,7 @@ impl Sandbox for Seatbelt {
     }
 
     fn wrap(&self, command: Command, policy: &SandboxPolicy) -> Result<Command, SandboxError> {
-        let rendered = render(policy)?;
+        let rendered = render(&with_real_sockets(policy)?)?;
         let profile_file = checked_path(&policy.profile_file)?;
         let program = checked_path(&command.program)?.to_string();
         write_profile(&policy.profile_file, &rendered.text)?;
@@ -85,6 +85,32 @@ impl Sandbox for Seatbelt {
             .lines()
             .any(|line| line.starts_with(START_FAILURE_SIGN))
     }
+}
+
+fn with_real_sockets(policy: &SandboxPolicy) -> Result<SandboxPolicy, SandboxError> {
+    let blocked_sockets = policy
+        .blocked_sockets
+        .iter()
+        .map(|socket| real_socket(socket))
+        .collect::<Result<_, _>>()?;
+    Ok(SandboxPolicy {
+        blocked_sockets,
+        ..policy.clone()
+    })
+}
+
+fn real_socket(socket: &Path) -> Result<PathBuf, SandboxError> {
+    checked_path(socket)?;
+    let (Some(folder), Some(name)) = (socket.parent(), socket.file_name()) else {
+        return Err(SandboxError::BadPath(socket.to_path_buf()));
+    };
+    let real_folder = folder
+        .canonicalize()
+        .map_err(|error| SandboxError::NoSocketFolder {
+            socket: socket.to_path_buf(),
+            error,
+        })?;
+    Ok(real_folder.join(name))
 }
 
 fn write_profile(file: &Path, text: &str) -> Result<(), SandboxError> {
@@ -138,7 +164,7 @@ fn run_check(program: &Path, limit: Duration) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
     use crate::sandbox::PathRule;
@@ -196,6 +222,30 @@ mod tests {
                 ("TMPDIR".to_string(), OsString::from("/private/var/t/tmp")),
             ]
         );
+    }
+
+    #[test]
+    fn blocks_a_socket_at_its_real_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let real = folder.path().canonicalize().unwrap();
+        let tako_home = real.join("tako");
+        fs::create_dir(&tako_home).unwrap();
+        let link = real.join("link");
+        symlink(&tako_home, &link).unwrap();
+        let mut policy = policy(&real);
+        policy.blocked_sockets = vec![link.join("takod.sock")];
+        let wrapped = Seatbelt::default().wrap(agent(), &policy).unwrap();
+        let blocked = format!("P1={}", tako_home.join("takod.sock").display());
+        assert!(wrapped.args.contains(&blocked), "{:?}", wrapped.args);
+    }
+
+    #[test]
+    fn a_socket_in_a_missing_folder_stops_the_bot() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut policy = policy(folder.path());
+        policy.blocked_sockets = vec![folder.path().join("missing/takod.sock")];
+        let error = Seatbelt::default().wrap(agent(), &policy).unwrap_err();
+        assert!(matches!(error, SandboxError::NoSocketFolder { .. }));
     }
 
     #[test]

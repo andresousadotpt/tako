@@ -438,6 +438,7 @@ pub struct SandboxPolicy {
     pub hidden: Vec<PathBuf>,
     pub readable: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
+    pub blocked_sockets: Vec<PathBuf>,
     pub env: Vec<(String, String)>,
 }
 
@@ -455,17 +456,18 @@ pub enum PathRule {
 
 **The policy for a bot:**
 
-| Field      | Holds                                                                                                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `writes`   | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                  |
-| `protect`  | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config) |
-| `except`   | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                           |
-| `hidden`   | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, and `~/.tako`                                                                                                                               |
-| `readable` | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                      |
-| `folders`  | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                             |
-| `env`      | `TMPDIR` set to the bot's temp, and `TMPPREFIX` to `zsh` inside it. Then `sandbox.bot.env` with `{tmp}` filled                                                                              |
+| Field             | Holds                                                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writes`          | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                  |
+| `protect`         | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config) |
+| `except`          | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                           |
+| `hidden`          | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, and `~/.tako`                                                                                                                               |
+| `readable`        | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                      |
+| `folders`         | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                             |
+| `blocked_sockets` | `takod`'s socket, `takod.sock` in `~/.tako` or `TAKO_HOME`                                                                                                                                  |
+| `env`             | `TMPDIR` set to the bot's temp, and `TMPPREFIX` to `zsh` inside it. Then `sandbox.bot.env` with `{tmp}` filled                                                                              |
 
-Every path is a real path: `/private/var/…`, not `/var/…` ([ADR 0014](../adrs/0014-trust-sandbox.md#the-profile)).
+Every path is a real path: `/private/var/…`, not `/var/…` ([ADR 0014](../adrs/0014-trust-sandbox.md#the-profile)). The backend finds the real path of `blocked_sockets` itself, so a linked `TAKO_HOME` can't open the socket. If it can't find the folder, the bot doesn't start.
 
 **The bot's temp.** The arm's temp folder is `$TMPDIR/tako/arms/<arm>/` ([TDD 0005](0005-agents.md#start-plan)). The bot writes only to `tmp/` inside it. The profile file and any `deny` file sit next to `tmp/`, where the bot can read them but not change them.
 
@@ -515,7 +517,7 @@ protect:
 
 #### Seatbelt backend
 
-1. **Render** ADR 0014's [profile](../adrs/0014-trust-sandbox.md#the-profile) from the policy, in its order: `(allow default)`, deny writes, allow `writes`, deny `protect`, allow `except`, deny reads of `hidden`, allow `readable`, allow metadata of `folders`.
+1. **Render** ADR 0014's [profile](../adrs/0014-trust-sandbox.md#the-profile) from the policy, in its order: `(allow default)`, deny writes, allow `writes`, deny `protect`, allow `except`, deny reads of `hidden`, allow `readable`, allow metadata of `folders`, deny connections to `blocked_sockets`.
 2. **No path in the text.** Each path goes in as a parameter, `-D P0=/Users/…`, and the profile names `(param "P0")`. A `Prefix` becomes `(regex (string-append "^" (param "P3")))`, so `takod` escapes regex characters in that value: `.` becomes `\.`.
 3. **Write** the profile to `sandbox.sb` in the arm's temp folder, mode `0600`.
 4. **Wrap:** the program becomes `/usr/bin/sandbox-exec`, with `-f sandbox.sb`, the `-D` values, `--`, then the old program and its args. The start plan's env gets `policy.env`. The agent's own sandbox goes off with the profile's `sandbox.off`, since a sandbox can't start inside another.
@@ -539,7 +541,7 @@ With `sandbox.bot.use_own: true`, like Codex, tako doesn't wrap the agent ([ADR 
 
 The agent still gets the policy's `env`, so its `TMPDIR` is the bot's `tmp/`. Codex's `workspace-write` lets commands write to `TMPDIR` `[AI INFERRED]`. With your own `TMPDIR`, they could change the MCP servers' profile file next to `tmp/`.
 
-The agent's sandbox covers only its commands, so its stdio MCP servers would run outside any sandbox. tako wraps each stdio server it sends instead: the server's command becomes `sandbox-exec` with a small profile. No reads of `hidden`, writes only to the bot's temp, network open. The agent starts the server outside its own sandbox, so the two don't nest `[AI INFERRED]`. Servers from the agent's own config stay outside, and the bot shows that.
+The agent's sandbox covers only its commands, so its stdio MCP servers would run outside any sandbox. tako wraps each stdio server it sends instead: the server's command becomes `sandbox-exec` with a small profile. No reads of `hidden`, writes only to the bot's temp, no connection to `takod`'s socket, and the rest of the network open. The agent starts the server outside its own sandbox, so the two don't nest `[AI INFERRED]`. Servers from the agent's own config stay outside, and the bot shows that.
 
 ### Bot commits
 
@@ -665,7 +667,7 @@ New error codes, after TDD 0005's:
     - **Unit, sandbox:** the policy for a Claude Code bot and a `use_own` bot, with `protect` and `except`. The rendered profile against a golden file. A path with `"`, `)`, and `.` stays a parameter. The wrapped command of a `use_own` bot's stdio server. A watched key that changed pauses the bot. A profile with no `sandbox.on` and `Missing` refuses the bot.
     - **Socket:** the [fake agent](0004-tests.md#fake-agent) sends `ask_permission` with `kind: execute` and `rawInput.command`, through a fake profile with `requests`. `npm test` gets `allow_once` with no `permission.asked`. `git push` gets `reject_once`. `cargo fmt` gets `permission.asked`. **Always allow** writes the rule to `settings.yaml` and to `.tako/permissions.yaml` in a temp repo. A temp repo with a stdio server: `session/new` holds no servers until `repo_trust.set`. A changed file sends `repo_trust.asked` with a diff. A temp repo with only `.claude/settings.json` in the fake profile's `repo_config`: the prompt, `untrusted` until trust, and a change asks again. The same with each shipped profile's `untrusted`: Claude Code's `_meta` and Codex's `CODEX_CONFIG` reach the fake agent until trust, and not after. A temp repo with `.claude/skills` linked to `../.agents/skills`: a change to a skill asks again. A temp repo with no config: no prompt and no `untrusted`.
     - **The fake agent needs** an `expect: session/new` that checks `mcpServers` and `_meta`, and an `ask_permission` with its own `options`. Add each when its test comes.
-    - **Real Mac,** as ignored tests in `make test-mac`: `sandbox-exec` with the rendered profile on a temp home: a read of a fake `~/.ssh` fails, a write outside the worktree fails, `sandbox_apply` inside a second sandbox gives the fallback. These need a Mac outside any other sandbox, so they don't run from an agent ([ADR 0014](../adrs/0014-trust-sandbox.md#release-check)). GitHub's `macos-15` runner isn't inside another sandbox, so `sandbox-exec` may work there `[AI INFERRED]`. Try these tests in CI once. If they pass, move them into CI.
+    - **Real Mac,** as ignored tests in `make test-mac`: `sandbox-exec` with the rendered profile on a temp home: a read of a fake `~/.ssh` fails, a write outside the worktree fails, `sandbox_apply` inside a second sandbox gives the fallback. A connection to a socket at `takod`'s path fails, by its own name, through a link, through `/System/Volumes/Data`, and with another `TAKO_HOME`. Another local socket and a local port still work. These need a Mac outside any other sandbox, so they don't run from an agent ([ADR 0014](../adrs/0014-trust-sandbox.md#release-check)). GitHub's `macos-15` runner isn't inside another sandbox, so `sandbox-exec` may work there `[AI INFERRED]`. Try these tests in CI once. If they pass, move them into CI.
     - **Real agents:** `make test-agents` adds one deny rule through `deny` in Full access on Claude Code, and one request answered from rules on each shipped agent. ADR 0014's release check covers each profile in tako's sandbox.
 
 ## Plan
@@ -688,6 +690,7 @@ Each step ships on its own and leaves tako working.
 - Built: the `Sandbox` trait and the Seatbelt backend with `check`, the policy with `protect` and `except`, the wrap of a start plan and of a stdio MCP server, the fallback table, the watched values and their changes, the scripts the agent's settings name, `protect` in the profile, and `sandbox.on` for every arm. `make test-mac` runs `sandbox-exec` on a fake home.
 - Left for the bots work: `check` when `takod` starts, `sandbox.check`, the wrap in the bot runner, the MCP server wrap in `mcp/deliver.rs` once it knows a bot, the second start after a fallback, the pause with the diff, the bot scope with `run(git commit *)`, and `takod`'s commit for bots.
 - The runner must pass real paths, made with `canonicalize`, and create the bot's `tmp/`. A path through a link, like a `TAKO_HOME` link, doesn't match, so a hidden folder would stay readable.
+- An MCP relay inside a bot can't call `mcp_server.report_sign_in`, since it can't reach `takod`. It ignores that. The runner must learn another way that a bot's server needs sign-in.
 - The runner must stop every process the bot started before it reads the watched values again. A process left running could change `~/.claude.json` after the check.
 
 The network proxy gets its own ADR and plan.

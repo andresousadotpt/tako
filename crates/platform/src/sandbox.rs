@@ -41,6 +41,7 @@ pub struct SandboxPolicy {
     pub hidden: Vec<PathBuf>,
     pub readable: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
+    pub blocked_sockets: Vec<PathBuf>,
     pub env: Vec<(String, String)>,
 }
 
@@ -56,6 +57,7 @@ pub enum SandboxError {
     BadPath(PathBuf),
     NotUnicode(PathBuf),
     Write { file: PathBuf, error: io::Error },
+    NoSocketFolder { socket: PathBuf, error: io::Error },
 }
 
 impl PathRule {
@@ -105,6 +107,11 @@ impl fmt::Display for SandboxError {
                 formatter,
                 "Can't write the sandbox profile to {}: {error}.",
                 file.display()
+            ),
+            Self::NoSocketFolder { socket, error } => write!(
+                formatter,
+                "tako's sandbox can't find the folder of {}: {error}.",
+                socket.display()
             ),
         }
     }

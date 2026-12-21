@@ -1,11 +1,15 @@
 #![cfg(target_os = "macos")]
 
 use std::fs;
+use std::net::TcpListener;
+use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Output, Stdio};
 use std::time::Duration;
 
 use tako_platform::sandbox::{Command, Sandbox, SandboxPolicy, SandboxState, Seatbelt};
+use tako_protocol::home::SOCKET_FILE;
 use takod::agents::profile::parse;
 use takod::bots::paths::{Slots, dashed};
 use takod::bots::sandbox::{BotFolders, bot_policy, mcp_server_policy};
@@ -17,6 +21,7 @@ const TEST_LIMIT: Duration = Duration::from_secs(60);
 const CLAUDE_CODE: &str = include_str!("../../takod/agents/claude-code.yaml");
 const SHELL: &str = "/bin/sh";
 const CANARY: &str = "fake key";
+const NOT_PERMITTED: &str = "operation not permitted";
 
 struct FakeMac {
     _root: TempDir,
@@ -25,10 +30,14 @@ struct FakeMac {
 
 impl FakeMac {
     fn new() -> FakeMac {
+        FakeMac::with_tako_home("home/.tako")
+    }
+
+    fn with_tako_home(tako_home: &str) -> FakeMac {
         let root = tempfile::tempdir().unwrap();
         let real = root.path().canonicalize().unwrap();
         let home = real.join("home");
-        let tako_home = home.join(".tako");
+        let tako_home = real.join(tako_home);
         let folders = BotFolders {
             worktree: tako_home.join("worktrees/r1/s1/bot"),
             memory: tako_home.join("memory/bot"),
@@ -113,6 +122,26 @@ fn allowed(policy: &SandboxPolicy, script: &str, paths: &[&Path]) -> bool {
 
 fn can_read(policy: &SandboxPolicy, path: &Path) -> bool {
     allowed(policy, "cat \"$1\" > /dev/null", &[path])
+}
+
+fn connect(policy: &SandboxPolicy, socket: &Path) -> Output {
+    let script = "/bin/zsh -f -c 'zmodload zsh/net/socket && zsocket \"$1\"' zsh \"$1\"";
+    run(policy, script, &[socket])
+}
+
+fn can_connect(policy: &SandboxPolicy, socket: &Path) -> bool {
+    connect(policy, socket).status.success()
+}
+
+fn is_kept_from(policy: &SandboxPolicy, socket: &Path) -> bool {
+    let output = connect(policy, socket);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    !output.status.success() && stderr.contains(NOT_PERMITTED)
+}
+
+fn takods_socket(mac: &FakeMac) -> (UnixListener, PathBuf) {
+    let path = mac.folders.tako_home.join(SOCKET_FILE);
+    (UnixListener::bind(&path).unwrap(), path)
 }
 
 fn can_write(policy: &SandboxPolicy, path: &Path) -> bool {
@@ -217,6 +246,85 @@ fn a_wrapped_mcp_server_cant_read_your_keys() {
     assert!(!can_read(&policy, &mac.home(".ssh/id_ed25519")));
     assert!(!can_write(&policy, &mac.folders.worktree.join("x")));
     assert!(can_write(&policy, &mac.folders.tmp().join("x")));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_connect_to_takod() {
+    let mac = FakeMac::new();
+    let (_takod, socket) = takods_socket(&mac);
+    assert!(is_kept_from(&mac.bot_policy(), &socket));
+    assert!(is_kept_from(&mcp_server_policy(&mac.folders), &socket));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_connect_to_takod_in_another_tako_home() {
+    let mac = FakeMac::with_tako_home("elsewhere/tako dev");
+    let (_takod, socket) = takods_socket(&mac);
+    assert!(is_kept_from(&mac.bot_policy(), &socket));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_connect_to_takod_through_a_linked_tako_home() {
+    let mut mac = FakeMac::new();
+    let (_takod, socket) = takods_socket(&mac);
+    let link = mac.home("linked-tako");
+    symlink(&mac.folders.tako_home, &link).unwrap();
+    mac.folders.tako_home = link.clone();
+    let policy = mac.bot_policy();
+    assert!(is_kept_from(&policy, &socket));
+    assert!(is_kept_from(&policy, &link.join(SOCKET_FILE)));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_reach_takod_by_another_name() {
+    let mac = FakeMac::new();
+    let (_takod, socket) = takods_socket(&mac);
+    let policy = mac.bot_policy();
+    let link = mac.folders.worktree.join("link");
+    symlink(&socket, &link).unwrap();
+    assert!(is_kept_from(&policy, &link));
+    let hard_link = mac.folders.worktree.join("hard-link");
+    assert!(!allowed(
+        &policy,
+        "ln \"$1\" \"$2\"",
+        &[&socket, &hard_link]
+    ));
+    let moved = mac.folders.worktree.join("moved");
+    assert!(!allowed(&policy, "mv \"$1\" \"$2\"", &[&socket, &moved]));
+    let upper = mac.folders.tako_home.join(SOCKET_FILE.to_uppercase());
+    assert!(is_kept_from(&policy, &upper));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_reach_takod_through_the_data_volume() {
+    let mac = FakeMac::with_tako_home("t");
+    let (_takod, socket) = takods_socket(&mac);
+    let data_volume = format!("/System/Volumes/Data{}", socket.display());
+    assert!(is_kept_from(&mac.bot_policy(), Path::new(&data_volume)));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_still_connects_to_other_sockets_and_ports() {
+    let mac = FakeMac::new();
+    let _takod = takods_socket(&mac);
+    let other = mac.folders.tmp().join("other.sock");
+    let _other = UnixListener::bind(&other).unwrap();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap();
+    let number = port.local_addr().unwrap().port().to_string();
+    for policy in [mac.bot_policy(), mcp_server_policy(&mac.folders)] {
+        assert!(can_connect(&policy, &other));
+        assert!(allowed(
+            &policy,
+            "/usr/bin/nc -z 127.0.0.1 \"$1\"",
+            &[Path::new(&number)]
+        ));
+    }
 }
 
 #[test]

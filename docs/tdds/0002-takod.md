@@ -368,7 +368,7 @@ takod 0.1.0 (protocol 3)
 - **Security and privacy:**
     - Folder `0700`, socket `0600`, and the peer check on every connection.
     - **Same-user clients are accepted.** Any program that runs as you can connect, including an arm's shell command, and it can call `takod.stop_all` or `secret.set`. `takod` doesn't check the client's code signature (`LOCAL_PEERTOKEN`). An arm can already write `~/.tako`, and an arm that runs the signed `tako` CLI would pass the check anyway.
-    - **Bots can't reach the socket.** [ADR 0014](../adrs/0014-trust-sandbox.md#sandbox) blocks reads of `~/.tako` in a bot's sandbox. But connecting to a Unix socket is a network rule in a sandbox profile, not a file read `[AI INFERRED]`. So the sandbox TDD (#79) must deny a bot's connection to `takod.sock`, and test it.
+    - **Bots can't reach the socket.** [ADR 0014](../adrs/0014-trust-sandbox.md#sandbox) blocks reads of `~/.tako` in a bot's sandbox. But connecting to a Unix socket is a network rule in a sandbox profile, not a file read. So the profile also denies a bot's connection to `takod.sock` ([TDD 0006](0006-gates.md#sandbox)).
     - No method returns a secret's value ([ADR 0006](../adrs/0006-system.md), #9). Nothing in this TDD leaves your Mac.
 - **Tests:**
     - Framing: a split line, two messages in one read, a line at and over the limit, a batch, bad JSON.

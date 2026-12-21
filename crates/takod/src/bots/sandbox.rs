@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use tako_platform::sandbox::{PathRule, SandboxPolicy, device_writes};
+use tako_protocol::home::SOCKET_FILE;
 
 use super::paths::{self, Slots, TMP_SLOT};
 use crate::agents::profile::BotNeeds;
@@ -52,6 +53,7 @@ pub fn bot_policy(
         hidden: hidden(folders),
         folders: metadata_folders(&folders.tako_home, &readable),
         readable,
+        blocked_sockets: vec![takods_socket(folders)],
         env: bot_env(needs, &tmp),
     })
 }
@@ -64,6 +66,7 @@ pub fn mcp_server_policy(folders: &BotFolders) -> SandboxPolicy {
         profile_file: folders.arm_temp.join(MCP_PROFILE_FILE),
         writes,
         hidden: hidden(folders),
+        blocked_sockets: vec![takods_socket(folders)],
         env: temp_env(&tmp),
         ..SandboxPolicy::default()
     }
@@ -98,6 +101,10 @@ fn hidden(folders: &BotFolders) -> Vec<PathBuf> {
         .collect();
     hidden.push(folders.tako_home.clone());
     hidden
+}
+
+fn takods_socket(folders: &BotFolders) -> PathBuf {
+    folders.tako_home.join(SOCKET_FILE)
 }
 
 fn readable(folders: &BotFolders) -> Vec<PathBuf> {
@@ -262,6 +269,14 @@ pub mod tests {
             ]
             .map(PathBuf::from)
         );
+    }
+
+    #[test]
+    fn blocks_takods_socket_for_a_bot_and_its_mcp_servers() {
+        let socket = [PathBuf::from("/Users/a/.tako/takod.sock")];
+        let bot = bot_policy(&claude_code(), &folders(), &[]).unwrap();
+        assert_eq!(bot.blocked_sockets, socket);
+        assert_eq!(mcp_server_policy(&folders()).blocked_sockets, socket);
     }
 
     #[test]

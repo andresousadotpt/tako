@@ -94,6 +94,7 @@ Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox 
 | Writes   | The bot's worktree, its memory folder, and temp                                                                                                  |
 | No reads | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, and the rest of `~/.tako`, except the bot's pinned adapter                                       |
 | Network  | All hosts. Seatbelt can't block one host, so a bot's `fetch()` deny rules hold only for the agent's web tool, not its shell commands. tako warns |
+| Sockets  | No connection to `takod`'s socket. Every other local socket works                                                                                |
 | Linux    | bubblewrap, later                                                                                                                                |
 
 - **No nesting.** A sandboxed process can't start a second Seatbelt sandbox. Inside tako's sandbox, tako turns the agent's own sandbox off with the profile's `sandbox.off` field, and tako's profile plus your 0013 rules hold instead.
@@ -111,7 +112,7 @@ Every shipped agent but Codex can turn its own sandbox off and still ask. So the
 
 #### The profile
 
-tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> -D HOME=… -D WORKTREE=… -D MEMORY=… -D BOT_TMP=… -D ADAPTER=… <agent>`. Here it's a Claude Code bot. The second block comes from the agent profile's `sandbox.bot.writes`. The third makes Claude Code's config read-only, and now comes from `sandbox.bot.protect`. The [spike](#spike-results) passed with this profile. [TDD 0006](../tdds/0006-gates.md#agent-config) adds `~/.claude/projects` to the third block, then allows the bot's own folder in it again. It also passes each path as its own parameter, and denies writes to `~/.claude` itself, so a bot can't move the folder.
+tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> -D HOME=… -D WORKTREE=… -D MEMORY=… -D BOT_TMP=… -D ADAPTER=… -D SOCKET=… <agent>`. Here it's a Claude Code bot. The second block comes from the agent profile's `sandbox.bot.writes`. The third makes Claude Code's config read-only, and now comes from `sandbox.bot.protect`. The [spike](#spike-results) passed with this profile. [TDD 0006](../tdds/0006-gates.md#agent-config) adds `~/.claude/projects` to the third block, then allows the bot's own folder in it again. It also passes each path as its own parameter, and denies writes to `~/.claude` itself, so a bot can't move the folder.
 
 ```scheme
 (version 1)
@@ -161,11 +162,15 @@ tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> 
     (literal (string-append (param "HOME") "/.tako/adapters"))
     (literal (string-append (param "HOME") "/.tako/worktrees"))
     (literal (string-append (param "HOME") "/.tako/memory")))
+
+(deny network-outbound
+    (literal (param "SOCKET")))
 ```
 
 - **Order matters.** When two rules match, the last one wins. So each `allow` comes after the `deny` it makes a hole in.
 - **Start from `(allow default)`.** A profile that starts from `(deny default)` must allow a read of `/`, or every program stops in `dyld` before it starts. See [spike results](#spike-results).
 - **Real paths.** Seatbelt matches the path after symlinks. Pass `/private/var/…`, not `/var/…`.
+- **`takod`'s socket.** A connection to a Unix socket is a network rule in Seatbelt, not a file rule. So denying reads and writes in `~/.tako` doesn't block it, and the profile needs its own rule. `takod` could otherwise act for the bot outside the sandbox. `takod` finds the socket's real path itself, and doesn't start the bot if it can't.
 - **Folders in `~/.tako`.** The adapter, the worktree, and the memory folder all live in `~/.tako` ([TDD 0005](../tdds/0005-agents.md#worktrees)), so the profile lets the bot read them. Node checks each folder in a path when it starts. So `file-read-metadata` lists every folder between `~/.tako` and each of the three, like `~/.tako/worktrees/<repo ID>/<session>`. Without it, Node stops with `EPERM`.
 - **Temp.** tako sets `TMPDIR`, and zsh's `TMPPREFIX`, to the bot's temp folder.
 - **Network.** The profile allows every host. Seatbelt can't match a host name: `(remote ip "example.com:443")` fails with "host must be \* or localhost". So a bot with a `fetch()` deny rule shows "Host rules hold only for the agent's web tool". A local network proxy, like the one Claude Code's own sandbox uses, comes later. It needs its own ADR ([TDD 0006](../tdds/0006-gates.md#gate)).
@@ -269,6 +274,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-19:** Repo trust also covers each agent's own repo config, the files in each profile's [`repo_config`](0003-agents.md#repo-config), like `.claude/settings.json`. The prompt lists them under the agent's name, and a change asks again. A repo with no config at all, tako's or any agent's, needs no trust: tako doesn't ask, and the agent starts without `untrusted` ([TDD 0006](../tdds/0006-gates.md#the-agents-own-repo-config)).
 - **2026-12-20:** You decided that arms follow your own agent settings for a command in the agent's sandbox. tako's profiles send nothing for it, so Claude Code asks by default and Codex doesn't. See [0013](0013-permission-modes.md#commands-in-the-agents-sandbox) ([#113](https://github.com/andresousadotpt/tako/issues/113)).
 - **2026-12-21:** You decided how a session's change leaves your Mac: `takod` commits what isn't committed when you approve the push, git hooks are off unless you turn them on for a repo, and each arm gets a git setting that makes a push fail. See [Only `takod` pushes](#only-takod-pushes) and [TDD 0011](../tdds/0011-git.md#open).
+- **2026-12-21:** A bot in tako's sandbox can't connect to `takod`'s socket, and neither can an MCP server that tako wraps. Through the socket, a bot could ask `takod` to act for it outside the sandbox. A bot that runs only in its agent's own sandbox doesn't get this rule. See [The profile](#the-profile).
 
 ## Sources
 
