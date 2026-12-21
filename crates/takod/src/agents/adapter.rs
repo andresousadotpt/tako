@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::env::AgentEnv;
-use super::installer::{Installer, LockState};
+use super::installer::{InstallError, Installer, LockState};
 use super::manifest::{self, Difference, HashCache, MANIFEST_FILE};
 use super::profile::NpmStart;
 
@@ -20,9 +20,9 @@ pub const PACKAGE_NAME: &str = "tako-adapter";
 
 #[derive(Debug)]
 pub enum FetchError {
-    Download(String),
+    Download(InstallError),
     Checksum,
-    Install(String),
+    Install(InstallError),
     Disk(io::Error),
 }
 
@@ -199,14 +199,19 @@ pub mod tests {
     }
 
     impl Installer for FakeInstaller {
-        fn download(&self, _url: &str, to: &Path, _env: &AgentEnv) -> Result<(), String> {
-            fs::write(to, &self.tarball).map_err(|error| error.to_string())
+        fn download(&self, _url: &str, to: &Path, _env: &AgentEnv) -> Result<(), InstallError> {
+            fs::write(to, &self.tarball).map_err(|error| error.to_string().into())
         }
 
-        fn install(&self, folder: &Path, lock: LockState, _env: &AgentEnv) -> Result<(), String> {
+        fn install(
+            &self,
+            folder: &Path,
+            lock: LockState,
+            _env: &AgentEnv,
+        ) -> Result<(), InstallError> {
             self.installs.lock().unwrap().push(lock);
             if let Some(error) = &self.fail_install {
-                return Err(error.clone());
+                return Err(error.clone().into());
             }
             let package = folder.join("node_modules/@acme/agent-acp");
             fs::create_dir_all(package.join("dist")).unwrap();
@@ -319,7 +324,9 @@ pub mod tests {
         };
         let npm = npm_start(TARBALL);
         let error = fetch(home.path(), &npm, None, &installer, &AgentEnv::default()).unwrap_err();
-        assert!(matches!(error, FetchError::Install(message) if message == "npm failed: E404"));
+        assert!(
+            matches!(error, FetchError::Install(failed) if failed.problem == "npm failed: E404")
+        );
         assert!(!is_installed(home.path(), &npm));
     }
 

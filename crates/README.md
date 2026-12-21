@@ -135,7 +135,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `arms/model.rs`       | Set the arm's model, then its effort, read both back, keep the efforts each model lists, and build `arm.model`                           |
 | `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                                                              |
 | `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                                                       |
-| `arms/redaction.rs`   | Redact each `arm.update` and each permission prompt's tool call before the app gets it                                                   |
+| `arms/redaction.rs`   | Redact each `arm.update` and each permission prompt's tool call and options before the app gets it                                       |
 | `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart                                 |
 | `arms/workplace.rs`   | Create or join the arm's worktree, and keep its entry and agent session ID in the session file                                           |
 | `arms/temp.rs`        | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                               |
@@ -275,9 +275,11 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 
 ## Redaction
 
-`tako_redact::redact(text, known_values)` returns the text with each secret replaced by `[REDACTED]`. It is the one redaction function for crash reports, `arm.update`, `arm.failed`, permission prompts, Ask an agent, and bot episodes. `known_values` holds every value in the secret store: `tako_platform::secrets::values(store)`.
+`tako_redact::redact(text, known_values)` returns the text with each secret replaced by `[REDACTED]`. It is the one redaction function for crash reports, everything an agent sends to the app, Ask an agent, and bot episodes. `known_values` holds every value in the secret store: `tako_platform::secrets::values(store)`.
 
 `redact_counted` returns the same text and how many secrets it removed: one for each `[REDACTED]` it wrote.
+
+`redact_last_lines` redacts the text, then keeps its last lines. Use it for a program's output: a cut before the redaction can leave half of a secret.
 
 1. **Keywords.** An `aho-corasick` search finds each rule's keywords. Text with none skips the regexes.
 2. **Regexes.** A `RegexSet` finds the rules that match.
@@ -287,8 +289,9 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for the version and how to update them.
 
 - **`arm.update`.** `takod` redacts each update before the arm's history keeps it and the app gets it, so `arm.history` returns the same text. It redacts every text but the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. See [TDD 0008](../docs/tdds/0008-session-view.md#redaction).
-- **Permission prompts.** The tool call in `permission.asked` and `permission.list` gets the same redaction. The gate still reads the request as the agent sent it.
+- **Permission prompts.** The tool call, the suggested rules, and the option names in `permission.asked` and `permission.list` get the same redaction. The gate still reads the request as the agent sent it.
 - **`arm.failed`.** `notify_failed` in `arms/runner.rs` redacts the `message` and the last stderr lines.
+- **Other errors.** Mode changes, **Sign in again**, **Add to an agent**, and adapter installs redact the agent's or program's own text before it goes into the error.
 - **Store values in `takod`.** `secrets::cache` reads the values once, and again after `takod` sets or deletes a secret. A store error gives no values, and the next update tries again.
 - **Speed.** `make check-speed` runs [redact/examples/speed.rs](redact/examples/speed.rs): the median time to redact one 16 KB tool call output with 20 values in the secret store.
 

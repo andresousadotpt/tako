@@ -65,7 +65,7 @@ fn expand(template: &str, name: &str, url: &str, program: &[String]) -> Vec<Stri
         .collect()
 }
 
-pub async fn run(line: &[String], env: &AgentEnv) -> Result<(), String> {
+pub async fn run(line: &[String], env: &AgentEnv, known_values: &[String]) -> Result<(), String> {
     let (program, args) = line
         .split_first()
         .ok_or("The add command is empty.".to_string())?;
@@ -91,8 +91,8 @@ pub async fn run(line: &[String], env: &AgentEnv) -> Result<(), String> {
         return Ok(());
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let last_line = stderr.lines().last().unwrap_or_default().trim();
-    Err(format!("`{program}` failed: {last_line}"))
+    let last_line = tako_redact::redact_last_lines(&stderr, 1, known_values);
+    Err(format!("`{program}` failed: {}", last_line.trim()))
 }
 
 #[cfg(test)]

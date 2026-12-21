@@ -135,7 +135,7 @@ pub async fn add_to_agent(daemon: Arc<Daemon>, params: Option<Value>) -> Result<
     let line = agent_add::command_line(&profile, &name, &entry)
         .map_err(|reason| RpcError::cant_add(&agent, &reason))?;
     let env = daemon.agents().env().await;
-    agent_add::run(&line, &env)
+    agent_add::run(&line, &env, &daemon.secret_values())
         .await
         .map_err(|reason| RpcError::cant_add(&agent, &reason))?;
     Ok(Empty {})

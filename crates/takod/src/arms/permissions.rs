@@ -9,7 +9,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::permission::{CANCELLED, PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::types::SessionId;
 
-use super::redaction::redact_shown;
+use super::redaction::{redact_options, redact_shown};
 
 pub type Reply = Box<dyn FnOnce(RequestPermissionOutcome) + Send>;
 
@@ -44,12 +44,17 @@ impl Permissions {
     ) -> PermissionAsked {
         self.last_id += 1;
         let tool_call = serde_json::to_value(&request.tool_call).unwrap_or_default();
+        let options = request
+            .options
+            .iter()
+            .map(|option| serde_json::to_value(option).unwrap_or_default())
+            .collect();
         let asked = PermissionAsked {
             permission: PermissionId(self.last_id.to_string()),
             session: session.clone(),
             arm: arm.clone(),
             tool_call: redact_shown(tool_call, known_values),
-            options: serde_json::to_value(&request.options).unwrap_or_default(),
+            options: redact_options(options, known_values),
             suggested: redact_rules(always_allow.suggested, known_values),
             repo_folder: always_allow.repo_folder,
         };
@@ -303,6 +308,37 @@ mod tests {
         assert_eq!(
             kept.tool_call.fields.title,
             Some(format!("curl -u {value}"))
+        );
+    }
+
+    #[test]
+    fn redacts_the_option_names_and_an_answer_still_picks_the_right_option() {
+        let mut permissions = Permissions::default();
+        let answers = Answers::default();
+        let value = tako_testkit::sample::password();
+        let mut asking = request();
+        asking.options[0].name = format!("Always allow curl -u {value}");
+        let asked = permissions.open(
+            &arm("a"),
+            &session("api"),
+            &asking,
+            &[value, "allow-once".to_string()],
+            AlwaysAllow::default(),
+            recorder(&answers),
+        );
+        assert_eq!(
+            asked.options,
+            serde_json::json!([
+                {"optionId": "allow-once", "name": "Always allow curl -u [REDACTED]", "kind": "allow_once"},
+                {"optionId": "reject", "name": "No", "kind": "reject_once"},
+            ])
+        );
+        permissions.answer(&asked.permission, "allow-once").unwrap();
+        assert_eq!(
+            answers.lock().unwrap().as_slice(),
+            [RequestPermissionOutcome::Selected(
+                SelectedPermissionOutcome::new("allow-once")
+            )]
         );
     }
 }

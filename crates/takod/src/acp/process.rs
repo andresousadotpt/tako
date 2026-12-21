@@ -31,11 +31,9 @@ impl StderrTail {
         self.0.drain(..extra);
     }
 
-    fn last_lines(&self, count: usize) -> String {
+    fn last_lines(&self, count: usize, known_values: &[String]) -> String {
         let bytes: Vec<u8> = self.0.iter().copied().collect();
-        let text = String::from_utf8_lossy(&bytes);
-        let lines: Vec<&str> = text.trim_end().lines().collect();
-        lines[lines.len().saturating_sub(count)..].join("\n")
+        tako_redact::redact_last_lines(&String::from_utf8_lossy(&bytes), count, known_values)
     }
 }
 
@@ -118,8 +116,8 @@ impl AgentProcess {
         self.exit.borrow().is_some()
     }
 
-    pub fn last_stderr_lines(&self) -> String {
-        lock(&self.stderr).last_lines(STDERR_LINES)
+    pub fn last_stderr_lines(&self, known_values: &[String]) -> String {
+        lock(&self.stderr).last_lines(STDERR_LINES, known_values)
     }
 
     pub async fn stop(&self) {
@@ -171,14 +169,14 @@ mod tests {
         tail.push(&vec![b'a'; STDERR_KEPT]);
         tail.push(b"\nthe end\n");
         assert_eq!(tail.0.len(), STDERR_KEPT);
-        assert_eq!(tail.last_lines(1), "the end");
+        assert_eq!(tail.last_lines(1, &[]), "the end");
     }
 
     #[test]
     fn returns_the_last_lines() {
         let mut tail = StderrTail::default();
         tail.push(b"one\ntwo\nthree\n");
-        assert_eq!(tail.last_lines(2), "two\nthree");
+        assert_eq!(tail.last_lines(2, &[]), "two\nthree");
     }
 
     #[tokio::test]
@@ -189,7 +187,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         let expected = folder.path().canonicalize().unwrap();
         assert_eq!(
-            spawned.process.last_stderr_lines(),
+            spawned.process.last_stderr_lines(&[]),
             expected.display().to_string()
         );
     }

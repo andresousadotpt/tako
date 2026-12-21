@@ -25,6 +25,12 @@ pub fn redact(text: &str, known_values: &[impl AsRef<str>]) -> String {
     redact_counted(text, known_values).text
 }
 
+pub fn redact_last_lines(text: &str, count: usize, known_values: &[impl AsRef<str>]) -> String {
+    let redacted = redact(text, known_values);
+    let lines: Vec<&str> = redacted.trim_end().lines().collect();
+    lines[lines.len().saturating_sub(count)..].join("\n")
+}
+
 pub fn redact_counted(text: &str, known_values: &[impl AsRef<str>]) -> Redacted {
     let mut found = GITLEAKS.find(text);
     found.extend(known_value_ranges(text, known_values));
@@ -65,6 +71,16 @@ mod tests {
     #[test]
     fn skips_an_empty_known_value() {
         assert_eq!(redact("plain text", &[""]), "plain text");
+    }
+
+    #[test]
+    fn redacts_before_it_keeps_the_last_lines() {
+        let text = "start\nfirst half\nsecond half\nend\n";
+        assert_eq!(
+            redact_last_lines(text, 2, &["first half\nsecond half"]),
+            "[REDACTED]\nend"
+        );
+        assert_eq!(redact_last_lines("one\ntwo\n", 5, &NO_VALUES), "one\ntwo");
     }
 
     #[test]

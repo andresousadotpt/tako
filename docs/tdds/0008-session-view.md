@@ -167,8 +167,14 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 [ADR 0006](../adrs/0006-system.md) says tako removes secrets before it shows text. So `takod` runs `tako_redact::redact` on every `arm.update` before it sends it to the app:
 
 - **What it redacts:** every text in the update except the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. That covers the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and each tool call's `title`, `rawInput`, `rawOutput`, `content`, and `_meta`.
-- **Permission prompts too:** the tool call and the `suggested` rules in `permission.asked` and `permission.list` get the same redaction, so a `curl` command with a token never shows in a prompt.
-- **Failures too:** the `message` and the last stderr lines in `arm.failed` get the same redaction.
+- **Permission prompts too:** the tool call, the `suggested` rules, and the options in `permission.asked` and `permission.list` get the same redaction, so a `curl` command with a token never shows in a prompt. An option keeps its `optionId` and `kind`, so your answer still picks the right one.
+- **Failures too:** the same redaction covers each error that carries an agent's or a program's own text:
+    - `arm.failed`: the `message` and the last stderr lines.
+    - A mode change that fails: the `reason` in the `session.set_mode` reply and in `arm.mode`.
+    - **Sign in again**: the agent's error in the `mcp_server.reconnect` reply.
+    - **Add to an agent**: the last stderr line of the agent's command.
+    - An adapter that doesn't install: the last lines of `curl` or `npm`, in the agent's `reason`.
+- **Redact, then cut:** `takod` redacts all the output it kept, then takes the last lines. So a limit can't cut a secret of several lines in two and show the rest.
 - **Known values:** every value in the secret store, as for crash reports ([`crates/README.md`](../../crates/README.md#redaction)). `takod` reads them once and reads again after it sets or deletes a secret.
 - **Once:** `takod` redacts an update before it sends it and keeps it in the arm's history, so `arm.history` returns the same text.
 - **The app** gets each secret as `[REDACTED]`, and shows it as is.
@@ -391,7 +397,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - Typing in the composer touches no `takod` call, so key to screen stays under 16 ms.
     - Redaction adds work to each `arm.update` in `takod`. `make check-speed` gets a redaction measure: the median time to redact one 16 KB tool call output with 20 values in the secret store. It took 0.24 ms on an Apple M4 Pro. The limit is < 2 ms, so a slower CI runner still passes, and it stays far inside the 50 ms batch.
 - **Security and privacy:**
-    - The app shows what the agent sent, minus secrets: `takod` redacts each `arm.update` and `arm.failed` first. A secret split across two updates can pass, since each update is checked alone. So can a secret of several lines, when the stderr lines in `arm.failed` start in the middle of it.
+    - The app shows what the agent sent, minus secrets: `takod` [redacts](#redaction) it first. A secret split across two updates can pass, since each update is checked alone. So can one that the 64 KB stderr limit cuts, when the last 20 lines hold all 64 KB.
     - The app writes no file. Rules go through `permission_rule.add`, so `takod` keeps the trust record right ([TDD 0006](0006-gates.md#always-allow)).
     - Nothing new leaves your Mac.
 - **Tests:**
@@ -399,7 +405,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Hovering or clicking a chip opens its context card. **Stop** sends `arm.stop`, and the card shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command. Type in one session, pick another, and check that its composer is empty, that Enter sends only the shown session's text, and that the first text is back when you return.
-    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`. The same two in a fake agent's error and stderr reach the app as `[REDACTED]` in `arm.failed`.
+    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`. The same two in a fake agent's error and stderr reach the app as `[REDACTED]` in `arm.failed`, and so they do in a refused mode change, a failed reconnect, a failed `mcp_add`, and a failed adapter install. A stored value of two lines that the 20-line limit cuts stays hidden.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode changes, and `tako attach` from the copied command opens the arm.
 
 ## Plan

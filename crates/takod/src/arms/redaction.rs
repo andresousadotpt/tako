@@ -1,12 +1,24 @@
 use serde_json::Value;
 
 const KEPT_FIELDS: [&str; 4] = ["sessionUpdate", "toolCallId", "kind", "status"];
+const KEPT_OPTION_FIELDS: [&str; 2] = ["optionId", "kind"];
 
-pub fn redact_shown(mut shown: Value, known_values: &[String]) -> Value {
+pub fn redact_shown(shown: Value, known_values: &[String]) -> Value {
+    redact_except(&KEPT_FIELDS, shown, known_values)
+}
+
+pub fn redact_options(options: Vec<Value>, known_values: &[String]) -> Value {
+    options
+        .into_iter()
+        .map(|option| redact_except(&KEPT_OPTION_FIELDS, option, known_values))
+        .collect()
+}
+
+fn redact_except(kept: &[&str], mut shown: Value, known_values: &[String]) -> Value {
     match &mut shown {
         Value::Object(fields) => fields
             .iter_mut()
-            .filter(|(name, _)| !KEPT_FIELDS.contains(&name.as_str()))
+            .filter(|(name, _)| !kept.contains(&name.as_str()))
             .for_each(|(_, field)| redact_every_text(field, known_values)),
         other => redact_every_text(other, known_values),
     }

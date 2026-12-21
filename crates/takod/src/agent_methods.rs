@@ -102,7 +102,7 @@ async fn run_fetch(daemon: Arc<Daemon>, name: String, npm: NpmStart, lock: Optio
             installer.as_ref(),
             &env,
         )
-        .map_err(|error| fetch_problem(&npm, error))
+        .map_err(|error| fetch_problem(&npm, error, &worker.secret_values()))
     })
     .await;
     let problem = match fetched {
@@ -124,7 +124,7 @@ async fn run_fetch(daemon: Arc<Daemon>, name: String, npm: NpmStart, lock: Optio
     announce(&daemon, &name).await;
 }
 
-fn fetch_problem(npm: &NpmStart, error: FetchError) -> NotReady {
+fn fetch_problem(npm: &NpmStart, error: FetchError, known_values: &[String]) -> NotReady {
     let label = adapter::label(npm);
     match error {
         FetchError::Checksum => NotReady {
@@ -133,9 +133,9 @@ fn fetch_problem(npm: &NpmStart, error: FetchError) -> NotReady {
                 "The download of {label} doesn't match its checksum. tako didn't run it."
             ),
         },
-        FetchError::Download(output) | FetchError::Install(output) => NotReady {
+        FetchError::Download(failed) | FetchError::Install(failed) => NotReady {
             state: AgentState::NeedsFetch,
-            reason: format!("Couldn't fetch {label}. {output}"),
+            reason: format!("Couldn't fetch {label}. {}", failed.shown(known_values)),
         },
         FetchError::Disk(error) => NotReady {
             state: AgentState::NeedsFetch,

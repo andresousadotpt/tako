@@ -71,7 +71,7 @@ async fn start(daemon: &Arc<Daemon>, agent: &str) -> Result<Short, RpcError> {
         Ok(connected) => connected,
         Err(error) => {
             process.stop().await;
-            return Err(agent_error(&error));
+            return Err(agent_error(daemon, &error));
         }
     };
     let capabilities = match client.initialize().await {
@@ -79,7 +79,7 @@ async fn start(daemon: &Arc<Daemon>, agent: &str) -> Result<Short, RpcError> {
         Err(error) => {
             driver.close().await;
             process.stop().await;
-            return Err(agent_error(&error));
+            return Err(agent_error(daemon, &error));
         }
     };
     let short = Short {
@@ -96,8 +96,9 @@ async fn start(daemon: &Arc<Daemon>, agent: &str) -> Result<Short, RpcError> {
     short.open_session(home, plan.meta).await
 }
 
-fn agent_error(error: &Error) -> RpcError {
-    RpcError::new(i32::from(error.code), error.message.clone())
+fn agent_error(daemon: &Daemon, error: &Error) -> RpcError {
+    let message = tako_redact::redact(&error.message, &daemon.secret_values());
+    RpcError::new(i32::from(error.code), message)
 }
 
 impl Short {
@@ -128,8 +129,9 @@ impl Short {
                 Ok(self)
             }
             Err(error) => {
+                let failed = agent_error(&self.daemon, &error);
                 self.stop().await;
-                Err(agent_error(&error))
+                Err(failed)
             }
         }
     }
@@ -147,7 +149,7 @@ impl Short {
                 ended = &mut turn => {
                     return match ended {
                         Ok(Ok(_)) => Ok(Empty {}),
-                        Ok(Err(error)) => Err(agent_error(&error)),
+                        Ok(Err(error)) => Err(agent_error(&self.daemon, &error)),
                         Err(error) => Err(RpcError::internal(error.to_string())),
                     };
                 }

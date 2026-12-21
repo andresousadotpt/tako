@@ -127,7 +127,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 code: code::INTERNAL_ERROR,
                 message,
             };
-            return fail_start(&daemon, &spec, failure, String::new());
+            return fail_start(&daemon, &spec, failure, None);
         }
     };
     let gate = ArmGate::new(&spec, &worktree);
@@ -139,7 +139,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 code: code::INTERNAL_ERROR,
                 message,
             };
-            return fail_start(&daemon, &spec, failure, String::new());
+            return fail_start(&daemon, &spec, failure, None);
         }
     };
     let spawned = match process::spawn(&spec.plan, &worktree) {
@@ -149,7 +149,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 code: code::INTERNAL_ERROR,
                 message: format!("Can't start {}: {error}.", spec.agent),
             };
-            return fail_start(&daemon, &spec, failure, String::new());
+            return fail_start(&daemon, &spec, failure, None);
         }
     };
     let (events_sender, events) = mpsc::unbounded_channel();
@@ -158,8 +158,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
         Ok(connected) => connected,
         Err(error) => {
             process.stop().await;
-            let stderr = process.last_stderr_lines();
-            return fail_start(&daemon, &spec, agent_failure(&error), stderr);
+            return fail_start(&daemon, &spec, agent_failure(&error), Some(&process));
         }
     };
     match set_up(&daemon, &client, &spec, &worktree).await {
@@ -194,13 +193,13 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
         Err(failure) => {
             driver.close().await;
             process.stop().await;
-            fail_start(&daemon, &spec, failure, process.last_stderr_lines());
+            fail_start(&daemon, &spec, failure, Some(&process));
         }
     }
 }
 
-fn fail_start(daemon: &Daemon, spec: &ArmSpec, failure: Failure, stderr: String) {
-    notify_failed(daemon, &spec.arm, failure, stderr);
+fn fail_start(daemon: &Daemon, spec: &ArmSpec, failure: Failure, process: Option<&AgentProcess>) {
+    notify_failed(daemon, &spec.arm, failure, process);
     forget_arm(daemon, &spec.arm);
     temp::remove(&spec.temp);
 }
@@ -382,13 +381,15 @@ fn agent_failure(error: &Error) -> Failure {
     }
 }
 
-fn notify_failed(daemon: &Daemon, arm: &ArmId, failure: Failure, stderr: String) {
+fn notify_failed(daemon: &Daemon, arm: &ArmId, failure: Failure, process: Option<&AgentProcess>) {
     let known_values = daemon.secret_values();
     let failed = ArmFailed {
         arm: arm.clone(),
         code: failure.code,
         message: tako_redact::redact(&failure.message, &known_values),
-        stderr: tako_redact::redact(&stderr, &known_values),
+        stderr: process
+            .map(|process| process.last_stderr_lines(&known_values))
+            .unwrap_or_default(),
     };
     daemon.notify_apps(method::ARM_FAILED, failed);
 }
@@ -526,7 +527,10 @@ impl Runner {
     async fn send_mode(&self, choice: &ModeChoice) -> Result<(), String> {
         match timeout(MODE_SET_WAIT, set_mode(&self.client, &self.session, choice)).await {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) => Err(error.message),
+            Ok(Err(error)) => {
+                let known_values = self.daemon.secret_values();
+                Err(tako_redact::redact(&error.message, &known_values))
+            }
             Err(_) => Err(format!("{} didn't answer in time.", self.spec.agent)),
         }
     }
@@ -755,8 +759,8 @@ impl Runner {
 
     fn turn_failed(&mut self, turn: &Turn, error: &Error) {
         let Some(limit) = pause::rate_limit(i32::from(error.code), error.data.as_ref()) else {
-            let stderr = self.process.last_stderr_lines();
-            notify_failed(&self.daemon, &self.spec.arm, agent_failure(error), stderr);
+            let failure = agent_failure(error);
+            notify_failed(&self.daemon, &self.spec.arm, failure, Some(&self.process));
             return;
         };
         let retry = if turn.sent_update {
@@ -865,8 +869,7 @@ impl Runner {
             code: code::INTERNAL_ERROR,
             message: format!("{} stopped.", self.spec.agent),
         };
-        let stderr = self.process.last_stderr_lines();
-        notify_failed(&self.daemon, &self.spec.arm, failure, stderr);
+        notify_failed(&self.daemon, &self.spec.arm, failure, Some(&self.process));
         super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
         forget_arm(&self.daemon, &self.spec.arm);
         workplace::forget_agent_session(&self.daemon, &self.spec.arm);

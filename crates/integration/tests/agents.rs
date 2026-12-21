@@ -11,7 +11,7 @@ use tako_protocol::{CallError, Client, code, method};
 use tako_testkit::TempHome;
 use tako_testkit::fake_agent::{FakeAgentProfile, script_path};
 use takod::agents::env::AgentEnv;
-use takod::agents::installer::{Installer, LockState};
+use takod::agents::installer::{InstallError, Installer, LockState};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const TARBALL: &[u8] = b"a tarball fixture";
@@ -22,14 +22,20 @@ struct FixtureInstaller {
 }
 
 impl Installer for FixtureInstaller {
-    fn download(&self, _url: &str, to: &Path, _env: &AgentEnv) -> Result<(), String> {
-        fs::write(to, self.tarball).map_err(|error| error.to_string())
+    fn download(&self, _url: &str, to: &Path, _env: &AgentEnv) -> Result<(), InstallError> {
+        fs::write(to, self.tarball).map_err(|error| error.to_string().into())
     }
 
-    fn install(&self, folder: &Path, _lock: LockState, _env: &AgentEnv) -> Result<(), String> {
+    fn install(
+        &self,
+        folder: &Path,
+        _lock: LockState,
+        _env: &AgentEnv,
+    ) -> Result<(), InstallError> {
         let package = folder.join("node_modules/@acme/agent-acp");
         fs::create_dir_all(package.join("dist")).map_err(|error| error.to_string())?;
-        fs::write(package.join("dist/index.js"), "run()\n").map_err(|error| error.to_string())
+        fs::write(package.join("dist/index.js"), "run()\n")
+            .map_err(|error| error.to_string().into())
     }
 }
 
