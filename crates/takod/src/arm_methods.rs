@@ -20,6 +20,7 @@ use tokio::time::timeout;
 use crate::agents::delivery;
 use crate::agents::start::StartPlan;
 use crate::arms::model::ModelPlan;
+use crate::arms::queued::QueuedPrompt;
 use crate::arms::runner::{self, ArmSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, Commands, StopKind};
@@ -224,6 +225,7 @@ pub async fn restore_arm(
             worktree: record.worktree(),
             agent_session,
             context: record.context.clone(),
+            resent: resent(&record.queue),
         },
         additional_directories: other_folders(identified, &record.repo),
     };
@@ -239,11 +241,18 @@ pub async fn restore_arm(
     run_restored(daemon, spec, commands, &record.queue);
 }
 
-fn run_restored(daemon: &Arc<Daemon>, spec: ArmSpec, commands: Commands, queue: &[String]) {
+fn resent(queue: &[QueuedPrompt]) -> Option<String> {
+    queue.iter().find_map(|prompt| match prompt {
+        QueuedPrompt::Resend { resend } => Some(resend.clone()),
+        QueuedPrompt::Yours(_) | QueuedPrompt::Tako { .. } => None,
+    })
+}
+
+fn run_restored(daemon: &Arc<Daemon>, spec: ArmSpec, commands: Commands, queue: &[QueuedPrompt]) {
     let arm = spec.arm.clone();
     tokio::spawn(runner::run(Arc::clone(daemon), spec, commands));
     for prompt in queue {
-        let _ = arms::submit(daemon, &arm, prompt.clone());
+        let _ = arms::submit_saved(daemon, &arm, prompt.clone());
     }
 }
 

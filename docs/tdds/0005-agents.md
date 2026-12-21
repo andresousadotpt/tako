@@ -373,7 +373,8 @@ A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 - **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. A turn starts with no error when it sends its first update, or ends with no rate limit. Another error, or your cancel, also counts: the rest go on. If it fails again with a rate limit, the agent pauses again.
 - **An arm that ends** leaves the queue: you stop it, it crashes, or it fails to start. If its prompt was the first one sent, the rest go on.
 - **On screen:** `arm.paused` for each arm, with `until` and the agent's name: "Paused: Claude Code limit. Resumes at 14:00". `arm.resumed` when it goes on.
-- **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` sends it when you open the session again.
+- **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` sends it when you open the session again. Your waiting prompts show below the replayed conversation, with secrets removed.
+- **Marks in the file.** A new prompt is plain text in the `queue`. The prompt of a failed turn is `resend: <prompt>`: it shows only when it isn't your last message in the replay, so you never see it twice. A "Go on" from tako is `tako: Go on`, and never shows as yours. An older file has no marks, so each prompt in it shows as yours.
 
 ### Sessions
 
@@ -405,7 +406,9 @@ arms:
       branch: tako/api-2/writer-1
       base: 9f2c1e0
       context: <the context text>
-      queue: []
+      queue:
+          - resend: Fix the bug
+          - Add a test
 ```
 
 **Session IDs.** `session.open` names the session from its first folder:

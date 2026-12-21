@@ -5,6 +5,7 @@ pub mod model;
 pub mod modes;
 pub mod pause;
 pub mod permissions;
+pub mod queued;
 pub mod redaction;
 pub mod runner;
 pub mod temp;
@@ -32,11 +33,14 @@ use tokio::time::{Instant, sleep, sleep_until};
 
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{AlwaysAllow, Permissions, Reply};
+use self::queued::QueuedPrompt;
 use self::redaction::redact_shown;
 use crate::ask::steps;
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::sessions::state::{self, States};
+
+const YOUR_MESSAGE: &str = "user_message_chunk";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopKind {
@@ -47,7 +51,7 @@ pub enum StopKind {
 
 #[derive(Debug)]
 pub enum Command {
-    Prompt(String),
+    Prompt(QueuedPrompt),
     Cancel,
     RecheckPermissions,
     SetMode(PermissionMode, oneshot::Sender<ArmModeOutcome>),
@@ -142,7 +146,7 @@ impl Arms {
         Arc::clone(lock)
     }
 
-    pub fn queued_prompts(&self, agent: &str, arm: &ArmId) -> Vec<String> {
+    pub fn queued_prompts(&self, agent: &str, arm: &ArmId) -> Vec<QueuedPrompt> {
         self.registry()
             .pauses
             .get(agent)
@@ -171,6 +175,12 @@ impl Arms {
     pub fn record(&self, arm: &ArmId, update: &Value) {
         if let Some(entry) = self.registry().arms.get_mut(arm) {
             entry.history.push(update.clone());
+        }
+    }
+
+    pub fn put_replay_first(&self, arm: &ArmId, replay: Vec<Value>) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.history.splice(0..0, replay);
         }
     }
 
@@ -236,7 +246,7 @@ impl Arms {
     fn submit(
         &self,
         arm: &ArmId,
-        prompt: String,
+        prompt: QueuedPrompt,
         shown: Option<Value>,
     ) -> Result<String, RpcError> {
         let mut registry = self.registry();
@@ -424,11 +434,24 @@ enum Release {
     Resumed,
 }
 
-fn your_prompt(prompt: &str) -> Value {
-    json!({
-        "sessionUpdate": "user_message_chunk",
+fn shown_prompt(daemon: &Daemon, prompt: &str) -> Value {
+    let shown = json!({
+        "sessionUpdate": YOUR_MESSAGE,
         "content": {"type": "text", "text": prompt},
-    })
+    });
+    redact_shown(shown, &daemon.secret_values())
+}
+
+fn with_resent(mut replay: Vec<Value>, resent: Value) -> Vec<Value> {
+    let last_of_yours = replay
+        .iter()
+        .rfind(|update| update["sessionUpdate"] == YOUR_MESSAGE);
+    let has_it =
+        last_of_yours.is_some_and(|last| last["content"]["text"] == resent["content"]["text"]);
+    if !has_it {
+        replay.push(resent);
+    }
+    replay
 }
 
 fn deliver(registry: &Registry, waiting: Waiting) {
@@ -441,14 +464,18 @@ fn arm_not_found(arm: &ArmId) -> RpcError {
     RpcError::not_found("arm", &arm.0)
 }
 
-pub fn submit(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<(), RpcError> {
+pub fn submit_saved(daemon: &Daemon, arm: &ArmId, prompt: QueuedPrompt) -> Result<(), RpcError> {
+    if let QueuedPrompt::Yours(text) = prompt {
+        return submit_yours(daemon, arm, text).map(drop);
+    }
     let agent = daemon.arms().submit(arm, prompt, None)?;
     save_queues(daemon, &agent);
     Ok(())
 }
 
 pub fn submit_yours(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<Value, RpcError> {
-    let shown = redact_shown(your_prompt(&prompt), &daemon.secret_values());
+    let shown = shown_prompt(daemon, &prompt);
+    let prompt = QueuedPrompt::Yours(prompt);
     let agent = daemon.arms().submit(arm, prompt, Some(shown.clone()))?;
     save_queues(daemon, &agent);
     Ok(shown)
@@ -564,10 +591,14 @@ mod tests {
         assert_eq!(arms.last_work(&ArmId("codex-9".to_string())), None);
     }
 
+    fn yours(prompt: &str) -> QueuedPrompt {
+        QueuedPrompt::Yours(prompt.to_string())
+    }
+
     fn waiting(arm: &ArmId, prompt: &str) -> Waiting {
         Waiting {
             arm: arm.clone(),
-            prompt: prompt.to_string(),
+            prompt: yours(prompt),
         }
     }
 
@@ -578,12 +609,12 @@ mod tests {
         let (other, mut commands) = arms.add(&api(), &api_repo(), "codex");
         let first = waiting(&ended, "Fix the bug");
         arms.pause("codex", &over_at_once(), first, Vec::new());
-        arms.submit(&other, "Add a test".to_string(), None).unwrap();
+        arms.submit(&other, yours("Add a test"), None).unwrap();
         arms.remove(&ended);
         arms.release_due("codex");
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::Prompt(prompt)) if prompt == "Add a test"
+            Ok(Command::Prompt(prompt)) if prompt == yours("Add a test")
         ));
     }
 
@@ -594,13 +625,13 @@ mod tests {
         let (other, mut commands) = arms.add(&api(), &api_repo(), "codex");
         let first = waiting(&ended, "Fix the bug");
         arms.pause("codex", &over_at_once(), first, Vec::new());
-        arms.submit(&other, "Add a test".to_string(), None).unwrap();
+        arms.submit(&other, yours("Add a test"), None).unwrap();
         arms.release_due("codex");
         arms.remove(&ended);
         assert!(arms.drain_one("codex"));
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::Prompt(prompt)) if prompt == "Add a test"
+            Ok(Command::Prompt(prompt)) if prompt == yours("Add a test")
         ));
     }
 

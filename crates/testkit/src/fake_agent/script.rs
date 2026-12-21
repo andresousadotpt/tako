@@ -39,6 +39,7 @@ pub enum Step {
 pub struct Expect {
     pub method: Method,
     pub params: Option<Value>,
+    pub updates: Vec<SessionUpdate>,
     pub reply: Option<Value>,
 }
 
@@ -56,6 +57,8 @@ struct Exchange {
     #[serde(default)]
     params: Option<Value>,
     #[serde(default)]
+    updates: Vec<SessionUpdate>,
+    #[serde(default)]
     reply: Option<Value>,
 }
 
@@ -65,11 +68,13 @@ impl From<ExpectForm> for Expect {
             ExpectForm::Method(method) => Expect {
                 method,
                 params: None,
+                updates: Vec::new(),
                 reply: None,
             },
             ExpectForm::Exchange(exchange) => Expect {
                 method: exchange.method,
                 params: exchange.params,
+                updates: exchange.updates,
                 reply: exchange.reply,
             },
         }

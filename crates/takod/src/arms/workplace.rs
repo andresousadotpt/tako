@@ -16,6 +16,7 @@ pub enum Workplace {
         worktree: Worktree,
         agent_session: String,
         context: Option<String>,
+        resent: Option<String>,
     },
 }
 

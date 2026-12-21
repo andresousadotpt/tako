@@ -231,6 +231,9 @@ fn exchange(
         return run.fail(responder, error);
     }
     run.remember_cwd(&request);
+    for update in &expect.updates {
+        notify(&connection, &SessionId::new(SESSION_ID), update.clone())?;
+    }
     match request {
         ClientRequest::PromptRequest(prompt) => {
             let turn = run_turn(

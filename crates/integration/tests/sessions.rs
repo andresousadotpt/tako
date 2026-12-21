@@ -315,7 +315,7 @@ fn a_restart_restores_the_arm_and_its_pause_queue() {
     let _: ArmPaused = arms.next_of(method::ARM_PAUSED, &arm);
     let saved = session_file(&arms);
     assert!(saved.contains("agent_session: fake-session"), "{saved}");
-    assert!(saved.contains("- Fix the bug"), "{saved}");
+    assert!(saved.contains("- resend: Fix the bug"), "{saved}");
     drop(arms);
     let loads = format!(
         "steps:\n    - expect:\n          method: initialize\n          reply: {{ agentCapabilities: {{ loadSession: true }} }}\n    - expect:\n          method: session/load\n          params: {{ sessionId: fake-session, cwd: \"{}\" }}\n    - expect: session/prompt\n    - end_turn\n",
@@ -327,7 +327,7 @@ fn a_restart_restores_the_arm_and_its_pause_queue() {
     assert_eq!(started(&arms, &arm), worktree);
     let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
     assert_eq!(ended.stop_reason, "end_turn");
-    assert!(!session_file(&arms).contains("- Fix the bug"));
+    assert!(!session_file(&arms).contains("- resend: Fix the bug"));
 }
 
 const LOADS_ON_INITIALIZE: &str = "    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true } }\n";

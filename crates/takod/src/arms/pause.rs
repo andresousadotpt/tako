@@ -7,13 +7,14 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio::time::Instant;
 
+use super::queued::QueuedPrompt;
+
 pub const QUOTA_EXCEEDED: i32 = -32003;
 pub const INTERNAL_ERROR: i32 = -32603;
 pub const RATE_LIMIT_KIND: &str = "rate_limit";
 pub const FIRST_BACKOFF: Duration = Duration::from_secs(60);
 pub const LONGEST_BACKOFF: Duration = Duration::from_secs(30 * 60);
 pub const DRAIN_GAP: Duration = Duration::from_secs(2);
-pub const GO_ON: &str = "Go on";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RateLimit {
@@ -24,7 +25,7 @@ pub enum RateLimit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waiting {
     pub arm: ArmId,
-    pub prompt: String,
+    pub prompt: QueuedPrompt,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,7 +70,7 @@ impl PauseQueue {
         None
     }
 
-    pub fn prompts_of(&self, arm: &ArmId) -> Vec<String> {
+    pub fn prompts_of(&self, arm: &ArmId) -> Vec<QueuedPrompt> {
         self.waiting
             .iter()
             .filter(|waiting| waiting.arm == *arm)
@@ -188,10 +189,14 @@ mod tests {
 
     const WALL_NOW: OffsetDateTime = datetime!(2026-12-19 13:00 UTC);
 
+    fn yours(prompt: &str) -> QueuedPrompt {
+        QueuedPrompt::Yours(prompt.to_string())
+    }
+
     fn waiting(arm: &str, prompt: &str) -> Waiting {
         Waiting {
             arm: ArmId(arm.to_string()),
-            prompt: prompt.to_string(),
+            prompt: yours(prompt),
         }
     }
 
@@ -289,7 +294,10 @@ mod tests {
         );
         queue.submit(waiting("b", "two"));
         queue.submit(waiting("a", "three"));
-        assert_eq!(queue.prompts_of(&ArmId("a".to_string())), ["one", "three"]);
+        assert_eq!(
+            queue.prompts_of(&ArmId("a".to_string())),
+            [yours("one"), yours("three")]
+        );
     }
 
     #[test]

@@ -12,6 +12,7 @@ use tako_protocol::session::SessionRepo;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
+use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
 use crate::model_settings::Resolved;
 use crate::worktrees::Worktree;
@@ -47,7 +48,7 @@ pub struct ArmRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
     #[serde(default)]
-    pub queue: Vec<String>,
+    pub queue: Vec<QueuedPrompt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Resolved>,
 }
@@ -183,7 +184,7 @@ mod tests {
             branch: "tako/api-2/writer-1".to_string(),
             base: "9f2c1e0".to_string(),
             context: Some("Call tako's search tool first.".to_string()),
-            queue: vec!["Go on".to_string()],
+            queue: vec![QueuedPrompt::go_on()],
             model: Some(Resolved {
                 setting: ModelSetting {
                     agent: None,

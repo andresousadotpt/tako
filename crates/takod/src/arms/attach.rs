@@ -67,6 +67,7 @@ mod tests {
     use tako_protocol::types::SessionId;
 
     use super::*;
+    use crate::arms::queued::QueuedPrompt;
 
     fn arm() -> ArmId {
         ArmId("fake-1".to_string())
@@ -106,7 +107,8 @@ mod tests {
             "fake",
         );
         arms.lock_for_attach(&arm, 1).unwrap();
-        let error = arms.submit(&arm, "Hi".to_string(), None).unwrap_err();
+        let prompt = QueuedPrompt::Yours("Hi".to_string());
+        let error = arms.submit(&arm, prompt, None).unwrap_err();
         assert_eq!(error.code, code::ARM_BUSY);
     }
 }

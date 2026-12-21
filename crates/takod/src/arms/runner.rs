@@ -27,7 +27,8 @@ use super::batch::{BATCH_GAP, Batch};
 use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
-use super::pause::{self, GO_ON, Waiting};
+use super::pause::{self, Waiting};
+use super::queued::QueuedPrompt;
 use super::redaction::redact_shown;
 use super::workplace::{self, Workplace};
 use super::{Command, Commands, StopKind, temp};
@@ -77,7 +78,7 @@ struct Failure {
 }
 
 struct Turn {
-    prompt: String,
+    prompt: QueuedPrompt,
     task: JoinHandle<Result<PromptResponse, Error>>,
     prompting: Arc<AtomicBool>,
     sent_update: bool,
@@ -116,7 +117,7 @@ struct Runner {
     events: mpsc::UnboundedReceiver<AgentEvent>,
     batch: Batch,
     flush_at: Option<Instant>,
-    waiting: VecDeque<String>,
+    waiting: VecDeque<QueuedPrompt>,
     turn: Option<Turn>,
 }
 
@@ -408,7 +409,10 @@ fn notify_failed(daemon: &Daemon, arm: &ArmId, failure: Failure, process: Option
 
 impl Runner {
     async fn live(mut self, mut commands: Commands) {
+        let early = self.early_events();
+        self.keep_replay(&early);
         self.notify_started();
+        self.handle_early(early).await;
         loop {
             self.apply_pending_mode().await;
             self.start_next_turn();
@@ -471,6 +475,42 @@ impl Runner {
         }
     }
 
+    fn early_events(&mut self) -> Vec<AgentEvent> {
+        std::iter::from_fn(|| self.events.try_recv().ok()).collect()
+    }
+
+    fn keep_replay(&mut self, early: &[AgentEvent]) {
+        let mut replay = Vec::new();
+        for event in early {
+            if let AgentEvent::Update(update) = event {
+                replay.extend(self.batch.add(update.clone()));
+            }
+        }
+        replay.extend(self.batch.flush());
+        let known_values = self.daemon.secret_values();
+        let mut replay: Vec<Value> = replay
+            .into_iter()
+            .map(|update| redact_shown(update, &known_values))
+            .collect();
+        if let Workplace::Restore {
+            resent: Some(resent),
+            ..
+        } = &self.spec.workplace
+        {
+            replay = super::with_resent(replay, super::shown_prompt(&self.daemon, resent));
+        }
+        self.daemon.arms().put_replay_first(&self.spec.arm, replay);
+    }
+
+    async fn handle_early(&mut self, early: Vec<AgentEvent>) {
+        for event in early {
+            match event {
+                AgentEvent::Update(update) => self.follow_agent_mode(&update).await,
+                other => self.handle(other).await,
+            }
+        }
+    }
+
     fn notify_started(&self) {
         let started = ArmStarted {
             arm: self.spec.arm.clone(),
@@ -479,7 +519,7 @@ impl Runner {
             worktree: self.worktree.clone(),
         };
         self.daemon.notify_apps(method::ARM_STARTED, started);
-        self.send_your_first_prompts();
+        self.send_history();
         self.notify_mode(None);
         let model = self.model.notice(
             &self.spec.arm,
@@ -491,7 +531,7 @@ impl Runner {
         self.daemon.notify_apps(method::ARM_MODEL, model);
     }
 
-    fn send_your_first_prompts(&self) {
+    fn send_history(&self) {
         let history = self.daemon.arms().history(&self.spec.arm);
         for update in history.unwrap_or_default() {
             let update = ArmUpdate {
@@ -595,7 +635,7 @@ impl Runner {
         self.modes.turn_started();
         let client = self.client.clone();
         let session = self.session.clone();
-        let text = prompt.clone();
+        let text = prompt.text().to_string();
         let lock = Arc::clone(&self.spec.turn_lock);
         let prompting = Arc::new(AtomicBool::new(false));
         let started = Arc::clone(&prompting);
@@ -783,9 +823,9 @@ impl Runner {
             return;
         };
         let retry = if turn.sent_update {
-            GO_ON.to_string()
+            QueuedPrompt::go_on()
         } else {
-            turn.prompt.clone()
+            turn.prompt.clone().sent_again()
         };
         let failed = self.waiting_prompt(retry);
         let later: Vec<Waiting> = self
@@ -804,7 +844,7 @@ impl Runner {
         super::went_on(&self.daemon, &self.spec.agent, &self.spec.arm);
     }
 
-    fn waiting_prompt(&self, prompt: String) -> Waiting {
+    fn waiting_prompt(&self, prompt: QueuedPrompt) -> Waiting {
         Waiting {
             arm: self.spec.arm.clone(),
             prompt,

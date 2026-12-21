@@ -22,6 +22,7 @@ use tokio::time::timeout;
 
 use crate::agents::Agents;
 use crate::arms::Arms;
+use crate::arms::queued::QueuedPrompt;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::diff::cache::DiffCache;
@@ -301,7 +302,7 @@ impl Daemon {
         });
     }
 
-    pub fn set_arm_queue(&self, arm: &ArmId, prompts: Vec<String>) {
+    pub fn set_arm_queue(&self, arm: &ArmId, prompts: Vec<QueuedPrompt>) {
         let is_same = {
             let shared = self.shared();
             let session = shared.sessions.session_of(arm);
