@@ -390,7 +390,7 @@ The library's own inline completion can't do this: it shows text at the caret, a
 
 ### Syntax themes
 
-A **syntax theme** sets the colors of code: keywords, strings, comments, and so on. It never changes the background or the rest of the app. It colors code in the editor, in diffs, and in the thread.
+A **syntax theme** sets the colors of code: keywords, strings, comments, and so on. It never changes the background or the rest of the app. It colors code in the editor, in diffs, and in the thread. In a diff, red and green only color the background and the + and − signs.
 
 **You pick two** in Settings › General: one for light and one for dark.
 
