@@ -56,7 +56,7 @@ It follows these ADRs:
   └───────────────────────────────────────────────────────┘
               │ JSON-RPC (ADR 0002)
               ▼
-  app: plan preview, arm chips and context rings, top bar, Settings
+  app: plan view, arm chips and context rings, top bar, Settings
 ```
 
 ### Parts
@@ -218,7 +218,7 @@ A usage log line holds no prompt text:
 
 ### UI
 
-- **Plan preview:** each arm with "Sonnet 5.5 · low · from the loop". Click to change.
+- **Plan view:** each arm with "Sonnet 5.5 · low · from the loop". Click to change.
 - **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k" and "Used in this task 31k".
 - **Top bar:** the session total, "412k tokens used".
 - **Settings › Agents and models:** tokens per agent and per bot this week, from `usage_log.sum`.
@@ -268,7 +268,7 @@ A usage log line holds no prompt text:
 Each step ships on its own and leaves tako working.
 
 1. **Model settings.** Parse the `model` block in arm, loop, and settings files. Resolve it, set it with `session/set_config_option` after `session/new` and before the first prompt, and show it on the chip.
-2. **Plan preview.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
+2. **Plan view.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
 3. **Usage meter.** Turn on `unstable_end_turn_token_usage`. Read `usage_update` and the per-turn `usage`, write the usage log, and show the ring and the totals.
 4. **Pause queue.** Pause and start again an agent's arms.
 5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files.

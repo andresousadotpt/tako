@@ -20,7 +20,7 @@ The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53
 | [ADR 0005](../adrs/0005-storage-search.md)                           | Files in `~/.tako` are the source                                                                           |
 | [ADR 0006](../adrs/0006-system.md)                                   | tako removes secrets from text before it saves or shows it                                                  |
 | [ADR 0016](../adrs/0016-model-settings.md)                           | Each arm shows its model and where it came from. You can change it before arms start                        |
-| [TDD 0001](0001-token-use.md#interfaces)                             | `task.plan`, `task.start`, and the plan preview: the arms and their models before Go                        |
+| [TDD 0001](0001-token-use.md#interfaces)                             | `task.plan`, `task.start`, and the plan view: the arms and their models before Go                           |
 | [TDD 0002](0002-takod.md#names)                                      | Method names, error codes, and `PROTOCOL`                                                                   |
 | [TDD 0003](0003-storage.md#tako)                                     | What goes where in `~/.tako`                                                                                |
 | [TDD 0005](0005-agents.md#session-state)                             | Session files, and the session state the sidebar groups by                                                  |
