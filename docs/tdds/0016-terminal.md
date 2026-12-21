@@ -350,7 +350,7 @@ Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a termin
 | The painted frame | 4.1 ms  | 7.0 ms          |
 | The next refresh  | 10.9 ms | 13.9 ms         |
 
-At 60 Hz, expect about 9 ms to the painted frame and 25 ms to the refresh `[AI INFERRED]`. So the 16 ms target can't include the refresh of a 60 Hz display. See [Open](#open) 7.
+At 60 Hz, expect about 9 ms to the painted frame and 25 ms to the refresh `[AI INFERRED]`. So the 16 ms target doesn't include the refresh ([speed budget](../adrs/README.md#speed-budget)).
 
 **`make check-speed`** runs `tako-app --measure-terminal` against its own `takod`:
 
@@ -457,12 +457,6 @@ These change accepted ADRs, so they go in when you accept this TDD.
 - **`alacritty_terminal` stays the fallback** behind the same interface. tako doesn't ship it until it needs it.
 ```
 
-**Speed budget** in `docs/adrs/README.md`, below the table:
-
-```markdown
-**Key press to screen** starts at the key event in GPUI and ends when the frame that shows it goes to macOS. The display adds up to one refresh: 17 ms at 60 Hz, 8 ms at 120 Hz.
-```
-
 ## Open
 
 Each has a recommended answer.
@@ -473,9 +467,8 @@ Each has a recommended answer.
 4. **May a program write to your clipboard?** `vim` and `tmux` over `ssh` use it. A bad log line could too. Ghostty and kitty allow it. _Recommended:_ allow it in the terminal with focus, and show a small notice each time.
 5. **Do we build the `alacritty_terminal` fallback now?** #32 lists it. _Recommended:_ no. Keep the trait and its contract tests. Two cores mean every feature twice, and libghostty-vt has shown no problem.
 6. **Should `takod` check the caller's signature for terminals?** TDD 0002 decided not to for its own methods. _Recommended:_ yes, only for `terminal.*`. Without it, any command an arm runs can open a shell outside the sandbox.
-7. **Does 16 ms include the display's refresh?** _Recommended:_ no. At 60 Hz, one refresh alone can add 17 ms. The text for the speed budget says so.
-8. **Which key clears the terminal?** ⌘K opens the palette. _Recommended:_ ⇧⌘K. Ctrl+L also works in most shells, but keeps the scrollback.
-9. **Where does Open terminal in Settings open?** Screen 29 has the button for a signed-out agent, but Settings has no session. _Recommended:_ the **Terminal** tab of your last session, with the command typed and not run. With no session, copy the command.
+7. **Which key clears the terminal?** ⌘K opens the palette. _Recommended:_ ⇧⌘K. Ctrl+L also works in most shells, but keeps the scrollback.
+8. **Where does Open terminal in Settings open?** Screen 29 has the button for a signed-out agent, but Settings has no session. _Recommended:_ the **Terminal** tab of your last session, with the command typed and not run. With no session, copy the command.
 
 ## Sources
 

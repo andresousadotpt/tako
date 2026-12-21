@@ -66,6 +66,8 @@ The owner checks start, key to screen, and scrolling on a real Mac before each r
 | Search 256,000 file paths                                                                       | < 16 ms  |
 | Compare a 10,000-line file in `takod`, lines and words                                          | < 20 ms  |
 
+**Key press to screen** starts at the key event in GPUI and ends when the frame that shows it goes to macOS. The display adds up to one refresh: 17 ms at 60 Hz, 8 ms at 120 Hz.
+
 ## Write a new ADR
 
 Use the [`adr` skill](../../.agents/skills/adr/SKILL.md).

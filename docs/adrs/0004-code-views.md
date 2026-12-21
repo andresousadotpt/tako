@@ -112,7 +112,7 @@ In a real window at 144 Hz, 100 keys at the zsh prompt, spread over the display'
 - **Covers:** GPUI's key handling, the socket both ways, the PTY, the shell's or vim's answer, the parser, the layout, and the drawing.
 - **Leaves out:** the keyboard, macOS passing the key to the app, a separate `takod` process, the rest of tako's UI, and the display's own delay. The second row estimates when the frame shows. Nothing measured the light on the screen.
 - **Against the 16 ms target:** met at 144 Hz, up to the next refresh. Without a window, two of the 12 rounds at 120 × 40 went over it at p99, one per core. The time went to the shell's answer and the GPU, not to the parser.
-- **Slower displays:** a frame waits for the display. At 60 Hz, expect about 9 ms to the painted frame, and about 25 ms to the next refresh `[AI INFERRED]`. That's over 16 ms with either core.
+- **Slower displays:** a frame waits for the display. At 60 Hz, expect about 9 ms to the painted frame, and about 25 ms to the next refresh `[AI INFERRED]`. The 16 ms target doesn't include the refresh ([speed budget](README.md#speed-budget)).
 
 #### Fast logs and memory
 
