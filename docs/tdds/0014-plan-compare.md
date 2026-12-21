@@ -1,6 +1,6 @@
 # 0014 The plan view and the compare view
 
-**Status:** Review · 2026-12-21
+**Status:** Accepted · 2026-12-21
 
 ## Context
 
@@ -8,25 +8,25 @@ tako shows a task's plan as small steps you approve, reorder, or skip. After the
 
 The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53 builds Predict and Compare. This TDD fixes the shape they fill. It doesn't design them.
 
-| Doc                                                                  | What it decides for this build                                                                                                |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [Plans you can follow](../product/workspace.md#plans-you-can-follow) | Small steps, easiest first. Each step builds on the one before                                                                |
-| [Base loop](../loops/README.md#the-base-loop)                        | Compare shows your guess next to the result                                                                                   |
-| [Read the prompt](../loops/README.md#read-the-prompt)                | The plan shows the intent, the area, and the stakes tako found. You change them, then go                                      |
-| [Pick a loop](../loops/README.md#pick-a-loop)                        | The first loop set wins: task, session, repo, you                                                                             |
-| [Feature loop](../loops/feature.md)                                  | A guess can be a list: "Which files will this touch?"                                                                         |
-| [Confidence](../learning/model.md#confidence)                        | Guessing, fairly sure, or certain                                                                                             |
-| [ADR 0004](../adrs/0004-code-views.md#diffs-as-a-story)              | A task across repos gets one diff story, in the order of the plan                                                             |
-| [ADR 0005](../adrs/0005-storage-search.md)                           | Files in `~/.tako` are the source                                                                                             |
-| [ADR 0006](../adrs/0006-system.md)                                   | tako removes secrets from text before it saves or shows it                                                                    |
-| [ADR 0016](../adrs/0016-model-settings.md)                           | Each arm shows its model and where it came from. You can change it before arms start                                          |
-| [TDD 0001](0001-token-use.md#interfaces)                             | `task.plan`, `task.start`, and the plan preview: the arms and their models before Go                                          |
-| [TDD 0002](0002-takod.md#names)                                      | Method names, error codes, and `PROTOCOL`                                                                                     |
-| [TDD 0003](0003-storage.md#tako)                                     | What goes where in `~/.tako`                                                                                                  |
-| [TDD 0005](0005-agents.md#session-state)                             | Session files, and the session state the sidebar groups by                                                                    |
-| [TDD 0008](0008-session-view.md)                                     | The session view, its thread, and the composer                                                                                |
-| [TDD 0009](0009-theme.md#rule-for-ui-tdds)                           | The shared parts, the color roles, and the rule for UI TDDs                                                                   |
-| [TDD 0011](0011-git.md#what-takod-exposes)                           | Git, the diff engine, and diff stories. Not accepted yet. See [What this needs from TDD 0011](#what-this-needs-from-tdd-0011) |
+| Doc                                                                  | What it decides for this build                                                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [Plans you can follow](../product/workspace.md#plans-you-can-follow) | Small steps, easiest first. Each step builds on the one before                                              |
+| [Base loop](../loops/README.md#the-base-loop)                        | Compare shows your guess next to the result                                                                 |
+| [Read the prompt](../loops/README.md#read-the-prompt)                | The plan shows the intent, the area, and the stakes tako found. You change them, then go                    |
+| [Pick a loop](../loops/README.md#pick-a-loop)                        | The first loop set wins: task, session, repo, you                                                           |
+| [Feature loop](../loops/feature.md)                                  | A guess can be a list: "Which files will this touch?"                                                       |
+| [Confidence](../learning/model.md#confidence)                        | Guessing, fairly sure, or certain                                                                           |
+| [ADR 0004](../adrs/0004-code-views.md#diffs-as-a-story)              | A task across repos gets one diff story, in the order of the plan                                           |
+| [ADR 0005](../adrs/0005-storage-search.md)                           | Files in `~/.tako` are the source                                                                           |
+| [ADR 0006](../adrs/0006-system.md)                                   | tako removes secrets from text before it saves or shows it                                                  |
+| [ADR 0016](../adrs/0016-model-settings.md)                           | Each arm shows its model and where it came from. You can change it before arms start                        |
+| [TDD 0001](0001-token-use.md#interfaces)                             | `task.plan`, `task.start`, and the plan preview: the arms and their models before Go                        |
+| [TDD 0002](0002-takod.md#names)                                      | Method names, error codes, and `PROTOCOL`                                                                   |
+| [TDD 0003](0003-storage.md#tako)                                     | What goes where in `~/.tako`                                                                                |
+| [TDD 0005](0005-agents.md#session-state)                             | Session files, and the session state the sidebar groups by                                                  |
+| [TDD 0008](0008-session-view.md)                                     | The session view, its thread, and the composer                                                              |
+| [TDD 0009](0009-theme.md#rule-for-ui-tdds)                           | The shared parts, the color roles, and the rule for UI TDDs                                                 |
+| [TDD 0011](0011-git.md#what-takod-exposes)                           | Git, the diff engine, and diff stories. See [What this needs from TDD 0011](#what-this-needs-from-tdd-0011) |
 
 ### Mockup screens
 
@@ -337,7 +337,7 @@ To place a pin, `pins.rs` looks at the file in the diff now:
 
 ### What this needs from TDD 0011
 
-[TDD 0011](0011-git.md#what-takod-exposes) covers all of these, but isn't accepted yet. The plan view needs only the first one. Without the rest, the compare card still works, with no pins.
+[TDD 0011](0011-git.md#what-takod-exposes) covers all of these. The plan view needs only the first one. Without the rest, the compare card still works, with no pins.
 
 1. **A right pane** in the session view, 580 px wide in a 1440 px window, with tabs. It can show one other view in place of its tabs.
 2. **One diff per repo for the task,** in the pane's Story tab. It names a file by worktree and path. A task has one worktree per repo, so a pin's repo ID and path name one file.
@@ -459,15 +459,15 @@ Each step ships on its own and leaves tako working. All of it is #41.
 
 ## Open
 
-Each has a recommended answer. None needs a new ADR or a change to one.
+None. What the user decided on 2026-12-21:
 
-1. **Does Go hold every arm, or only the ones that write?** [Risks](../planning/risks.md#friction) and #53 say arms start when you send the prompt. [Pick a loop](../loops/README.md#pick-a-loop) and #47 say you go first. The Splitter must run before there are steps to approve. _Recommended:_ the arms that only read, like the Reader and the Splitter, start at once, and **Go** holds the ones that write. #83 writes it down. The shape works either way: a plan can wait, be approved, and wait again.
-2. **Do changes to arms and models also go through `task.change_plan`?** TDD 0001 (Draft) sends them with `task.start`. _Recommended:_ yes, so there's one way to change a plan. TDD 0001 changes when you accept this.
-3. **Where do tasks live?** _Recommended:_ `~/.tako/sessions/<session>/task-<n>.yaml`, deleted with the session. The learner model keeps its own results, so they outlive it.
-4. **Can you still change steps after Go?** Screens 1 and 2 don't show it. _Recommended:_ yes, for steps that haven't started. The [explore loop](../loops/explore.md) needs it: you reorder and skip as you learn.
-5. **Does an open compare put the session under Needs you?** Screen 2 shows it there. _Recommended:_ yes, until **Got it** or the session's next task. It never sends a notification, as [Settings](../product/settings.md) says for guesses.
-6. **What does the green dot on step 3 in screen 2 mean?** The steps before it have a ✓. _Recommended:_ done, with an open compare. **Got it** turns it into a ✓.
-7. **What does Space do?** Screen 2 says "Space side by side", but already shows both columns. _Recommended:_ it folds and opens the card. A right guess starts folded, so it costs you one glance. Step 1 draws the folded card, and you approve it.
+- **Go holds only the arms that write.** The arms that only read, like the Reader and the Splitter, start at once. #83 writes it into the loop files. The shape works either way: a plan can wait, be approved, and wait again.
+- **Changes to arms and models also go through `task.change_plan`,** so there's one way to change a plan.
+- **A task is one file,** `~/.tako/sessions/<session>/task-<n>.yaml`, deleted with the session. The learner model keeps its own results, so they outlive it.
+- **You can change a step after Go,** until it starts. The [explore loop](../loops/explore.md) needs it: you reorder and skip as you learn.
+- **An open compare puts the session under Needs you,** until **Got it** or the session's next task. It never sends a notification, as [Settings](../product/settings.md) says for guesses.
+- **The green dot on step 3 in screen 2** means done, with an open compare. **Got it** turns it into a ✓.
+- **Space folds and opens the compare card.** A right guess starts folded. Step 1 draws the folded card, and the user approves it.
 
 ## Sources
 

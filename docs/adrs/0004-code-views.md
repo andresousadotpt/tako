@@ -64,8 +64,13 @@ The [story](../product/workspace.md#diffs-as-a-story) orders a diff: why → mai
 ```yaml
 why: Retry failed requests, so one slow API call doesn't fail the sync.
 main: [src/http/client.rs, src/http/backoff.rs]
-side_effects: [src/sync.rs, tests/retry.rs]
+side_effects:
+    - src/sync.rs
+    - what: 2 new tests
+      paths: [tests/retry.rs, tests/backoff.rs]
 ```
+
+A side effect is a path, or a line of text (`what`) with its `paths`.
 
 ### Worktrees
 
@@ -96,6 +101,10 @@ Linux limits how many folders one user can watch (inotify). When `notify` hits t
 - **Risk:** gpui-component and GPUI are not 1.0 yet `[AI INFERRED]`. Their API can change. See [0001](0001-app-shell.md).
 - **Risk:** difftastic's JSON output isn't stable. Pinning its version keeps it working, and the plain diff is the fallback.
 - **Limit:** FSEvents can miss events in huge trees. The `git status` check covers this.
+
+## Changes
+
+- **2026-12-21:** A side effect in `story.yaml` can have a line of text for its files, as screen 11 shows. Files with only paths stay valid ([TDD 0011](../tdds/0011-git.md#the-diff-story)).
 
 ## Sources
 

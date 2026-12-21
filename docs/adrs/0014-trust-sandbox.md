@@ -46,7 +46,9 @@ tako asks before it trusts a repo's config, keeps secrets and pushes out of arms
 
 ### Only `takod` pushes
 
-- **Sessions.** Push and open a PR are tako actions you approve. Arms don't push.
+- **Sessions.** Push and open a PR are tako actions you approve. Arms don't push. When you approve, `takod` commits what the arm left uncommitted, and shows you the files first ([TDD 0011](../tdds/0011-git.md#push-and-pull-requests)).
+- **Git hooks are off** when `takod` commits and pushes. An arm can edit a hook, or the code it runs, and that code would run outside any sandbox with your login. You can turn hooks on per repo.
+- **A second wall.** `takod` starts each arm with a git setting (`pushInsteadOf`) that makes a push fail, for a command the deny rules miss. It isn't a full lock: an arm can unset the variable.
 - **Bots.** `takod` commits a bot's changes when its run ends, on its `tako/<bot>/…` branch, outside the sandbox. It pushes to `tako/<bot>/…` branches only, never force-pushes, and opens draft PRs. Bots also get the shipped deny rule `run(git commit *)` ([TDD 0006](../tdds/0006-gates.md#bot-commits)).
 - **Default deny rules.** tako ships these inside `takod`, as their own scope, in the [0013](0013-permission-modes.md#rules) format. No other scope can lift them. To turn one off, you list it under `permissions.drop` in `~/.tako/settings.yaml`. Only that file can ([TDD 0006](../tdds/0006-gates.md#rules)):
 
@@ -266,6 +268,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-19:** You decided that bots can't change the agent's own program or the scripts its config runs. A bot could rewrite `~/.claude/local`, which can hold the `claude` program, or a status line script in `~/.claude`, and that code would run later outside the sandbox. Now tako denies writes to both: `~/.claude/local` through [`sandbox.bot.protect`](0003-agents.md#sandbox), and each script the settings name through its new `scripts` field ([TDD 0006](../tdds/0006-gates.md#agent-config)).
 - **2026-12-19:** Repo trust also covers each agent's own repo config, the files in each profile's [`repo_config`](0003-agents.md#repo-config), like `.claude/settings.json`. The prompt lists them under the agent's name, and a change asks again. A repo with no config at all, tako's or any agent's, needs no trust: tako doesn't ask, and the agent starts without `untrusted` ([TDD 0006](../tdds/0006-gates.md#the-agents-own-repo-config)).
 - **2026-12-20:** You decided that arms follow your own agent settings for a command in the agent's sandbox. tako's profiles send nothing for it, so Claude Code asks by default and Codex doesn't. See [0013](0013-permission-modes.md#commands-in-the-agents-sandbox) ([#113](https://github.com/andresousadotpt/tako/issues/113)).
+- **2026-12-21:** You decided how a session's change leaves your Mac: `takod` commits what isn't committed when you approve the push, git hooks are off unless you turn them on for a repo, and each arm gets a git setting that makes a push fail. See [Only `takod` pushes](#only-takod-pushes) and [TDD 0011](../tdds/0011-git.md#open).
 
 ## Sources
 

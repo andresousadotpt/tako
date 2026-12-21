@@ -1,6 +1,6 @@
 # 0013 Command palette: every tako action in one search box
 
-**Status:** Review · 2026-12-21
+**Status:** Accepted · 2026-12-21
 
 ## Context
 
@@ -302,7 +302,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 | **`repo.list` from the session files**            | **Chosen.** Complete, and it survives a lost cache                            |
 | `repo.list` from the `folders` table              | No: opening a session doesn't write to it, and a lost cache empties it        |
 
-**The fuzzy library.** It's a new dependency, so it's in [Open](#open). I timed five queries on each list, 11 runs each, in a release build on an Apple M4 Pro with other work running. The table shows the fastest and slowest query's median:
+**The fuzzy library** is `frizbee` ([ADR 0021](../adrs/0021-fuzzy-search.md)). I timed five queries on each list, 11 runs each, in a release build on an Apple M4 Pro with other work running. The table shows the fastest and slowest query's median:
 
 | Rows             | `frizbee` 0.13.0, 1 thread | `frizbee`, 4 threads | `nucleo-matcher` 0.3.1 |
 | ---------------- | -------------------------- | -------------------- | ---------------------- |
@@ -310,12 +310,12 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 | 20,000 paths     | 0.20 to 0.99 ms            | 0.22 to 0.57 ms      | 0.35 to 1.31 ms        |
 | 256,000 paths    | 4.2 to 11.5 ms             | 1.8 to 4.4 ms        | 6.5 to 29.3 ms         |
 
-| Option                 | Verdict                                                                                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| **`frizbee` 0.13.0**   | **Recommended.** MIT, released 2026-08-13, and the fastest. Its only dependency is `serde`. It uses `unsafe` code for SIMD |
-| `nucleo-matcher` 0.3.1 | No: MPL-2.0, which needs a new exception in [ADR 0015](../adrs/0015-license.md). Last release 2024-02-20. Helix uses it    |
-| `fuzzy-matcher` 0.3.7  | No: MIT, but no release since 2020-10-04                                                                                   |
-| Our own matcher        | No for now: enough for 1,000 rows, but a fast one for 256,000 paths is real work                                           |
+| Option                 | Verdict                                                                                                                 |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **`frizbee` 0.13.0**   | **Chosen.** MIT, released 2026-08-13, and the fastest. Its only dependency is `serde`. It uses `unsafe` code for SIMD   |
+| `nucleo-matcher` 0.3.1 | No: MPL-2.0, which needs a new exception in [ADR 0015](../adrs/0015-license.md). Last release 2024-02-20. Helix uses it |
+| `fuzzy-matcher` 0.3.7  | No: MIT, but no release since 2020-10-04                                                                                |
+| Our own matcher        | No for now: enough for 1,000 rows, but a fast one for 256,000 paths is real work                                        |
 
 ## Checks
 
@@ -361,15 +361,15 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-Each has a recommended answer.
+None. What the user decided on 2026-12-21:
 
-1. **Which fuzzy library?** Recommended: `frizbee` 0.13.0, pinned, inside `tako-search` only. It needs an ADR, or a row in [ADR 0005](../adrs/0005-storage-search.md), before step 2.
-2. **Do the two `make check-speed` measures join the [speed budget](../adrs/README.md#speed-budget)?** Recommended: yes, both rows, in step 2.
-3. **What if ⌥ Space takes the key from another app with no warning?** Recommended: keep ⌥ Space as the default. The first time tako registers it, the palette's footer says "⌥ Space now opens tako. **Change shortcut**". The other choice is to start with it off, and offer it in the first-run notice (#15).
-4. **Should ⌥ Space work after Cmd+Q?** Recommended: no. Quit means tako's app is gone, as ADR 0002 says. Cmd+W keeps the shortcut. The other choice, a helper that always runs, changes ADR 0002.
-5. **Does Enter on New session start the arm at once?** Recommended: yes, as screen 6's "↵ start" says, and like Enter in the composer. Once loops run (#43), it opens the plan first. The other choice is to open the session with the text in the composer.
-6. **Which files does it search?** Recommended: the folders of the session on screen, or the newest session's. Files of all 128 repos would mean walking every repo and keeping about 11 MB of paths. The target already covers that size, so we can change it later.
-7. **Does ⌘K always open the palette, also in a terminal pane?** Recommended: yes. Many terminals use ⌘K to clear, so the terminal (#32) needs another key for that.
+- **The fuzzy library is `frizbee` 0.13.0,** pinned, inside `tako-search` only ([ADR 0021](../adrs/0021-fuzzy-search.md)).
+- **Both `make check-speed` measures join the [speed budget](../adrs/README.md#speed-budget)** in step 2.
+- **⌥ Space stays the default,** also when tako takes it from another app. The first time tako registers it, the palette's footer says "⌥ Space now opens tako. **Change shortcut**".
+- **⌥ Space stops after Cmd+Q.** Cmd+W keeps it.
+- **Enter on New session starts the arm at once.** Once loops run (#43), it opens the plan first.
+- **It searches the files of one session:** the folders of the session on screen, or the newest session's.
+- **⌘K always opens the palette,** also in a terminal pane. The terminal (#32) needs another key to clear.
 
 ## Sources
 

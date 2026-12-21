@@ -208,13 +208,13 @@ A usage log line holds no prompt text:
 
 `takod` adds these JSON-RPC methods and notifications ([ADR 0002](../adrs/0002-process-model.md)):
 
-| Name            | Kind         | What                                                                                                                       |
-| --------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `task.plan`     | Request      | Returns the arms, each with its model setting and source                                                                   |
-| `task.start`    | Request      | Starts the plan, with your changes to arms and models                                                                      |
-| `arm.usage`     | Notification | An arm's `used`, `size`, and `tokens` so far, at most 4 times a second. `tokens` is `null` when the agent sends no `usage` |
-| `usage_log.sum` | Request      | `since`: a date. Returns `agents` and `bots`, each with its `tokens` since then                                            |
-| `arm.paused`    | Notification | An arm paused for a rate limit, with the time it goes on                                                                   |
+| Name            | Kind         | What                                                                                                                            |
+| --------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `task.plan`     | Request      | Returns the arms, each with its model setting and source                                                                        |
+| `task.start`    | Request      | Starts the plan you saw. Changes to arms and models go through `task.change_plan` ([TDD 0014](0014-plan-compare.md#interfaces)) |
+| `arm.usage`     | Notification | An arm's `used`, `size`, and `tokens` so far, at most 4 times a second. `tokens` is `null` when the agent sends no `usage`      |
+| `usage_log.sum` | Request      | `since`: a date. Returns `agents` and `bots`, each with its `tokens` since then                                                 |
+| `arm.paused`    | Notification | An arm paused for a rate limit, with the time it goes on                                                                        |
 
 ### UI
 
