@@ -19,5 +19,6 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0009](0009-theme.md)           | tako's light and dark theme: color roles, fonts, type, the shared parts, and the restyle of the app shell and session view                         | Accepted |
 | [0010](0010-ask-an-agent.md)    | Ask an agent: the `error.ask` method, the first message and its redaction, and the composer that holds it                                          | Accepted |
 | [0011](0011-git.md)             | Git, diff stories, and git hosts: watched worktrees, the diff engine, `story.yaml`, the `gh` and `glab` drivers, and the pull requests you approve | Review   |
+| [0012](0012-editor.md)          | The editor: open, edit, and save files, changes on disk, language servers, ghost prediction, and how key to screen is measured                     | Review   |
 | [0013](0013-command-palette.md) | The command palette: ⌘K and ⌥ Space, the registry of palette actions, and fuzzy search in the app and in `takod`                                   | Review   |
 | [0014](0014-plan-compare.md)    | The plan view and the compare view: the task data, its messages, and both screens                                                                  | Review   |
