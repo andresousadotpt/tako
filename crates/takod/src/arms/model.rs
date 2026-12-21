@@ -46,8 +46,8 @@ impl ModelPlan {
 }
 
 impl Applied {
-    pub fn notice(&self, arm: &ArmId, agent: &str, plan: &ModelPlan) -> ArmModel {
-        let offer = offer::split(agent, &plan.profile_models, self.listed.as_deref());
+    pub fn notice(&self, arm: &ArmId, agent: &str, shown_name: &str, plan: &ModelPlan) -> ArmModel {
+        let offer = offer::split(shown_name, &plan.profile_models, self.listed.as_deref());
         ArmModel {
             arm: arm.clone(),
             agent: agent.to_string(),
@@ -338,7 +338,7 @@ mod tests {
             reasons: vec!["One.".to_string(), "Two.".to_string()],
         };
         let plan = plan(Some("small"), None, &["big", "small"]);
-        let notice = applied.notice(&ArmId("fake-1".to_string()), "fake", &plan);
+        let notice = applied.notice(&ArmId("fake-1".to_string()), "fake", "Fake", &plan);
         assert_eq!(notice.from, Some(ModelSource::Session));
         assert_eq!(notice.reason.as_deref(), Some("One. Two."));
         assert_eq!(notice.grayed_out[0].model, "big");

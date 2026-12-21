@@ -48,6 +48,7 @@ pub fn for_arm(
     arm: Option<ModelSetting>,
     session: Option<ModelSetting>,
     you: Option<ModelSetting>,
+    shown_name: impl Fn(&str) -> String,
 ) -> Result<Option<Resolved>, RpcError> {
     let resolved = Levels::default()
         .with(ModelSource::Arm, arm)
@@ -60,7 +61,9 @@ pub fn for_arm(
                 agent: Some(other), ..
             },
             from,
-        }) if other != agent => Err(RpcError::model_for_another_agent(agent, other, *from)),
+        }) if other != agent => Err(RpcError::model_for_another_agent(
+            agent, other, *from, shown_name,
+        )),
         _ => Ok(resolved),
     }
 }
@@ -121,7 +124,7 @@ mod tests {
             name: Some("big".to_string()),
             effort: Some("high".to_string()),
         });
-        let resolved = for_arm("fake", Some(arm.clone()), session, None)
+        let resolved = for_arm("fake", Some(arm.clone()), session, None, str::to_string)
             .unwrap()
             .unwrap();
         assert_eq!(resolved.setting, arm);
@@ -130,21 +133,28 @@ mod tests {
 
     #[test]
     fn no_level_means_the_agent_picks() {
-        assert_eq!(for_arm("fake", None, None, None).unwrap(), None);
+        assert_eq!(
+            for_arm("fake", None, None, None, str::to_string).unwrap(),
+            None
+        );
     }
 
     #[test]
     fn a_setting_for_another_agent_is_refused() {
+        let shown = |agent: &str| match agent {
+            "codex" => "Codex".to_string(),
+            other => other.to_string(),
+        };
         let session = Some(ModelSetting {
             agent: Some("codex".to_string()),
             name: None,
             effort: None,
         });
-        let error = for_arm("fake", None, session, None).unwrap_err();
+        let error = for_arm("fake", None, session, None, shown).unwrap_err();
         assert_eq!(error.code, code::MODEL_NOT_OFFERED);
         assert_eq!(
             error.message,
-            "The model setting from the session is for codex, but this arm runs on fake."
+            "The model setting from the session is for Codex, but this arm runs on fake."
         );
     }
 
@@ -155,7 +165,9 @@ mod tests {
             name: Some("small".to_string()),
             effort: None,
         });
-        let resolved = for_arm("fake", None, None, you).unwrap().unwrap();
+        let resolved = for_arm("fake", None, None, you, str::to_string)
+            .unwrap()
+            .unwrap();
         assert_eq!(resolved.from, ModelSource::You);
     }
 }

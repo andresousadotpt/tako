@@ -57,6 +57,7 @@ pub struct ArmSpec {
     pub arm: ArmId,
     pub session: TakoSessionId,
     pub agent: String,
+    pub shown_name: String,
     pub repo: RepoId,
     pub workplace: Workplace,
     pub additional_directories: Vec<PathBuf>,
@@ -147,7 +148,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
         Err(error) => {
             let failure = Failure {
                 code: code::INTERNAL_ERROR,
-                message: format!("Can't start {}: {error}.", spec.agent),
+                message: format!("Can't start {}: {error}.", spec.shown_name),
             };
             return fail_start(&daemon, &spec, failure, None);
         }
@@ -253,7 +254,7 @@ async fn set_up(
     }
     let id = session.id.clone();
     let options = session.config_options.clone();
-    let modes = ArmModes::start(&spec.agent, spec.modes.clone(), session, spec.mode).map_err(
+    let modes = ArmModes::start(&spec.shown_name, spec.modes.clone(), session, spec.mode).map_err(
         |not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
             message: not_offered.0,
@@ -277,7 +278,7 @@ async fn set_model(
     session: &SessionId,
     options: Vec<SessionConfigOption>,
 ) -> Result<Applied, Failure> {
-    arm_model::apply(client, session, &spec.agent, &spec.model, options)
+    arm_model::apply(client, session, &spec.shown_name, &spec.model, options)
         .await
         .map_err(|failure| match failure {
             ModelFailure::Agent(error) => agent_failure(&error),
@@ -354,7 +355,7 @@ async fn open_agent_session(
         code: code::INTERNAL_ERROR,
         message: format!(
             "{} can't load or resume its agent session. Start the arm again.",
-            spec.agent
+            spec.shown_name
         ),
     })
 }
@@ -466,9 +467,12 @@ impl Runner {
         self.daemon.notify_apps(method::ARM_STARTED, started);
         self.send_your_first_prompts();
         self.notify_mode(None);
-        let model = self
-            .model
-            .notice(&self.spec.arm, &self.spec.agent, &self.spec.model);
+        let model = self.model.notice(
+            &self.spec.arm,
+            &self.spec.agent,
+            &self.spec.shown_name,
+            &self.spec.model,
+        );
         self.daemon.arms().keep_model(&model);
         self.daemon.notify_apps(method::ARM_MODEL, model);
     }
@@ -531,7 +535,7 @@ impl Runner {
                 let known_values = self.daemon.secret_values();
                 Err(tako_redact::redact(&error.message, &known_values))
             }
-            Err(_) => Err(format!("{} didn't answer in time.", self.spec.agent)),
+            Err(_) => Err(format!("{} didn't answer in time.", self.spec.shown_name)),
         }
     }
 
@@ -867,7 +871,7 @@ impl Runner {
         self.end_process().await;
         let failure = Failure {
             code: code::INTERNAL_ERROR,
-            message: format!("{} stopped.", self.spec.agent),
+            message: format!("{} stopped.", self.spec.shown_name),
         };
         notify_failed(&self.daemon, &self.spec.arm, failure, Some(&self.process));
         super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);

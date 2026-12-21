@@ -665,9 +665,19 @@ fn trust_messages() -> Vec<(&'static str, String)> {
     ]
 }
 
+fn shown_name(agent: &str) -> String {
+    match agent {
+        "claude-code" => "Claude Code",
+        "codex" => "Codex",
+        other => other,
+    }
+    .to_string()
+}
+
 fn claude_code() -> Agent {
     Agent {
         name: "claude-code".to_string(),
+        shown_name: "Claude Code".to_string(),
         source: AgentSource::Shipped,
         state: AgentState::Ready,
         reason: None,
@@ -682,7 +692,7 @@ fn claude_code() -> Agent {
         models: vec!["sonnet".to_string(), "haiku".to_string()],
         grayed_out_models: vec![GrayedOutModel {
             model: "fable".to_string(),
-            reason: "claude-code doesn't list the model `fable`.".to_string(),
+            reason: "Claude Code doesn't list the model `fable`.".to_string(),
         }],
         efforts: vec![
             ModelEfforts {
@@ -701,6 +711,7 @@ fn claude_code() -> Agent {
 fn agent_messages() -> Vec<(&'static str, String)> {
     let gemini = Agent {
         name: "gemini".to_string(),
+        shown_name: "gemini".to_string(),
         source: AgentSource::Yours,
         state: AgentState::NotInstalled,
         reason: Some("gemini isn't on your PATH.".to_string()),
@@ -928,9 +939,12 @@ fn attach_messages() -> Vec<(&'static str, String)> {
         ),
         (
             "error-no-attach",
-            error(RpcError::no_attach(NoAttachData {
-                agent: "gemini".to_string(),
-            })),
+            error(RpcError::no_attach(
+                NoAttachData {
+                    agent: "gemini".to_string(),
+                },
+                "Gemini CLI",
+            )),
         ),
     ]
 }
@@ -1714,12 +1728,12 @@ fn arm_model() -> ArmModel {
         effort: Some("medium".to_string()),
         from: Some(ModelSource::Session),
         reason: Some(
-            "claude-code doesn't offer the effort `max` for this model, so it runs on its default effort."
+            "Claude Code doesn't offer the effort `max` for this model, so it runs on its default effort."
                 .to_string(),
         ),
         grayed_out: vec![GrayedOutModel {
             model: "fable".to_string(),
-            reason: "claude-code doesn't list the model `fable`.".to_string(),
+            reason: "Claude Code doesn't list the model `fable`.".to_string(),
         }],
     }
 }
@@ -1748,6 +1762,7 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 "claude-code",
                 "codex",
                 ModelSource::Session,
+                shown_name,
             )),
         ),
     ]
@@ -1774,7 +1789,7 @@ fn mcp_server_list() -> McpServerList {
                     AgentDelivery {
                         agent: "codex".to_string(),
                         state: DeliveryState::Unchecked,
-                        reason: Some("Checked when codex first starts.".to_string()),
+                        reason: Some("Checked when Codex first starts.".to_string()),
                     },
                 ],
                 secrets: vec![SecretState {
@@ -1799,7 +1814,7 @@ fn mcp_server_list() -> McpServerList {
                     agent: "codex".to_string(),
                     state: DeliveryState::LeftOut,
                     reason: Some(
-                        "Needs the MCP relay: codex doesn't take sse servers.".to_string(),
+                        "Needs the MCP relay: Codex doesn't take sse servers.".to_string(),
                     ),
                 }],
                 secrets: Vec::new(),

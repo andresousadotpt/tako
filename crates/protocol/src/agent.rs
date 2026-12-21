@@ -56,6 +56,7 @@ impl PermissionMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agent {
     pub name: String,
+    pub shown_name: String,
     pub source: AgentSource,
     pub state: AgentState,
     pub reason: Option<String>,
@@ -65,6 +66,13 @@ pub struct Agent {
     pub grayed_out_models: Vec<GrayedOutModel>,
     pub efforts: Vec<ModelEfforts>,
     pub attach: bool,
+}
+
+pub fn shown_name<'a>(agents: &'a [Agent], name: &'a str) -> &'a str {
+    agents
+        .iter()
+        .find(|agent| agent.name == name)
+        .map_or(name, |agent| &agent.shown_name)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,5 +96,30 @@ impl Client {
         };
         let params = serde_json::to_value(params).map_err(CallError::Json)?;
         self.call(method::AGENT_FETCH, Some(params))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_shows_its_shown_name_and_an_unknown_one_its_id() {
+        let claude = Agent {
+            name: "claude-code".to_string(),
+            shown_name: "Claude Code".to_string(),
+            source: AgentSource::Shipped,
+            state: AgentState::Ready,
+            reason: None,
+            version: None,
+            modes: Vec::new(),
+            models: Vec::new(),
+            grayed_out_models: Vec::new(),
+            efforts: Vec::new(),
+            attach: true,
+        };
+        let agents = [claude];
+        assert_eq!(shown_name(&agents, "claude-code"), "Claude Code");
+        assert_eq!(shown_name(&agents, "mine"), "mine");
     }
 }

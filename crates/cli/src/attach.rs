@@ -3,6 +3,7 @@ use std::io;
 use std::process::{Command, ExitStatus};
 
 use tako_protocol::CallError;
+use tako_protocol::agent::{Agent, shown_name};
 use tako_protocol::attach::ArmAttachResult;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::types::{Empty, SessionId};
@@ -17,9 +18,10 @@ pub fn attach(cli: &mut Cli, session: OsString) -> Result<(), Failure> {
     let client = connect(cli)?;
     say_hello(&client)?;
     let arms = client.get_session(&session)?.arms;
-    let chosen = pick_arm(cli, &session, &arms)?;
+    let agents = client.list_agents()?.agents;
+    let chosen = pick_arm(cli, &session, &arms, &agents)?;
     let command = client.attach_arm(&chosen.arm)?;
-    writeln!(cli.output, "{}", notice(&chosen.agent))?;
+    writeln!(cli.output, "{}", notice(shown_name(&agents, &chosen.agent)))?;
     if let Some(note) = &command.note {
         writeln!(cli.output, "{note}")?;
     }
@@ -39,17 +41,22 @@ fn pick_arm<'a>(
     cli: &mut Cli,
     session: &SessionId,
     arms: &'a [SessionArm],
+    agents: &[Agent],
 ) -> Result<&'a SessionArm, Failure> {
     match arms {
         [] => Err(Failure::new(format!("{session} has no arms yet."))),
         [only] => Ok(only),
-        several => ask_for_arm(cli, several),
+        several => ask_for_arm(cli, several, agents),
     }
 }
 
-fn ask_for_arm<'a>(cli: &mut Cli, arms: &'a [SessionArm]) -> Result<&'a SessionArm, Failure> {
+fn ask_for_arm<'a>(
+    cli: &mut Cli,
+    arms: &'a [SessionArm],
+    agents: &[Agent],
+) -> Result<&'a SessionArm, Failure> {
     for (number, arm) in arms.iter().enumerate() {
-        writeln!(cli.output, "{}. {}", number + 1, describe(arm))?;
+        writeln!(cli.output, "{}. {}", number + 1, describe(arm, agents))?;
     }
     write!(cli.output, "Arm to open: ")?;
     cli.output.flush()?;
@@ -64,13 +71,13 @@ fn ask_for_arm<'a>(cli: &mut Cli, arms: &'a [SessionArm]) -> Result<&'a SessionA
         .ok_or_else(|| Failure::new(format!("Type a number from 1 to {}.", arms.len())))
 }
 
-fn describe(arm: &SessionArm) -> String {
+fn describe(arm: &SessionArm, agents: &[Agent]) -> String {
     let state = match arm.state {
         ArmState::Running => "running",
         ArmState::Attached => "open in its CLI",
         ArmState::Stopped => "stopped",
     };
-    format!("{} ({}, {state})", arm.arm, arm.agent)
+    format!("{} ({}, {state})", arm.arm, shown_name(agents, &arm.agent))
 }
 
 fn run_in_terminal(command: &ArmAttachResult) -> io::Result<ExitStatus> {

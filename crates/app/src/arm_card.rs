@@ -253,6 +253,7 @@ fn state_line(arm: &SessionArm, state: &ChipState, cx: &App) -> AnyElement {
             arm,
             failure,
             state.stopping,
+            &state.agent,
             &TimeZone::system(),
         ));
     if labels::shown_pause(arm, failure).is_some() {

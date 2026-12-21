@@ -51,6 +51,7 @@ fn describe_with(
     match loaded {
         Loaded::Broken { source, reason } => Agent {
             name: name.to_string(),
+            shown_name: name.to_string(),
             source: *source,
             state: AgentState::Broken,
             reason: Some(reason.clone()),
@@ -78,11 +79,12 @@ fn describe_with(
 fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent {
     let profile = &definition.profile;
     let (state, reason, version) = match &profile.start {
-        Start::Npm(npm) => npm_state(home, &profile.name, npm, probe.env),
+        Start::Npm(npm) => npm_state(home, &profile.shown_name, npm, probe.env),
         Start::Command(command) => command_state(command, &profile.version_args, probe),
     };
     Agent {
         name: profile.name.clone(),
+        shown_name: profile.shown_name.clone(),
         source: definition.source,
         state,
         reason,
@@ -97,7 +99,7 @@ fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent
 
 type State = (AgentState, Option<String>, Option<String>);
 
-fn npm_state(home: &Path, name: &str, npm: &NpmStart, env: &AgentEnv) -> State {
+fn npm_state(home: &Path, shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> State {
     let version = Some(npm.version.clone());
     let has_node = [NODE, installer::NPM]
         .iter()
@@ -105,7 +107,7 @@ fn npm_state(home: &Path, name: &str, npm: &NpmStart, env: &AgentEnv) -> State {
     if !has_node {
         return (
             AgentState::NeedsNode,
-            Some(start::needs_node(name).reason),
+            Some(start::needs_node(shown_name).reason),
             version,
         );
     }
@@ -181,7 +183,7 @@ mod tests {
     fn npm_loaded() -> Loaded {
         let npm = npm_start(TARBALL);
         loaded(&format!(
-            "name: acme\nstart:\n    adapter: \"{}\"\n    version: {}\n    sha256: {}\nmodes:\n    option: mode\n    ask: {{ value: default }}\n",
+            "name: acme\nshown_name: Acme Agent\nstart:\n    adapter: \"{}\"\n    version: {}\n    sha256: {}\nmodes:\n    option: mode\n    ask: {{ value: default }}\n",
             npm.adapter, npm.version, npm.sha256
         ))
     }
@@ -266,6 +268,11 @@ mod tests {
     fn an_adapter_with_no_node_needs_node() {
         let agent = agent(Path::new("/unused"), &npm_loaded(), &AgentEnv::default());
         assert_eq!(agent.state, AgentState::NeedsNode);
+        assert_eq!(agent.shown_name, "Acme Agent");
+        assert_eq!(
+            agent.reason.as_deref(),
+            Some("Acme Agent needs Node. Install it, then press Refresh.")
+        );
         assert_eq!(agent.version.as_deref(), Some("1.2.3"));
         assert_eq!(agent.modes, [PermissionMode::Ask]);
     }
@@ -354,6 +361,7 @@ mod tests {
             None,
         );
         assert_eq!(agent.name, "bad");
+        assert_eq!(agent.shown_name, "bad");
         assert_eq!(agent.state, AgentState::Broken);
     }
 }

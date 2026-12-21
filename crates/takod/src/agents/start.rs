@@ -27,25 +27,27 @@ pub struct NotReady {
 
 pub fn plan(
     home: &Path,
-    name: &str,
+    shown_name: &str,
     start: &Start,
     env: &AgentEnv,
     cache: &mut HashCache,
 ) -> Result<StartPlan, NotReady> {
     match start {
-        Start::Npm(npm) => plan_adapter(home, name, npm, env, cache),
+        Start::Npm(npm) => plan_adapter(home, shown_name, npm, env, cache),
         Start::Command(command) => plan_command(command, env),
     }
 }
 
 fn plan_adapter(
     home: &Path,
-    name: &str,
+    shown_name: &str,
     npm: &NpmStart,
     env: &AgentEnv,
     cache: &mut HashCache,
 ) -> Result<StartPlan, NotReady> {
-    let node = env.find(Path::new(NODE)).ok_or_else(|| needs_node(name))?;
+    let node = env
+        .find(Path::new(NODE))
+        .ok_or_else(|| needs_node(shown_name))?;
     adapter::check(home, npm, cache).map_err(|error| check_failed(npm, error))?;
     let entry = adapter::entry_point(home, npm).map_err(|error| NotReady {
         state: AgentState::Broken,
@@ -79,10 +81,10 @@ pub fn find_command(command: &CommandStart, env: &AgentEnv) -> Result<PathBuf, N
     })
 }
 
-pub fn needs_node(name: &str) -> NotReady {
+pub fn needs_node(shown_name: &str) -> NotReady {
     NotReady {
         state: AgentState::NeedsNode,
-        reason: format!("{name} needs Node. Install it, then press Refresh."),
+        reason: format!("{shown_name} needs Node. Install it, then press Refresh."),
     }
 }
 

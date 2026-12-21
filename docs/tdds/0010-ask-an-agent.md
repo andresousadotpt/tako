@@ -220,7 +220,7 @@ Error: FAIL src/retry.test.ts > retries after a timeout
 Folder: ~/code/sync-service · repo sync-service · branch main
 Files: src/retry.ts, src/retry.test.ts
 Steps before: the runs on Sun 13 Dec and Sat 12 Dec passed. src/retry.ts changed since.
-Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
+Versions: tako 0.4.0 · Claude Code 2.1.0 · macOS 26.1
 
 Log (last 8 lines):
 ```text
@@ -244,7 +244,7 @@ What failed: the arm claude-code-1 in the session sync-service, on Mon 21 Dec 20
 Error: The agent quit.
 Folder: ~/code/sync-service · repo sync-service · branch tako/sync-service/claude-code-1
 Steps before: Read src/retry.ts · Edit src/retry.ts · Run pnpm test sync
-Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
+Versions: tako 0.4.0 · Claude Code 2.1.0 · macOS 26.1
 
 Log (last 2 lines):
 ```text
@@ -253,7 +253,7 @@ exit 9
 ```
 ````
 
-The agent name is the profile's ID, like `claude-code`, until profiles get display names ([TDD 0008 › Open](0008-session-view.md#open)).
+`{agent}` is the agent's [shown name](../adrs/0003-agents.md#shown-name), like "Claude Code".
 
 ### The composer
 
@@ -374,8 +374,8 @@ What the user decided on 2026-12-21:
 - **A long log** folds to its last 6 lines. Opened, only the log scrolls.
 - **The wording follows screen 23:** "Please find the cause and fix it.", curly quotes around the name in the headline, and the repo's short name.
 - **Three texts stay as they are here,** not as in screen 23: "from the error", "1 secret removed before you see it", and "Log (last 5 lines):".
-- **The agent's shown name,** like "Claude Code 2.1.0", comes when profiles have one ([TDD 0008 › Open](0008-session-view.md#open)). Until then, the message shows its ID.
-- **The composer hides** "Starts a new claude-code arm" while it shows the message card.
+- **The agent shows by its [shown name](../adrs/0003-agents.md#shown-name),** like "Claude Code 2.1.0".
+- **The composer hides** "Starts a new Claude Code arm" while it shows the message card.
 - **A failed arm** uses the shared error line, with the output under the message. When **Ask an agent** itself fails, its error is red text under that line.
 
 ## Sources

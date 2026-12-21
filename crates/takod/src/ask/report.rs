@@ -150,10 +150,9 @@ fn with_place(name: &str, error: Option<&FileError>) -> String {
 }
 
 fn agent_version(daemon: &Daemon, agent: &str) -> Option<String> {
-    daemon
-        .agents()
-        .last_version(agent)
-        .map(|version| format!("{agent} {version}"))
+    let agents = daemon.agents();
+    let version = agents.last_version(agent)?;
+    Some(format!("{} {version}", agents.shown_name(agent)))
 }
 
 fn versions(agent: Option<String>) -> Vec<String> {
@@ -177,6 +176,7 @@ mod tests {
     use tako_protocol::types::SessionId;
 
     use super::*;
+    use crate::agents::env::AgentEnv;
     use crate::config::Config;
     use crate::sessions::file::ArmRecord;
 
@@ -292,6 +292,23 @@ mod tests {
         let report = setup.fill(&ErrorSource::Arm { arm }).unwrap();
         assert_eq!(report.folder, Some(setup.repo_folder()));
         assert_eq!(report.branch, None);
+    }
+
+    #[test]
+    fn the_versions_show_the_agents_shown_name() {
+        let setup = Setup::new();
+        setup.write(
+            ".tako/agents/fake.yaml",
+            "name: fake\nshown_name: Fake Agent\nstart:\n    adapter: fake-acp\n    version: 2.1.0\n    sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9\n",
+        );
+        let agents = setup.daemon.agents();
+        agents.reload();
+        agents.describe(&agents.snapshot("fake").unwrap(), &AgentEnv::default());
+        let session = setup.open_session();
+        let (arm, _commands) = setup.daemon.arms().add(&session, &repo(), "fake");
+        setup.daemon.arms().remove(&arm);
+        let report = setup.fill(&ErrorSource::Arm { arm }).unwrap();
+        assert_eq!(report.versions[1], "Fake Agent 2.1.0");
     }
 
     #[test]

@@ -59,7 +59,7 @@ pub fn header_modes(arms: &[SessionArm], agent: Option<&Agent>) -> Vec<ModeOptio
 fn before_any_arm(mode: PermissionMode, agent: Option<&Agent>) -> ModeOption {
     let grayed_out = agent
         .filter(|agent| !agent.modes.is_empty() && !agent.modes.contains(&mode))
-        .map(|agent| labels::mode_not_offered(&agent.name, mode));
+        .map(|agent| labels::mode_not_offered(&agent.shown_name, mode));
     ModeOption {
         mode,
         grayed_out,
@@ -197,6 +197,7 @@ mod tests {
     fn agent(modes: Vec<PermissionMode>) -> Agent {
         Agent {
             name: "claude-code".to_string(),
+            shown_name: "Claude Code".to_string(),
             source: AgentSource::Shipped,
             state: AgentState::Ready,
             reason: None,
@@ -233,7 +234,7 @@ mod tests {
             option(&options, PermissionMode::ReadOnly)
                 .grayed_out
                 .as_deref(),
-            Some("claude-code doesn't offer the mode Read only.")
+            Some("Claude Code doesn't offer the mode Read only.")
         );
         assert_eq!(option(&options, PermissionMode::Ask).grayed_out, None);
     }

@@ -292,9 +292,9 @@ mod tests {
     #[test]
     fn groups_files_by_who_loads_them_with_tako_first() {
         let items = [
-            item(".claude/settings.json", &["claude-code"]),
+            item(".claude/settings.json", &["Claude Code"]),
             item(".agents/mcp.json", &[]),
-            item(".mcp.json", &["claude-code", "opencode"]),
+            item(".mcp.json", &["Claude Code", "OpenCode"]),
         ];
         let found: Vec<(String, Vec<PathBuf>)> = groups(&items)
             .into_iter()
@@ -311,14 +311,14 @@ mod tests {
                     vec![PathBuf::from(".agents/mcp.json")]
                 ),
                 (
-                    "What claude-code loads".to_string(),
+                    "What Claude Code loads".to_string(),
                     vec![
                         PathBuf::from(".claude/settings.json"),
                         PathBuf::from(".mcp.json")
                     ]
                 ),
                 (
-                    "What opencode loads".to_string(),
+                    "What OpenCode loads".to_string(),
                     vec![PathBuf::from(".mcp.json")]
                 ),
             ]

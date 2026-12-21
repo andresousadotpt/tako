@@ -15,7 +15,7 @@ use gpui_component::select::{Select, SelectEvent, SelectState};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, IconName, Size};
 use tako_app::live_sessions::{History, LiveSession};
-use tako_protocol::agent::{Agent, AgentState, PermissionMode};
+use tako_protocol::agent::{Agent, AgentState, PermissionMode, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId, ArmStartParams};
 use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
 use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
@@ -331,7 +331,11 @@ impl SessionView {
         let agent = agent_for_new_arm(session_model, your_model, &self.agents);
         Picker {
             choices: model_picker::choices(shown, agent.as_deref(), &self.agents, &info.arms),
-            label: labels::model_button(shown, session_model.is_none() && shown.is_some()),
+            label: labels::model_button(
+                shown,
+                session_model.is_none() && shown.is_some(),
+                &self.agents,
+            ),
             can_clear: session_model.is_some(),
             busy: self.setting_model,
         }
@@ -342,10 +346,12 @@ impl SessionView {
         let session = self.session.as_ref()?;
         let live = self.connection.read(cx).live_sessions().session(session)?;
         let failure = failure_of(live, arm);
+        let info = live.arm_info(arm)?;
         Some(labels::chip_state(
-            live.arm_info(arm)?,
+            info,
             failure,
             self.stopping.contains(arm),
+            shown_name(&self.agents, &info.agent),
             &jiff::tz::TimeZone::UTC,
         ))
     }
@@ -1366,6 +1372,7 @@ impl SessionView {
             .bg(hsla(palette.subtle))
             .children(info.arms.iter().map(|arm| {
                 let state = ChipState {
+                    agent: shown_name(&self.agents, &arm.agent).to_string(),
                     failure: failure_of(live, &arm.arm).cloned(),
                     mode_note: labels::mode_note(arm, self.mode_outcomes.get(&arm.arm)),
                     selected: target == Target::Arm(arm.arm.clone()),
@@ -1567,7 +1574,7 @@ impl SessionView {
             .map(|asked| {
                 let prompt = Prompt {
                     asked,
-                    agent: info.map_or("", |info| info.agent.as_str()),
+                    agent: info.map_or("", |info| shown_name(&self.agents, &info.agent)),
                     worktree: info.map_or(Path::new(""), |info| info.worktree.as_path()),
                     mode: info
                         .and_then(|info| info.mode.as_ref())
@@ -1710,7 +1717,7 @@ impl SessionView {
                 let session_model = self.live(cx).and_then(|live| live.info().model.as_ref());
                 let your_model = self.connection.read(cx).your_model();
                 let note = agent_for_new_arm(session_model, your_model, &self.agents)
-                    .map(|agent| labels::new_arm_note(&agent))
+                    .map(|agent| labels::new_arm_note(shown_name(&self.agents, &agent)))
                     .unwrap_or_default();
                 let (placeholder, note) = match self.first_message(target, cx) {
                     Some(_) => (labels::NOTES_PLACEHOLDER, String::new()),
@@ -1866,6 +1873,7 @@ mod tests {
     fn agent(name: &str, state: AgentState) -> Agent {
         Agent {
             name: name.to_string(),
+            shown_name: name.to_string(),
             source: AgentSource::Shipped,
             state,
             reason: None,

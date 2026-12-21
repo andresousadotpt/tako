@@ -1,4 +1,5 @@
 name: claude-code
+shown_name: Claude Code
 start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1

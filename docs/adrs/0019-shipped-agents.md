@@ -17,6 +17,8 @@ What we found, read 2026-12-18 and 2026-12-19:
 
 tako ships a profile for eight agents: Claude Code, Codex, Gemini CLI, Antigravity CLI, Kiro CLI, OpenCode, GitHub Copilot CLI, and Grok Build. Grok Build takes Cursor's place. You can add any other ACP agent with your own profile.
 
+Each profile's [`shown_name`](0003-agents.md#shown-name) is the name in the tables below.
+
 ### Start, attach, and add a server
 
 | Agent              | `start`                                                | `attach`                                   | `mcp_add`                                                           |

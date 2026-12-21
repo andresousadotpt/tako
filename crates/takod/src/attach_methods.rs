@@ -107,9 +107,10 @@ pub fn arm_record(daemon: &Daemon, arm: &ArmId) -> Result<(SessionFile, ArmRecor
 
 fn attach_command(daemon: &Daemon, agent: &str, env: &AgentEnv) -> Result<AttachCommand, RpcError> {
     let no_attach = || {
-        RpcError::no_attach(NoAttachData {
+        let data = NoAttachData {
             agent: agent.to_string(),
-        })
+        };
+        RpcError::no_attach(data, &daemon.agents().shown_name(agent))
     };
     let attach = daemon.agents().attach(agent).ok_or_else(no_attach)?;
     let mut words = words_of(&attach.command).into_iter();

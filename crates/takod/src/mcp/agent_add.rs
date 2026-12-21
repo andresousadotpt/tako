@@ -16,7 +16,7 @@ const URL: &str = "{url}";
 const COMMAND: &str = "{command}";
 
 pub fn command_line(profile: &Profile, name: &str, entry: &Entry) -> Result<Vec<String>, String> {
-    let agent = &profile.name;
+    let agent = &profile.shown_name;
     if !entry.secret_names().is_empty() {
         return Err(format!(
             "This server has a Keychain value. {agent} would save your secret in plain text in its own file."

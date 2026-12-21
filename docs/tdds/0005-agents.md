@@ -471,7 +471,7 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet gets `-32004`.
     - **Trusted repo:** when you trust the arm's repo, `takod` adds the profile's `attach_trusted` args, split on spaces. `{quoted_worktree}` becomes the worktree's real path as a JSON string, so a `"` or `\` in it is escaped. For Codex, `-c projects={"<worktree>"={trust_level="trusted"}}` trusts the worktree for that one CLI session. tako checks the repo's trust first if it hasn't yet. A repo you don't trust gets no `attach_trusted` args, so the agent's CLI asks.
     - **Note:** `takod` also returns the profile's `attach_note`, if it has one.
-5. The CLI prints "claude-code's CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
+5. The CLI prints "Claude Code's CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
 6. When the command exits, the CLI calls `arm.detach`. `takod` unlocks the arm. The next `arm.prompt` starts the agent again, loads the agent session, and sets the session's mode, even one you changed while the arm was attached. The app also shows the turns you had in the CLI.
 
 The lock belongs to the CLI's connection. If the CLI dies, the connection closes, and `takod` unlocks the arm. While it's locked, `arm.prompt` gets `-32010`, `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
@@ -492,7 +492,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 | Name                 | Kind         | Params                                                   | Result or payload                                                                                                           |
 | -------------------- | ------------ | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `agent.list`         | Request      | none                                                     | `agents`: each with `name`, `source`, `state`, `reason`, `version`, `modes`, `attach`                                       |
+| `agent.list`         | Request      | none                                                     | `agents`: each with `name`, `shown_name`, `source`, `state`, `reason`, `version`, `modes`, `attach`                         |
 | `agent.fetch`        | Request      | `agent`                                                  | `{}` at once. Progress in `agent.changed`                                                                                   |
 | `agent.changed`      | Notification |                                                          | One agent, in the `agent.list` shape                                                                                        |
 | `session.get`        | Request      | `session`                                                | Folders, repos, mode, model, arms, the first message, and the newest [task](0014-plan-compare.md#data) or `null`. See below |
@@ -530,6 +530,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 - **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` says whether the profile has an `attach` command. See [TDD 0008](0008-session-view.md#what-takod-adds).
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
+- **`shown_name`** in `agent.list` is the profile's [`shown_name`](../adrs/0003-agents.md#shown-name), or its ID when it has none. The app and the CLI look up an arm's `agent` there. `takod` puts it in the reasons and errors it writes.
 - **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `session.set_model` changes the session's model setting any time. Running arms keep theirs. `agent.list` also lists `models`, `grayed_out_models`, and `efforts`.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
 - **`arm.start` picks the repo.** `repo` is optional: with no `repo`, the arm edits the first folder's repo. With `worktree_of`, the arm joins that arm's worktree and repo. A repo that isn't in the session gets `-32602`.

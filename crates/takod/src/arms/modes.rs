@@ -11,7 +11,7 @@ use crate::acp::mode::{self, ModeChoice, ModeNotOffered};
 use crate::agents::profile::Modes;
 
 pub struct ArmModes {
-    agent: String,
+    shown_name: String,
     profile: Option<Modes>,
     session: AgentSession,
     mode: Option<PermissionMode>,
@@ -37,15 +37,15 @@ pub enum Reaction {
 
 impl ArmModes {
     pub fn start(
-        agent: &str,
+        shown_name: &str,
         profile: Option<Modes>,
         session: AgentSession,
         mode: PermissionMode,
     ) -> Result<ArmModes, ModeNotOffered> {
-        let choice = mode::choose(agent, profile.as_ref(), mode, &session)?;
+        let choice = mode::choose(shown_name, profile.as_ref(), mode, &session)?;
         let mode = (choice != ModeChoice::SetByAgent).then_some(mode);
         Ok(ArmModes {
-            agent: agent.to_string(),
+            shown_name: shown_name.to_string(),
             profile,
             session,
             mode,
@@ -74,7 +74,7 @@ impl ArmModes {
         if self.mode == Some(mode) {
             return Switch::Same;
         }
-        match mode::choose(&self.agent, self.profile.as_ref(), mode, &self.session) {
+        match mode::choose(&self.shown_name, self.profile.as_ref(), mode, &self.session) {
             Ok(choice) => Switch::Set(choice),
             Err(not_offered) => Switch::NotOffered(not_offered.0),
         }
@@ -116,7 +116,7 @@ impl ArmModes {
             Some(reported) if self.may_follow(reported) => self.follow(reported),
             _ => {
                 tracing::warn!(
-                    agent = self.agent,
+                    agent = self.shown_name,
                     value,
                     "the agent opened its own mode, so tako set it back"
                 );
@@ -137,7 +137,7 @@ impl ArmModes {
 
     fn grayed_out(&self) -> Vec<GrayedOutMode> {
         match (&self.profile, self.mode) {
-            (Some(profile), Some(_)) => mode::grayed_out(&self.agent, profile, &self.session),
+            (Some(profile), Some(_)) => mode::grayed_out(&self.shown_name, profile, &self.session),
             _ => Vec::new(),
         }
     }
@@ -157,7 +157,12 @@ impl ArmModes {
     }
 
     fn follow(&mut self, reported: PermissionMode) -> Reaction {
-        match mode::choose(&self.agent, self.profile.as_ref(), reported, &self.session) {
+        match mode::choose(
+            &self.shown_name,
+            self.profile.as_ref(),
+            reported,
+            &self.session,
+        ) {
             Ok(choice) => {
                 self.took(reported, choice);
                 Reaction::Changed

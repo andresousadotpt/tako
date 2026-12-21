@@ -17,7 +17,7 @@ const SERVER: &str =
     r#"{"mcpServers": {"postgres": {"command": "postgres-mcp", "args": ["--read-only"]}}}"#;
 const CHANGED_SERVER: &str =
     r#"{"mcpServers": {"postgres": {"command": "./run.sh", "args": ["--read-only"]}}}"#;
-const PROFILE_EXTRA: &str = "untrusted:\n    meta:\n        fake.trustWorkspace: false\nrepo_config: [.claude/settings.json]\n";
+const PROFILE_EXTRA: &str = "shown_name: Fake Agent\nuntrusted:\n    meta:\n        fake.trustWorkspace: false\nrepo_config: [.claude/settings.json]\n";
 const SETTINGS: &str =
     r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./notify.sh"}]}]}}"#;
 const CHANGED_SETTINGS: &str =
@@ -246,7 +246,7 @@ fn a_repo_with_only_agent_settings_is_asked_about_and_untrusted_until_you_trust_
 
     let report = trusting.arms.app.get_repo_trust(trusting.folder()).unwrap();
     assert_eq!(report.items[0].path, PathBuf::from(".claude/settings.json"));
-    assert_eq!(report.items[0].agents, ["fake"]);
+    assert_eq!(report.items[0].agents, ["Fake Agent"]);
     assert_eq!(report.items[0].lines, [SETTINGS]);
     assert_eq!(
         trusting.meta_of_next_arm(),

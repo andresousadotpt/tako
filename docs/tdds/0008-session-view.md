@@ -163,7 +163,7 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 | `arm.update`                        | No secrets. `takod` runs `tako-redact` on the text and the tool calls first. See [Redaction](#redaction)                                                                                              |
 | `permission.asked`                  | `session`: the arm's session. `suggested`: the rules **Always allow** offers, like `["run(npm test *)"]`. `repo_folder`: the session folder for the Repo scope, or `null` when the repo isn't trusted |
 | `permission.list`                   | `session` is optional. With no `session`, it lists the open prompts of every session                                                                                                                  |
-| `agent.list`                        | `attach`: `true` when the profile has an `attach` command                                                                                                                                             |
+| `agent.list`                        | `attach`: `true` when the profile has an `attach` command. `shown_name`: the agent's name to show                                                                                                     |
 | `session.set_model`                 | New request: `session`, `model`, or `null` to clear it. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows              |
 
 `suggested` follows [TDD 0006's table](0006-gates.md#always-allow): one rule per action no rule allows yet. `takod` computes it with the same request reader and shell splitter the gate uses, so the app never parses a command. A command the splitter gives up on gets no rule. A path inside the arm's worktree or a session folder is relative to it.
@@ -248,7 +248,7 @@ A session with no arms shows screen 8's empty state instead: the logo, "What are
 - **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the context card, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
 - **Unsent text.** Each session keeps its own. Pick another session, and the composer shows that session's unsent text, or nothing. Sending clears it. The app keeps it in memory only, so it's gone when you close the window or quit.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
-- **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new claude-code arm".
+- **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new Claude Code arm".
 
 ### Flow: start a session and its first arm
 
@@ -272,7 +272,7 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 
 - **Card:** the prompt sits on top of the composer, joined to it, and shows only for the selected arm. A dot in `soon`, the title in `label`, the arm's mode on the right ("Ask mode"), the command or path in a code box in `mono`, then "claude-code-1 waits until you answer." The arm's chip shows the same dot. The session's sidebar row shows it too, with "claude-code-1 asks to run a command".
 
-- **Title:** "claude-code-1 (Claude Code) wants to run", with `pnpm test sync` in the code box. The arm's name comes first, as the [design fixes](../../design/fixes.md) ask. The rest depends on the tool call's `kind`. `execute` shows `rawInput.command`, and `fetch` shows `rawInput.url`. `read`, `edit`, `delete`, and `move` show the first path in `locations`, relative to the worktree. Any other prompt shows "claude-code-1 (Claude Code) asks", with its `title` in the code box: `linear/create_issue`. Until [display names](#open), it shows the agent's ID.
+- **Title:** "claude-code-1 (Claude Code) wants to run", with `pnpm test sync` in the code box. The arm's name comes first, as the [design fixes](../../design/fixes.md) ask. The rest depends on the tool call's `kind`. `execute` shows `rawInput.command`, and `fetch` shows `rawInput.url`. `read`, `edit`, `delete`, and `move` show the first path in `locations`, relative to the worktree. Any other prompt shows "claude-code-1 (Claude Code) asks", with its `title` in the code box: `linear/create_issue`. The name in brackets is the agent's [shown name](../adrs/0003-agents.md#shown-name).
 - **Buttons:** **Allow once**, **Always allow**, and **Deny**. **Allow once** sends the agent's `allow_once` option ID, picked by `kind`. **Deny** sends `reject_once`, or `reject_always` when the agent offers no `reject_once`. The agent's own `allow_always` and `reject_always` never show ([TDD 0006](0006-gates.md#always-allow)).
 - **Always allow** opens an editor in the prompt, in place of the three buttons, like screen 38: one **Rule** field per rule in `suggested`, ready to edit, and **Save in** with **Global** or **Repo: sync-service**. With no `suggested` rule, it shows one empty field. **Global** is picked first, with "Every repo, in ~/.tako". **Repo** shows "This repo only, in .tako", and shows only when `repo_folder` isn't `null`. **Cancel** closes the editor and sends nothing.
 - **Add and allow** calls `permission_rule.add` for each rule, in order, then `permission.answer` with `allow_once`. An empty field gets "Write a rule, or cancel." and nothing is sent. A rule that doesn't parse gets `-32013`, and a Repo rule in a repo you don't trust gets `-32015`. The field shows the message, and the rules after it wait. The rules added before it stay added, and their fields lock, so the next **Add and allow** sends only the rest. Nothing reaches the agent until every rule is added.
@@ -290,7 +290,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 
 | Case                              | A mode is grayed out when                               | Reason shown                                    |
 | --------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
-| No arm yet                        | `agent` lists `modes` in `agent.list`, but not this one | "claude-code doesn't offer the mode Read only." |
+| No arm yet                        | `agent` lists `modes` in `agent.list`, but not this one | "Claude Code doesn't offer the mode Read only." |
 | One or more arms                  | Every arm's `arm.mode` lists it in `grayed_out`         | The first arm's reason                          |
 | Some arms gray it out, some don't | Not grayed out. The option shows "codex-1 keeps Ask"    | Each arm that can't take it                     |
 
@@ -311,7 +311,7 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 | `model: null`                      | "Model set by the agent"                                                                                  |
 | `reason` set                       | The label, then the reason in its tooltip, like "Effort `max` isn't offered. Runs on the agent's default" |
 
-`from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. Until [display names](#open), the label shows the IDs: "sonnet · low · from the session". An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
+`from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. Until [model names](#open), the label shows the model's ID: "sonnet · low · from the session". An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
 
 **The picker** is the composer's model button, like screen 36. The button shows the session's model, like "sonnet · medium". With none, it shows your default from `settings.get`, like "sonnet · your default", or "The agent's default model". It stays on after arms start.
 
@@ -341,7 +341,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 
 `arm.paused` sets the arm's state to paused: "Paused: Claude Code limit. Resumes at 14:00", in your local time. With `until: null`: "Paused: Claude Code limit. Tries again soon". `arm.resumed` clears it. A prompt you send to a paused arm shows in the transcript as "Waits for the limit" until its turn starts. The arm shows as in a turn only after `arm.turn_started`.
 
-- **The context card** shows the paused text in place of "Working" or "Ready", and the chip's dot turns amber. "Failed", "Stopped", and the attached state win over it. Until [display names](#open), it shows the agent's ID: "Paused: claude-code limit".
+- **The context card** shows the paused text in place of "Working" or "Ready", and the chip's dot turns amber. "Failed", "Stopped", and the attached state win over it.
 - **Your local time:** `labels::paused` reads `until` with `jiff`, which GPUI already uses, and shows it in the system time zone. The `time` crate can't read the local offset in a program with several threads.
 - **"Waits for the limit"** is a row after your prompt. It shows while the arm is paused and your prompt is the last entry. The agent's first update or `arm.resumed` removes it.
 
@@ -435,8 +435,12 @@ Each step ships on its own and leaves tako working. The last column says which i
 
 ## Open
 
-- **Display names.** The chip should say "Claude Code" and "Sonnet 5.5". `takod` knows `claude-code` and `sonnet`. Should the profile get a display name field (an [ADR 0003](../adrs/0003-agents.md#agent-profiles) change), and `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, the chip shows the IDs.
+- **Model names.** The context card and the model button should say "Sonnet 5.5", but `takod` knows `sonnet`. Should `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, they show the ID.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
+
+What the user decided on 2026-12-21:
+
+- **An agent has a shown name,** in its [profile](../adrs/0003-agents.md#shown-name). The session view says "Claude Code", not `claude-code`. A profile without one shows its ID.
 
 ## Sources
 

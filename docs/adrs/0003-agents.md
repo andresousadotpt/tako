@@ -28,6 +28,7 @@ An agent profile is a small file that tells tako how to run one agent. This ADR 
 
 ```yaml
 name: claude-code
+shown_name: Claude Code
 start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1
@@ -131,7 +132,8 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 
 | Field              | What it holds                                                                                                                                                                                |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`             | The name arms use to pick this agent                                                                                                                                                         |
+| `name`             | The agent's ID. Arms use it to pick this agent                                                                                                                                               |
+| `shown_name`       | The agent's name on screen and in messages. See [Shown name](#shown-name). Optional                                                                                                          |
 | `start`            | How tako starts the agent in ACP mode: an npm adapter, or a command. See [Start](#start)                                                                                                     |
 | `lock`             | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours                                                                          |
 | `version_args`     | For a command: the arguments that print its version. The default is `["--version"]`                                                                                                          |
@@ -155,6 +157,12 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 
 - **Pinned adapters.** A profile names an exact adapter version, its checksum, and a lockfile. tako checks the checksum, then installs the adapter's dependencies from the lockfile, into `~/.tako/adapters/`. It records a hash of every installed file, and checks them all before each start. The checksum alone pins only the adapter's own files: its dependencies would float. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter. See [TDD 0005](../tdds/0005-agents.md#adapters).
 - **Isolate.** `isolate` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). `{servers}` stands for the names of the MCP servers tako sends. For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.
+
+#### Shown name
+
+`shown_name` is what tako calls the agent when it talks to you, like "Claude Code". A profile without one shows its ID, the `name`. An empty one is an error.
+
+Files and requests keep the ID, like an arm's `agent`, a model setting's `agent`, and arm IDs like `claude-code-1`. So do errors about the `name` field, like two profiles with the same name.
 
 #### Start
 
@@ -395,6 +403,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-21:** You decided that a profile can have a name to show, in the new optional [`shown_name`](#shown-name) field. tako says "Claude Code", not `claude-code` ([#145](https://github.com/andresousadotpt/tako/issues/145)).
 - **2026-12-20:** You decided that a profile can list each model's efforts, in the new `efforts` field, so the model picker offers them on a fresh `takod` ([#121](https://github.com/andresousadotpt/tako/issues/121)).
 - **2026-12-20:** You decided how an attached arm skips the agent's folder trust question. Codex: when you trust the arm's repo, `tako attach` passes `-c projects={"<worktree>"={trust_level="trusted"}}`, through the new `attach_trusted` field. It holds for that one CLI session, and Codex writes no file. Claude Code has no flag or env var for it, and keeps its trust in `~/.claude.json`, which tako never writes. So the new `attach_note` field prints a note: Claude Code may ask once per repo, since a git worktree shares the trust of its main checkout ([#116](https://github.com/andresousadotpt/tako/issues/116)).
 - **2026-12-20:** You decided that arms follow your Claude Code Remote Control setting, and that tako only keeps its notice out of the arm's text. A real run showed "Remote Control connected: Continue this session from claude.ai/code…" in an arm's answer. Both shipped adapters send a notice as an `agent_message_chunk` unless the client offers `session.notices`, then as a `notice` update. Now tako offers it, so no profile field is needed ([#114](https://github.com/andresousadotpt/tako/issues/114)).

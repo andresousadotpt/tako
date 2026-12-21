@@ -31,6 +31,7 @@ pub const SIGN_IN_LIMIT: Duration = Duration::from_secs(10 * 60);
 struct Short {
     daemon: Arc<Daemon>,
     agent: String,
+    shown_name: String,
     owner: Owner,
     client: AcpClient,
     driver: Driver,
@@ -49,8 +50,8 @@ pub async fn reconnect(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Emp
         .ok_or_else(|| RpcError::not_found("agent", &agent))?;
     let prompt = profile
         .mcp_reconnect
-        .ok_or_else(|| RpcError::cant_sign_in(&agent, &no_reconnect(&agent)))?;
-    let mut short = start(&daemon, &agent).await?;
+        .ok_or_else(|| RpcError::cant_sign_in(&agent, &no_reconnect(&profile.shown_name)))?;
+    let mut short = start(&daemon, &agent, &profile.shown_name).await?;
     let turn = short.run_turn(&prompt).await;
     tokio::spawn(short.linger());
     turn
@@ -60,11 +61,11 @@ fn no_reconnect(agent: &str) -> String {
     format!("{agent} can't sign in through tako. Sign in from its terminal, in its /mcp panel.")
 }
 
-async fn start(daemon: &Arc<Daemon>, agent: &str) -> Result<Short, RpcError> {
+async fn start(daemon: &Arc<Daemon>, agent: &str, shown_name: &str) -> Result<Short, RpcError> {
     let plan = arm_methods::plan(daemon, agent).await?;
     let home = daemon.config().home.clone();
     let spawned = process::spawn(&plan, &home)
-        .map_err(|error| RpcError::internal(format!("Can't start {agent}: {error}.")))?;
+        .map_err(|error| RpcError::internal(format!("Can't start {shown_name}: {error}.")))?;
     let (sender, events) = mpsc::unbounded_channel();
     let process = spawned.process;
     let (client, driver) = match client::connect(spawned.streams, sender).await {
@@ -85,6 +86,7 @@ async fn start(daemon: &Arc<Daemon>, agent: &str) -> Result<Short, RpcError> {
     let short = Short {
         daemon: Arc::clone(daemon),
         agent: agent.to_string(),
+        shown_name: shown_name.to_string(),
         owner: daemon.mcp().sign_ins().next_owner(),
         client,
         driver,
@@ -156,7 +158,7 @@ impl Short {
                 Some(event) = self.events.recv() => self.handle(event).await,
                 () = self.process.exited() => {
                     turn.abort();
-                    return Err(RpcError::internal(format!("{} stopped.", self.agent)));
+                    return Err(RpcError::internal(format!("{} stopped.", self.shown_name)));
                 }
             }
         }

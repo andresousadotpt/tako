@@ -143,7 +143,7 @@ mod tests {
 
     fn claude() -> AgentConfig {
         AgentConfig {
-            agent: "claude-code".to_string(),
+            shown_name: "claude-code".to_string(),
             paths: vec![".claude/settings.json".to_string()],
         }
     }

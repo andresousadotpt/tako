@@ -219,6 +219,22 @@ fn sample_arm(arm: &str, agent: &str, in_turn: bool) -> Value {
     })
 }
 
+fn sample_agent(name: &str, shown_name: &str) -> Value {
+    json!({
+        "name": name,
+        "shown_name": shown_name,
+        "source": "shipped",
+        "state": "ready",
+        "reason": null,
+        "version": "1.0.0",
+        "modes": ["ask"],
+        "models": [],
+        "grayed_out_models": [],
+        "efforts": [],
+        "attach": true,
+    })
+}
+
 fn sample_takod() -> Arc<FakeTakod> {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![
@@ -246,6 +262,13 @@ fn sample_takod() -> Arc<FakeTakod> {
                 sample_arm("tester", "claude-code", false),
             ],
         }),
+    );
+    takod.set_reply(
+        method::AGENT_LIST,
+        json!({"agents": [
+            sample_agent("claude-code", "Claude Code"),
+            sample_agent("codex", "Codex"),
+        ]}),
     );
     takod.set_reply(
         method::ARM_HISTORY,
@@ -299,7 +322,7 @@ fn asked_takod(log: &str) -> Arc<FakeTakod> {
          Folder: ~/code/infra · repo infra · branch main\n\
          Files: scripts/stale-branches.ts, .env\n\
          Steps before: the runs on 7 Dec and 30 Nov passed. The script hasn't changed since.\n\
-         Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1\n\n\
+         Versions: tako 0.4.0 · Claude Code 2.1.0 · macOS 26.1\n\n\
          Log (last {lines} lines):\n```text\n{log}\n```\n"
     );
     takod.set_reply(

@@ -260,6 +260,16 @@ mod tests {
     }
 
     #[test]
+    fn every_shipped_profile_has_a_shown_name() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        let shown: Vec<&str> = profiles
+            .values()
+            .map(|loaded| definition(loaded).profile.shown_name.as_str())
+            .collect();
+        assert_eq!(shown, ["Claude Code", "Codex"]);
+    }
+
+    #[test]
     fn claude_code_has_deny_and_codex_uses_its_own_sandbox() {
         let profiles = load(home_with(&[]).path(), &SHIPPED);
         assert!(definition(&profiles["claude-code"]).profile.deny.is_some());

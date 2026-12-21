@@ -98,21 +98,21 @@ Tests point the cache at a temp folder with `config.cache`, or leave it in the t
 
 The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-profiles) and gets each agent ready to start ([TDD 0005](../docs/tdds/0005-agents.md#agent-profiles)). tako's code never names an agent.
 
-| File           | Job                                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `profile.rs`   | Parse a profile: `start`, `lock`, `version_args`, `efforts`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, `untrusted`, and `repo_config`         |
-| `requests.rs`  | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                                                          |
-| `deny.rs`      | Turn deny rules into the profile's `deny` form, past git's own options when the profile has `run_any`, and the warning when some don't reach the agent |
-| `delivery.rs`  | Add a profile's `meta`, `args`, and `env`, like `sandbox.on` or `untrusted`, to a start plan                                                           |
-| `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)                                                        |
-| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name. Check your files for `tako check`                            |
-| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                                                                    |
-| `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it                                                   |
-| `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`                                                        |
-| `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start                                                       |
-| `start.rs`     | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first                                                                   |
-| `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit                                                         |
-| `run.rs`       | Run a program with a time limit, and keep what it printed                                                                                              |
+| File           | Job                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `profile.rs`   | Parse a profile: `shown_name`, `start`, `lock`, `version_args`, `efforts`, `modes`, `isolate`, `requests`, `deny`, `sandbox`, `untrusted`, and `repo_config` |
+| `requests.rs`  | The profile's `requests`: JSON Pointers to a command, URL, host, or MCP tool, and their check                                                                |
+| `deny.rs`      | Turn deny rules into the profile's `deny` form, past git's own options when the profile has `run_any`, and the warning when some don't reach the agent       |
+| `delivery.rs`  | Add a profile's `meta`, `args`, and `env`, like `sandbox.on` or `untrusted`, to a start plan                                                                 |
+| `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)                                                              |
+| `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name. Check your files for `tako check`                                  |
+| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                                                                          |
+| `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it                                                         |
+| `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`                                                              |
+| `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start                                                             |
+| `start.rs`     | The start plan: the program, its args, `PATH`, and `_meta`. It runs the checks first                                                                         |
+| `status.rs`    | Each agent's state for `agent.list`, and the version its command prints, with a 2-second limit                                                               |
+| `run.rs`       | Run a program with a time limit, and keep what it printed                                                                                                    |
 
 - **Your files.** A profile that doesn't parse, or two files with one `name`, show as `broken` with the reason. An unknown field is an error, so a typo shows its line. `lock` names a file next to the profile, like `codex.lock.json`.
 - **The agent's own sandbox.** Every arm starts with the profile's `sandbox.on`, through `arm_methods`. With no `sandbox` field, tako sends nothing.
@@ -409,19 +409,19 @@ Usage:
   tako --help        Print this help
 ```
 
-| Module       | Job                                                                                                                        |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `args`       | Read the arguments. A hand parser: six commands don't need `clap` and its dependencies                                     |
-| `connect`    | Connect, or start `takod` with `connect_or_start()`. Say hello, and turn a mismatch into exit 2                            |
-| `open`       | Make each folder absolute, send `session.open`, and open the app when `shown` is false                                     |
-| `attach`     | Pick an arm, call `arm.attach`, run the agent's CLI in the worktree, then call `arm.detach`                                |
-| `interrupts` | Ignore SIGINT and SIGQUIT in `tako` while the agent's CLI runs, so Ctrl+C reaches only the agent's CLI                     |
-| `check`      | Make each folder absolute, send `file.check`, print each problem with its path, line, and column, and exit `1` on an error |
-| `restart`    | Ask about terminal shells, call `takod.quit_when_idle`, wait for the quit, and start `takod`                               |
-| `mcp_relay`  | `tako mcp relay`: pass each stdin line to an sse or streamable HTTP server, and each reply to stdout                       |
-| `version`    | Print the versions of the CLI and `takod`. Never start `takod`                                                             |
-| `system`     | Read `TAKO_HOME`, the current folder, and the log folder, and pick the launcher                                            |
-| `failure`    | The error text and the exit code: `0` it worked, `1` an error, `2` a protocol mismatch                                     |
+| Module       | Job                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `args`       | Read the arguments. A hand parser: six commands don't need `clap` and its dependencies                                                      |
+| `connect`    | Connect, or start `takod` with `connect_or_start()`. Say hello, and turn a mismatch into exit 2                                             |
+| `open`       | Make each folder absolute, send `session.open`, and open the app when `shown` is false                                                      |
+| `attach`     | Pick an arm, with each agent's shown name from `agent.list`, call `arm.attach`, run the agent's CLI in the worktree, then call `arm.detach` |
+| `interrupts` | Ignore SIGINT and SIGQUIT in `tako` while the agent's CLI runs, so Ctrl+C reaches only the agent's CLI                                      |
+| `check`      | Make each folder absolute, send `file.check`, print each problem with its path, line, and column, and exit `1` on an error                  |
+| `restart`    | Ask about terminal shells, call `takod.quit_when_idle`, wait for the quit, and start `takod`                                                |
+| `mcp_relay`  | `tako mcp relay`: pass each stdin line to an sse or streamable HTTP server, and each reply to stdout                                        |
+| `version`    | Print the versions of the CLI and `takod`. Never start `takod`                                                                              |
+| `system`     | Read `TAKO_HOME`, the current folder, and the log folder, and pick the launcher                                                             |
+| `failure`    | The error text and the exit code: `0` it worked, `1` an error, `2` a protocol mismatch                                                      |
 
 `tako mcp relay` reads the server's headers from `TAKO_MCP_HEADERS`, never from its arguments. It uses the process's own stdin and stdout, not `Cli`'s, so its tests run the `tako-cli` program. It runs on threads with `reqwest`'s blocking client, so the CLI needs no async runtime. Any error ends it with exit `1` and the reason on stderr. On a 401 it first calls `mcp_server.report_sign_in`, when `TAKO_MCP_SERVER` and `TAKO_MCP_AGENT` are set. See [TDD 0007 › MCP relay](../docs/tdds/0007-mcp.md#mcp-relay).
 

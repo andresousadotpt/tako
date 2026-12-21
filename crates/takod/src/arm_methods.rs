@@ -67,6 +67,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         params.model.clone(),
         file.model.clone(),
         model_settings::your_default(&daemon),
+        |agent| daemon.agents().shown_name(agent),
     )?;
     let plan = plan(&daemon, &params.agent).await?;
     let plan = trust_methods::fit_plan(&daemon, &file.folders, &params.agent, plan);
@@ -156,6 +157,7 @@ fn arm_spec(
         arm: arm.clone(),
         session: file.session.clone(),
         agent: agent.to_string(),
+        shown_name: daemon.agents().shown_name(agent),
         repo: placement.repo,
         turn_lock: daemon.arms().turn_lock(placement.workplace.worktree()),
         workplace: placement.workplace,

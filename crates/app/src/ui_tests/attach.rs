@@ -103,7 +103,7 @@ fn an_attached_arm_turns_the_composer_off_until_it_detaches(cx: &mut TestAppCont
     );
     assert_eq!(
         chip_state(&harness, "claude-code-1", cx).as_deref(),
-        Some("Open in claude-code's CLI")
+        Some("Open in Claude Code's CLI")
     );
     assert_eq!(
         composer_of(&harness, "claude-code-1", cx),
@@ -137,7 +137,7 @@ fn a_session_opened_with_an_attached_arm_shows_it_attached(cx: &mut TestAppConte
     assert!(harness.is_on_screen("arm-card-claude-code-1", cx));
     assert_eq!(
         chip_state(&harness, "claude-code-1", cx).as_deref(),
-        Some("Open in claude-code's CLI")
+        Some("Open in Claude Code's CLI")
     );
     assert!(!harness.is_on_screen("attach-claude-code-1", cx));
     assert!(!harness.is_on_screen("composer-error", cx));

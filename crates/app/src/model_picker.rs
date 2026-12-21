@@ -72,12 +72,12 @@ fn agent_choices(picked: Option<&str>, agents: &[Agent]) -> Vec<Choice> {
         .iter()
         .map(|agent| Choice {
             id: format!("model-agent-{}", agent.name),
-            label: agent.name.clone(),
+            label: agent.shown_name.clone(),
             grayed_out: (agent.state != AgentState::Ready).then(|| {
                 agent
                     .reason
                     .clone()
-                    .unwrap_or_else(|| labels::agent_not_ready(&agent.name))
+                    .unwrap_or_else(|| labels::agent_not_ready(&agent.shown_name))
             }),
             picked: picked == Some(agent.name.as_str()),
             setting: setting(agent.name.as_str(), None, None),
@@ -360,9 +360,17 @@ mod tests {
 
     use super::*;
 
+    fn shown(name: &str) -> &str {
+        match name {
+            "claude-code" => "Claude Code",
+            other => other,
+        }
+    }
+
     fn agent(name: &str, state: AgentState) -> Agent {
         Agent {
             name: name.to_string(),
+            shown_name: shown(name).to_string(),
             source: AgentSource::Shipped,
             state,
             reason: None,
@@ -371,7 +379,7 @@ mod tests {
             models: vec!["opus".to_string(), "sonnet".to_string()],
             grayed_out_models: vec![GrayedOutModel {
                 model: "haiku".to_string(),
-                reason: format!("{name} doesn't list haiku."),
+                reason: format!("{} doesn't list haiku.", shown(name)),
             }],
             efforts: vec![
                 ModelEfforts {
@@ -432,7 +440,7 @@ mod tests {
         codex.reason = Some("codex needs Node.".to_string());
         let agents = [agent("claude-code", AgentState::Ready), codex];
         let choices = choices(None, Some("claude-code"), &agents, &[]);
-        assert_eq!(picked(&choices.agents), ["claude-code"]);
+        assert_eq!(picked(&choices.agents), ["Claude Code"]);
         assert_eq!(choices.agents[0].grayed_out, None);
         assert_eq!(
             choices.agents[1].grayed_out.as_deref(),
@@ -452,7 +460,7 @@ mod tests {
         assert_eq!(picked(&choices.models), ["sonnet"]);
         assert_eq!(
             choices.models[3].grayed_out.as_deref(),
-            Some("claude-code doesn't list haiku.")
+            Some("Claude Code doesn't list haiku.")
         );
         assert_eq!(choices.models[2].setting, sonnet(None));
     }

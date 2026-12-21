@@ -78,10 +78,13 @@ impl RpcError {
         arm_agent: &str,
         setting_agent: &str,
         from: ModelSource,
+        shown_name: impl Fn(&str) -> String,
     ) -> RpcError {
         let message = format!(
-            "The model setting from {} is for {setting_agent}, but this arm runs on {arm_agent}.",
-            from.name()
+            "The model setting from {} is for {}, but this arm runs on {}.",
+            from.name(),
+            shown_name(setting_agent),
+            shown_name(arm_agent)
         );
         RpcError::new(code::MODEL_NOT_OFFERED, message).with_data(ModelNotOfferedData {
             agent: setting_agent.to_string(),

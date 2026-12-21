@@ -46,11 +46,9 @@ impl RpcError {
         RpcError::new(code::ARM_BUSY, message).with_data(data)
     }
 
-    pub fn no_attach(data: NoAttachData) -> RpcError {
-        let message = format!(
-            "The {} profile has no attach command, so the arm stays in tako.",
-            data.agent
-        );
+    pub fn no_attach(data: NoAttachData, shown_name: &str) -> RpcError {
+        let message =
+            format!("The {shown_name} profile has no attach command, so the arm stays in tako.");
         RpcError::new(code::NO_ATTACH, message).with_data(data)
     }
 }

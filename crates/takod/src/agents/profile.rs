@@ -14,6 +14,7 @@ pub const DEFAULT_VERSION_ARGS: [&str; 1] = ["--version"];
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     pub name: String,
+    pub shown_name: String,
     pub start: Start,
     pub lock: Option<String>,
     pub version_args: Vec<String>,
@@ -179,6 +180,7 @@ pub struct Protect {
 #[serde(deny_unknown_fields)]
 struct ProfileFile {
     name: String,
+    shown_name: Option<String>,
     start: StartFields,
     lock: Option<String>,
     version_args: Option<Vec<String>>,
@@ -255,6 +257,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
     let file: ProfileFile = yaml::parse(path, text)?;
     let start = start_form(file.start).map_err(|message| yaml::file_error(path, message))?;
     check_name(&file.name).map_err(|message| yaml::file_error(path, message))?;
+    check_shown_name(file.shown_name.as_deref())
+        .map_err(|message| yaml::file_error(path, message))?;
     if let Some(requests) = &file.requests {
         requests::check(requests).map_err(|message| yaml::file_error(path, message))?;
     }
@@ -267,6 +271,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         check_protect(&sandbox.bot.protect).map_err(|message| yaml::file_error(path, message))?;
     }
     Ok(Profile {
+        shown_name: file.shown_name.unwrap_or_else(|| file.name.clone()),
         name: file.name,
         start,
         lock: file.lock,
@@ -289,6 +294,14 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         untrusted: file.untrusted,
         repo_config: file.repo_config,
     })
+}
+
+fn check_shown_name(shown_name: Option<&str>) -> Result<(), String> {
+    if shown_name.is_some_and(|name| name.trim().is_empty()) {
+        Err("shown_name is empty. Write a name, or remove the field.".to_string())
+    } else {
+        Ok(())
+    }
 }
 
 fn attach_fields(
@@ -542,6 +555,24 @@ mod tests {
             profile.offered_modes(),
             [PermissionMode::ReadOnly, PermissionMode::Ask]
         );
+    }
+
+    #[test]
+    fn reads_the_shown_name() {
+        let text = "name: claude-code\nshown_name: Claude Code\nstart:\n    command: a\n";
+        assert_eq!(parsed(text).shown_name, "Claude Code");
+    }
+
+    #[test]
+    fn a_profile_with_no_shown_name_shows_its_id() {
+        let text = "name: mine\nstart:\n    command: a\n";
+        assert_eq!(parsed(text).shown_name, "mine");
+    }
+
+    #[test]
+    fn an_empty_shown_name_is_an_error() {
+        let text = "name: mine\nshown_name: \" \"\nstart:\n    command: a\n";
+        assert!(error(text).message.contains("shown_name is empty"));
     }
 
     #[test]

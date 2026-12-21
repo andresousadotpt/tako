@@ -14,6 +14,7 @@ use crate::secrets::fill::{self, FillError};
 
 pub struct Target<'a> {
     pub agent: &'a str,
+    pub shown_name: &'a str,
     pub capabilities: &'a McpCapabilities,
     pub env: &'a AgentEnv,
     pub home: &'a Path,
@@ -86,16 +87,16 @@ pub fn preview(server: &Server, entry: &Entry, target: &Target<'_>) -> AgentDeli
     }
 }
 
-pub fn unchecked(agent: &str) -> AgentDelivery {
+pub fn unchecked(agent: &str, shown_name: &str) -> AgentDelivery {
     AgentDelivery {
         agent: agent.to_string(),
         state: DeliveryState::Unchecked,
-        reason: Some(format!("Checked when {agent} first starts.")),
+        reason: Some(format!("Checked when {shown_name} first starts.")),
     }
 }
 
 fn relayed_reason(name: &str, transport: McpTransport, target: &Target<'_>) -> String {
-    let agent = target.agent;
+    let agent = target.shown_name;
     if target.needs_sign_in.iter().any(|server| server == name) {
         format!("Needs sign-in. {agent} can reach it only with a token in its headers.")
     } else {
@@ -317,6 +318,7 @@ mod tests {
             let env = self.env();
             let target = Target {
                 agent: "codex",
+                shown_name: "Codex",
                 capabilities,
                 env: &env,
                 home: self.home.path(),
@@ -334,6 +336,7 @@ mod tests {
             let tako_cli = self.tako_cli();
             let target = Target {
                 agent: "codex",
+                shown_name: "Codex",
                 capabilities: &capabilities,
                 env: &env,
                 home: self.home.path(),
@@ -510,7 +513,7 @@ mod tests {
         assert_eq!(rows[0].state, DeliveryState::Relayed);
         assert_eq!(
             rows[0].reason.as_deref(),
-            Some("Through the MCP relay: codex doesn't take sse servers.")
+            Some("Through the MCP relay: Codex doesn't take sse servers.")
         );
         assert_eq!(rows[1].state, DeliveryState::LeftOut);
         assert_eq!(
@@ -531,7 +534,7 @@ mod tests {
         assert_eq!(rows[0].state, DeliveryState::Relayed);
         assert_eq!(
             rows[0].reason.as_deref(),
-            Some("Needs sign-in. codex can reach it only with a token in its headers.")
+            Some("Needs sign-in. Codex can reach it only with a token in its headers.")
         );
     }
 }

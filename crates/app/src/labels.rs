@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
 use tako_app::transcript::ToolContent;
-use tako_protocol::agent::{Agent, PermissionMode};
+use tako_protocol::agent::{Agent, PermissionMode, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
@@ -72,6 +72,7 @@ pub fn chip_state(
     arm: &SessionArm,
     failure: Option<&ArmFailed>,
     stopping: bool,
+    agent: &str,
     zone: &TimeZone,
 ) -> String {
     if failure.is_some() {
@@ -81,11 +82,11 @@ pub fn chip_state(
         return STOPPING.to_string();
     }
     if let Some(pause) = shown_pause(arm, failure) {
-        return paused(pause, zone);
+        return paused(pause, agent, zone);
     }
     match arm.state {
         ArmState::Stopped => "Stopped".to_string(),
-        ArmState::Attached => format!("Open in {}'s CLI", arm.agent),
+        ArmState::Attached => format!("Open in {agent}'s CLI"),
         ArmState::Running if arm.in_turn => "Working".to_string(),
         ArmState::Running => "Ready".to_string(),
     }
@@ -107,15 +108,15 @@ pub fn shown_pause<'a>(arm: &'a SessionArm, failure: Option<&ArmFailed>) -> Opti
     arm.paused.as_ref().filter(|_| running)
 }
 
-pub fn paused(pause: &ArmPause, zone: &TimeZone) -> String {
+pub fn paused(pause: &ArmPause, agent: &str, zone: &TimeZone) -> String {
     let resumes = pause
         .until
         .as_deref()
         .and_then(|until| until.parse::<Timestamp>().ok())
         .map(|until| until.to_zoned(zone.clone()).strftime("%H:%M").to_string());
     match resumes {
-        Some(time) => format!("Paused: {} limit. Resumes at {time}", pause.agent),
-        None => format!("Paused: {} limit. Tries again soon", pause.agent),
+        Some(time) => format!("Paused: {agent} limit. Resumes at {time}"),
+        None => format!("Paused: {agent} limit. Tries again soon"),
     }
 }
 
@@ -165,14 +166,17 @@ pub fn model_label(model: &ArmModel) -> String {
         .join(" · ")
 }
 
-pub fn model_button(setting: Option<&ModelSetting>, yours: bool) -> String {
+pub fn model_button(setting: Option<&ModelSetting>, yours: bool, agents: &[Agent]) -> String {
     let Some(setting) = setting else {
         return AGENTS_DEFAULT_MODEL.to_string();
     };
     let head = setting
         .name
         .clone()
-        .or_else(|| setting.agent.clone())
+        .or_else(|| {
+            let agent = setting.agent.as_deref()?;
+            Some(shown_name(agents, agent).to_string())
+        })
         .unwrap_or_else(|| AGENTS_DEFAULT_MODEL.to_string());
     let tail = yours.then(|| ModelSource::You.name().to_string());
     [Some(head), setting.effort.clone(), tail]
@@ -452,6 +456,7 @@ mod tests {
 
     use super::*;
 
+    const CLAUDE_CODE: &str = "Claude Code";
     const WORKTREE: &str = "/Users/example/.tako/worktrees/api/claude-code-1";
 
     fn arm(state: ArmState, in_turn: bool) -> SessionArm {
@@ -469,6 +474,26 @@ mod tests {
         }
     }
 
+    fn agent_that_attaches(attach: bool) -> Agent {
+        Agent {
+            name: "claude-code".to_string(),
+            shown_name: CLAUDE_CODE.to_string(),
+            source: tako_protocol::agent::AgentSource::Shipped,
+            state: tako_protocol::agent::AgentState::Ready,
+            reason: None,
+            version: None,
+            modes: Vec::new(),
+            models: Vec::new(),
+            grayed_out_models: Vec::new(),
+            efforts: Vec::new(),
+            attach,
+        }
+    }
+
+    fn claude_code() -> Agent {
+        agent_that_attaches(true)
+    }
+
     fn failure(stderr: &str) -> ArmFailed {
         ArmFailed {
             arm: ArmId("claude-code-1".to_string()),
@@ -479,7 +504,7 @@ mod tests {
     }
 
     fn state(arm: &SessionArm) -> String {
-        chip_state(arm, None, false, &TimeZone::UTC)
+        chip_state(arm, None, false, CLAUDE_CODE, &TimeZone::UTC)
     }
 
     fn paused_arm(until: Option<&str>) -> SessionArm {
@@ -499,13 +524,13 @@ mod tests {
         assert_eq!(state(&arm(ArmState::Stopped, false)), "Stopped");
         assert_eq!(
             state(&arm(ArmState::Attached, false)),
-            "Open in claude-code's CLI"
+            "Open in Claude Code's CLI"
         );
     }
 
     #[test]
     fn a_stopping_arm_says_so_until_it_stops() {
-        let stopping = |arm: &SessionArm| chip_state(arm, None, true, &TimeZone::UTC);
+        let stopping = |arm: &SessionArm| chip_state(arm, None, true, CLAUDE_CODE, &TimeZone::UTC);
         assert_eq!(stopping(&paused_arm(None)), "Stopping…");
         assert_eq!(stopping(&arm(ArmState::Stopped, false)), "Stopped");
     }
@@ -526,7 +551,13 @@ mod tests {
     fn a_failure_wins_over_the_state() {
         let failed = failure("");
         assert_eq!(
-            chip_state(&paused_arm(None), Some(&failed), false, &TimeZone::UTC),
+            chip_state(
+                &paused_arm(None),
+                Some(&failed),
+                false,
+                CLAUDE_CODE,
+                &TimeZone::UTC
+            ),
             "Failed"
         );
     }
@@ -534,11 +565,11 @@ mod tests {
     #[test]
     fn a_paused_arm_says_when_it_resumes_in_your_time() {
         let arm = paused_arm(Some("2026-12-20T13:00:00Z"));
-        assert_eq!(state(&arm), "Paused: claude-code limit. Resumes at 13:00");
+        assert_eq!(state(&arm), "Paused: Claude Code limit. Resumes at 13:00");
         let one_hour_east = TimeZone::fixed(jiff::tz::offset(1));
         assert_eq!(
-            chip_state(&arm, None, false, &one_hour_east),
-            "Paused: claude-code limit. Resumes at 14:00"
+            chip_state(&arm, None, false, CLAUDE_CODE, &one_hour_east),
+            "Paused: Claude Code limit. Resumes at 14:00"
         );
     }
 
@@ -546,11 +577,11 @@ mod tests {
     fn a_pause_with_no_time_tries_again_soon() {
         assert_eq!(
             state(&paused_arm(None)),
-            "Paused: claude-code limit. Tries again soon"
+            "Paused: Claude Code limit. Tries again soon"
         );
         assert_eq!(
             state(&paused_arm(Some("soon"))),
-            "Paused: claude-code limit. Tries again soon"
+            "Paused: Claude Code limit. Tries again soon"
         );
     }
 
@@ -599,11 +630,11 @@ mod tests {
         assert_eq!(mode_note(&ready, Some(&after_turn)).as_deref(), Some("Ask"));
         let refused = outcome(
             ModeOutcome::NotOffered,
-            Some("codex doesn't offer the mode Full access."),
+            Some("Codex doesn't offer the mode Full access."),
         );
         assert_eq!(
             mode_note(&ready, Some(&refused)).as_deref(),
-            Some("codex doesn't offer the mode Full access.")
+            Some("Codex doesn't offer the mode Full access.")
         );
         let failed = outcome(ModeOutcome::Failed, None);
         assert_eq!(
@@ -667,17 +698,26 @@ mod tests {
             name: name.map(str::to_string),
             effort: effort.map(str::to_string),
         };
-        assert_eq!(model_button(None, false), "The agent's default model");
+        assert_eq!(model_button(None, false, &[]), "The agent's default model");
         assert_eq!(
             model_button(
                 Some(&setting("claude-code", Some("sonnet"), Some("medium"))),
-                false
+                false,
+                &[claude_code()]
             ),
             "sonnet · medium"
         );
         assert_eq!(
-            model_button(Some(&setting("codex", None, None)), true),
-            "codex · your default"
+            model_button(
+                Some(&setting("claude-code", None, None)),
+                true,
+                &[claude_code()]
+            ),
+            "Claude Code · your default"
+        );
+        assert_eq!(
+            model_button(Some(&setting("mine", None, None)), false, &[claude_code()]),
+            "mine"
         );
     }
 
@@ -730,11 +770,10 @@ mod tests {
     #[test]
     fn a_prompt_names_the_arm_the_agent_and_what_it_asks_for() {
         let arm = ArmId("claude-code-1".to_string());
-        let question = |tool_call: Value| {
-            prompt_question(&arm, "claude-code", &tool_call, Path::new(WORKTREE))
-        };
+        let question =
+            |tool_call: Value| prompt_question(&arm, CLAUDE_CODE, &tool_call, Path::new(WORKTREE));
         let asked = |title: &str, subject: Option<&str>| PromptQuestion {
-            title: format!("claude-code-1 (claude-code) {title}"),
+            title: format!("claude-code-1 (Claude Code) {title}"),
             subject: subject.map(str::to_string),
         };
         assert_eq!(
@@ -810,21 +849,6 @@ mod tests {
     fn the_note_counts_the_removed_secrets() {
         assert_eq!(secrets_removed(1), "✓ 1 secret removed before you see it");
         assert_eq!(secrets_removed(3), "✓ 3 secrets removed before you see it");
-    }
-
-    fn agent_that_attaches(attach: bool) -> Agent {
-        Agent {
-            name: "claude-code".to_string(),
-            source: tako_protocol::agent::AgentSource::Shipped,
-            state: tako_protocol::agent::AgentState::Ready,
-            reason: None,
-            version: None,
-            modes: Vec::new(),
-            models: Vec::new(),
-            grayed_out_models: Vec::new(),
-            efforts: Vec::new(),
-            attach,
-        }
     }
 
     #[test]

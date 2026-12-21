@@ -22,6 +22,7 @@ pub fn prompt_dot_id(arm: &SessionArm) -> String {
 
 #[derive(Clone)]
 pub struct ChipState {
+    pub agent: String,
     pub failure: Option<ArmFailed>,
     pub mode_note: Option<String>,
     pub selected: bool,

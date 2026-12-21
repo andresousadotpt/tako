@@ -159,11 +159,12 @@ fn tako_attach(attachable: &Attachable) -> Printed {
 
 #[test]
 fn tako_attach_runs_the_cli_with_the_agent_session_in_the_worktree() {
-    let attachable = start(ONE_TURN_THEN_CLOSE, true);
+    let shown = "shown_name: Fake Agent\n";
+    let attachable = start_with_modes(ONE_TURN_THEN_CLOSE, true, shown);
     turn_ended(&attachable);
     let printed = tako_attach(&attachable);
     assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
-    assert!(printed.output.contains(&attach_notice(AGENT)));
+    assert!(printed.output.contains(&attach_notice("Fake Agent")));
     let record = fs::read_to_string(&attachable.record).unwrap();
     let worktree = fs::canonicalize(&attachable.worktree).unwrap();
     assert_eq!(

@@ -24,7 +24,7 @@ use crate::rules::suggest;
 pub struct ArmGate {
     arm: ArmId,
     session: SessionId,
-    agent: String,
+    shown_name: String,
     repo: RepoId,
     worktree: PathBuf,
     requests: Option<Requests>,
@@ -37,7 +37,7 @@ impl ArmGate {
         ArmGate {
             arm: spec.arm.clone(),
             session: spec.session.clone(),
-            agent: spec.agent.clone(),
+            shown_name: spec.shown_name.clone(),
             repo: spec.repo.clone(),
             worktree: worktree.to_path_buf(),
             requests: spec.requests.clone(),
@@ -89,7 +89,12 @@ impl ArmGate {
 
     pub fn deny_warning(&self, daemon: &Daemon, mode: Option<PermissionMode>) -> Option<String> {
         let rules = self.rules(daemon);
-        deny::warning(&self.agent, mode, self.deny.as_ref(), rules.deny_rules())
+        deny::warning(
+            &self.shown_name,
+            mode,
+            self.deny.as_ref(),
+            rules.deny_rules(),
+        )
     }
 
     fn rules(&self, daemon: &Daemon) -> Arc<RuleSet> {

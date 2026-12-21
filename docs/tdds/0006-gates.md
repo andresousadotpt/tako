@@ -366,9 +366,9 @@ files:
     | `.tako/loops/`            | Each loop and its stages                                                      |
     | `.tako/permissions.yaml`  | Every rule. Allow rules first                                                 |
     | Any other file            | Its path, and "tako will read this"                                           |
-    | A profile's `repo_config` | The file's text, up to 200 lines, under "What claude-code loads"              |
+    | A profile's `repo_config` | The file's text, up to 200 lines, under "What Claude Code loads"              |
 
-    tako's files show under "What tako runs", and each agent's under its profile name. A file two agents load shows under both. A `${keychain:…}` value shows as a warning: "Repo files can't use Keychain values". A file that doesn't parse shows as text. For `changed`, each changed file shows a line diff against `trusted/`.
+    tako's files show under "What tako runs", and each agent's under its [shown name](../adrs/0003-agents.md#shown-name). A file two agents load shows under both. A `${keychain:…}` value shows as a warning: "Repo files can't use Keychain values". A file that doesn't parse shows as text. For `changed`, each changed file shows a line diff against `trusted/`.
 
 4. **Trust** calls `repo_trust.set` with the `digest` the prompt showed. If the files changed while it was open, `takod` refuses with `-32014`, and a new prompt shows. Otherwise it writes `trust.yaml` and `trusted/`, then turns the repo's config on. Open requests get the gate again, so one a repo rule now covers gets its answer.
 5. **The watcher** routes changes in `.tako/`, `.agents/`, and each profile's `repo_config` to `trust` ([TDD 0003](0003-storage.md#watcher)). A changed hash turns the repo's config off at once for new arms and bot runs. Running ones keep what they loaded.
@@ -574,16 +574,16 @@ So `takod` commits for bots. The bot leaves its changes. When its run ends, `tak
 
 New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md#names):
 
-| Name                     | Kind         | Params                                                                                      | Result or payload                                                                                                         |
-| ------------------------ | ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `permission_rule.list`   | Request      | `session`, or none for global only                                                          | `rules`: each with `scope`, `list`, `rule`, `file`. `errors`: rules that don't parse                                      |
-| `permission_rule.add`    | Request      | `scope` (`global`, `repo`, `bot`), `folder` (repo), `list` (`allow`, `ask`, `deny`), `rule` | `{}`                                                                                                                      |
-| `permission_rule.remove` | Request      | The same                                                                                    | `{}`, or `-32004` if no such rule                                                                                         |
-| `repo_trust.get`         | Request      | `folder`                                                                                    | `folder`, `repo`, `state`, `digest`, `items`: each with the `agents` that load it, `changes`: a diff per file, `warnings` |
-| `repo_trust.set`         | Request      | `folder`, `digest`                                                                          | `{}`                                                                                                                      |
-| `repo_trust.asked`       | Notification |                                                                                             | `folder`, `repo`, `state`                                                                                                 |
-| `repo_trust.changed`     | Notification |                                                                                             | `folder`, `repo`, `state`                                                                                                 |
-| `sandbox.check`          | Request      | none                                                                                        | `state`: `ready` or `missing`, `reason`                                                                                   |
+| Name                     | Kind         | Params                                                                                      | Result or payload                                                                                                                            |
+| ------------------------ | ------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permission_rule.list`   | Request      | `session`, or none for global only                                                          | `rules`: each with `scope`, `list`, `rule`, `file`. `errors`: rules that don't parse                                                         |
+| `permission_rule.add`    | Request      | `scope` (`global`, `repo`, `bot`), `folder` (repo), `list` (`allow`, `ask`, `deny`), `rule` | `{}`                                                                                                                                         |
+| `permission_rule.remove` | Request      | The same                                                                                    | `{}`, or `-32004` if no such rule                                                                                                            |
+| `repo_trust.get`         | Request      | `folder`                                                                                    | `folder`, `repo`, `state`, `digest`, `items`: each with the shown names of the `agents` that load it, `changes`: a diff per file, `warnings` |
+| `repo_trust.set`         | Request      | `folder`, `digest`                                                                          | `{}`                                                                                                                                         |
+| `repo_trust.asked`       | Notification |                                                                                             | `folder`, `repo`, `state`                                                                                                                    |
+| `repo_trust.changed`     | Notification |                                                                                             | `folder`, `repo`, `state`                                                                                                                    |
+| `sandbox.check`          | Request      | none                                                                                        | `state`: `ready` or `missing`, `reason`                                                                                                      |
 
 - `permission_rule` is the glossary's "Permission rule". `permission.*` from TDD 0005 stays the name for one open request.
 - **Not now** calls nothing. It only closes the prompt.

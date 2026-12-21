@@ -140,7 +140,8 @@ impl Agents {
         };
         let mut hashes = self.hashes.lock().unwrap_or_else(PoisonError::into_inner);
         let start = &definition.profile.start;
-        let planned = start::plan(&self.home, name, start, env, &mut hashes);
+        let shown_name = &definition.profile.shown_name;
+        let planned = start::plan(&self.home, shown_name, start, env, &mut hashes);
         drop(hashes);
         let problem = planned
             .as_ref()
@@ -204,6 +205,13 @@ impl Agents {
         }
     }
 
+    pub fn shown_name(&self, name: &str) -> String {
+        match self.registry().profiles.get(name) {
+            Some(Loaded::Usable(definition)) => definition.profile.shown_name.clone(),
+            _ => name.to_string(),
+        }
+    }
+
     pub fn untrusted(&self, name: &str) -> Option<Delivery> {
         match self.registry().profiles.get(name)? {
             Loaded::Usable(definition) => definition.profile.untrusted.clone(),
@@ -214,10 +222,10 @@ impl Agents {
     pub fn without_untrusted(&self) -> Vec<String> {
         self.registry()
             .profiles
-            .iter()
-            .filter_map(|(name, loaded)| match loaded {
+            .values()
+            .filter_map(|loaded| match loaded {
                 Loaded::Usable(definition) if definition.profile.untrusted.is_none() => {
-                    Some(name.clone())
+                    Some(definition.profile.shown_name.clone())
                 }
                 _ => None,
             })
@@ -227,11 +235,11 @@ impl Agents {
     pub fn repo_config(&self) -> Vec<AgentConfig> {
         self.registry()
             .profiles
-            .iter()
-            .filter_map(|(name, loaded)| match loaded {
+            .values()
+            .filter_map(|loaded| match loaded {
                 Loaded::Usable(definition) if !definition.profile.repo_config.is_empty() => {
                     Some(AgentConfig {
-                        agent: name.clone(),
+                        shown_name: definition.profile.shown_name.clone(),
                         paths: definition.profile.repo_config.clone(),
                     })
                 }
@@ -299,7 +307,11 @@ impl Agents {
             return Offer::default();
         };
         let listed = self.listed_models().get(name).cloned();
-        offer::split(name, &definition.profile.models, listed.as_deref())
+        offer::split(
+            &definition.profile.shown_name,
+            &definition.profile.models,
+            listed.as_deref(),
+        )
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
@@ -412,7 +424,7 @@ mod tests {
         let (_home, agents) = agents_with(&[
             (
                 "a.yaml",
-                "name: a\nstart:\n    command: a\nrepo_config: [.a/settings.json]\n",
+                "name: a\nshown_name: Agent A\nstart:\n    command: a\nrepo_config: [.a/settings.json]\n",
             ),
             ("b.yaml", "name: b\nstart:\n    command: b\n"),
             (
@@ -424,11 +436,11 @@ mod tests {
             agents.repo_config(),
             [
                 AgentConfig {
-                    agent: "a".to_string(),
+                    shown_name: "Agent A".to_string(),
                     paths: vec![".a/settings.json".to_string()],
                 },
                 AgentConfig {
-                    agent: "c".to_string(),
+                    shown_name: "c".to_string(),
                     paths: vec![".c".to_string()],
                 },
             ]

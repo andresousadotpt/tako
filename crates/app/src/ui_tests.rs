@@ -718,9 +718,18 @@ fn api_session(arms: Vec<serde_json::Value>) -> serde_json::Value {
     })
 }
 
+fn shown_name(name: &str) -> &str {
+    match name {
+        "claude-code" => "Claude Code",
+        "codex" => "Codex",
+        other => other,
+    }
+}
+
 fn ready_agent(name: &str) -> serde_json::Value {
     json!({
         "name": name,
+        "shown_name": shown_name(name),
         "source": "shipped",
         "state": "ready",
         "reason": null,
@@ -1254,21 +1263,21 @@ fn the_turn_starting_drops_the_wait(cx: &mut TestAppContext) {
 fn a_late_app_gets_the_pause_from_session_get(cx: &mut TestAppContext) {
     let mut paused = listed_arm("codex-1", "codex", false);
     paused["paused"] = json!({"agent": "codex", "until": null});
-    let harness = open_api_session(vec![paused], cx);
+    let agents = vec![ready_agent("codex")];
+    let harness = open_api_session_with(vec![paused], agents, cx);
     harness.hover("arm-chip-codex-1", cx);
     assert!(harness.is_on_screen("paused-codex-1", cx));
-    let state = cx.update(|cx| {
-        let connection = shell::connection(cx).read(cx);
-        let session = connection
-            .live_sessions()
-            .session(&SessionId("api".to_string()))
-            .expect("the session isn't live");
-        let arm = session
-            .arm_info(&ArmId("codex-1".to_string()))
-            .expect("the arm isn't listed");
-        labels::chip_state(arm, None, false, &jiff::tz::TimeZone::UTC)
-    });
-    assert_eq!(state, "Paused: codex limit. Tries again soon");
+    let state = harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            let view = workspace.session_view().read(cx);
+            view.chip_state(&ArmId("codex-1".to_string()), cx)
+        })
+        .unwrap();
+    assert_eq!(
+        state.as_deref(),
+        Some("Paused: Codex limit. Tries again soon")
+    );
 }
 
 fn asked_with_rules(
@@ -1538,7 +1547,7 @@ fn a_mode_one_arm_grays_out_can_be_picked_and_says_which_arm_keeps_its_mode(
 #[gpui::test]
 fn auto_review_and_full_access_show_the_deny_warning(cx: &mut TestAppContext) {
     let mut codex = arm_in_mode("codex-1", "codex", json!([]));
-    codex["mode"]["deny_warning"] = json!("No deny rules reach codex in this mode");
+    codex["mode"]["deny_warning"] = json!("No deny rules reach Codex in this mode");
     let harness = open_api_session(vec![codex], cx);
     harness.click("mode-picker", cx);
     assert!(harness.is_on_screen("mode-option-note-auto-review", cx));
@@ -1569,7 +1578,7 @@ fn each_arms_outcome_shows_on_its_card(cx: &mut TestAppContext) {
     harness.takod.set_reply(
         method::SESSION_SET_MODE,
         json!({"arms": [
-            {"arm": "codex-1", "outcome": "not_offered", "reason": "codex doesn't list `never`."},
+            {"arm": "codex-1", "outcome": "not_offered", "reason": "Codex doesn't list `never`."},
             {"arm": "claude-code-1", "outcome": "after_turn", "reason": null},
             {"arm": "gemini-1", "outcome": "failed", "reason": "The agent refused the mode."},
         ]}),
@@ -1579,7 +1588,7 @@ fn each_arms_outcome_shows_on_its_card(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("chip-mode-codex-1", cx));
     assert_eq!(
         chip_mode_note(&harness, "codex-1", cx).as_deref(),
-        Some("codex doesn't list `never`.")
+        Some("Codex doesn't list `never`.")
     );
     assert_eq!(
         chip_mode_note(&harness, "claude-code-1", cx).as_deref(),
@@ -1622,11 +1631,11 @@ fn agents_with_models() -> serde_json::Value {
     let mut claude = ready_agent("claude-code");
     claude["models"] = json!(["opus", "sonnet"]);
     claude["grayed_out_models"] =
-        json!([{"model": "haiku", "reason": "claude-code doesn't list haiku."}]);
+        json!([{"model": "haiku", "reason": "Claude Code doesn't list haiku."}]);
     claude["efforts"] = json!([{"model": "sonnet", "efforts": ["low", "medium", "high"]}]);
     let mut codex = ready_agent("codex");
     codex["state"] = json!("needs_node");
-    codex["reason"] = json!("codex needs Node. Install it, then try again.");
+    codex["reason"] = json!("Codex needs Node. Install it, then try again.");
     json!({"agents": [claude, codex]})
 }
 

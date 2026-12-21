@@ -19,7 +19,7 @@ pub struct ConfigFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
-    pub agent: String,
+    pub shown_name: String,
     pub paths: Vec<String>,
 }
 
@@ -69,7 +69,7 @@ pub fn collect(folder: &Path, agents: &[AgentConfig]) -> Found {
     for agent in agents {
         for path in &agent.paths {
             for file in walker.walk_from(&folder.join(path)) {
-                add(&mut found, file, Some(&agent.agent));
+                add(&mut found, file, Some(&agent.shown_name));
             }
         }
     }
@@ -334,7 +334,7 @@ mod tests {
 
     fn claude() -> AgentConfig {
         AgentConfig {
-            agent: "claude-code".to_string(),
+            shown_name: "claude-code".to_string(),
             paths: vec![
                 ".claude/settings.json".to_string(),
                 ".mcp.json".to_string(),
@@ -367,7 +367,7 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         write(repo.path(), ".mcp.json", "{}");
         let other = AgentConfig {
-            agent: "opencode".to_string(),
+            shown_name: "opencode".to_string(),
             paths: vec![".mcp.json".to_string()],
         };
         let found = collect(repo.path(), &[claude(), other]).files;
@@ -449,7 +449,7 @@ mod tests {
 
     fn skills() -> AgentConfig {
         AgentConfig {
-            agent: "claude-code".to_string(),
+            shown_name: "claude-code".to_string(),
             paths: vec![".claude/skills".to_string()],
         }
     }

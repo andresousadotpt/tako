@@ -171,7 +171,7 @@ Error: FAIL src/retry.test.ts > retries after a timeout
 Folder: ~/code/sync-service · repo sync-service · branch main
 Files: src/retry.ts, src/retry.test.ts
 Steps before: the runs on Sun 13 Dec and Sat 12 Dec passed. src/retry.ts changed since.
-Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
+Versions: tako 0.4.0 · Claude Code 2.1.0 · macOS 26.1
 
 Log (last 8 lines):
 ```text
@@ -192,7 +192,7 @@ What failed: the arm claude-code-1 in the session sync-service, on Mon 21 Dec 20
 Error: The agent quit.
 Folder: ~/code/sync-service · repo sync-service · branch tako/sync-service/claude-code-1
 Steps before: Read src/retry.ts · Edit src/retry.ts · Run pnpm test sync
-Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
+Versions: tako 0.4.0 · Claude Code 2.1.0 · macOS 26.1
 
 Log (last 2 lines):
 ```text
@@ -222,7 +222,7 @@ exit 9
                 "Edit src/retry.ts",
                 "Run pnpm test sync",
             ]),
-            versions: texts(&["tako 0.4.0", "claude-code 2.1.0", "macOS 26.1"]),
+            versions: texts(&["tako 0.4.0", "Claude Code 2.1.0", "macOS 26.1"]),
             output: "node: --experimental-vm-modules is not allowed in NODE_OPTIONS\nexit 9\n"
                 .to_string(),
         }

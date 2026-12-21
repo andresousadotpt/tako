@@ -55,10 +55,12 @@ pub async fn add_yours(
     let home = daemon.config().home.clone();
     let store = Arc::clone(&daemon.config().secrets);
     let tako_cli = daemon.config().tako_cli.clone();
+    let shown_name = daemon.agents().shown_name(agent);
     let agent = agent.to_string();
     let sent = tokio::task::spawn_blocking(move || {
         let target = Target {
             agent: &agent,
+            shown_name: &shown_name,
             capabilities: &capabilities,
             env: &env,
             home: &home,
@@ -176,10 +178,11 @@ fn delivery(
     view: &ListView,
 ) -> tako_protocol::mcp_server::AgentDelivery {
     let Some(capabilities) = &agent.capabilities else {
-        return deliver::unchecked(&agent.profile.name);
+        return deliver::unchecked(&agent.profile.name, &agent.profile.shown_name);
     };
     let target = Target {
         agent: &agent.profile.name,
+        shown_name: &agent.profile.shown_name,
         capabilities,
         env: &view.env,
         home: &view.home,

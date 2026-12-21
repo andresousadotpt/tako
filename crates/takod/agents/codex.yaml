@@ -1,4 +1,5 @@
 name: codex
+shown_name: Codex
 start:
     adapter: "@agentclientprotocol/codex-acp"
     version: 2.16.1
