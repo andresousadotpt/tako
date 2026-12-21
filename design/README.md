@@ -23,7 +23,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | -------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
 | 0 Shared                         | Sidebar, colors, patterns                     | [shared](previews/shared/README.md)                               |
 | 1 Onboarding                     | 21, 25, 26; below: 27                         | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–60 | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–66 | [ship-a-feature](previews/ship-a-feature/README.md)               |
 | 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42                 | [fix-an-error](previews/fix-an-error/README.md)                   |
 | 4 Learn a new codebase           | 4, 3                                          | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
 | 5 Practice and learning sessions | 16, 17                                        | [practice-and-learning](previews/practice-and-learning/README.md) |
@@ -97,6 +97,12 @@ The file has one page per journey. On each page, the screens go left to right in
 | 58  | [Plan: what tako found](previews/ship-a-feature/58-plan-found.png)                    | Linear filters              | The intent, the area, and the stakes. Change each one before **Go**                                       |
 | 59  | [Compare: folded](previews/ship-a-feature/59-compare-folded.png)                      | A chat accordion            | One row for a right guess, and the session doesn't need you                                               |
 | 60  | [Compare: a gap](previews/ship-a-feature/60-compare-gap.png)                          | A chat accordion            | An outline tag, "No guess", and the reason. Never red                                                     |
+| 61  | [A push is rejected](previews/ship-a-feature/61-push-rejected.png)                    | GitHub Desktop              | Waiting for approval. No PR opens. **Ask an agent** is the dark button                                    |
+| 62  | [The second PR fails](previews/ship-a-feature/62-second-pr-fails.png)                 | GitHub Desktop              | Waiting for approval. The first PR stays open. **Try again** goes on from the second                      |
+| 63  | [A session's menu](previews/ship-a-feature/63-session-menu.png)                       | A macOS context menu        | Waiting for approval. One row: **Delete session**                                                         |
+| 64  | [Delete: only ignored files](previews/ship-a-feature/64-delete-ignored-files.png)     | GitHub Desktop              | Waiting for approval. A proposal. tako asks before it deletes a file like `.env`                          |
+| 65  | [Delete: a repo's folder is gone](previews/ship-a-feature/65-delete-folder-gone.png)  | GitHub Desktop              | Waiting for approval. tako says what it can't check. **Delete anyway** or **Keep session**                |
+| 66  | [A kept branch after a delete](previews/ship-a-feature/66-kept-branch.png)            | The notice in screen 21     | Waiting for approval. The branch's name, and why tako kept it                                             |
 
 ## Brain map
 
