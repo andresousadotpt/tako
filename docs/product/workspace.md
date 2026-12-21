@@ -43,6 +43,10 @@ An editor inside tako, with LSP support, for when you want to write code yoursel
 - **Syntax themes:** pick the colors of code, or add your own theme file. See [Settings](settings.md#general).
 - **Ghost prediction**: the agent shows its version of the next line as ghost text, but only **after** you type yours. You compare first. Then Tab takes the agent's line, if yours was worse. It asks the session's agent once per line you finish, not on every key.
 
+## Terminal
+
+A terminal in each session, for the commands you run yourself. It opens in the session's folder or in an arm's worktree. A dev server in it keeps running after Cmd+Q, and you find the screen you left when you open tako again. Arms can't use your terminal. See [TDD 0016](../tdds/0016-terminal.md).
+
 ## Dictation
 
 Hold right ⌘ and talk instead of typing. It runs on your computer with an open model, so your voice never leaves it ([ADR 0007](../adrs/0007-dictation.md)). It's faster, and explaining out loud works like rubber duck debugging. Dictation is also the fastest way to answer a prediction (see [Loops](../loops/README.md#the-base-loop)).

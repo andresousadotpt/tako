@@ -1,0 +1,498 @@
+# 0016 Terminal
+
+**Status:** Review · 2026-12-21
+
+## Context
+
+tako has a terminal in each session. Its shell runs in `takod`, so a dev server keeps running after Cmd+Q. This TDD plans it: the PTYs in `takod`, the bytes on the socket, and the view in the app.
+
+| Issue | What it asks for                                                                                                 |
+| ----- | ---------------------------------------------------------------------------------------------------------------- |
+| #81   | This design                                                                                                      |
+| #32   | The terminal: open one in a session, run commands, resize, and find the screen you left when you open tako again |
+
+A PTY (pseudo-terminal) is the pair of files between a terminal and its shell.
+
+| Doc                                                           | What it decides for this build                                                                                                                           |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [ADR 0002](../adrs/0002-process-model.md#terminal-shells)     | `takod` owns each PTY and shell. Closing a pane ends its shell. **Stop all and quit** ends them all. A `takod` restart ends them, and the app asks first |
+| [ADR 0004](../adrs/0004-code-views.md#terminal-spike-results) | libghostty-vt keeps the terminal's state, and GPUI draws it. The spike's numbers. This TDD picks the binding                                             |
+| [ADR 0014](../adrs/0014-trust-sandbox.md)                     | Arms run in their agent's sandbox, bots in tako's                                                                                                        |
+| [Speed budget](../adrs/README.md#speed-budget)                | Key press to screen in under 16 ms                                                                                                                       |
+| [TDD 0002](0002-takod.md#binary-channel)                      | One connection per terminal on the binary channel, the method names, and the restart question                                                            |
+| [TDD 0005](0005-agents.md#attach)                             | **Open in terminal** opens an arm in its agent's own CLI                                                                                                 |
+| [TDD 0009](0009-theme.md#rule-for-ui-tdds)                    | Color roles, fonts, shared parts, and the rule for UI TDDs                                                                                               |
+| [TDD 0011](0011-git.md)                                       | The right pane with its tabs, `session.delete`, and when a worktree goes away                                                                            |
+
+### Mockup screens
+
+| Screen                                                                                                                               | What it shows                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| [1 Workspace](../../design/previews/ship-a-feature/1-workspace.png), [2 Compare](../../design/previews/ship-a-feature/2-compare.png) | A **Terminal** tab in the right pane, not selected                                                                                |
+| [11 Diff story](../../design/previews/ship-a-feature/11-diff-story.png)                                                              | The same pane with **Story**, **Files**, and **Pull requests**. No **Terminal** tab                                               |
+| [12 Editor](../../design/previews/ship-a-feature/12-editor.png)                                                                      | The popover of **Open in terminal ⌘T**: the `tako attach` command, **Copy**, **Open in Terminal**, and a menu that says "Ghostty" |
+
+**No mockup shows a terminal's content.** Step 1 of the [Plan](#plan) draws these, and the user approves them before a step builds them:
+
+1. The **Terminal** tab with a shell, in light and dark: the 16 colors, bold, the cursor with and without focus, selected text, and scrolled up.
+2. No terminal yet, and picking the folder or worktree.
+3. Several terminals in one session: the list, switching, a new one, and closing one.
+4. An ended shell with its exit code, and a shell that can't start.
+5. An arm's CLI in the tab, and an arm whose agent has no ACP ("Terminal only").
+6. The questions: closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod` (a macOS dialog today).
+7. A link under the mouse with its address, text you compose with an input method, and the notice when a program sets your clipboard.
+8. The tab next to **Story**, and the popover of screen 12, once [Open](#open) 1 and 2 are answered.
+
+### What exists today
+
+Read in the code at commit `fa8fd5a`:
+
+- **No terminal exists.** `takod.status` has `shells` and `terminals`, always 0 and empty. The app and the CLI already ask before a restart that would end shells.
+- **A connection can't switch to raw bytes yet.** Each one has an outbox of lines with no size limit ([`connection.rs`](../../crates/takod/src/connection.rs)). Terminal output must not go through it.
+- **The app ships only JetBrains Mono Regular.**
+- **GPUI 0.3.0 has what the view needs:** `canvas`, an input handler for input methods, and accessibility through AccessKit, which has a terminal role.
+
+### Two ways to replay
+
+ADR 0002 says `takod` sends a terminal's last output when the app connects. That can be the raw bytes, or a **terminal snapshot**: the terminal's full state, which libghostty-vt can write and read. Both ran here with the prebuilt libghostty-vt 1.1.0 on an Apple M4 Pro. The terminal held a log of 10,000 lines. Each time is the median of 30 runs, with no socket:
+
+| Measure                       | 120 × 40, plain | 120 × 40, colored | 200 × 60, colored |
+| ----------------------------- | --------------- | ----------------- | ----------------- |
+| Raw bytes: size               | 1.1 MB          | 1.7 MB            | 1.7 MB            |
+| Raw bytes: parse them all     | 0.9 ms          | 4.2 ms            | 4.8 ms            |
+| Snapshot: size                | 1.1 MB          | 3.7 MB            | 3.7 MB            |
+| Snapshot: write               | 0.5 ms          | 0.7 ms            | 1.1 ms            |
+| Snapshot: the screen is ready | 0.04 ms         | 0.08 ms           | 0.06 ms           |
+| Snapshot: all of it is back   | 1.2 ms          | 3.3 ms            | 4.1 ms            |
+| Compress the whole scrollback | 2.1 ms          | 1.9 ms            | 2.8 ms            |
+
+Both are fast enough, so what you see decides:
+
+|                                        | Raw bytes                                                                             | Snapshot                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A full-screen program, like `vim`      | Wrong if its start fell out of the buffer: the wrong screen, no mouse, no paste marks | Right. The test kept the full-screen mode, the mouse mode, and a sequence cut in half |
+| After a resize                         | Lines break at the old width                                                          | Right                                                                                 |
+| Old requests, like "set the clipboard" | Run again on each replay                                                              | Not in it                                                                             |
+| `takod`                                | A buffer, no terminal library                                                         | Runs libghostty-vt: 11 MB per busy terminal, 1.4 MB per idle one                      |
+| The format                             | None                                                                                  | Not stable between library versions                                                   |
+
+**Snapshots win.** The app and `takod` come from the same build, so the format can change with each release. tako never saves a snapshot to disk.
+
+## Goals
+
+- #32's "Done when": open a terminal in a session, run commands, and resize. Start a dev server, press Cmd+Q, open tako again, and see the screen you left, also in `vim`.
+- Under 16 ms from a key to the frame that shows it, at the 99th percentile on your Mac, also while another terminal prints a log.
+- A fast log never grows `takod`'s or the app's memory past a limit, and never delays another message.
+- `takod` answers what a program asks the terminal, so programs work the same with the app closed.
+- No arm and no bot can open, read, or type in your terminal through tako.
+- Both terminal libraries stay possible behind one interface.
+
+## Non-goals
+
+- **Saving terminals to disk.** A `takod` restart ends the shells, and an old screen with no shell isn't worth saving your secrets for.
+- **Search, split panes, and images** (Kitty graphics). Search needs its own mockup.
+- **Redrawing box characters.** The font draws them.
+- **Notifications, progress, and sound** that a program asks for. tako ignores them.
+- **Prompt marks from the shell** (OSC 133), and tako's own files in your shell's setup.
+- **An arm that uses your terminal.** Copy the text to the composer yourself.
+- **Terminals in the `tako` CLI.** You're in one already.
+- **PTY arms.** [TDD 0005](0005-agents.md#pty-arms) builds them on these parts.
+- **Linux.** The parts allow it. The Linux port builds it.
+
+## Design
+
+```text
+ tako app                               takod
+┌──────────────────────┐ main connection ┌───────────────────────────────┐
+│ terminal view        │─ open, resize ─►│ terminals                     │
+│   ▲ changed rows     │                 │                               │
+│ terminal thread ─────│── keys ────────►│ writer ───────────► PTY ► zsh │
+│   its own core       │ binary channel  │                      │        │
+│                      │◄─ snapshot, ────│ owner thread ◄── reader       │
+└──────────────────────┘   then output   │   its own core                │
+                                         └───────────────────────────────┘
+```
+
+Both sides run a **terminal core**, or core for short: libghostty-vt's parser and state. The core in `takod` remembers. The core in the app draws. They read the same bytes.
+
+### Parts
+
+| Part            | Where                                     | Job                                                                                                                              |
+| --------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Core            | `crates/terminal/` (new, `tako-terminal`) | The `TerminalCore` trait, the libghostty-vt binding, and the types of a screen. All `unsafe` for the library stays in one module |
+| PTY             | `crates/platform/src/pty.rs`              | Open, resize, the program in front, and the processes on a PTY. With `portable-pty` 0.9.0                                        |
+| Terminals       | `takod::terminals`                        | Start and end shells, own the cores, the limits, and the list per session                                                        |
+| Channel         | `takod::terminals::channel`               | `terminal.attach`: the snapshot, live output, and the keys                                                                       |
+| Client          | `tako_protocol::client`                   | A connection that hands over its socket and the bytes it already read                                                            |
+| Terminal thread | `crates/app/src/terminal/`                | Reads the channel, feeds the app's core, encodes keys, and hands changed rows to the view                                        |
+| Terminal view   | `crates/app/src/parts/terminal.rs`        | Draws the rows, the cursor, and the selection                                                                                    |
+
+### The shell
+
+**A terminal belongs to a session.** `takod` starts your shell in one of the session's folders or in an arm's worktree. Any other folder gets `-32005`.
+
+- **Which shell:** the login shell of your macOS account, started as a login shell, like Terminal.app does. So your `PATH` and aliases are there.
+- **Who it runs as:** you, outside every sandbox, like in any terminal app. Repo trust and permission rules don't apply to what you type.
+- **Its environment** is a short fixed list, not a copy of `takod`'s. So it's the same whether launchd or the CLI started `takod`:
+
+| Variable                                                      | Value                                                                                               |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `SSH_AUTH_SOCK` | From your account and macOS                                                                         |
+| `PATH`                                                        | `/usr/bin:/bin:/usr/sbin:/sbin`. Your shell adds the rest                                           |
+| `LANG`                                                        | Your Mac's language with UTF-8                                                                      |
+| `TERM`, `COLORTERM`                                           | `xterm-256color`, `truecolor`. `ssh` to a server without Ghostty's terminal description still works |
+| `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`                        | `tako` and its version                                                                              |
+
+No Keychain value, MCP token, or arm variable is ever in it.
+
+**An arm in a terminal.** **Open in terminal** starts the same way, but runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). The terminal holds the arm's lock, not a connection. So the arm stays locked after Cmd+Q, until its CLI exits.
+
+**Arms and bots get nothing:**
+
+- tako offers agents no terminal: not over ACP, not in tako's MCP server.
+- An arm's own command could still connect to the socket and call `terminal.open`. That would start a shell outside every sandbox. So `takod` accepts `terminal.*` only from the app:
+    - **In a signed build,** `takod` reads the caller's audit token (`LOCAL_PEERTOKEN`) and checks that the program has tako's bundle ID and team. An arm can run the signed `tako` CLI, but the CLI can't open terminals.
+    - **In a build with no signature,** it checks that the caller's program is the `tako-app` next to `takod`. That's weaker, and only for development.
+- A bot in tako's sandbox can't connect to the socket at all ([ADR 0014](../adrs/0014-trust-sandbox.md#the-profile)).
+- **What stays open:** a program that runs as you, outside a sandbox, can read and write your terminal's file in `/dev`, as with every terminal app.
+
+### Output and flow control
+
+Each terminal has three threads in `takod`:
+
+1. **Reader:** reads the PTY, up to 64 KB at a time, into a queue of 2 chunks.
+2. **Owner:** takes a chunk, puts it in the channel's queue, then feeds it to the core. The app gets the bytes first, so the core adds no delay. The owner also resizes, takes the snapshot, and answers.
+3. **Writer:** writes your keys and the core's answers to the PTY. When a program doesn't read its input, only this thread waits.
+
+**When the app is slow,** each step waits for the next:
+
+- **The channel's queue holds 16 chunks, 1 MB at most.** When it's full, `takod` stops reading the PTY, and the program waits. The spike used this limit: Ctrl+C stopped a 64 MB log in 14 ms.
+- **After 2 seconds full,** `takod` closes the channel and reads on. A stuck app never stops your dev server. The app attaches again and gets a new snapshot.
+- **With no app attached,** `takod` always reads on. The core drops the oldest lines.
+- **Other messages never wait.** Output has its own connection and its own threads, never the outbox of the main connection.
+
+**The app attaches only to the terminal you see.** Switching to another one takes a new snapshot, a few milliseconds. So hidden terminals cost the app nothing. You see the end of the output, not the place you had scrolled to.
+
+**Scrollback:** 10,000 lines or 32 MB per terminal, whichever comes first. libghostty-vt drops lines in blocks, so you get a few hundred fewer. After 5 seconds with no output, `takod` compresses it: 11 MB becomes 1.4 MB, in about 3 ms. The 51st terminal gets `-32032`.
+
+### Attach and replay
+
+1. The app opens a connection and sends `takod.hello`, then `terminal.attach` with the terminal and its size.
+2. The owner thread resizes the PTY and its core, then writes the snapshot. No output can fall between the snapshot and the live bytes.
+3. `takod` sends the result with `snapshot_bytes`, then that many bytes, then live output.
+4. The app restores the screen and draws it. Then it restores the scrollback, newest lines first.
+
+- **One channel per terminal.** A new attach closes the old channel.
+- **A sequence that's cut in half** is part of the snapshot, up to 64 KB. If it's longer, `takod` waits for its end, for 100 ms at most, then drops it from the snapshot.
+- **An ended shell** still gives its snapshot. Then `takod` closes the channel.
+- **A new library version raises [`PROTOCOL`](0002-takod.md#protocol-version).** A test holds that. So the app never reads a snapshot from another version.
+
+**Only `takod`'s core answers programs.** A program can ask for the cursor's place, the colors, or the size. `takod` answers in the order of the output, also with the app closed. The app tells `takod` its colors with `terminal.set_colors` when it connects and when the theme changes. The app's core stays silent.
+
+### Resize
+
+The view knows its size in cells. When it changes, at most once per frame:
+
+1. The app resizes its own core and draws.
+2. It sends `terminal.resize` on the main connection.
+3. `takod` resizes its core and the PTY. The program gets SIGWINCH and draws again.
+
+For a moment, output for the old size can arrive at the new size, as over `ssh`. The program's next drawing fixes it.
+
+### Closing and ending
+
+| What happens               | Your shells                                                                                                                                                 |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The shell exits**        | `takod` closes the channel and sends `terminal.exited`. It keeps the last screen until you close the terminal. See [Open](#open) 3                          |
+| **You close a terminal**   | It ends. If a program runs in front of the shell, like `npm`, the app asks first and names it                                                               |
+| **Cmd+Q**                  | They go on, with no question                                                                                                                                |
+| **Stop all and quit**      | They all end                                                                                                                                                |
+| **You delete the session** | They end. `session.delete` first returns `-32031` with the running ones. The app lists them, you confirm, and it sends `end_terminals` with the IDs you saw |
+| **A pull request merges**  | `takod` keeps a worktree while a shell that started there runs. The session's line about it names the terminal                                              |
+| **The app crashes**        | They go on                                                                                                                                                  |
+| **`takod` restarts**       | They end. The app asks first and lists them ([TDD 0002](0002-takod.md#protocol-version))                                                                    |
+| **`takod` crashes**        | They end, because macOS hangs up their PTYs. The app says so and keeps the last screen while it's open                                                      |
+
+**How `takod` ends a shell:** SIGHUP, as when a terminal window closes, because an interactive shell ignores SIGINT and SIGTERM. After 2 seconds, SIGTERM to every process still on the PTY. After 2 more, SIGKILL. A program that left the PTY on purpose, like a Docker container, goes on.
+
+A running shell doesn't delay a `takod` restart. Only arms and bots do, as in TDD 0002.
+
+### The core interface
+
+```rust
+pub trait TerminalCore {
+    fn feed(&mut self, output: &[u8]) -> Vec<Request>;
+    fn resize(&mut self, size: GridSize);
+    fn set_colors(&mut self, colors: &TerminalColors);
+    fn read_changed_rows(&mut self, screen: &mut Screen);
+    fn scroll(&mut self, by: Scroll);
+    fn encode(&mut self, input: Input) -> Result<Vec<u8>, UnsafePaste>;
+    fn select(&mut self, step: SelectStep) -> Option<String>;
+    fn link_at(&self, cell: Cell) -> Option<String>;
+    fn snapshot(&mut self) -> Result<Vec<u8>, UnfinishedSequence>;
+    fn restore(snapshot: &mut dyn Read) -> Result<Self, BadSnapshot> where Self: Sized;
+    fn compress(&mut self);
+}
+```
+
+- **`Request`** is what a program asked for: an answer to write, a title, or a clipboard write.
+- **`Input`** is a key, a mouse event, a paste, or a focus change. The bytes depend on the modes the program set, so the core encodes them.
+- **No type of the library leaves the crate.** `takod` and the app see only tako's types.
+
+**The fallback.** `alacritty_terminal` 0.26.0 fits: the spike did feed, rows, and answers. It has no snapshot and no key encoder. tako would write both. This build ships one core and keeps the trait. See [Open](#open) 5.
+
+### The binding
+
+Recommended: **our own small binding** to the official prebuilt library.
+
+|                  | Our own binding                                     | `ghostty-vt` 0.9.0                                           | `libghostty-vt` (Uzaaft)                                                                       |
+| ---------------- | --------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Library version  | 1.1.0 today. We pick                                | 1.0.1. Two releases came after                               | crates.io has 0.2.2, from before 1.0. Its main branch has 1.1.0 since 2026-12-11, not released |
+| Upkeep           | Us: about 65 of about 200 functions `[AI INFERRED]` | One person, for another project. First release on 2026-10-08 | Several people, 429 stars                                                                      |
+| Code             | One module we write and review                      | 9,600 lines, and 5,800 of generated bindings                 | The base that `ghostty-vt` was copied from                                                     |
+| Prebuilt library | Our build script downloads it and checks its sha256 | The same, in its build script                                | None. You install the library, or build it with Zig                                            |
+| Linux            | From source with Zig 0.17                           | The same                                                     | The same                                                                                       |
+
+- **Why ours:** the C interface is stable since 1.0, and 1.x only adds to it. So the binding is a small, fixed cost. But fixes matter: 1.1.0 fixes crashes on resize, and a read outside a buffer with a crafted snapshot. With a wrapper, we wait for someone else to ship them.
+- **How it's downloaded:** the crate's `build.rs` gets `ghostty-vt-1.1.0.xcframework.zip` (16.6 MB) from `release.files.ghostty.org`, and stops the build if the sha256 in the repo differs. `TAKO_GHOSTTY_FOLDER` points it to a local copy, for a build with no network.
+- **How it's updated:** by hand. Check the release's minisign signature, write down the new sha256, and run the tests.
+- **CI:** needs that one host. The download runs in jobs that hold no secret ([ADR 0011](../adrs/0011-ci-security.md)). If the host is down, a clean build fails. The fix is a copy on tako's own GitHub release, with the same sha256.
+- **Notarization:** nothing new. It's a static library inside `takod` and `tako-app`, so there's no extra file to sign.
+- **License:** MIT. It goes in the About window ([ADR 0015](../adrs/0015-license.md)).
+- **Linux:** `make check-linux` only checks types, so `build.rs` does nothing there and CI needs no Zig. The Linux port adds the build from source.
+- **Look again** when `libghostty-vt` 1.x is on crates.io. A swap stays inside `tako-terminal`.
+
+### Drawing
+
+**Threads.** The terminal thread owns the core. It feeds output, and copies changed rows into a `Screen` under a lock. It wakes the view once per frame at most, so a fast log can't fill the UI thread. Keys go from the view to this thread, which encodes and sends them.
+
+- **Only changed rows.** The core reports them. The view keeps the shaped text of each row, and shapes only the changed ones. Cells with the same style are one run, with a fixed cell width.
+- **A program that draws in one go** (mode 2026) shows no half-drawn screen. tako waits up to 1 second for its end.
+- **Fonts.** `mono_font` from the settings, at the size of the `mono` text role. tako adds JetBrains Mono Bold, Italic, and Bold Italic, about 0.3 MB each. No ligatures: a cell is a character. A missing character, like an emoji, comes from macOS.
+- **Colors.** The 16 terminal colors, text, background, cursor, and selection become color roles in [TDD 0009](0009-theme.md#color-roles), for light and dark, with the values from the mockup. The other 240 colors are the standard ones. When the theme changes, old output changes too.
+- **The cursor** has the shape the program asks for. It blinks only if the program asks, and never without focus.
+
+**Keys and text:**
+
+- **⌘ belongs to tako.** ⌘C copies, ⌘V pastes, and ⌘K opens the palette ([TDD 0013](0013-command-palette.md)). Every other key goes to the program, Ctrl+C too.
+- **⌥ types characters,** like `@` or `[` on many keyboards. ⌥ with an arrow or ⌫ moves or deletes by word.
+- **Input methods:** the text you compose shows at the cursor. Only the finished text goes to the program. Dead keys work the same way.
+- **Paste** goes in as one block when the program supports it (bracketed paste). See [Security](#security-and-privacy) for line breaks.
+
+**Mouse:**
+
+- **Select** with a drag, a double-click for a word, a triple-click for a line. A copy joins lines that only wrapped, and leaves out spaces at the end.
+- **A program that asks for the mouse gets it.** Hold ⇧ to select anyway.
+- **Links:** web addresses in the text, and links a program sets (OSC 8). ⌘+click opens one.
+
+**Accessibility:** the view has the terminal role. VoiceOver reads the rows on screen, and the cursor's line when it changes. Color is never the only sign in tako's own parts.
+
+### Interfaces
+
+A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `program` (the one in front of the shell, or `null`), and `exit`: `null`, or a code or a signal.
+
+| Method                | Params                                                                           | Result                                                  |
+| --------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `terminal.open`       | `session`, `size`, and `start`: `shell` with a `folder`, or `arm` with an arm ID | A `Terminal`                                            |
+| `terminal.list`       | `session`                                                                        | Its `Terminal`s, oldest first                           |
+| `terminal.attach`     | `terminal`, `size`                                                               | `snapshot_bytes`. Then the connection carries raw bytes |
+| `terminal.resize`     | `terminal`, `size`: `columns`, `rows`, and a cell's width and height in pixels   | none                                                    |
+| `terminal.set_colors` | `text`, `background`, `cursor`, 16 colors, and `dark`                            | none                                                    |
+| `terminal.close`      | `terminal`                                                                       | none                                                    |
+| `session.delete`      | New: `end_terminals`, the IDs you saw                                            | As in TDD 0011                                          |
+
+**Notifications:** `terminal.changed` carries the session and its whole list. `terminal.exited` carries `terminal` and `exit`. `takod.status` keeps `shells` and `terminals` for running ones only. All of this raises `PROTOCOL`.
+
+### Errors
+
+| Code     | Name               | When                                                                   | `data`              |
+| -------- | ------------------ | ---------------------------------------------------------------------- | ------------------- |
+| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left | `command`, `reason` |
+| `-32031` | Terminals running  | `session.delete` would end shells                                      | `terminals`         |
+| `-32032` | Too many terminals | The 51st terminal                                                      | `limit`             |
+| `-32033` | Only the app       | Another program calls a `terminal.*` method                            |                     |
+
+Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist, `-32005` for a folder outside the session, and the codes of `arm.attach`.
+
+| What fails                              | What you see                                                                            |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| The shell doesn't start                 | "Can't start /bin/zsh: permission denied." with **Ask an agent**                        |
+| The channel closes while the shell runs | Nothing. The app attaches again. After 3 tries: "Lost the terminal." with **Try again** |
+| The snapshot can't be read              | The same. The log names the terminal, never its content                                 |
+
+## Options
+
+| Option                                                             | Verdict                                                                                   |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| **A snapshot from `takod`'s own core**                             | **Chosen.** You see the screen you left, in every program, in under 5 ms                  |
+| Replay raw bytes                                                   | No: wrong screens for full-screen programs and after a resize, and old requests run again |
+| `takod` parses, and the app only draws rows it sends               | No: ADR 0002 has the app parse. Selecting and scrolling would need a trip over the socket |
+| tmux or zellij under `takod`                                       | No: a program to ship, and its own keys, colors, and scrollback between you and the shell |
+| **Close a slow channel after 2 seconds, then send a new snapshot** | **Chosen.** A stuck app never stops a dev server                                          |
+| Drop output for a slow app                                         | No: the app's core would show a broken screen                                             |
+| Wait forever for a slow app                                        | No: a frozen app would stop your build                                                    |
+| **Attach only to the terminal on screen**                          | **Chosen.** One core in the app, however many terminals run                               |
+| Keep every terminal attached                                       | No: each log would be parsed twice, for a screen you don't see                            |
+| **`takod` answers programs**                                       | **Chosen.** Works with the app closed, and nothing answers twice                          |
+| **Our own binding**                                                | **Chosen.** See [The binding](#the-binding)                                               |
+| `TERM=xterm-ghostty`                                               | No: `ssh` to a server that doesn't know it breaks full-screen programs                    |
+
+## Checks
+
+### Speed
+
+**"Key press to screen" starts** when GPUI gets the key event, **and ends** when the frame that shows the character goes to macOS. It covers the socket twice, `takod`, the shell, the parser, and the drawing. [TDD 0012](0012-editor.md#speed) measures the editor the same way.
+
+**The display comes after that,** and tako can't change it. The spike measured, at 144 Hz:
+
+| To                | Median  | 99th percentile |
+| ----------------- | ------- | --------------- |
+| The painted frame | 4.1 ms  | 7.0 ms          |
+| The next refresh  | 10.9 ms | 13.9 ms         |
+
+At 60 Hz, expect about 9 ms to the painted frame and 25 ms to the refresh `[AI INFERRED]`. So the 16 ms target can't include the refresh of a 60 Hz display. See [Open](#open) 7.
+
+**`make check-speed`** runs `tako-app --measure-terminal` against its own `takod`:
+
+1. It opens a real window with `zsh -f` in a temp folder.
+2. It types 500 characters through GPUI's key path, 30 ms apart. For each one, it takes the time until the end of the first frame with that character. GPUI's own counter ends at the first frame after the key, which can be too early, so tako counts itself.
+3. It does this again while a second terminal prints a log.
+
+CI fails when the median is 16 ms or more, because its Mac is a virtual machine. On your Mac, before each release, the 99th percentile counts too. The step also prints the time from `terminal.attach` to the first frame, with no target.
+
+**What you check on a real Mac:**
+
+- `--measure-terminal` on a 60 Hz and a 120 Hz display.
+- Type, scroll, and resize in `zsh`, `vim`, and `less`, while an arm works and a log runs in another terminal.
+- Leave a dev server and `vim` open, press Cmd+Q, and open tako again.
+- Type with an input method, like Japanese, and with dead keys.
+- VoiceOver, light and dark, and a contrast check by eye.
+
+### Security and privacy
+
+**What tako does with your terminal's text:**
+
+| Question              | Answer                                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does tako redact it?  | **No.** It's your own shell, and you see what you'd see in any terminal. If a command prints a token, the token shows                                                                           |
+| Does tako save it?    | **No.** It's in the memory of `takod` and the app until you close the terminal. Not on disk, not in a log, a crash report, or an index. Titles and commands aren't logged either                |
+| Can an agent read it? | **No.** Only what you copy into the composer. tako redacts that when it shows it in the thread, as with all you type, but the agent gets your text ([TDD 0008](0008-session-view.md#redaction)) |
+| Exception             | An arm's CLI in a terminal is that agent. It reads what you type there                                                                                                                          |
+
+**Output is untrusted.** A log line or a file from the internet can hold escape sequences. libghostty-vt does nothing with a side effect unless tako asks for it:
+
+| Sequence                                               | What tako does                                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Read the clipboard (OSC 52)                            | Never                                                                                   |
+| Write the clipboard (OSC 52)                           | Only from the terminal on screen with focus, only text, up to 1 MB. See [Open](#open) 4 |
+| Set the title                                          | Shows up to 100 characters, with control characters removed                             |
+| Report the title back                                  | Off. A log could otherwise type into your shell                                         |
+| Set a link (OSC 8)                                     | Shows the real address before you click. Opens only `https`, `http`, and `mailto`       |
+| Read a file or shared memory for an image              | Off                                                                                     |
+| Resize or move the window, notify, checksum the screen | Off                                                                                     |
+
+- **A replay runs nothing again.** A snapshot holds state, not requests.
+- **A paste with line breaks can run a command.** When the program doesn't support bracketed paste, or the text holds the sequence that ends one, tako asks first. libghostty-vt finds both.
+- **A flood of questions** from a program can't block `takod`: when the writer's queue is full, it drops the answers.
+
+### Tests
+
+- **Contract tests** for `TerminalCore`: recorded output of `zsh`, `vim`, `less`, and a build gives the expected rows, cursor, and modes. Cutting the output at any byte gives the same screen. A restored snapshot gives the same screen as the original, also with later output.
+- **Binding:** the size and layout of each C struct against the library's own type list (`ghostty_type_json`). A wrong sha256 stops the build.
+- **Random bytes** into the core, 60 seconds per release: no crash.
+- **Unit:** the environment list, title cleaning, which links open, key encoding with ⌥, and the paste question.
+- **Socket,** with a small script as the shell:
+    - Open, type, resize, exit with a code, and close.
+    - Bytes read with the attach result reach the terminal.
+    - Attach, print, close the connection, print more, attach again: the screen is right.
+    - A client that stops reading: memory stays under the limit, `takod.status` answers in under 50 ms, and the script goes on after 2 seconds.
+    - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
+    - **Stop all and quit,** `session.delete` with a running shell, and 51 terminals.
+    - A caller that isn't the app gets `-32033`.
+- **UI,** with the fake `takod`: open, switch, close with a program running, an ended shell, a paste with line breaks, and composed text.
+
+## Plan
+
+Each step ships on its own and leaves tako working. Steps 2 to 5 show nothing on screen, so they don't wait for step 1.
+
+| Step | What ships                                                                                                                                                                                                                                                          | Issue |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1    | **Mockups.** Draw the [states with no mockup](#mockup-screens). The user approves them                                                                                                                                                                              | #32   |
+| 2    | **The core.** `tako-terminal`: the library and its sha256, the binding, the trait, snapshots, and the contract tests. Nothing uses it yet                                                                                                                           | #32   |
+| 3    | **Only the app.** The caller check for `terminal.*`, with its tests                                                                                                                                                                                                 | #32   |
+| 4    | **Shells in `takod`.** Open, list, resize, close, exit, the limits, the counts in `takod.status`, **Stop all and quit**, and `session.delete`                                                                                                                       | #32   |
+| 5    | **The binary channel.** Attach, the snapshot, flow control, answers to programs, and the client that hands over its socket                                                                                                                                          | #32   |
+| 6    | **The Terminal tab with one shell.** Drawing, colors, fonts, keys, paste with its question, scrolling, resize, and an ended shell. `--measure-terminal` in `make check-speed` holds from here                                                                       | #32   |
+| 7    | **Several terminals.** The list, the folder choice, and the questions before closing, deleting a session, and restarting                                                                                                                                            | #32   |
+| 8    | **Mouse and clipboard.** Selection, copy, links, the mouse for programs, and clipboard writes                                                                                                                                                                       | #32   |
+| 9    | **Input methods and VoiceOver**                                                                                                                                                                                                                                     | #32   |
+| 10   | **Open in terminal.** An arm's CLI in the tab, the lock held by the terminal, and the same item in the editor and the palette                                                                                                                                       | #32   |
+| 11   | **Side-by-side check.** `make previews` renders each state with sample data. Compare it with the drawings of step 1 and with screens 1, 2, and 12, in light and dark, with the [visual check](0009-theme.md#visual-check). List the differences. The user signs off | #32   |
+
+After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
+
+**Docs that change with the build:** TDD 0002 (the snapshot in the binary channel, methods, codes, and the caller check), TDD 0005 (what holds the lock), TDD 0009 (color roles, fonts, and the new part), TDD 0011 (`session.delete` and merged worktrees), and `crates/README.md`.
+
+### Text for the ADRs
+
+These change accepted ADRs, so they go in when you accept this TDD.
+
+**ADR 0002,** Terminal shells. Replace "Reopen the app":
+
+```markdown
+- **Reopen the app:** `takod` keeps the state of each terminal: its screen, its modes, and its scrollback. When the app connects, `takod` sends it as a snapshot. You see the screen you left, also in a full-screen program ([TDD 0016](../tdds/0016-terminal.md#attach-and-replay)).
+- **Only the app** may open, read, or type in a terminal. `takod` checks which program calls.
+```
+
+**ADR 0002,** Consequences. Replace the scrollback cost:
+
+```markdown
+- **Cost:** `takod` runs libghostty-vt too, and holds each terminal's state in memory, even with the app closed: about 11 MB per busy terminal, and 1.4 MB per idle one.
+```
+
+**ADR 0004,** Open. Remove "Which binding", and add to "Notes for the terminal TDD":
+
+```markdown
+- **The binding is our own** and small, on the official prebuilt library. It follows each libghostty-vt release without waiting for a wrapper ([TDD 0016](../tdds/0016-terminal.md#the-binding)).
+- **`alacritty_terminal` stays the fallback** behind the same interface. tako doesn't ship it until it needs it.
+```
+
+**Speed budget** in `docs/adrs/README.md`, below the table:
+
+```markdown
+**Key press to screen** starts at the key event in GPUI and ends when the frame that shows it goes to macOS. The display adds up to one refresh: 17 ms at 60 Hz, 8 ms at 120 Hz.
+```
+
+## Open
+
+Each has a recommended answer.
+
+1. **What does Open in terminal ⌘T open?** Screen 12 opens the arm's CLI in another app, like Ghostty. TDDs 0005 and 0008 open it in a tako terminal. _Recommended:_ a tako terminal, and **Copy** for your own app. Starting another app needs a macOS permission for each one. ⌘T keeps this meaning. In the editor it finds symbols ([TDD 0015](0015-code-intelligence.md)), so focus decides.
+2. **Where do terminals live?** Screens 1 and 2 have a **Terminal** tab, and screen 11 doesn't. _Recommended:_ keep the tab on every session screen, and list a session's terminals inside it.
+3. **What happens when a shell exits?** _Recommended:_ if it ends with code 0 while you look at it, like after `exit`, its terminal closes. Otherwise it stays with its last screen, so you see why your dev server stopped.
+4. **May a program write to your clipboard?** `vim` and `tmux` over `ssh` use it. A bad log line could too. Ghostty and kitty allow it. _Recommended:_ allow it in the terminal with focus, and show a small notice each time.
+5. **Do we build the `alacritty_terminal` fallback now?** #32 lists it. _Recommended:_ no. Keep the trait and its contract tests. Two cores mean every feature twice, and libghostty-vt has shown no problem.
+6. **Should `takod` check the caller's signature for terminals?** TDD 0002 decided not to for its own methods. _Recommended:_ yes, only for `terminal.*`. Without it, any command an arm runs can open a shell outside the sandbox.
+7. **Does 16 ms include the display's refresh?** _Recommended:_ no. At 60 Hz, one refresh alone can add 17 ms. The text for the speed budget says so.
+8. **Which key clears the terminal?** ⌘K opens the palette. _Recommended:_ ⇧⌘K. Ctrl+L also works in most shells, but keeps the scrollback.
+9. **Where does Open terminal in Settings open?** Screen 29 has the button for a signed-out agent, but Settings has no session. _Recommended:_ the **Terminal** tab of your last session, with the command typed and not run. With no session, copy the command.
+
+## Sources
+
+Read or run on 2026-12-21.
+
+- The tako code at commit `fa8fd5a`: [`crates/takod/src`](../../crates/takod/src), [`crates/app/src`](../../crates/app/src), [`crates/protocol/src`](../../crates/protocol/src), and [`spikes/terminal`](../../spikes/terminal/README.md)
+- The mockups: screens 1, 2, 11, 12, and 29 in [`design/previews/`](../../design/previews/README.md), and [Design fixes](../../design/fixes.md)
+- Issues #32, #71, #76, and #81
+- libghostty-vt 1.1.0: the C headers and the prebuilt library, run in a small C program for [Two ways to replay](#two-ways-to-replay). Its checksum matches `SHA256SUMS`: https://release.files.ghostty.org/libghostty-vt/1.1.0/SHA256SUMS
+- libghostty-vt releases, versions, and signatures: https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/PACKAGING-LIBGHOSTTY.md
+- libghostty-vt release notes and stability: https://lib.ghostty.org/vt/1.1.0/release-notes.html and https://lib.ghostty.org/vt/1.1.0/stability.html
+- libghostty-vt snapshots, effects, input, and rendering: https://lib.ghostty.org/vt/1.1.0/guide-snapshots.html, https://lib.ghostty.org/vt/1.1.0/guide-effects.html, https://lib.ghostty.org/vt/1.1.0/guide-input.html, and https://lib.ghostty.org/vt/1.1.0/guide-rendering.html
+- `ghostty-vt` 0.9.0, its source and build script: https://crates.io/crates/ghostty-vt and https://github.com/prabirshrestha/gpui-cn
+- `libghostty-vt` 0.2.2 and its main branch: https://crates.io/crates/libghostty-vt and https://github.com/Uzaaft/libghostty-rs
+- `alacritty_terminal` 0.26.0: https://crates.io/crates/alacritty_terminal
+- `portable-pty` 0.9.0, `src/unix.rs` and `src/cmdbuilder.rs`: https://crates.io/crates/portable-pty
+- GPUI 0.3.0, `InputHandler`, `a11y_role`, and `input_latency_snapshot`: https://crates.io/crates/gpui/0.3.0
+- Ghostty's defaults for the clipboard, paste, and ⌥, `src/config/Config.zig`: https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/config/Config.zig
+- kitty's `clipboard_control`: https://sw.kovidgoyal.net/kitty/conf/
+- `LOCAL_PEERTOKEN`: `sys/un.h` in the macOS SDK

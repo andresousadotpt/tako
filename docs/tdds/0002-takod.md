@@ -154,7 +154,7 @@ No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #7, `~/.tako`                       | `settings.get`, `settings.set`, `settings.changed`, `file.failed`, `file.check`, `repo.identify`, `filevault.check`. See [TDD 0003](0003-storage.md#interfaces)                                                                               |
 | #8, indexes                         | `docs.search`, `code.search`, `index.status`, `index.rebuild`, `index.progress`. `index.rebuild` returns at once. See [TDD 0003](0003-storage.md#interfaces)                                                                                  |
-| #32 and #81, terminal               | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited`                                                                                                                                                    |
+| [TDD 0016](0016-terminal.md)        | `terminal.*`, with errors `-32030` to `-32033`. See [TDD 0016](0016-terminal.md#interfaces)                                                                                                                                                   |
 | [TDD 0001](0001-token-use.md)       | `task.plan`, `arm.usage`, `arm.paused`, `usage_log.sum`                                                                                                                                                                                       |
 | [TDD 0005](0005-agents.md)          | `agent.*`, `session.get`, `session.add_folder`, `session.changed`, `session.state`, `session.stop`, `session.set_mode`, `arm.*`, and `permission.*`, with errors `-32009` to `-32012` and `-32019`. See [TDD 0005](0005-agents.md#interfaces) |
 | [TDD 0006](0006-gates.md)           | `permission_rule.*`, `repo_trust.*`, and `sandbox.check`, with errors `-32013` to `-32015`. See [TDD 0006](0006-gates.md#interfaces)                                                                                                          |
@@ -228,7 +228,7 @@ Terminal output is raw bytes, not JSON ([ADR 0002 › Terminal shells](../adrs/0
 5. Resize and close go over the app's main connection, as `terminal.resize` and `terminal.close`.
 6. When the shell exits, `takod` closes the binary channel and sends `terminal.exited` on the main connection.
 
-The client must hand any bytes it read past the result's `\n` to the terminal. The terminal TDD (#81) plans the rest: scrollback size, a slow reader, and many panes.
+The client must hand any bytes it read past the result's `\n` to the terminal. [TDD 0016](0016-terminal.md) plans the rest: scrollback size, a slow reader, and many panes. Once it's accepted, a snapshot of the terminal takes the place of the kept scrollback in step 4.
 
 ### Peer check
 
