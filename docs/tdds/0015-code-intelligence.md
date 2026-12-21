@@ -1,6 +1,6 @@
 # 0015 Code intelligence
 
-**Status:** Review · 2026-12-21
+**Status:** Accepted · 2026-12-21
 
 ## Context
 
@@ -168,7 +168,22 @@ The most useful ones that can't break anything come first. "Work" compares the f
 | 12  | **Inlay hints**                                           | Yes                  | Small  | Off at first. Moves your code to the side while it's on                |
 | 13  | **Semantic colors**                                       | Yes                  | Small  | Off at first. About 60 KB per edit, and colors that shift for a moment |
 
-What you don't get, and why, is in [Open](#open), question 5.
+### What stays out
+
+These stay out for now. tako adds one when you miss it:
+
+| Feature                                            | Why it's out                                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Type hierarchy                                     | Neither server has it. Implementations covers most of it                      |
+| Refactorings in TypeScript                         | `tsc` has none. An arm can do them                                            |
+| Import on completion                               | The library can't add the import. **Add import** does it in a second step     |
+| Snippets                                           | The library doesn't support them, and they write code for you                 |
+| Peek (code of another file inside this one)        | The list of places shows the line. ⌃- brings you back                         |
+| Counts above each function (code lens)             | One request per function, and it moves the code. The hover card has the count |
+| Replace in the whole repo                          | The edit set can do it later. It needs its own design                         |
+| Fix imports when you move a file                   | tako has no file tree to move files in                                        |
+| Format while you type, and edit tag pairs together | Small help, and one more request per key                                      |
+| Expand the selection by syntax                     | Both servers have it, but few people use it `[AI INFERRED]`                   |
 
 ### Keys
 
@@ -195,7 +210,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types.
 - **Calls** shows who calls a function, and what it calls. Each level loads when you open it.
 - **Inlay hints** show types and parameter names. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
-- **Semantic colors** let the server say that a name is a parameter or a type. tree-sitter's colors come first, so code never waits for them.
+- **Semantic colors** let the server say that a name is a parameter or a type. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
 
 ### Text search
 
@@ -226,7 +241,7 @@ The index of `code.search` isn't used here. It finds words, and a search in an e
 | A [blank](../learning/model.md#the-skill-dial) the Writer left you | Opens only with ⌃Space. You try to recall the name first, which is what makes you remember it ([science](../learning/science.md)) |
 | With the ghost prediction                                          | Never both. Completion works on the word you type. The ghost prediction shows after you leave the line                            |
 
-The blank and its rule ship with the learning loop. See [Open](#open), question 1.
+The blank and its rule ship with the learning loop.
 
 **Signature help** shows the parameters after you type `(`. It stays on in a blank: it tells you what a function needs, not what to write.
 
@@ -269,10 +284,10 @@ If a write fails in the middle, tako puts the written files back and says which 
 
 **Undo.** ⌘Z right after, or **Undo rename** in the editor's menu, takes back the whole set in every file. It works only while every file still has the text the set left. If one changed, tako undoes nothing and names that file. The old texts stay in memory until you quit. In one file, ⌘Z works like any other undo.
 
-**Format** runs only when you ask, not on save.
+**Format** runs only when you ask, not on save. A save writes what you see, and format is one key when you want it.
 
 - **Rust** uses `rustfmt`, with the repo's `rustfmt.toml`. Before each format, `takod` checks for a `rust-analyzer.toml`, which can swap `rustfmt` for any program ([TDD 0012](0012-editor.md#language-servers-today)).
-- **TypeScript** uses the formatter of `tsc`. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format**: it would change every line to another style. See [Open](#open), question 3.
+- **TypeScript** uses the formatter of `tsc`. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format**: it would change every line to another style. Prettier and Biome come from the repo, so running one runs the repo's code. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.
 
 ### Parts
 
@@ -431,31 +446,6 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 **New shared parts:** the list of places, the tree, and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
-
-## Open
-
-Each has a recommended answer.
-
-1. **How should completion work next to learning?** In a blank, a list of names can give away the answer. _Recommended:_ as you type everywhere, but only with ⌃Space in a blank. No AI, and never more than one name.
-2. **Should a change to many files always show a preview?** It costs one more key for each rename. _Recommended:_ yes. Arms work next to you, and a wrong rename is hard to find later.
-3. **How should tako format TypeScript in a repo with Prettier or Biome?** Those programs come from the repo, so running one runs the repo's code. _Recommended:_ hide **Format** there for now. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.
-4. **Should format run on save?** Zed does it for Rust. _Recommended:_ no. A save should write what you see. It's one key when you want it.
-5. **What stays out?** _Recommended:_ leave these out for now, and add one when you miss it:
-
-    | Feature                                            | Why it's out                                                                  |
-    | -------------------------------------------------- | ----------------------------------------------------------------------------- |
-    | Type hierarchy                                     | Neither server has it. Implementations covers most of it                      |
-    | Refactorings in TypeScript                         | `tsc` has none. An arm can do them                                            |
-    | Import on completion                               | The library can't add the import. **Add import** does it in a second step     |
-    | Snippets                                           | The library doesn't support them, and they write code for you                 |
-    | Peek (code of another file inside this one)        | The list of places shows the line. ⌃- brings you back                         |
-    | Counts above each function (code lens)             | One request per function, and it moves the code. The hover card has the count |
-    | Replace in the whole repo                          | The edit set can do it later. It needs its own design                         |
-    | Fix imports when you move a file                   | tako has no file tree to move files in                                        |
-    | Format while you type, and edit tag pairs together | Small help, and one more request per key                                      |
-    | Expand the selection by syntax                     | Both servers have it, but few people use it `[AI INFERRED]`                   |
-
-6. **Should semantic colors ship at all?** They cost the most data, and the library shows them at the old place until the next answer. _Recommended:_ try them in step 14, off at first, and decide then.
 
 ## Sources
 

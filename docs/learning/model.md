@@ -30,6 +30,7 @@ Per area, not global. It sets how much of the code the Writer leaves for you, an
 - In areas you know well, the Writer does the whole task.
 - In areas you're learning, the Writer leaves a **blank**: code for you to write, marked in the diff. It starts small, like one function or one test, and grows as you improve.
 - You write the blank in the editor, or hand it back to the Writer. Handing it back is a skip: it goes to learning debt.
+- In a blank, the editor's completion opens only with ⌃Space, so you try to recall the name first. See [TDD 0015](../tdds/0015-code-intelligence.md#completion).
 - A blank you fill moves the dial up. One you hand back or get wrong moves it down.
 
 ## Things you already know
