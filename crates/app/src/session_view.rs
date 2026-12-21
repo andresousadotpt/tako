@@ -1457,7 +1457,7 @@ impl SessionView {
                             .on_action(cx.listener(SessionView::escape))
                             .flex()
                             .flex_col()
-                            .gap(px(if asks { 14. } else { 8. }))
+                            .gap(px(14.))
                             .pt(px(14.))
                             .px(px(14.))
                             .pb(px(10.))
@@ -1465,12 +1465,9 @@ impl SessionView {
                             .child(
                                 div()
                                     .debug_selector(|| "composer-input".to_string())
-                                    .when(asks, |notes| {
-                                        notes
-                                            .mx(-Size::Medium.input_px())
-                                            .mt(px(-6.) - Size::Medium.input_py())
-                                            .mb(-Size::Medium.input_py())
-                                    })
+                                    .mx(-Size::Medium.input_px())
+                                    .my(-Size::Medium.input_py())
+                                    .when(asks, |notes| notes.mt(px(-6.) - Size::Medium.input_py()))
                                     .text_role(TextRole::Message, cx)
                                     .child(input),
                             )
