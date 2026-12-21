@@ -85,6 +85,12 @@ All text in this repo follows the `writing-style` skill. That means docs, AGENTS
 
 - Before you make a git commit, load the `commit` skill. Every commit follows Conventional Commits.
 
+### Clean up
+
+- **After every landing.** When your work is on `main`, or you open a PR, run `cargo clean` in the folder you built in. Cargo never deletes old build files, and `target/` grew to 76 GB.
+- **Check first.** Don't clean while a build runs in that folder, or before the user has seen the renders in `target/previews/`.
+- **Remove your worktrees** and their branches once their commits are on `main`.
+
 ### Issues
 
 - When you find a bug or idea outside your current issue, don't fix it. Load the `issue` skill, file an issue, and go back to your work.
