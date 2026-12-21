@@ -26,7 +26,7 @@ The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53
 | [TDD 0005](0005-agents.md#session-state)                             | Session files, and the session state the sidebar groups by                                                                    |
 | [TDD 0008](0008-session-view.md)                                     | The session view, its thread, and the composer                                                                                |
 | [TDD 0009](0009-theme.md#rule-for-ui-tdds)                           | The shared parts, the color roles, and the rule for UI TDDs                                                                   |
-| TDD 0011                                                             | Git, the diff engine, and diff stories. Not accepted yet. See [What this needs from TDD 0011](#what-this-needs-from-tdd-0011) |
+| [TDD 0011](0011-git.md#what-takod-exposes)                           | Git, the diff engine, and diff stories. Not accepted yet. See [What this needs from TDD 0011](#what-this-needs-from-tdd-0011) |
 
 ### Mockup screens
 
@@ -285,7 +285,7 @@ New messages:
 
 The runner takes the next `waiting` step from the store each time. So a step you skip or move mid-run counts at once.
 
-TDD 0011's story needs the order of the repos. `Plan::repo_order` returns it: each repo once, in the order of the steps that aren't skipped.
+The diff story needs the order of the repos ([TDD 0011](0011-git.md#across-repos)). `Plan::repo_order` returns it: each repo once, in the order of the steps that aren't skipped.
 
 ### The plan view
 
@@ -326,7 +326,7 @@ The task's rows come first in the thread: your prompt, the loop line, and the pl
 - **The follow-up,** like "Why a key?", sends that text to the arm in `by` with `arm.prompt`, and selects the arm. It's off when the arm is stopped or attached.
 - **"✦ Saved for practice in 2 days"** comes from `practice_due`.
 
-**Pins** sit on the right edge of a diff line, like a review comment: "Your guess ✓" filled, "✦ Surprise" with an outline. Click a column in the card, and the diff scrolls to its first pin.
+**A pin** is a row under its diff line, like a review comment: "Your guess ✓" filled, "✦ Surprise" with an outline. Click a column in the card, and the diff scrolls to its first pin.
 
 To place a pin, `pins.rs` looks at the file in the diff now:
 
@@ -337,12 +337,12 @@ To place a pin, `pins.rs` looks at the file in the diff now:
 
 ### What this needs from TDD 0011
 
-These are guesses until TDD 0011 is accepted. The plan view needs only the first one. Without the rest, the compare card still works, with no pins.
+[TDD 0011](0011-git.md#what-takod-exposes) covers all of these, but isn't accepted yet. The plan view needs only the first one. Without the rest, the compare card still works, with no pins.
 
 1. **A right pane** in the session view, 580 px wide in a 1440 px window, with tabs. It can show one other view in place of its tabs.
-2. **One diff per repo for the task,** in the pane's Diff tab. It names a file by repo ID and path, relative to the repo.
+2. **One diff per repo for the task,** in the pane's Story tab. It names a file by worktree and path. A task has one worktree per repo, so a pin's repo ID and path name one file.
 3. **Lines by side and number:** old or new, counted from 1, with the line's text in the app's memory.
-4. **A slot at the right edge of a line, and on a file's header,** for an element this TDD draws.
+4. **A row under a line, and a slot on a file's header,** for an element this TDD draws.
 5. **A way to scroll** to a file and a line.
 6. **A signal when the diff changes,** so the pins move with it.
 7. **Deleting a session** also deletes `~/.tako/sessions/<session>/`.
@@ -468,6 +468,7 @@ Each has a recommended answer. None needs a new ADR or a change to one.
 5. **Does an open compare put the session under Needs you?** Screen 2 shows it there. _Recommended:_ yes, until **Got it** or the session's next task. It never sends a notification, as [Settings](../product/settings.md) says for guesses.
 6. **What does the green dot on step 3 in screen 2 mean?** The steps before it have a ✓. _Recommended:_ done, with an open compare. **Got it** turns it into a ✓.
 7. **What does Space do?** Screen 2 says "Space side by side", but already shows both columns. _Recommended:_ it folds and opens the card. A right guess starts folded, so it costs you one glance.
+8. **Where does a pin sit?** Screen 2 shows it at the right edge of its line, but gpui-component's `Diff` view has no slot there. _Recommended:_ a row under the line, which has room for "✦ Surprise". The other choice is a small mark next to the line number, with no text.
 
 ## Sources
 
