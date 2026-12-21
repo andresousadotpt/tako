@@ -28,3 +28,4 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 24. [64-delete-ignored-files.png](64-delete-ignored-files.png): edge case: delete a session when only ignored files would be lost. Waiting for approval
 25. [65-delete-folder-gone.png](65-delete-folder-gone.png): edge case: delete a session when a repo's folder is gone. Waiting for approval
 26. [66-kept-branch.png](66-kept-branch.png): edge case: the note about a kept branch after a delete. Waiting for approval
+27. [67-session-menu-arm-working.png](67-session-menu-arm-working.png): edge case: the same menu while an arm works. Waiting for approval

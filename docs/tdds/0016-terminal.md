@@ -26,22 +26,23 @@ A PTY (pseudo-terminal) is the pair of files between a terminal and its shell.
 
 ### Mockup screens
 
-| Screen                                                                                                                               | What it shows                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| [1 Workspace](../../design/previews/ship-a-feature/1-workspace.png), [2 Compare](../../design/previews/ship-a-feature/2-compare.png) | A **Terminal** tab in the right pane, not selected                                                                                |
-| [11 Diff story](../../design/previews/ship-a-feature/11-diff-story.png)                                                              | The same pane with **Story**, **Files**, and **Pull requests**. No **Terminal** tab                                               |
-| [12 Editor](../../design/previews/ship-a-feature/12-editor.png)                                                                      | The popover of **Open in terminal ⌘T**: the `tako attach` command, **Copy**, **Open in Terminal**, and a menu that says "Ghostty" |
+| Screen                                                                                                                               | What it shows                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| [1 Workspace](../../design/previews/ship-a-feature/1-workspace.png), [2 Compare](../../design/previews/ship-a-feature/2-compare.png) | A **Terminal** tab in the right pane, not selected                                                    |
+| [11 Diff story](../../design/previews/ship-a-feature/11-diff-story.png)                                                              | The same pane, with the **Terminal** tab next to **Story**                                            |
+| [12 Editor](../../design/previews/ship-a-feature/12-editor.png)                                                                      | The popover of **Open in terminal ⌘T**: the `tako attach` command, **Copy**, and **Open in terminal** |
 
-**No mockup shows a terminal's content.** Step 1 of the [Plan](#plan) draws these, and the user approves them before a step builds them:
+**The [Terminal](../../design/previews/terminal/README.md) screens show the rest.** They wait for the user's approval:
 
-1. The **Terminal** tab with a shell, in light and dark: the 16 colors, bold, the cursor with and without focus, selected text, and scrolled up.
-2. No terminal yet, and picking the folder or worktree.
-3. Several terminals in one session: the list, switching, a new one, and closing one.
-4. An ended shell with its exit code, and a shell that can't start.
-5. An arm's CLI in the tab, and an arm whose agent has no ACP ("Terminal only").
-6. The questions: closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod` (a macOS dialog today).
-7. A link under the mouse with its address, text you compose with an input method, and the notice when a program sets your clipboard.
-8. The **Terminal** tab next to **Story** on screen 11, and the popover of screen 12 with **Open in terminal** and **Copy**, without the menu of other apps.
+| Screen                                                                                | What it shows                                                                                                                                   |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [68 Terminal](../../design/previews/terminal/68-terminal.png)                         | The tab with a shell, the row of terminals, and the cursor with focus                                                                           |
+| [69 Terminal colors](../../design/previews/terminal/69-colors.png)                    | In light and dark: the 16 colors, bold, selected text, scrolled up, and the cursor with and without focus                                       |
+| [70 Open and switch terminals](../../design/previews/terminal/70-open-and-switch.png) | No terminal yet, picking the folder or worktree, several terminals with the list and **×**, and the limit of 50                                 |
+| [71 When a shell ends](../../design/previews/terminal/71-shell-ends.png)              | An ended shell with its exit code, a shell that can't start, a lost terminal, and a `takod` crash                                               |
+| [72 An agent's CLI](../../design/previews/terminal/72-agent-cli.png)                  | An arm open in its agent's CLI, and an arm whose agent has no ACP ("Terminal only")                                                             |
+| [73 Questions](../../design/previews/terminal/73-questions.png)                       | Closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod` (a macOS dialog today) |
+| [74 Links and clipboard](../../design/previews/terminal/74-links-and-clipboard.png)   | A link with its address, a link tako doesn't open, text you compose with an input method, and the notice when a program sets your clipboard     |
 
 ### What exists today
 
@@ -426,7 +427,7 @@ Each step ships on its own and leaves tako working. Steps 2 to 5 show nothing on
 
 | Step | What ships                                                                                                                                                                                                                                                          | Issue |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| 1    | **Mockups.** Draw the [states with no mockup](#mockup-screens). The user approves them                                                                                                                                                                              | #32   |
+| 1    | **Mockups.** Draw the [screens above](#mockup-screens). The user approves them                                                                                                                                                                                      | #32   |
 | 2    | **The core.** `tako-terminal`: the library and its sha256, the binding, the trait, snapshots, and the contract tests. Nothing uses it yet                                                                                                                           | #32   |
 | 3    | **Only the app.** The caller check for `terminal.*`, with its tests                                                                                                                                                                                                 | #32   |
 | 4    | **Shells in `takod`.** Open, list, resize, close, exit, the limits, the counts in `takod.status`, **Stop all and quit**, and `session.delete`                                                                                                                       | #32   |

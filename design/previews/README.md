@@ -14,3 +14,4 @@ PNG exports of [mockups.figcraft](../mockups.figcraft). One folder per page, so 
 - [repos-and-settings](repos-and-settings/README.md): page "9 Repos and settings". Repo settings, and settings for you.
 - [progress](progress/README.md): page "10 Progress". How your learning goes, with real numbers.
 - [scale](scale/README.md): page "11 Scale". The same screens with 128 repos and hundreds of sessions.
+- [terminal](terminal/README.md): page "12 Terminal". Your own shells in a session.
