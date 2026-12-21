@@ -1,6 +1,6 @@
 # 0009 Theme: tako's light and dark look, from the mockups
 
-**Status:** Proposed · 2026-12-21
+**Status:** Accepted · 2026-12-21
 
 ## Context
 
@@ -11,6 +11,16 @@ What the user decided on 2026-12-20:
 - tako ships **light and dark**. The mockups are light only, so this TDD makes the dark values from the same [color roles](#color-roles).
 - You pick the appearance in the first-run notice (#15), and in Settings › General: `appearance` in `settings.yaml` is `light`, `dark`, or `system` (same as macOS). See [Onboarding](../product/onboarding.md#first-run) and [Settings](../product/settings.md#general).
 - The app must look like the mockups, not only follow their layout.
+
+What the user decided on 2026-12-21, in #132:
+
+- **Faint text uses `muted`.** It passes AA, so it looks a little darker than the mockups. See [Contrast](#contrast).
+- **Fonts:** tako bundles Inter and JetBrains Mono as the defaults, and you can pick any font on your Mac instead. [ADR 0015](../adrs/0015-license.md) gets a line for OFL-1.1. See [Fonts](#fonts).
+- **The dark palette** is approved from the `make previews` renders. No dark mockup first.
+- **Repo badge colors** stay a hash for now. #136 lets you pick one on the Repos page later.
+- **The permission prompt** gets a mockup first (#137). Then #131 builds it.
+- **Session groups** need each session's state in `session.list`: #134.
+- **Ask an agent:** #135 builds what the button opens.
 
 It follows these docs:
 
@@ -40,6 +50,7 @@ Facts this design starts from, read on 2026-12-21:
 ## Goals
 
 - The app draws with tako's palette, Inter, and JetBrains Mono, in light and dark (#130).
+- You can pick your own UI font and code font in Settings › General, and the app switches with no restart.
 - Switching `appearance` in `settings.yaml`, View › Appearance, or macOS changes every window in the next frame, with no restart.
 - Every text color passes WCAG AA (4.5:1) on every background it sits on, in both modes, and a unit test proves it. Disabled text is the only exception.
 - The shared parts match [parts.png](../../design/previews/shared/parts.png) side by side (#130).
@@ -148,14 +159,14 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 
 **Mockup colors merged into a role.** Each is close to a role, and an extra role would add little:
 
-| Mockup color         | Uses | Becomes                                              |
-| -------------------- | ---- | ---------------------------------------------------- |
-| `#27272A`            | 31   | `text`                                               |
-| `#A1A1AA`            | 685  | `muted`, or `faint` when disabled. See [Open](#open) |
-| `#DC2626`            | 43   | `error`                                              |
-| `#16A34A`            | 68   | `success`. `#16A34A` fails AA on white (3.30)        |
-| `#EEEEF0`            | 28   | `border`                                             |
-| `#F0F0F2`, `#EBEBEE` | 38   | `nav_highlight`                                      |
+| Mockup color         | Uses | Becomes                                       |
+| -------------------- | ---- | --------------------------------------------- |
+| `#27272A`            | 31   | `text`                                        |
+| `#A1A1AA`            | 685  | `muted`, or `faint` when disabled             |
+| `#DC2626`            | 43   | `error`                                       |
+| `#16A34A`            | 68   | `success`. `#16A34A` fails AA on white (3.30) |
+| `#EEEEF0`            | 28   | `border`                                      |
+| `#F0F0F2`, `#EBEBEE` | 38   | `nav_highlight`                               |
 
 **Shadows.** Cards and menus: 0 8 24, black at 12%. The composer: 0 2 6, black at 5%. The window's shadow is macOS's own. In dark, the same offsets at 40% `[AI INFERRED]`: a 12% shadow doesn't show on `#18181B`.
 
@@ -211,14 +222,14 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 
 What the fails mean, and the rules that fix them:
 
-- **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. See [Open](#open).
+- **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. The user agreed on 2026-12-21.
 - **On `fill` and `nav_highlight`, use `label`, not `muted`.** In light, `muted` there fails (4.40 and 3.99).
 - **`soon` on `soon_badge` and the orange badge just pass** (4.51 and 4.52). Don't make either fill darker.
 - **Shapes (3:1).** The ring's used part, the toggle when on, and `active` pass on `background` in both modes (lowest: `tako_blue` in dark, 3.01). The toggle when off and input borders don't (`border_strong`: 1.48 light, 1.70 dark). Like macOS's own controls, they rely on the knob, the label, and the placeholder `[AI INFERRED]`.
 
 ### Type scale
 
-Inter for UI, JetBrains Mono for code. A **text role** sets the font, weight, size, and line height together.
+Inter for UI, JetBrains Mono for code, unless you [pick your own](#your-own-fonts). A **text role** sets the font, weight, size, and line height together.
 
 | Role         | Font                   | Size | Line height | Used for                                                        |
 | ------------ | ---------------------- | ---- | ----------- | --------------------------------------------------------------- |
@@ -286,7 +297,7 @@ pub enum TextRole { Title, Hero, Heading, Label, Body, Message, Button, Detail, 
 pub trait TextRoleExt: Styled { fn text_role(self, role: TextRole) -> Self; }
 ```
 
-1. `theme::init` loads the fonts, then builds `light_config()` and `dark_config()`: name "tako light" or "tako dark", `font.family` "Inter", `mono_font.family` "JetBrains Mono", `font.size` 16, `radius` 6, `radius.lg` 10, and the colors below.
+1. `theme::init` loads the fonts, then builds `light_config()` and `dark_config()`: name "tako light" or "tako dark", `font.family` from `ui_font`, `mono_font.family` from `mono_font`, `font.size` 16, `radius` 6, `radius.lg` 10, and the colors below.
 2. It puts them in `Theme::light_theme` and `Theme::dark_theme` with `Theme::update`.
 3. `appearance::apply` calls `Theme::change(mode)`. gpui-component loads tako's config for that mode and refreshes every window.
 4. `cx.palette()` returns `&LIGHT` or `&DARK` from `cx.theme().is_dark()`. So tako's parts and gpui-component's widgets always switch together, with no second global to keep in step.
@@ -322,7 +333,27 @@ The main `ThemeColor` fields and their roles. `components.rs` sets the rest the 
 - **Where:** `assets/fonts/inter/` and `assets/fonts/jetbrains-mono/`, each with its license file. `assets/fonts/README.md` lists each file, its version, and its source.
 - **How:** `theme/fonts.rs` holds them as `include_bytes!` and passes them to `cx.text_system().add_fonts` once, before the first window. No file is read at run time.
 - **Size:** the app binary grows by about 1.5 MB.
-- **License:** the SIL Open Font License 1.1 lets you bundle the fonts with any software, as long as each copy holds the copyright notice and the license. tako ships both license files and credits both fonts in the About window. It doesn't rename or change the fonts, so the reserved font name rule doesn't apply. [ADR 0015](../adrs/0015-license.md) lists the licenses tako ships, and OFL isn't on it yet. See [Open](#open).
+- **License:** the SIL Open Font License 1.1 lets you bundle the fonts with any software, as long as each copy holds the copyright notice and the license. tako ships both license files and credits both fonts in the About window. It doesn't rename or change the fonts, so the reserved font name rule doesn't apply. [ADR 0015](../adrs/0015-license.md) lists OFL-1.1 for fonts.
+
+#### Your own fonts
+
+Inter and JetBrains Mono are the defaults. You can pick any font installed on your Mac instead, like Zed and Ghostty let you.
+
+| Setting in `settings.yaml` | Default          | Used by                                        |
+| -------------------------- | ---------------- | ---------------------------------------------- |
+| `ui_font`                  | `Inter`          | Every text role but `mono` and `mono_small`    |
+| `mono_font`                | `JetBrains Mono` | `mono`, `mono_small`, the editor, the terminal |
+
+- **Where you pick:** Settings › General, from a list of the fonts on your Mac (`cx.text_system().all_font_names()`), or in the file.
+- **How it applies:** `theme::apply` builds both `ThemeConfig`s with your fonts as `font.family` and `mono_font.family`. Text roles read the family from `cx.theme()`, not from a constant. So a change redraws every window in the next frame, like a mode switch.
+- **Sizes stay.** Only the family changes. Text roles keep their sizes, weights, and line heights.
+- **A font that isn't there,** like one you removed, falls back to the bundled default. Settings shows a warning next to it.
+- **Bundled fonts stay in the binary** even when you pick another, so the fallback always works.
+
+What others do, read on 2026-12-21:
+
+- **Zed** bundles IBM Plex Sans for the UI and Lilex for code, each with its OFL license file in `assets/fonts/`. `ui_font_family` and `buffer_font_family` default to `.ZedSans` and `.ZedMono`, names for the bundled fonts. You can set any installed font.
+- **Ghostty** bundles JetBrains Mono as its default. `font-family` takes any installed font, and you can repeat it for fallbacks. `src/font/res/README.md` lists each bundled font with its license and copyright.
 
 ### Switch live
 
@@ -354,12 +385,12 @@ Each part is a function or a small view in `crates/app/src/parts/`. It reads onl
 | Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                        | #53            |
 | Tour card, checklist        | Later                  | From parts.png                                                                                                                                                                                                      | #16            |
 
-The parts take plain values, like a fraction for the ring or a callback for **Ask an agent**. They don't call `takod`. #50 feeds the ring and the card. The flow behind **Ask an agent** (a new session with its first message, see [Workspace](../product/workspace.md#ask-an-agent)) isn't in any issue yet. See [Open](#open).
+The parts take plain values, like a fraction for the ring or a callback for **Ask an agent**. They don't call `takod`. #50 feeds the ring and the card. The flow behind **Ask an agent** (a new session with its first message, see [Workspace](../product/workspace.md#ask-an-agent)) is #135.
 
 #### Repo badge rule
 
 - **Code:** the first two letters of the repo's name, upper case. The name is the last part of the repo ID, or the folder name for a folder that isn't a repo: `sync-service` gives `SY`, `api` gives `AP`.
-- **Color:** one of the 8 hues, picked by a stable hash (FNV-1a) of the repo ID. The same repo has the same color on every screen and every Mac.
+- **Color:** one of the 8 hues, picked by a stable hash (FNV-1a) of the repo ID. The same repo has the same color on every screen and every Mac. #136 lets you pick a repo's color later.
 - Two repos can share a code or a color. The name next to the badge tells them apart.
 
 ### The plan for #131
@@ -373,10 +404,10 @@ The parts take plain values, like a fraction for the ring or a callback for **As
 | 3    | **Top bar.** The session title, folder chips with their branch, **+ Folder** with a dashed border, then on the right the mode dropdown and **Stop all** as a Secondary button. "412k tokens used" comes with #50                           |
 | 4    | **Thread.** Your message as a `fill` bubble, agent text in `message`, tool calls in `detail`, and the arms row on `subtle` with the arm chips                                                                                              |
 | 5    | **Composer.** The input card, its chips (the model picker as "Sonnet 5.5 · medium ⌄", and "in: sync-service, web ⌄"), and the round send button. The new session's empty state from screen 8                                               |
-| 6    | **Permission prompt.** A card in the thread from the shared parts: the question in `label`, **Allow once** as Primary, **Always allow** and **Deny** as Secondary. The mockups don't draw it yet. See [Open](#open)                        |
+| 6    | **Permission prompt.** A card in the thread from the shared parts: the question in `label`, **Allow once** as Primary, **Always allow** and **Deny** as Secondary. Built after its mockup is drawn (#137)                                  |
 | 7    | **Side-by-side check** against screens 1 and 8, in light and dark. Then [TDD 0008's screen](0008-session-view.md#the-screen) gets the new layout                                                                                           |
 
-- **Session groups need data.** `session.list` gives only the session ID and its folders. Running and Done need each session's arm states. Step 2 groups the sessions the app has loaded, and puts the rest under Running, until `session.list` carries a state. See [Open](#open).
+- **Session groups need data.** `session.list` gives only the session ID and its folders. Running and Done need each session's arm states. Step 2 groups the sessions the app has loaded, and puts the rest under Running, until `session.list` carries a state (#134).
 - **Nav counts** show only for pages that exist. "1 stuck" and "3 ready" come with their pages.
 
 ### Rule for UI TDDs
@@ -402,19 +433,21 @@ GPUI renders offscreen, so tako can check a screen with no window on screen.
 
 ## Options
 
-| Option                                              | Verdict                                                                                                                               |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Palette in Rust, `ThemeConfig` built in code**    | **Chosen.** One source for gpui-component and tako's parts. The compiler checks each role. The contrast test reads the same constants |
-| A theme JSON in gpui-component's format             | No: it can't hold tako's own roles, so the colors would live in two places. A typo shows only at run time                             |
-| Set `ThemeColor` fields after each `Theme::change`  | No: `change` reloads the config and drops the edits, so each switch needs a second update                                             |
-| **Bundle Inter and JetBrains Mono, static weights** | **Chosen.** The mockups use them. Static files are how GPUI's own examples load fonts                                                 |
-| Inter's variable font (880 KB)                      | No: about 400 KB smaller, but GPUI's weight matching with a variable font isn't proven `[AI INFERRED]`. Try it later                  |
-| The macOS system font                               | No: it has other widths, so no screen would match the mockups                                                                         |
-| **Dark from the same roles, values chosen by tako** | **Chosen.** The user asked for it. Each value passes AA                                                                               |
-| gpui-component's default dark theme                 | No: it doesn't know tako's roles, and light and dark would look like two apps                                                         |
-| **Render offscreen to PNGs, a person compares**     | **Chosen.** No window, no screen capture, both modes in one run                                                                       |
-| Pixel diff in CI                                    | No: fonts render differently from FigCraft, so it would fail on every run                                                             |
-| Open the app and capture the screen                 | No: windows flash on your screen. Only the fallback, by window ID                                                                     |
+| Option                                                | Verdict                                                                                                                               |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Palette in Rust, `ThemeConfig` built in code**      | **Chosen.** One source for gpui-component and tako's parts. The compiler checks each role. The contrast test reads the same constants |
+| A theme JSON in gpui-component's format               | No: it can't hold tako's own roles, so the colors would live in two places. A typo shows only at run time                             |
+| Set `ThemeColor` fields after each `Theme::change`    | No: `change` reloads the config and drops the edits, so each switch needs a second update                                             |
+| **Bundle Inter and JetBrains Mono, static weights**   | **Chosen.** The mockups use them. Static files are how GPUI's own examples load fonts                                                 |
+| Inter's variable font (880 KB)                        | No: about 400 KB smaller, but GPUI's weight matching with a variable font isn't proven `[AI INFERRED]`. Try it later                  |
+| The macOS system font                                 | No: it has other widths, so no screen would match the mockups                                                                         |
+| **Bundled defaults, any installed font as an option** | **Chosen.** The user asked for it. Zed and Ghostty do the same                                                                        |
+| Bundled fonts only                                    | No: you can't use the font you like                                                                                                   |
+| **Dark from the same roles, values chosen by tako**   | **Chosen.** The user asked for it. Each value passes AA                                                                               |
+| gpui-component's default dark theme                   | No: it doesn't know tako's roles, and light and dark would look like two apps                                                         |
+| **Render offscreen to PNGs, a person compares**       | **Chosen.** No window, no screen capture, both modes in one run                                                                       |
+| Pixel diff in CI                                      | No: fonts render differently from FigCraft, so it would fail on every run                                                             |
+| Open the app and capture the screen                   | No: windows flash on your screen. Only the fallback, by window ID                                                                     |
 
 ## Checks
 
@@ -426,6 +459,7 @@ GPUI renders offscreen, so tako can check a screen with no window on screen.
     - **Unit, repo badge:** `sync-service` gives `SY`. The same repo ID gives the same hue every run. Names shorter than two letters.
     - **Unit, components:** every `ThemeColor` field in tako's light and dark configs differs from gpui-component's default, or is on a short list of fields tako leaves alone.
     - **UI, GPUI test context:** pick Light, Dark, and Same as macOS, and check `cx.theme().background` and `cx.palette()` for each. Change macOS's appearance and check the switch. For each button kind, the toggle, the ring below and above 80%, and the error line, render it and read `window.painted_quads()`: each paints its role's color in both modes. Click **Ask an agent** and check the callback ran.
+    - **UI, fonts:** set `ui_font` and `mono_font`, and check `cx.theme().font_family` and `mono_font_family`, in both modes and after a mode switch. A font that isn't installed falls back to the default.
     - **Fonts:** an ignored test with macOS's text system checks that "Inter" and "JetBrains Mono" are in `all_font_names()` after `theme::init`. GPUI's test platform ignores `add_fonts`, so a plain UI test can't.
     - **Visual:** `make previews` for the parts sheet and screens 1 and 8, compared side by side.
 
@@ -433,26 +467,20 @@ GPUI renders offscreen, so tako can check a screen with no window on screen.
 
 Each step ships on its own and leaves tako working.
 
-| Step | What ships                                                                                                                                                               | Issue |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
-| 1    | **Palette and contrast.** `palette.rs` and `contrast.rs`, with their unit tests. Nothing on screen changes                                                               | #130  |
-| 2    | **Fonts.** `assets/fonts/` with the files, licenses, and README. `fonts.rs` loads them. The About credits list gets them                                                 | #130  |
-| 3    | **Theme.** `components.rs` and `theme::apply`. `appearance.rs` calls it, with `set_window_appearance`. The whole app now draws in tako's colors and Inter, in both modes | #130  |
-| 4    | **Text roles.** `type_scale.rs` and `text_role`. Today's views move from `text_sm` and `text_xs` to roles                                                                | #130  |
-| 5    | **Shared parts.** `parts/` with the parts built in #130. Today's arm chip, header buttons, and folder badges use them                                                    | #130  |
-| 6    | **Parts sheet and previews.** `sheet.rs`, `previews.rs`, and `make previews`. TDD 0004's line on `HeadlessAppContext` points here                                        | #130  |
-| 7    | **Side-by-side check** of the parts sheet against parts.png, in light and dark. #130 closes                                                                              | #130  |
-| 8    | **Restyle,** steps 1 to 7 of [the plan for #131](#the-plan-for-131)                                                                                                      | #131  |
+| Step | What ships                                                                                                                                                                                                                | Issue |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1    | **Palette and contrast.** `palette.rs` and `contrast.rs`, with their unit tests. Nothing on screen changes                                                                                                                | #130  |
+| 2    | **Fonts.** `assets/fonts/` with the files, licenses, and README. `fonts.rs` loads them. The About credits list gets them. ADR 0015 gets its OFL-1.1 line                                                                  | #130  |
+| 3    | **Theme.** `components.rs` and `theme::apply`. `appearance.rs` calls it, with `set_window_appearance`. The whole app now draws in tako's colors and Inter, in both modes. `ui_font` and `mono_font` in Settings › General | #130  |
+| 4    | **Text roles.** `type_scale.rs` and `text_role`. Today's views move from `text_sm` and `text_xs` to roles                                                                                                                 | #130  |
+| 5    | **Shared parts.** `parts/` with the parts built in #130. Today's arm chip, header buttons, and folder badges use them                                                                                                     | #130  |
+| 6    | **Parts sheet and previews.** `sheet.rs`, `previews.rs`, and `make previews`. TDD 0004's line on `HeadlessAppContext` points here                                                                                         | #130  |
+| 7    | **Side-by-side check** of the parts sheet against parts.png, in light and dark. #130 closes                                                                                                                               | #130  |
+| 8    | **Restyle,** steps 1 to 7 of [the plan for #131](#the-plan-for-131)                                                                                                                                                       | #131  |
 
 ## Open
 
-- **Faint text.** The mockups draw placeholders, hints, section headings, and counts in `#A1A1AA`. It fails AA: 2.56 on white, 2.39 on the sidebar. This TDD uses `muted` for them, so they look a little darker than the mockups. Keep the mockups' grey instead?
-- **Fonts and ADR 0015.** Bundling the fonts ships a new license, OFL-1.1. Should ADR 0015 get a line for fonts (OFL-1.1, credited in the About window, license files shipped), or a new ADR? Fonts are easy to swap later, so a line in 0015 may be enough.
-- **The dark palette** has no mockup. Approve it from the `make previews` renders, or add a dark Shared page to `mockups.figcraft` first?
-- **Repo badge colors.** A hash picks the hue, so two repos in one session can share one. Let you pick a repo's color on the Repos page later?
-- **The permission prompt** has no mockup ([fixes.md](../../design/fixes.md#ship-a-feature) asks for one). Build it from the shared parts in #131, or update the mockups first?
-- **Session groups.** Running and Done need each session's state in `session.list`, a `takod` change. Do it in #131, or a new issue?
-- **Ask an agent.** #130 builds the button. No issue builds what it opens: a session with the first message written. File one?
+None. The user answered each question on 2026-12-21. See [Context](#context).
 
 ## Sources
 
@@ -465,8 +493,10 @@ Read on 2026-12-21.
 - gpui_platform_macos 0.3.0, `set_window_appearance` in `src/platform.rs`: https://crates.io/crates/gpui_platform_macos/0.3.0
 - Inter 4.1 release, `LICENSE.txt` (OFL-1.1) and file sizes: https://github.com/rsms/inter/releases/tag/v4.1
 - JetBrains Mono 2.304 release, `OFL.txt` and file sizes: https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304
+- Zed v1.33.0, `assets/fonts/` (IBM Plex Sans, Lilex, and their license files) and `assets/settings/default.json` (`ui_font_family`, `buffer_font_family`): https://github.com/zed-industries/zed/tree/v1.33.0/assets
+- Ghostty, `src/font/res/README.md` (bundled fonts and their licenses) and `src/config/Config.zig` (`font-family`), main branch: https://github.com/ghostty-org/ghostty/tree/main/src/font/res
 - SIL Open Font License 1.1: https://openfontlicense.org/open-font-license-official-text/
 - WCAG 2.2, 1.4.3 Contrast (Minimum) and 1.4.11 Non-text Contrast, and the relative luminance formula: https://www.w3.org/TR/WCAG22/#contrast-minimum
 - Tailwind CSS colors (zinc, violet, teal, orange, sky, rose, lime, fuchsia): https://tailwindcss.com/docs/colors
 - The app code at commit `29fc76b`: [`crates/app/src`](../../crates/app/src)
-- Issues #130, #131, #15, #50, #53, #16, #67
+- Issues #130, #131, #132, #134, #135, #136, #137, #15, #50, #53, #16, #67

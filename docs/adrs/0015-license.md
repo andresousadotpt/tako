@@ -27,6 +27,7 @@ allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC", "Zl
     - `cbindgen`. It only runs at build time, so none of its code ships.
     - `option-ext`. It ships in the app, unchanged. MPL-2.0 covers only its own files, so tako stays MIT. tako credits it in the About window, with a link to its source.
 - Apache-2.0 crates need their license text and NOTICE files in the app. tako ships them with the About window credits, and credits Lucide there too.
+- Bundled fonts may be OFL-1.1: Inter and JetBrains Mono ([TDD 0009](../tdds/0009-theme.md#fonts)). OFL-1.1 lets you bundle a font with any software, if each copy holds its copyright notice and license. tako ships each license file in `assets/fonts/`, credits each font in the About window, and doesn't change the fonts. Added on 2026-12-21.
 
 ## Options
 
