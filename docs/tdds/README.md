@@ -16,3 +16,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0006](0006-gates.md)        | Safety gates: permission rules per mode, Always allow, the deny hand-off, repo trust, Keychain values, bot sandbox                  | Accepted |
 | [0007](0007-mcp.md)          | MCP servers: tako's own server, its MCP tokens and context text, your server list, the MCP relay, and tokens you paste              | Accepted |
 | [0008](0008-session-view.md) | The session view in the app: arm chips, streamed output, permission prompts, the mode picker, model labels, pause, stop, and attach | Accepted |
+| [0009](0009-theme.md)        | tako's light and dark theme: color roles, fonts, type, the shared parts, and the restyle of the app shell and session view          | Proposed |

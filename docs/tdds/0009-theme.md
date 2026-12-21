@@ -1,0 +1,472 @@
+# 0009 Theme: tako's light and dark look, from the mockups
+
+**Status:** Proposed · 2026-12-21
+
+## Context
+
+The app draws with gpui-component's default theme. It follows the mockups' layout, but not their colors, type, or sizes. This TDD plans tako's own theme, in light and dark, and the shared parts every screen uses. It covers issue #130, and plans how #131 restyles the app shell and the session view with it.
+
+What the user decided on 2026-12-20:
+
+- tako ships **light and dark**. The mockups are light only, so this TDD makes the dark values from the same [color roles](#color-roles).
+- You pick the appearance in the first-run notice (#15), and in Settings › General: `appearance` in `settings.yaml` is `light`, `dark`, or `system` (same as macOS). See [Onboarding](../product/onboarding.md#first-run) and [Settings](../product/settings.md#general).
+- The app must look like the mockups, not only follow their layout.
+
+It follows these docs:
+
+| Doc                                                    | What it decides for this build                                                                      |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| [ADR 0001](../adrs/0001-app-shell.md)                  | GPUI 0.3.0 and gpui-component 1.0.0, pinned                                                         |
+| [ADR 0015](../adrs/0015-license.md)                    | Third-party parts keep their own license. tako credits them in the About window                     |
+| [TDD 0004](0004-tests.md)                              | UI tests on GPUI's test platform. Screenshot tests are a non-goal                                   |
+| [TDD 0008](0008-session-view.md)                       | The session view's parts: header, arm chips, transcript, permission prompt, composer                |
+| [TDD 0001](0001-token-use.md#ui)                       | The context ring: amber at 80%, the numbers on hover. #50 feeds it                                  |
+| [Design](../../design/README.md)                       | Familiar shell, neutral greys, one tako blue. Inter for UI, JetBrains Mono for code                 |
+| [Shared parts](../../design/previews/shared/parts.png) | Colors, type, buttons, toggle, dropdown, model cell, context ring and card, error with Ask an agent |
+
+Facts this design starts from, read on 2026-12-21:
+
+- **The mockup values come from the file, not the PNGs.** `design/mockups.figcraft` is a zip that holds `document.json`. A script read every fill, stroke, font, radius, gap, padding, and shadow from it. No FigCraft tool was needed.
+- **The mockups use more colors than the 14 swatches** on the Shared page. Text alone uses 6 greys (`#18181B`, `#27272A`, `#3F3F46`, `#52525B`, `#71717A`, `#A1A1AA`). Repo badges use 4 color pairs. Most come from Tailwind's zinc, violet, teal, and orange scales.
+- **Buttons use 12 px text,** not the 13 px the type sample says: Primary is Inter SemiBold 12, Secondary is Inter Regular 12.
+- **Most single-line text uses Figma's "auto" line height,** about 1.21 × the size (13 px → 16 px). Paragraphs set their own: 14 px text on 21 or 22 px. GPUI's default line height is 1.618 × the size, so tako must set it, or every row grows.
+- **gpui-component's theme** holds 136 colors in `ThemeColor`, plus `font_family`, `mono_font_family`, `font_size`, `radius`, `radius_lg`, and `shadow`. `Theme::change(mode)` loads the `ThemeConfig` held in `light_theme` or `dark_theme` and refreshes every window. A `ThemeConfig` field it doesn't set falls back to gpui-component's default for that mode.
+- **gpui-component's widgets read the theme,** not tako's roles. `Button::primary()` paints `button_primary`. `Switch` paints `primary` when on, unless you pass `.color(…)`. Button heights are fixed per size (24, 32 px), and `Button` takes `Styled` overrides.
+- **GPUI loads bundled fonts** with `cx.text_system().add_fonts(Vec<Cow<'static, [u8]>>)`. GPUI's own examples pass `include_bytes!` of static TTF files, one file per weight.
+- **GPUI can force the app's appearance:** `cx.set_window_appearance(Some(Dark))` sets `NSApp.appearance`, so the window frame, menus, and scrollbars match the theme. `None` follows macOS again.
+- **GPUI can render a view to an image with no window on screen.** `HeadlessAppContext` with `gpui_platform::current_headless_renderer()` (Metal on macOS) and a real text system returns an `RgbaImage` from `capture_screenshot`. `window.painted_quads()` lists every painted box and its color. Both are behind GPUI's `test-support` feature.
+- **The app doesn't use gpui-component's `Root`.** `Root` sets the window's rem size to `theme.font_size`. Today the rem stays at GPUI's 16 px.
+
+## Goals
+
+- The app draws with tako's palette, Inter, and JetBrains Mono, in light and dark (#130).
+- Switching `appearance` in `settings.yaml`, View › Appearance, or macOS changes every window in the next frame, with no restart.
+- Every text color passes WCAG AA (4.5:1) on every background it sits on, in both modes, and a unit test proves it. Disabled text is the only exception.
+- The shared parts match [parts.png](../../design/previews/shared/parts.png) side by side (#130).
+- The app shell and the session view match screens [1](../../design/previews/ship-a-feature/1-workspace.png) and [8](../../design/previews/ship-a-feature/8-new-session.png) side by side, in light and dark (#131).
+- Start stays inside the [speed budget](../adrs/README.md#speed-budget).
+
+## Non-goals
+
+- **Themes you can add or edit.** tako ships its two themes. No theme files in `~/.tako`, no theme picker.
+- **Your own accent color.** tako blue only.
+- **Pixel tests in CI.** The [visual check](#visual-check) writes PNGs for a person to compare. Nothing fails on a pixel difference. TDD 0004's non-goal stands.
+- **High-contrast and larger text modes.** Later, from macOS's settings.
+- **Screens other than 1 and 8.** Each later UI issue restyles its own screen with these parts.
+- **The parts that later issues own:** the confidence picker (#53), the tour card and the checklist (#16), and bot faces (#66).
+
+## Design
+
+```
+ settings.yaml ─────┐
+ View › Appearance ─┼─► appearance.rs ─► theme::apply ─┬─► Theme::change ─► every window
+ macOS ─────────────┘                                  ├─► cx.set_window_appearance (frame, menus)
+                                                       └─► cx.palette(): LIGHT or DARK ─► tako's parts
+```
+
+One palette in Rust code holds every color role, with a light and a dark value. tako builds gpui-component's two `ThemeConfig`s from it, so gpui-component's widgets and tako's own parts read the same values.
+
+### Parts
+
+| Part         | File in `crates/app/src`   | Job                                                                                                    |
+| ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Palette      | `theme/palette.rs`         | The color roles, as `const LIGHT` and `const DARK`. No GPUI                                            |
+| Contrast     | `theme/contrast.rs`        | WCAG contrast ratio of two colors, and the list of text pairs the parts use. No GPUI                   |
+| Type scale   | `theme/type_scale.rs`      | The text roles: font, weight, size, line height                                                        |
+| Fonts        | `theme/fonts.rs`           | The bundled font files, loaded once at start                                                           |
+| Components   | `theme/components.rs`      | Build gpui-component's light and dark `ThemeConfig` from the palette                                   |
+| Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                    |
+| Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, and calls `theme::apply`                                                  |
+| Shared parts | `parts/*.rs`               | The reusable views in [Shared parts](#shared-parts)                                                    |
+| Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check                                     |
+| Previews     | `previews.rs` (tests only) | Renders the parts sheet and screens 1 and 8 to PNGs, with no window. See [Visual check](#visual-check) |
+
+### Color roles
+
+A **color role** names one use of a color, like `muted` or `error_box`. Parts ask for a role, never for a hex value. Light values come from the mockups. Dark values are new: tako's, made from the same roles.
+
+**Surfaces**
+
+| Role            | Used for                                                         | Light     | Dark      |
+| --------------- | ---------------------------------------------------------------- | --------- | --------- |
+| `background`    | Window, thread, inputs, secondary buttons                        | `#FFFFFF` | `#18181B` |
+| `sidebar`       | Sidebar                                                          | `#F7F7F8` | `#111113` |
+| `subtle`        | Panel heads, the arms row, the terminal peek                     | `#FAFAFA` | `#1E1E22` |
+| `raised`        | Cards, menus, popovers                                           | `#FFFFFF` | `#1F1F23` |
+| `fill`          | Your message, composer chips, folder chips, a menu row you hover | `#F4F4F5` | `#27272A` |
+| `nav_highlight` | The selected sidebar row                                         | `#E9E9EC` | `#2C2C31` |
+| `border`        | Lines between panes, cards, chips                                | `#E4E4E7` | `#2E2E33` |
+| `border_strong` | Input and dropdown borders, key caps, the toggle when off        | `#D4D4D8` | `#3F3F46` |
+
+**Text**
+
+| Role        | Used for                                                                       | Light     | Dark      |
+| ----------- | ------------------------------------------------------------------------------ | --------- | --------- |
+| `text`      | Titles, body, values                                                           | `#18181B` | `#F4F4F5` |
+| `text_soft` | Nav labels, the model cell, secondary button labels                            | `#3F3F46` | `#D4D4D8` |
+| `label`     | Form labels, folder names in chips, `muted` text on `fill` and `nav_highlight` | `#52525B` | `#B4B4BB` |
+| `muted`     | Detail, hints, counts, placeholders, section headings                          | `#71717A` | `#A1A1AA` |
+| `faint`     | Disabled text only                                                             | `#A1A1AA` | `#71717A` |
+
+**tako blue and primary**
+
+| Role             | Used for                                                                     | Light     | Dark      |
+| ---------------- | ---------------------------------------------------------------------------- | --------- | --------- |
+| `primary`        | The primary button and the send button: black in light, near-white in dark   | `#18181B` | `#F4F4F5` |
+| `primary_text`   | Text on `primary`                                                            | `#FFFFFF` | `#18181B` |
+| `tako_blue`      | Fills: toggle on, the picked segment, the context ring, a key cap you picked | `#1C4D8D` | `#2F64B0` |
+| `on_tako_blue`   | Text on `tako_blue`                                                          | `#FFFFFF` | `#FFFFFF` |
+| `tako_blue_text` | Blue text and links: "1 guess for you", the guess card's head                | `#1C4D8D` | `#8DB8EE` |
+| `active`         | The selected arm chip's border and dot, the focus ring                       | `#4988C4` | `#6A9FDA` |
+| `ice`            | The guess card, the tour's "Try it" box                                      | `#F3F9FC` | `#15202B` |
+| `ice_strong`     | The guess card's border, the "Reader suggests it" tag                        | `#BDE8F5` | `#1F3D57` |
+
+**Status**
+
+| Role           | Used for                                          | Light     | Dark      |
+| -------------- | ------------------------------------------------- | --------- | --------- |
+| `error`        | Error text, "1 failed"                            | `#B91C1C` | `#F87171` |
+| `error_box`    | The error box                                     | `#FEF2F2` | `#2A1416` |
+| `error_border` | The error box's border                            | `#FECACA` | `#5F2124` |
+| `soon`         | "Soon", "1 stuck", the ring near the limit        | `#B45309` | `#FBBF24` |
+| `soon_badge`   | The "Soon" badge, the ring's track near the limit | `#FEF3C7` | `#3A2A0C` |
+| `success`      | "PR ready", a step that's done                    | `#15803D` | `#4ADE80` |
+| `success_box`  | The success box                                   | `#F0FDF4` | `#0F2A1A` |
+
+**Repo badges.** Each pair is a fill and its text. The first four are in the mockups. The last four are new. All come from Tailwind's color scales. In light, the fill is step 100 and the text step 700. In dark, they're 950 and 300. Gray follows the mockups instead: 200 and 600 in light, 700 and 200 in dark.
+
+| Hue     | Light fill | Light text | Dark fill | Dark text | In the mockups    |
+| ------- | ---------- | ---------- | --------- | --------- | ----------------- |
+| violet  | `#EDE9FE`  | `#6D28D9`  | `#2E1065` | `#C4B5FD` | `SY` sync-service |
+| teal    | `#CCFBF1`  | `#0F766E`  | `#042F2E` | `#5EEAD4` | `WE` web          |
+| orange  | `#FFEDD5`  | `#C2410C`  | `#431407` | `#FDBA74` | `AP` api          |
+| gray    | `#E4E4E7`  | `#52525B`  | `#3F3F46` | `#E4E4E7` | `IN` infra        |
+| sky     | `#E0F2FE`  | `#0369A1`  | `#082F49` | `#7DD3FC` | New               |
+| rose    | `#FFE4E6`  | `#BE123C`  | `#4C0519` | `#FDA4AF` | New               |
+| lime    | `#ECFCCB`  | `#4D7C0F`  | `#1A2E05` | `#BEF264` | New               |
+| fuchsia | `#FAE8FF`  | `#A21CAF`  | `#4A044E` | `#F0ABFC` | New               |
+
+**Mockup colors merged into a role.** Each is close to a role, and an extra role would add little:
+
+| Mockup color         | Uses | Becomes                                              |
+| -------------------- | ---- | ---------------------------------------------------- |
+| `#27272A`            | 31   | `text`                                               |
+| `#A1A1AA`            | 685  | `muted`, or `faint` when disabled. See [Open](#open) |
+| `#DC2626`            | 43   | `error`                                              |
+| `#16A34A`            | 68   | `success`. `#16A34A` fails AA on white (3.30)        |
+| `#EEEEF0`            | 28   | `border`                                             |
+| `#F0F0F2`, `#EBEBEE` | 38   | `nav_highlight`                                      |
+
+**Shadows.** Cards and menus: 0 8 24, black at 12%. The composer: 0 2 6, black at 5%. The window's shadow is macOS's own. In dark, the same offsets at 40% `[AI INFERRED]`: a 12% shadow doesn't show on `#18181B`.
+
+### Contrast
+
+WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control you need to see. Disabled controls are exempt. These are the text pairs the parts use. A unit test checks each one (see [Tests](#checks)).
+
+| Text             | On              | Light         | Dark          |
+| ---------------- | --------------- | ------------- | ------------- |
+| `text`           | `background`    | 17.72 Pass    | 16.12 Pass    |
+| `text`           | `sidebar`       | 16.55 Pass    | 17.16 Pass    |
+| `text`           | `nav_highlight` | 14.62 Pass    | 12.64 Pass    |
+| `text`           | `fill`          | 16.12 Pass    | 13.55 Pass    |
+| `text`           | `raised`        | 17.72 Pass    | 14.94 Pass    |
+| `text_soft`      | `background`    | 10.44 Pass    | 11.99 Pass    |
+| `text_soft`      | `sidebar`       | 9.75 Pass     | 12.76 Pass    |
+| `text_soft`      | `fill`          | 9.50 Pass     | 10.08 Pass    |
+| `label`          | `background`    | 7.73 Pass     | 8.59 Pass     |
+| `label`          | `fill`          | 7.03 Pass     | 7.23 Pass     |
+| `label`          | `nav_highlight` | 6.38 Pass     | 6.74 Pass     |
+| `muted`          | `background`    | 4.83 Pass     | 6.91 Pass     |
+| `muted`          | `sidebar`       | 4.51 Pass     | 7.36 Pass     |
+| `muted`          | `subtle`        | 4.63 Pass     | 6.48 Pass     |
+| `muted`          | `ice`           | 4.55 Pass     | 6.43 Pass     |
+| `muted`          | `fill`          | **4.40 Fail** | 5.81 Pass     |
+| `muted`          | `nav_highlight` | **3.99 Fail** | 5.42 Pass     |
+| `faint`          | `background`    | **2.56 Fail** | **3.67 Fail** |
+| `faint`          | `sidebar`       | **2.39 Fail** | **3.90 Fail** |
+| `primary_text`   | `primary`       | 17.72 Pass    | 16.12 Pass    |
+| `on_tako_blue`   | `tako_blue`     | 8.42 Pass     | 5.88 Pass     |
+| `tako_blue_text` | `background`    | 8.42 Pass     | 8.62 Pass     |
+| `tako_blue_text` | `sidebar`       | 7.86 Pass     | 9.18 Pass     |
+| `tako_blue_text` | `nav_highlight` | 6.94 Pass     | 6.76 Pass     |
+| `tako_blue_text` | `ice`           | 7.92 Pass     | 8.03 Pass     |
+| `tako_blue_text` | `ice_strong`    | 6.42 Pass     | 5.49 Pass     |
+| `error`          | `background`    | 6.47 Pass     | 6.40 Pass     |
+| `error`          | `sidebar`       | 6.04 Pass     | 6.82 Pass     |
+| `error`          | `error_box`     | 5.91 Pass     | 6.27 Pass     |
+| `soon`           | `background`    | 5.02 Pass     | 10.61 Pass    |
+| `soon`           | `sidebar`       | 4.69 Pass     | 11.30 Pass    |
+| `soon`           | `soon_badge`    | 4.51 Pass     | 8.30 Pass     |
+| `success`        | `background`    | 5.02 Pass     | 10.17 Pass    |
+| `success`        | `sidebar`       | 4.68 Pass     | 10.82 Pass    |
+| `success`        | `success_box`   | 4.79 Pass     | 8.82 Pass     |
+| Badge violet     | its fill        | 5.98 Pass     | 8.25 Pass     |
+| Badge teal       | its fill        | 4.86 Pass     | 9.78 Pass     |
+| Badge orange     | its fill        | 4.52 Pass     | 9.28 Pass     |
+| Badge gray       | its fill        | 6.09 Pass     | 8.23 Pass     |
+| Badge sky        | its fill        | 5.17 Pass     | 8.32 Pass     |
+| Badge rose       | its fill        | 5.24 Pass     | 8.27 Pass     |
+| Badge lime       | its fill        | 4.60 Pass     | 11.19 Pass    |
+| Badge fuchsia    | its fill        | 5.43 Pass     | 8.41 Pass     |
+
+What the fails mean, and the rules that fix them:
+
+- **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. See [Open](#open).
+- **On `fill` and `nav_highlight`, use `label`, not `muted`.** In light, `muted` there fails (4.40 and 3.99).
+- **`soon` on `soon_badge` and the orange badge just pass** (4.51 and 4.52). Don't make either fill darker.
+- **Shapes (3:1).** The ring's used part, the toggle when on, and `active` pass on `background` in both modes (lowest: `tako_blue` in dark, 3.01). The toggle when off and input borders don't (`border_strong`: 1.48 light, 1.70 dark). Like macOS's own controls, they rely on the knob, the label, and the placeholder `[AI INFERRED]`.
+
+### Type scale
+
+Inter for UI, JetBrains Mono for code. A **text role** sets the font, weight, size, and line height together.
+
+| Role         | Font                   | Size | Line height | Used for                                                        |
+| ------------ | ---------------------- | ---- | ----------- | --------------------------------------------------------------- |
+| `title`      | Inter Bold             | 20   | 24          | Page titles                                                     |
+| `hero`       | Inter SemiBold         | 24   | 29          | "What are we working on?" on a new session                      |
+| `heading`    | Inter SemiBold         | 14   | 17          | The top bar's session title. The sidebar's "tako" is Bold 14    |
+| `label`      | Inter SemiBold         | 13   | 16          | Labels, card titles, the selected session's title               |
+| `body`       | Inter Regular          | 13   | 16          | Nav rows, session titles, menus. 20 when it wraps               |
+| `message`    | Inter Regular          | 14   | 21          | Transcript text, your message, the composer                     |
+| `button`     | Inter SemiBold         | 12   | 15          | Primary buttons                                                 |
+| `detail`     | Inter Regular          | 12   | 15          | Muted detail, secondary buttons, chips. 18 when it wraps        |
+| `small`      | Inter Regular          | 11   | 13          | Counts, hints, the model cell's source. 15 when it wraps        |
+| `section`    | Inter SemiBold         | 11   | 13          | Sidebar section headings                                        |
+| `mono`       | JetBrains Mono Regular | 12   | 16          | Code, logs                                                      |
+| `mono_small` | JetBrains Mono Regular | 11   | 13          | Paths and branches in chips                                     |
+| `badge_code` | Inter Bold             | 7    | 8           | The two letters in a 14 px repo badge. 8 in a 16 or 18 px badge |
+
+- **Weights shipped:** Inter Regular, SemiBold, and Bold, and JetBrains Mono Regular. The mockups use Inter Medium once and JetBrains Mono Italic once. Those fall back to the nearest weight.
+- **Line heights are set in pixels** on every role, so GPUI's 1.618 default never applies.
+
+### Spacing, radii, and sizes
+
+**Spacing.** The mockups' gaps and paddings are 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, and 32 px. That's GPUI's spacing scale when 1 rem is 16 px: `gap_0p5` is 2 px, `p_2` is 8, `p_3p5` is 14, `p_8` is 32. So tako keeps the rem at 16 px and uses GPUI's scale as is. `theme.font_size` stays 16, since `Root` would set the rem from it. Text sizes come from the text roles, in pixels.
+
+**Radii.**
+
+| Radius | Used for                                                 |
+| ------ | -------------------------------------------------------- |
+| 3      | 14 px repo badge                                         |
+| 4      | 16 and 18 px repo badges, tags                           |
+| 6      | Buttons, inputs, dropdowns, rows, chips. `theme.radius`  |
+| 8      | The arms row, swatches                                   |
+| 10     | Cards and menus. `theme.radius_lg`                       |
+| 12     | The window, the guess card, large cards                  |
+| 14     | Your message, the composer                               |
+| Full   | Arm chips, the toggle, the send button, the context ring |
+
+The mockups also use 5 (the sidebar's folder chips, key caps) and 7 (guess options). They become 4 and 8.
+
+**Sizes,** in px, from screens 1 and 8:
+
+| Part                 | Size                                                                |
+| -------------------- | ------------------------------------------------------------------- |
+| Sidebar              | 260 wide, 12 padding. Traffic lights at 16, 16                      |
+| Sidebar rows         | Brand 30, **New session** 32, nav row 30, search 28, session row 52 |
+| Top bar              | 48 high, padding 0 16 0 20                                          |
+| Buttons              | Secondary 29 (border included), Primary 27. Padding 6 12            |
+| Dropdown             | 28 high, padding 5 10                                               |
+| Folder chip, top bar | 22 high, padding 3 8 3 4, with a 16 px repo badge                   |
+| Arm chip             | 23 high, padding 3 8, 7 px dot, 14 px ring                          |
+| Composer             | Padding 14 14 10 14. Chips 23 high. Send button 28                  |
+| Thread               | Padding 28 top, 32 sides. 18 between messages                       |
+| Context card         | 264 wide, padding 14, gap 10. Bar 4 high                            |
+| Toggle               | 30 × 18, knob 14                                                    |
+
+### Plug into gpui-component
+
+tako builds both `ThemeConfig`s in code, from the palette, once at start:
+
+```rust
+pub fn init(cx: &mut App);                       // load fonts, install tako's two configs
+pub fn apply(appearance: Appearance, cx: &mut App);
+pub trait TakoTheme { fn palette(&self) -> &'static Palette; }   // impl for App
+pub enum TextRole { Title, Hero, Heading, Label, Body, Message, Button, Detail, Small, Section, Mono, MonoSmall, BadgeCode }
+pub trait TextRoleExt: Styled { fn text_role(self, role: TextRole) -> Self; }
+```
+
+1. `theme::init` loads the fonts, then builds `light_config()` and `dark_config()`: name "tako light" or "tako dark", `font.family` "Inter", `mono_font.family` "JetBrains Mono", `font.size` 16, `radius` 6, `radius.lg` 10, and the colors below.
+2. It puts them in `Theme::light_theme` and `Theme::dark_theme` with `Theme::update`.
+3. `appearance::apply` calls `Theme::change(mode)`. gpui-component loads tako's config for that mode and refreshes every window.
+4. `cx.palette()` returns `&LIGHT` or `&DARK` from `cx.theme().is_dark()`. So tako's parts and gpui-component's widgets always switch together, with no second global to keep in step.
+
+The main `ThemeColor` fields and their roles. `components.rs` sets the rest the same way, and a test checks that no field keeps gpui-component's default:
+
+| `ThemeColor` field                                                  | Role                                              |
+| ------------------------------------------------------------------- | ------------------------------------------------- |
+| `background`, `popover`                                             | `background`, `raised`                            |
+| `foreground`, `popover_foreground`                                  | `text`                                            |
+| `muted`, `muted_foreground`                                         | `fill`, `muted`                                   |
+| `border`, `input`                                                   | `border`, `border_strong`                         |
+| `primary`, `button_primary`, `primary_foreground`                   | `primary`, `primary_text`                         |
+| `secondary`, `button`, `button_foreground`                          | `fill`, `background`, `text_soft`                 |
+| `accent`, `list_hover`, `list_active`                               | `fill`                                            |
+| `ring`, `selection`                                                 | `active`, `ice_strong`                            |
+| `link`, `info`, `progress_bar`                                      | `tako_blue_text`, `tako_blue_text`, `tako_blue`   |
+| `switch`, `switch_thumb`                                            | `border_strong`, `#FFFFFF`                        |
+| `sidebar`, `sidebar_accent`, `sidebar_border`, `sidebar_foreground` | `sidebar`, `nav_highlight`, `border`, `text_soft` |
+| `danger`, `warning`, `success`                                      | `error`, `soon`, `success`                        |
+
+**Colors that aren't in `ThemeColor`** (repo badges, `ice`, `soon_badge`, `error_box`, `tako_blue` as a fill) come from `cx.palette()`. A widget that would pick the wrong field gets a thin wrapper in `parts/`: the toggle wraps `Switch` with `.color(tako_blue)`, because `Switch` paints `primary`, and tako's `primary` is black.
+
+### Fonts
+
+| File                        | Version | Size   | License |
+| --------------------------- | ------- | ------ | ------- |
+| `Inter-Regular.ttf`         | 4.1     | 411 KB | OFL-1.1 |
+| `Inter-SemiBold.ttf`        | 4.1     | 420 KB | OFL-1.1 |
+| `Inter-Bold.ttf`            | 4.1     | 420 KB | OFL-1.1 |
+| `JetBrainsMono-Regular.ttf` | 2.304   | 274 KB | OFL-1.1 |
+
+- **Where:** `assets/fonts/inter/` and `assets/fonts/jetbrains-mono/`, each with its license file. `assets/fonts/README.md` lists each file, its version, and its source.
+- **How:** `theme/fonts.rs` holds them as `include_bytes!` and passes them to `cx.text_system().add_fonts` once, before the first window. No file is read at run time.
+- **Size:** the app binary grows by about 1.5 MB.
+- **License:** the SIL Open Font License 1.1 lets you bundle the fonts with any software, as long as each copy holds the copyright notice and the license. tako ships both license files and credits both fonts in the About window. It doesn't rename or change the fonts, so the reserved font name rule doesn't apply. [ADR 0015](../adrs/0015-license.md) lists the licenses tako ships, and OFL isn't on it yet. See [Open](#open).
+
+### Switch live
+
+`appearance.rs` keeps today's flow. Only `apply` changes:
+
+1. You pick **Light**: `cx.set_window_appearance(Some(Light))`, then `Theme::change(Light)`. The same for **Dark**.
+2. You pick **Same as macOS**: `cx.set_window_appearance(None)` first, so macOS's own appearance comes back. Then `Theme::change` with `cx.window_appearance()`.
+3. macOS changes while you follow it: `observe_window_appearance` calls `follow_macos`, as today.
+4. The setting changes in `settings.yaml`: `Connection` reads it and calls `appearance::choose`, as today.
+
+`Theme::change` refreshes every window, so the next frame draws in the new mode.
+
+### Shared parts
+
+Each part is a function or a small view in `crates/app/src/parts/`. It reads only `cx.palette()` and the text roles. Each has a debug selector, so UI tests can find it.
+
+| Part                        | File                   | What it draws                                                                                                                                                                                                       | Built in       |
+| --------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| Buttons                     | `button.rs`            | **Primary** (`primary`, `button` text), **Secondary** (`background`, `border`, `detail` text in `text_soft`), **Disabled** (`border` fill, `faint` text), **Ghost** (no fill). A shortcut hint, like ⌘T, in `small` | #130           |
+| Toggle                      | `toggle.rs`            | `Switch` with `tako_blue` when on, `border_strong` when off                                                                                                                                                         | #130           |
+| Dropdown                    | `dropdown.rs`          | `Select` with tako's border, radius, and text roles. "Auto ⌄"                                                                                                                                                       | #130           |
+| Repo badge                  | `repo_badge.rs`        | The two-letter code in a colored square: 14, 16, or 18 px. See [the rule](#repo-badge-rule)                                                                                                                         | #130           |
+| Folder chip                 | `repo_badge.rs`        | A repo badge, the folder name, and, in the top bar, its branch in `mono_small`                                                                                                                                      | #130           |
+| Model cell                  | `model_cell.rs`        | Two lines: "Sonnet 5.5 · low" in `detail` `text_soft`, "from the arm" in `small` `muted`                                                                                                                            | #130           |
+| Context ring                | `context_ring.rs`      | A 14 px ring, 55% inner radius, filling clockwise from the top. `tako_blue` on `border`; at 80% and up, `soon` on `soon_badge`. Drawn with `PathBuilder`                                                            | #130, data #50 |
+| Context card                | `context_card.rs`      | The arm, its model cell on one line, "Context 84k / 200k", a 4 px bar, "Used in this task", and a note. Near the limit, the numbers and note turn `soon`                                                            | #130, data #50 |
+| Arm chip                    | `arm_chip.rs` (exists) | A pill: state dot or ✓, name, repo badge, file in `mono_small`, context ring. Selected: `active` border and dot                                                                                                     | #130           |
+| Error with **Ask an agent** | `error_line.rs`        | `error_box` with `error_border`, the message in `detail` `error`, and a Primary **Ask an agent** button that calls a callback                                                                                       | #130           |
+| Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                        | #53            |
+| Tour card, checklist        | Later                  | From parts.png                                                                                                                                                                                                      | #16            |
+
+The parts take plain values, like a fraction for the ring or a callback for **Ask an agent**. They don't call `takod`. #50 feeds the ring and the card. The flow behind **Ask an agent** (a new session with its first message, see [Workspace](../product/workspace.md#ask-an-agent)) isn't in any issue yet. See [Open](#open).
+
+#### Repo badge rule
+
+- **Code:** the first two letters of the repo's name, upper case. The name is the last part of the repo ID, or the folder name for a folder that isn't a repo: `sync-service` gives `SY`, `api` gives `AP`.
+- **Color:** one of the 8 hues, picked by a stable hash (FNV-1a) of the repo ID. The same repo has the same color on every screen and every Mac.
+- Two repos can share a code or a color. The name next to the badge tells them apart.
+
+### The plan for #131
+
+#131 restyles screens 1 and 8 with the parts above. It leaves out what later issues build: the plan, the guess, and the diff pane. Each step ships on its own, in light and dark.
+
+| Step | What changes                                                                                                                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | **Window.** A transparent title bar, so the traffic lights sit in the sidebar (`TitlebarOptions { appears_transparent: true, traffic_light_position }`). The window keeps its title for the Window menu                                    |
+| 2    | **Sidebar.** 260 px. The brand row, **New session** with ⌘N, the nav with counts, search and **All repos**, sessions grouped as Needs you, Running, and Done, with repo badges and a meta line, and the footer: "You", "5 arms working", ⚙ |
+| 3    | **Top bar.** The session title, folder chips with their branch, **+ Folder** with a dashed border, then on the right the mode dropdown and **Stop all** as a Secondary button. "412k tokens used" comes with #50                           |
+| 4    | **Thread.** Your message as a `fill` bubble, agent text in `message`, tool calls in `detail`, and the arms row on `subtle` with the arm chips                                                                                              |
+| 5    | **Composer.** The input card, its chips (the model picker as "Sonnet 5.5 · medium ⌄", and "in: sync-service, web ⌄"), and the round send button. The new session's empty state from screen 8                                               |
+| 6    | **Permission prompt.** A card in the thread from the shared parts: the question in `label`, **Allow once** as Primary, **Always allow** and **Deny** as Secondary. The mockups don't draw it yet. See [Open](#open)                        |
+| 7    | **Side-by-side check** against screens 1 and 8, in light and dark. Then [TDD 0008's screen](0008-session-view.md#the-screen) gets the new layout                                                                                           |
+
+- **Session groups need data.** `session.list` gives only the session ID and its folders. Running and Done need each session's arm states. Step 2 groups the sessions the app has loaded, and puts the rest under Running, until `session.list` carries a state. See [Open](#open).
+- **Nav counts** show only for pages that exist. "1 stuck" and "3 ready" come with their pages.
+
+### Rule for UI TDDs
+
+From now on, every TDD that builds or changes a screen:
+
+1. **Names its mockup screens** in its Context, like "screens 1 and 8", with links to their PNGs in `design/previews/`.
+2. **Uses the shared parts and the color roles.** No hex value in a view. A new part goes in `parts/`, on the parts sheet, and in this TDD's [Shared parts](#shared-parts) table.
+3. **Ends its Plan with a side-by-side check** against those PNGs, in light and dark, with the [visual check](#visual-check).
+
+The `tdd` skill in `.agents/skills/` should get this rule too, in its own change.
+
+### Visual check
+
+GPUI renders offscreen, so tako can check a screen with no window on screen.
+
+- **`make previews`** runs the ignored tests in `previews.rs`. Each test opens a view in a `HeadlessAppContext` with macOS's text system, tako's fonts, and the Metal headless renderer, at the mockup's size (1440 × 900 for screens). It renders the view in light and dark, and writes `target/previews/<name>-light.png` and `<name>-dark.png`.
+- **Side by side:** for light, the test also writes `<name>-side-by-side.png`, with the mockup PNG on the left and the render on the right. Dark has no mockup. You compare it with the light render.
+- **The views get sample data:** the same sessions, repos, and arms as the mockups ("Add retry to sync client", `sync-service`, `web`), from the fake `takod`.
+- **Who checks:** the agent that builds the step lists the differences it sees. The user signs off.
+- **Not a test gate.** Fonts and antialiasing differ from FigCraft's renderer, so nothing compares pixels.
+- **If the headless renderer fails** on some Mac (no Metal device), the fallback is by hand on a real Mac: the user opens the app and captures only its window by its window ID (`screencapture -l <id>`). Never a full-screen capture.
+
+## Options
+
+| Option                                              | Verdict                                                                                                                               |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Palette in Rust, `ThemeConfig` built in code**    | **Chosen.** One source for gpui-component and tako's parts. The compiler checks each role. The contrast test reads the same constants |
+| A theme JSON in gpui-component's format             | No: it can't hold tako's own roles, so the colors would live in two places. A typo shows only at run time                             |
+| Set `ThemeColor` fields after each `Theme::change`  | No: `change` reloads the config and drops the edits, so each switch needs a second update                                             |
+| **Bundle Inter and JetBrains Mono, static weights** | **Chosen.** The mockups use them. Static files are how GPUI's own examples load fonts                                                 |
+| Inter's variable font (880 KB)                      | No: about 400 KB smaller, but GPUI's weight matching with a variable font isn't proven `[AI INFERRED]`. Try it later                  |
+| The macOS system font                               | No: it has other widths, so no screen would match the mockups                                                                         |
+| **Dark from the same roles, values chosen by tako** | **Chosen.** The user asked for it. Each value passes AA                                                                               |
+| gpui-component's default dark theme                 | No: it doesn't know tako's roles, and light and dark would look like two apps                                                         |
+| **Render offscreen to PNGs, a person compares**     | **Chosen.** No window, no screen capture, both modes in one run                                                                       |
+| Pixel diff in CI                                    | No: fonts render differently from FigCraft, so it would fail on every run                                                             |
+| Open the app and capture the screen                 | No: windows flash on your screen. Only the fallback, by window ID                                                                     |
+
+## Checks
+
+- **Speed:** the fonts are in the binary, so loading them reads no file. `add_fonts` parses 1.5 MB once before the first window. `make check-speed` measures start, and must stay under 300 ms on a real Mac. A mode switch re-renders every window once, like a resize.
+- **Security and privacy:** nothing leaves your Mac. The fonts come from the official releases on GitHub. `assets/fonts/README.md` records each file's SHA-256, so a changed file shows in review.
+- **Tests:**
+    - **Unit, palette:** every pair in the [Contrast](#contrast) table passes 4.5:1, in both modes. The test reads `contrast::TEXT_PAIRS`, the list of pairs the parts use. A new pair must go on the list, and must pass. `faint` pairs are checked only against a lower bound of 2:1, as disabled text.
+    - **Unit, contrast:** the ratio function gives 21 for black on white, 1 for a color on itself, and the WCAG example values.
+    - **Unit, repo badge:** `sync-service` gives `SY`. The same repo ID gives the same hue every run. Names shorter than two letters.
+    - **Unit, components:** every `ThemeColor` field in tako's light and dark configs differs from gpui-component's default, or is on a short list of fields tako leaves alone.
+    - **UI, GPUI test context:** pick Light, Dark, and Same as macOS, and check `cx.theme().background` and `cx.palette()` for each. Change macOS's appearance and check the switch. For each button kind, the toggle, the ring below and above 80%, and the error line, render it and read `window.painted_quads()`: each paints its role's color in both modes. Click **Ask an agent** and check the callback ran.
+    - **Fonts:** an ignored test with macOS's text system checks that "Inter" and "JetBrains Mono" are in `all_font_names()` after `theme::init`. GPUI's test platform ignores `add_fonts`, so a plain UI test can't.
+    - **Visual:** `make previews` for the parts sheet and screens 1 and 8, compared side by side.
+
+## Plan
+
+Each step ships on its own and leaves tako working.
+
+| Step | What ships                                                                                                                                                               | Issue |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| 1    | **Palette and contrast.** `palette.rs` and `contrast.rs`, with their unit tests. Nothing on screen changes                                                               | #130  |
+| 2    | **Fonts.** `assets/fonts/` with the files, licenses, and README. `fonts.rs` loads them. The About credits list gets them                                                 | #130  |
+| 3    | **Theme.** `components.rs` and `theme::apply`. `appearance.rs` calls it, with `set_window_appearance`. The whole app now draws in tako's colors and Inter, in both modes | #130  |
+| 4    | **Text roles.** `type_scale.rs` and `text_role`. Today's views move from `text_sm` and `text_xs` to roles                                                                | #130  |
+| 5    | **Shared parts.** `parts/` with the parts built in #130. Today's arm chip, header buttons, and folder badges use them                                                    | #130  |
+| 6    | **Parts sheet and previews.** `sheet.rs`, `previews.rs`, and `make previews`. TDD 0004's line on `HeadlessAppContext` points here                                        | #130  |
+| 7    | **Side-by-side check** of the parts sheet against parts.png, in light and dark. #130 closes                                                                              | #130  |
+| 8    | **Restyle,** steps 1 to 7 of [the plan for #131](#the-plan-for-131)                                                                                                      | #131  |
+
+## Open
+
+- **Faint text.** The mockups draw placeholders, hints, section headings, and counts in `#A1A1AA`. It fails AA: 2.56 on white, 2.39 on the sidebar. This TDD uses `muted` for them, so they look a little darker than the mockups. Keep the mockups' grey instead?
+- **Fonts and ADR 0015.** Bundling the fonts ships a new license, OFL-1.1. Should ADR 0015 get a line for fonts (OFL-1.1, credited in the About window, license files shipped), or a new ADR? Fonts are easy to swap later, so a line in 0015 may be enough.
+- **The dark palette** has no mockup. Approve it from the `make previews` renders, or add a dark Shared page to `mockups.figcraft` first?
+- **Repo badge colors.** A hash picks the hue, so two repos in one session can share one. Let you pick a repo's color on the Repos page later?
+- **The permission prompt** has no mockup ([fixes.md](../../design/fixes.md#ship-a-feature) asks for one). Build it from the shared parts in #131, or update the mockups first?
+- **Session groups.** Running and Done need each session's state in `session.list`, a `takod` change. Do it in #131, or a new issue?
+- **Ask an agent.** #130 builds the button. No issue builds what it opens: a session with the first message written. File one?
+
+## Sources
+
+Read on 2026-12-21.
+
+- The mockups: `design/mockups.figcraft` (`document.json`: the "0 Shared" page, frames "1 Workspace" and "8 New session"), and the PNGs in [`design/previews/`](../../design/previews/README.md)
+- gpui-component 1.0.0, `src/theme/mod.rs` (`Theme`, `Theme::change`, `Theme::update`), `src/theme/schema.rs` (`ThemeConfig`, `apply_config`), `src/theme/registry.rs`, `src/theme/theme_color.rs`, `src/button/button.rs`, `src/switch.rs`, `src/root.rs`: https://crates.io/crates/gpui-component/1.0.0
+- GPUI 0.3.0, `src/text_system.rs` (`add_fonts`), `src/style.rs` (default `line_height: phi()`), `src/app.rs` (`set_window_appearance`), `src/window.rs` (`render_to_image`, `painted_quads`), `src/app/headless_app_context.rs`, `src/path_builder.rs`, `examples/example_support/fonts.rs`: https://crates.io/crates/gpui/0.3.0
+- gpui_platform 0.3.0, `current_headless_renderer` and `current_platform`: https://crates.io/crates/gpui_platform/0.3.0
+- gpui_platform_macos 0.3.0, `set_window_appearance` in `src/platform.rs`: https://crates.io/crates/gpui_platform_macos/0.3.0
+- Inter 4.1 release, `LICENSE.txt` (OFL-1.1) and file sizes: https://github.com/rsms/inter/releases/tag/v4.1
+- JetBrains Mono 2.304 release, `OFL.txt` and file sizes: https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304
+- SIL Open Font License 1.1: https://openfontlicense.org/open-font-license-official-text/
+- WCAG 2.2, 1.4.3 Contrast (Minimum) and 1.4.11 Non-text Contrast, and the relative luminance formula: https://www.w3.org/TR/WCAG22/#contrast-minimum
+- Tailwind CSS colors (zinc, violet, teal, orange, sky, rose, lime, fuchsia): https://tailwindcss.com/docs/colors
+- The app code at commit `29fc76b`: [`crates/app/src`](../../crates/app/src)
+- Issues #130, #131, #15, #50, #53, #16, #67

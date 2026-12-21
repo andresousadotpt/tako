@@ -101,7 +101,7 @@ Each bot picks a face: a robot, a cat, a ghost, a frog, its initials, or any ima
 | Soon                 | `#B45309` |
 | Success              | `#15803D` |
 
-Fonts: Inter for UI, JetBrains Mono for code. The Shared page has every color and pattern.
+Fonts: Inter for UI, JetBrains Mono for code. The Shared page has every color and pattern. The app's full palette, with its dark values, is in [TDD 0009](../docs/tdds/0009-theme.md#color-roles).
 
 ## Research
 

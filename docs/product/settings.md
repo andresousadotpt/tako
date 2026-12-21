@@ -43,15 +43,15 @@ The list on the left shows the sections, with a search field on top.
 
 ## General
 
-| Setting                  | Default       | Notes                                                                |
-| ------------------------ | ------------- | -------------------------------------------------------------------- |
-| Appearance               | Same as macOS | Light, dark, or the same as macOS. Also in View › Appearance         |
-| Open at login            | On            | So bots and schedules run after a restart                            |
-| Practice in the menu bar | On            | One practice item in the menu. See [Menu bar](workspace.md#menu-bar) |
-| Open from any app        | ⌥ Space       | Opens the command palette on top of the app you're in                |
-| `tako` command           | Installed     | Shows where it's installed. **Install CLI** is also in the app menu  |
-| Update on its own        | On            | Installs when nothing runs. See [ADR 0008](../adrs/0008-release.md)  |
-| Update channel           | Stable        | Stable or Beta. Beta also gets every stable update                   |
+| Setting                  | Default       | Notes                                                                                                             |
+| ------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Appearance               | Same as macOS | Light, dark, or the same as macOS. Also in View › Appearance and the [first-run notice](onboarding.md#first-run). |
+| Open at login            | On            | So bots and schedules run after a restart                                                                         |
+| Practice in the menu bar | On            | One practice item in the menu. See [Menu bar](workspace.md#menu-bar)                                              |
+| Open from any app        | ⌥ Space       | Opens the command palette on top of the app you're in                                                             |
+| `tako` command           | Installed     | Shows where it's installed. **Install CLI** is also in the app menu                                               |
+| Update on its own        | On            | Installs when nothing runs. See [ADR 0008](../adrs/0008-release.md)                                               |
+| Update channel           | Stable        | Stable or Beta. Beta also gets every stable update                                                                |
 
 ## Agents and models
 
