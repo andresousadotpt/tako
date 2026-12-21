@@ -6,17 +6,18 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 
 ## TDDs
 
-| TDD                             | What it builds                                                                                                                      | Status   |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| [0001](0001-token-use.md)       | Use fewer tokens: model settings, the plan preview, handoffs, the prompt order, cache warm, and token use on screen                 | Draft    |
-| [0002](0002-takod.md)           | `takod` and its socket protocol: messages, method names, errors, the binary channel, start and stop                                 | Accepted |
-| [0003](0003-storage.md)         | The files and folders in `~/.tako`, repo IDs, `settings.yaml`, and the SQLite and tantivy indexes                                   | Accepted |
-| [0004](0004-tests.md)           | The test strategy: unit, socket, and UI tests, the fakes, CI, and what runs only on a real Mac                                      | Accepted |
-| [0005](0005-agents.md)          | Run arms over ACP: agent profiles, adapter fetch and checks, the ACP client, modes, rate limits, sessions, attach                   | Accepted |
-| [0006](0006-gates.md)           | Safety gates: permission rules per mode, Always allow, the deny hand-off, repo trust, Keychain values, bot sandbox                  | Accepted |
-| [0007](0007-mcp.md)             | MCP servers: tako's own server, its MCP tokens and context text, your server list, the MCP relay, and tokens you paste              | Accepted |
-| [0008](0008-session-view.md)    | The session view in the app: arm chips, streamed output, permission prompts, the mode picker, model labels, pause, stop, and attach | Accepted |
-| [0009](0009-theme.md)           | tako's light and dark theme: color roles, fonts, type, the shared parts, and the restyle of the app shell and session view          | Accepted |
-| [0010](0010-ask-an-agent.md)    | Ask an agent: the `error.ask` method, the first message and its redaction, and the composer that holds it                           | Accepted |
-| [0013](0013-command-palette.md) | The command palette: ⌘K and ⌥ Space, the registry of palette actions, and fuzzy search in the app and in `takod`                    | Review   |
-| [0014](0014-plan-compare.md)    | The plan view and the compare view: the task data, its messages, and both screens                                                   | Review   |
+| TDD                             | What it builds                                                                                                                                     | Status   |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| [0001](0001-token-use.md)       | Use fewer tokens: model settings, the plan preview, handoffs, the prompt order, cache warm, and token use on screen                                | Draft    |
+| [0002](0002-takod.md)           | `takod` and its socket protocol: messages, method names, errors, the binary channel, start and stop                                                | Accepted |
+| [0003](0003-storage.md)         | The files and folders in `~/.tako`, repo IDs, `settings.yaml`, and the SQLite and tantivy indexes                                                  | Accepted |
+| [0004](0004-tests.md)           | The test strategy: unit, socket, and UI tests, the fakes, CI, and what runs only on a real Mac                                                     | Accepted |
+| [0005](0005-agents.md)          | Run arms over ACP: agent profiles, adapter fetch and checks, the ACP client, modes, rate limits, sessions, attach                                  | Accepted |
+| [0006](0006-gates.md)           | Safety gates: permission rules per mode, Always allow, the deny hand-off, repo trust, Keychain values, bot sandbox                                 | Accepted |
+| [0007](0007-mcp.md)             | MCP servers: tako's own server, its MCP tokens and context text, your server list, the MCP relay, and tokens you paste                             | Accepted |
+| [0008](0008-session-view.md)    | The session view in the app: arm chips, streamed output, permission prompts, the mode picker, model labels, pause, stop, and attach                | Accepted |
+| [0009](0009-theme.md)           | tako's light and dark theme: color roles, fonts, type, the shared parts, and the restyle of the app shell and session view                         | Accepted |
+| [0010](0010-ask-an-agent.md)    | Ask an agent: the `error.ask` method, the first message and its redaction, and the composer that holds it                                          | Accepted |
+| [0011](0011-git.md)             | Git, diff stories, and git hosts: watched worktrees, the diff engine, `story.yaml`, the `gh` and `glab` drivers, and the pull requests you approve | Review   |
+| [0013](0013-command-palette.md) | The command palette: ⌘K and ⌥ Space, the registry of palette actions, and fuzzy search in the app and in `takod`                                   | Review   |
+| [0014](0014-plan-compare.md)    | The plan view and the compare view: the task data, its messages, and both screens                                                                  | Review   |
