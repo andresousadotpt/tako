@@ -8,11 +8,11 @@ tako has a small editor for when you want to write code yourself ([Workspace](..
 
 It covers three builds:
 
-| Issue | What it builds                                                                  |
-| ----- | ------------------------------------------------------------------------------- |
-| #33   | The editor: open, edit, save, highlighting, Markdown mode, and Open in terminal |
-| #34   | Language servers that start only when needed, and go to definition              |
-| #35   | Ghost prediction                                                                |
+| Issue | What it builds                                                                            |
+| ----- | ----------------------------------------------------------------------------------------- |
+| #33   | The editor: open, edit, save, highlighting, Markdown mode, and Open in terminal           |
+| #34   | Language servers that start only when needed: go to definition, hover cards, and problems |
+| #35   | Ghost prediction                                                                          |
 
 It follows these docs:
 
@@ -30,11 +30,12 @@ It follows these docs:
 | [TDD 0006](0006-gates.md#repo-trust)                        | The trust states                                                                                            |
 | [TDD 0008](0008-session-view.md), [TDD 0009](0009-theme.md) | The session view, the shared parts, and the rule for UI TDDs                                                |
 
-Three TDDs in review touch it:
+Four TDDs in review touch it:
 
 - **[TDD 0011](0011-git.md#watching)** (git) builds the right pane and the worktree watcher.
 - **[TDD 0013](0013-command-palette.md#takod)** (command palette) finds files by name with `file.find`. The editor only opens them.
 - **[TDD 0014](0014-plan-compare.md#the-compare-view)** (plan and compare) builds the compare view.
+- **[TDD 0015](0015-code-intelligence.md)** (code intelligence) adds the rest of what an IDE gives, like Find uses, completion, and rename. It builds on the language servers here.
 
 ### Mockup screens
 
@@ -43,9 +44,13 @@ Three TDDs in review touch it:
 | [12 Editor](../../design/previews/ship-a-feature/12-editor.png) | The editor in the right pane. A head with the repo badge, the path, a blue dot for unsaved text, and **Expand**. Line numbers, and the line with your caret on `ice`. Under it the ghost prediction in gray, with the chip "Writer · Tab to take". A hover card with a type. A status line: "Ln 9, Col 34", "No problems", "Ghost lines on" |
 | [19 Notes](../../design/previews/notes/19-notes.png)            | Markdown mode, inside the Notes page                                                                                                                                                                                                                                                                                                        |
 
-Screen 12 also shows parts that other work builds: the card "Your line and the Writer's" (the learning loop), dictation (#17), and the terminal popover (#32).
+Screen 12 also shows parts that other work builds: "used in 4 places" and **Find uses** on the hover card ([TDD 0015](0015-code-intelligence.md)), the card "Your line and the Writer's" (the learning loop), dictation (#17), and the terminal popover (#32).
 
-These have no mockup yet: syntax colors, the expanded editor, a file that changed on disk, a read-only file, and a language server that's off, missing, or stopped. Step 1 of the [Plan](#plan) draws them.
+These have no mockup yet. Step 1 of the [Plan](#plan) draws them, and you approve them before a step builds them:
+
+- **The editor:** the expanded editor, a file that changed on disk, a read-only file, and plain mode.
+- **Language servers:** the choice of when one runs, the look at a changed program file, a server that's off, missing, starting, or stopped, and the choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png).
+- **Syntax colors:** code in the built-in themes, in light and dark, and the **Syntax theme** row on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
 ### What the editor library gives
 
@@ -68,6 +73,8 @@ Read in the source of gpui-component 1.0.0 and gpui-base 1.0.0, the versions tak
 
 Each language's grammar is a cargo feature. tako turns none on today.
 
+**Syntax colors come from a highlight theme.** Its source says the format is "compatible with the Zed theme format". It has 41 color names, like `keyword`, `string`, and `comment.doc`, each with a color, a style, and a weight. `string.escape` falls back to `string`. The same theme colors the editor, the `Diff` view, and code in Markdown (`src/highlighter/registry.rs`).
+
 ### How fast it is
 
 Measured on 2026-12-21 on an M4 Pro, in a throwaway program outside the repo. It types into gpui-base's editor and draws the frame, with real macOS text and no window. So it leaves out the GPU and the screen. Each row is the slowest of six sets: two runs of letters, line breaks, and braces. Other builds kept the Mac busy (load 17 to 22 on 12 cores).
@@ -87,10 +94,17 @@ Measured on 2026-12-21 on an M4 Pro, in a throwaway program outside the repo. It
 
 ### Language servers today
 
+Tested with rust-analyzer 0.3.3154 and `tsc` 7.1.2, in small sample repos:
+
 - **rust-analyzer runs the repo's code.** Its docs say it "assumes that all code is trusted". Build scripts and proc macros run by default. `.cargo/config` and `rust-toolchain.toml` can also swap `rustc` for any program ([security][ra-security]).
+- **Its settings can turn that off.** With build scripts, proc macros, and `checkOnSave` off, a `build.rs` didn't run. With them on, it ran.
+- **But a repo's `rust-analyzer.toml` beats the settings tako sends.** With `checkOnSave = true` in that file, a save ran `cargo check`, and so `build.rs`. With `rustfmt.overrideCommand`, a format ran the repo's script.
+- **`tsc` runs the repo's code only when the client says so.** A `tsconfig.json` can name a **content mapper**: an npm package that turns a file like `.vue` into TypeScript. `tsc` starts its program only with `runExternalCode: true` in the start options. By default and with `false`, it didn't run. Old-style `plugins` in `tsconfig.json` didn't run either.
+- **`tsc` can also fetch types from npm** for plain JavaScript. The setting `tsserver.automaticTypeAcquisition.enabled` turns that off.
+- **rust-analyzer needs a lot of memory.** On tako's own repo, one server peaked at 5.1 GB. With `cachePriming.enable: false`, it peaked at 2.6 GB, but the first hover took 6.4 seconds. Four at once wouldn't fit on many Macs.
 - **rust-analyzer watches files itself** when the client doesn't offer to ([config.rs][ra-config]).
 - **TypeScript 7 has its own language server:** `tsc --lsp --stdio`. Run with 7.1.2: ready in 81 ms, and a definition in 36 ms. Its npm README doesn't mention the flag.
-- **It doesn't notice a change on disk.** A test changed a file and waited 3 seconds: `tsc` still gave the old line. After `workspace/didChangeWatchedFiles`, it gave the new one.
+- **`tsc` watches files itself** when the client doesn't offer to. Our test ran in a sandbox that blocks macOS file events, so `tsc` kept the old text. After `workspace/didChangeWatchedFiles`, it had the new one. Its own watcher isn't tested.
 - **On your `PATH` doesn't mean installed.** `rustup` puts a `rust-analyzer` there that fails with exit code 1 when the component is missing.
 - **`async-lsp` 0.2.4 uses `lsp-types` 0.95,** and gpui-component uses 0.97. Rust treats them as different types.
 
@@ -107,13 +121,16 @@ What others do:
 - Open, edit, and save a file in a session's worktree.
 - **Your text is never lost without a question,** even when an arm writes the same file.
 - Cmd+click goes to a definition in a Rust and a TypeScript file.
-- A language server starts only when you open a file it can read, in a repo you allowed.
+- Hovering a name shows its type, and problems show under the text.
+- A language server starts only when you open a file it can read, and only where you chose for that repo.
+- You pick the syntax colors: a built-in theme, or your own file.
 - The ghost prediction asks once per finished line, and never while its setting is off.
 
 ## Non-goals
 
 - **Finding files by name.** TDD 0013 does it.
-- **Completion, rename, format, and Find uses.** Your own editor has them. See [Open](#open).
+- **Find uses, completion, rename, format, and the rest of what an IDE gives.** [TDD 0015](0015-code-intelligence.md) plans them.
+- **Themes for the rest of the app.** A syntax theme colors only code. The app keeps tako's own light and dark theme.
 - **Merging your text with an arm's.** You pick one side per file, and copy what you need from the other.
 - **Installing language servers.** tako shows you the command.
 - **The card "Your line and the Writer's" and the blank you fill.** They belong to the learning loop. The card can use the ghost prediction's data.
@@ -156,16 +173,17 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File               | Job                                                                                    |
-| -------------- | ------------------ | -------------------------------------------------------------------------------------- |
-| Editor view    | `view.rs`          | The head, the text, the banner, and the status line. In the right pane, or expanded    |
-| Open files     | `open_files.rs`    | One entry per open file: its text, its state on disk, and where you were               |
-| File store     | `file_store.rs`    | Read, check, and save a file. No UI                                                    |
-| Disk edits     | `disk_edits.rs`    | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure |
-| Languages      | `languages.rs`     | Path to language, highlighting on or off, soft wrap on or off. Pure                    |
-| Language link  | `language_link.rs` | Send edits to `takod`. Fill the library's hover and definition hooks and its problems  |
-| Finished lines | `finished_line.rs` | Decide when you finished a line. Pure                                                  |
-| Ghost row      | `ghost_row.rs`     | The spacer, the gray line, and its chip                                                |
+| Part           | File               | Job                                                                                     |
+| -------------- | ------------------ | --------------------------------------------------------------------------------------- |
+| Editor view    | `view.rs`          | The head, the text, the banner, and the status line. In the right pane, or expanded     |
+| Open files     | `open_files.rs`    | One entry per open file: its text, its state on disk, and where you were                |
+| File store     | `file_store.rs`    | Read, check, and save a file. No UI                                                     |
+| Disk edits     | `disk_edits.rs`    | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure  |
+| Languages      | `languages.rs`     | Path to language, highlighting on or off, soft wrap on or off. Pure                     |
+| Language link  | `language_link.rs` | Send edits to `takod`. Fill the library's hover and definition hooks and its problems   |
+| Finished lines | `finished_line.rs` | Decide when you finished a line. Pure                                                   |
+| Ghost row      | `ghost_row.rs`     | The spacer, the gray line, and its chip                                                 |
+| Syntax themes  | `../theme/syntax/` | Read the built-in themes and yours, check them, and give the library the one you picked |
 
 **In `takod`:**
 
@@ -174,6 +192,8 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Server list      | `language_servers/list.rs`                                  | Which program serves which language, its arguments, and its install command                   |
 | Pool             | `language_servers/pool.rs`                                  | Start, stop, count, and restart servers. Its rules are pure, and take the time as an argument |
 | Client           | `language_servers/client.rs`                                | One server over `async-lsp`: start, text sync, requests                                       |
+| Choices          | `language_servers/choices.rs`                               | Your choice per repo and language, and whether a server may run in a worktree. Pure           |
+| Program files    | `language_servers/program_files.rs`                         | Find them, keep the versions you accepted, and make the diff                                  |
 | Documents        | `language_servers/documents.rs`                             | A copy of each open text, and the change from byte to UTF-16 columns                          |
 | Ghost prediction | `ghost_prediction/`                                         | The agent session, the prompt, and the check of its answer                                    |
 | Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs` | Read the params, call the parts                                                               |
@@ -246,31 +266,70 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 `takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 2 seconds. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the repo, like the one in `node_modules`.
 
-**When a server may run.** All of these must hold:
+**You choose when a server runs, per repo and per language.** The first time you open a Rust file in a repo, nothing starts. The status line asks, never a dialog. You can change your choice later from the status line or on the Repos page. There are two questions:
+
+| Where it runs                       | What it lets the repo do                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Off**                             | Nothing. You still get highlighting, folding, and search                                                                                  |
+| **In your folder**                  | The server reads the repo's code and config. For Rust, the repo's [program files](#program-files) also pick which `rustc` and `cargo` run |
+| **In your folder and in worktrees** | The same, also on code an arm just wrote                                                                                                  |
+
+| Run the repo's own code             | What it lets the repo do                                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Never**                           | No build scripts, proc macros, `cargo check`, or content mappers. Names that a macro makes have no definition or type                                                   |
+| **In your folder**                  | Rust: `build.rs`, proc macros, and `cargo check` on save. TypeScript: content mappers. They run with your rights, on each load, like a `cargo build` does               |
+| **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words |
+
+- **A repo starts with no choice,** so nothing runs. When tako asks, **In your folder and in worktrees** and **Never** are picked, and you confirm or change them.
+- **The second answer can't be wider than the first.**
+- **There's no choice for all repos.** Each repo's code is a different risk.
+
+**When a server may start.** All of these must hold:
 
 1. The folder belongs to a repo, so it has a repo ID.
 2. Its trust state isn't `untrusted` or `changed`.
-3. You turned language servers on for this repo. tako asks in the status line, never in a dialog: "rust-analyzer is off. It can run this repo's code." with **Turn on**.
-4. In an arm's worktree, the arm didn't change a file that picks the program: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, or `rust-toolchain`.
+3. Your choice covers this language and this folder.
+4. You accepted every program file in this folder.
+5. When the repo's own code is off, the folder has no `rust-analyzer.toml`.
 
-Rule 3 is new. Repo trust covers config files, and tako doesn't ask about a repo that has none. But any Rust repo can have a `build.rs`. See [Open](#open), question 1.
+`takod` checks rules 2 to 5 before each start, and again when a file changes. If one stops holding, it stops the server.
 
-**In an arm's worktree, rust-analyzer runs no build scripts and no proc macros.** An arm in Accept edits can write a `build.rs` without asking you. The server would then run it, past the permission gate. So `takod` sends `cargo.buildScripts.enable`, `procMacro.enable`, and `checkOnSave` as `false`. Code that a macro makes has no definition there. In your session folder they follow rust-analyzer's defaults, except `checkOnSave`, which stays off to save CPU.
+#### Program files
 
-If an arm changes one of the files of rule 4 while the server runs, `takod` stops it.
+Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, and `rust-analyzer.toml`, in any folder of the repo. TypeScript has none.
+
+- **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
+- **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "Writer changed rust-toolchain.toml", with **Review**. You see the diff, and accept it or not.
+- **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ.
+
+#### What tako sends
+
+| Server          | Setting                                         | When the repo's own code is off | When it's on |
+| --------------- | ----------------------------------------------- | ------------------------------- | ------------ |
+| `rust-analyzer` | `cargo.buildScripts.enable`, `procMacro.enable` | `false`                         | `true`       |
+| `rust-analyzer` | `checkOnSave`, `cargo.targetDir`                | `false`                         | `true`       |
+| `rust-analyzer` | The message that a file was saved               | Not sent                        | Sent         |
+| `rust-analyzer` | `cachePriming.enable`                           | `false`                         | `false`      |
+| `tsc`           | `runExternalCode`                               | `false`                         | `true`       |
+| `tsc`           | `tsserver.automaticTypeAcquisition.enabled`     | `false`                         | `false`      |
+
+**Most Rust problems come from `cargo check`,** not from rust-analyzer itself ([diagnostics][ra-diagnostics]). `cargo check` runs the repo's code, so it runs only where you allowed that. Elsewhere the status line never says "No problems" for Rust. It says "No problems · cargo check is off". With `cargo.targetDir`, the check gets its own build folder, so it doesn't make an arm's build wait. That costs disk space. See [Open](#open), question 3.
+
+**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. You decided to test tako's sandbox after the servers work ([Plan](#plan), step 9).
 
 **The pool** follows [ADR 0004](../adrs/0004-code-views.md#language-servers):
 
 ```text
- off ──you turn it on──► starting ──ready──► running ──10 min unused──► stopped
+ ask ──you choose────────► starting ──ready──► running ──10 min unused──► stopped
                             ▲                  │  │                       │
-                            │              crash  └──a fifth starts──────►│
-                            └── first crash ───┘                          │
+ off, changed ◄── a rule    │              crash  └──a server too many───►│
+ stops holding, in any      │                  │                          │
+ state                      └── first crash ───┤                          │
                             ▲                  └── second crash ► failed  │
                             └──────────── the next use ───────────────────┘
 ```
 
-- **One server per worktree and language.** At most 4. A fifth stops the one unused for longest.
+- **One server per worktree and language.** At most 4, and at most 2 of them rust-analyzer, because of its memory. One too many stops the one of its kind unused for longest. The limit of 2 is new, and changes ADR 0004. See [Open](#open), question 2.
 - **Unused** means no message from the editor, edits included. So a server doesn't stop while you type.
 - **Only a crash counts as a crash.** A stop by tako doesn't use up the one restart. Ten minutes without a crash clears the count.
 - **`failed`** shows the server's last error line and **Try again**.
@@ -279,13 +338,13 @@ If an arm changes one of the files of rule 4 while the server runs, `takod` stop
 
 **Text sync.** `takod` keeps a copy of each open text. The app sends each edit with a version number, at most every 50 ms. After a restart, `takod` opens the files again from its copies. Every answer carries the version it was made for, and the app drops an old one.
 
-**Changes on disk.** `takod` sends `workspace/didChangeWatchedFiles` from TDD 0011's watcher, which then also covers each worktree with a running server. tako doesn't offer rust-analyzer to do the same, so it watches for itself.
+**Changes on disk.** `takod` offers `tsc` to watch the files, and sends `workspace/didChangeWatchedFiles` from TDD 0011's watcher. That watcher then also covers each worktree with a running server. tako doesn't offer it to rust-analyzer, so that one watches for itself.
 
 **What you see:**
 
-- **Cmd+hover** underlines a name that has a definition. **Cmd+click** or F12 opens it. With several, tako takes the first.
-- **Hover** shows a card with the type, its docs, and the file.
-- **Problems** get a line under the text and a count in the status line: "No problems", "2 problems".
+- **Cmd+hover** underlines a name that has a definition. **Cmd+click** or F12 opens it. With several, tako takes the first until [TDD 0015](0015-code-intelligence.md) adds the list.
+- **Hover** shows a card with the type, its docs, and the file. TDD 0015 adds the count of uses and **Find uses**.
+- **Problems** get a line under the text and a count in the status line: "No problems", "2 problems". For Rust, `cargo check` finds most of them, and [only where you allowed it](#what-tako-sends).
 - **While it reads the repo:** "rust-analyzer is reading the repo…". A request in that time waits up to 10 seconds.
 
 ### Ghost prediction
@@ -309,12 +368,66 @@ If an arm changes one of the files of rule 4 while the server runs, `takod` stop
 1. The app drops the answer if you changed or deleted the line since.
 2. It waits for a pause of 500 ms in your typing, then adds a spacer row under your line. If that row is above your caret, the scroll moves by one row, so the text under your eyes stays where it is.
 3. The row shows the line in `muted` `mono`, with the chip "Writer · Tab to take".
-4. **Tab** takes it when your caret is on your line: it replaces your text, as one undo step. Everywhere else, Tab indents. A click on the chip always takes it.
+4. **Tab** takes it only while your caret is on your own line: it replaces your text, as one undo step. Everywhere else, Tab indents. You already wrote your line, so you compare first. A click on the chip always takes it.
 5. **Esc**, a change to your line, or the next ghost prediction removes it. One shows at a time.
 
 If the agent's line equals yours, apart from spaces, the chip says "Same as the Writer's" and there's nothing to take.
 
 The library's own inline completion can't do this: it shows text at the caret, and drops it when you press Enter.
+
+### Syntax themes
+
+A **syntax theme** sets the colors of code: keywords, strings, comments, and so on. It never changes the background or the rest of the app. It colors code in the editor, in diffs, and in the thread.
+
+**You pick two** in Settings › General: one for light and one for dark.
+
+```yaml
+syntax_theme:
+    light: tako
+    dark: Catppuccin Mocha
+```
+
+**Built in:**
+
+| Theme            | Modes          | License                       | Contrast on tako's backgrounds                                                                   |
+| ---------------- | -------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| tako (default)   | Light and dark | tako's own                    | Step 1 draws it: keyword, string, number, comment, function, and type. The rest stays `text`     |
+| GitHub           | Light and dark | MIT, Primer                   | All 14 colors pass AA. The lowest is 4.87                                                        |
+| Light+ and Dark+ | Light and dark | MIT, Microsoft (from VS Code) | Number and type in light (4.17), and comment in dark (4.47), miss AA. tako changes these three   |
+| Catppuccin Mocha | Dark           | MIT, Catppuccin               | All pass. The lowest is 5.28. Its light theme, Latte, misses on 11 of 13 colors, so it stays out |
+
+tako writes these files itself from the published colors, and credits each one in the About window ([ADR 0015](../adrs/0015-license.md)). One Light, Ayu Light, and Gruvbox Light fail on 5 to 12 colors of 13, so they aren't built in.
+
+**Your own** go in `~/.tako/syntax-themes/`, as `.json` files in [Zed's theme format][zed-themes]. A theme file you have for Zed works as it is:
+
+```json
+{
+    "name": "My colors",
+    "author": "You",
+    "themes": [
+        {
+            "name": "My colors dark",
+            "appearance": "dark",
+            "style": {
+                "syntax": {
+                    "keyword": { "color": "#C586C0" },
+                    "comment": { "color": "#8A8A8A", "font_style": "italic" }
+                }
+            }
+        }
+    ]
+}
+```
+
+- **tako reads only `style.syntax`.** A name the file leaves out gets `text`. A name tako doesn't know is skipped.
+- **One file can hold several themes.** Each shows in the list for its `appearance`. Yours wins over a built-in one with the same name.
+- **A change shows at once,** through the watcher on `~/.tako`.
+- **A file tako can't read** keeps the last good colors. Settings shows the error with its line, and **Ask an agent**. `tako check` reports it too.
+- **Low contrast is allowed in your own file.** Settings warns: "3 colors are hard to read on tako's background".
+
+**How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on every background that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, and `error_box`. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
+
+**VS Code themes don't load.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. See [Open](#open), question 4.
 
 ### Open in terminal
 
@@ -322,34 +435,59 @@ The editor's menu has **Open in terminal**. It opens the terminal pane of #32 in
 
 ### Data
 
-| What                             | Where                                                                                                                                        |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Language servers on for a repo   | `language_servers: true` in `~/.tako/repos/<repo ID>/settings.yaml`. Only you turn it on. The same key in a repo's own `.tako/` does nothing |
-| Ghost prediction on or off       | The setting that exists, in `~/.tako/settings.yaml`                                                                                          |
-| Unsaved text, open files, carets | The app's memory                                                                                                                             |
+| What                             | Where                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Your language server choices     | `language_servers` in `~/.tako/repos/<repo ID>/settings.yaml`. Only you change it. The same key in a repo's own `.tako/` does nothing |
+| The program files you accepted   | A copy of each version, in `~/.tako/repos/<repo ID>/program_files/`. `takod` writes it                                                |
+| Your syntax themes               | `~/.tako/syntax-themes/*.json`                                                                                                        |
+| The syntax themes you picked     | `syntax_theme` in `~/.tako/settings.yaml`                                                                                             |
+| Ghost prediction on or off       | The setting that exists, in `~/.tako/settings.yaml`                                                                                   |
+| Unsaved text, open files, carets | The app's memory                                                                                                                      |
+
+```yaml
+language_servers:
+    rust:
+        run_in: everywhere
+        repo_code: your_folder
+    typescript:
+        run_in: off
+```
+
+`run_in` and `repo_code` take `off`, `your_folder`, or `everywhere`. A language that isn't there has no choice yet. A missing `repo_code` means `off`.
 
 ### Interfaces
 
 `PROTOCOL` goes up in each plan step that adds a message. A place in the text is a line and a byte column, both from 0. `takod` changes them to UTF-16 for the server.
 
-| Method                       | Params                                                                 | Result                                          |
-| ---------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------- |
-| `language_server.open`       | `session`, `path`, `version`, `text`                                   | A `LanguageServer`                              |
-| `language_server.edit`       | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text` | Nothing                                         |
-| `language_server.save`       | `path`                                                                 | Nothing                                         |
-| `language_server.close`      | `path`                                                                 | Nothing                                         |
-| `language_server.definition` | `path`, `version`, `at`                                                | `places`: each a `path` and an `at`             |
-| `language_server.hover`      | `path`, `version`, `at`                                                | `text` in Markdown, or `null`                   |
-| `language_server.turn_on`    | `repo`                                                                 | Nothing                                         |
-| `language_server.start`      | `worktree`, `language`: for **Try again**                              | A `LanguageServer`                              |
-| `ghost_prediction.ask`       | `session`, `path`, `line`, `before`, `after`                           | `text` and `from` (the arm or agent), or `null` |
+| Method                    | Params                                                                  | Result                                                                                         |
+| ------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `language_server.open`    | `session`, `path`, `version`, `text`                                    | A `LanguageServer`                                                                             |
+| `language_server.edit`    | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`  | Nothing                                                                                        |
+| `language_server.save`    | `path`                                                                  | Nothing                                                                                        |
+| `language_server.close`   | `path`                                                                  | Nothing                                                                                        |
+| `language_server.places`  | `path`, `version`, `at`, `kind`: `definition`. TDD 0015 adds more kinds | `places`: each a `path` and an `at`                                                            |
+| `language_server.hover`   | `path`, `version`, `at`                                                 | `text` in Markdown, or `null`                                                                  |
+| `language_server.choices` | `session`, `path`                                                       | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path` and its `diff` |
+| `language_server.choose`  | `session`, `path`, `run_in`, `repo_code`, `digest`                      | A `LanguageServer`                                                                             |
+| `language_server.start`   | `worktree`, `language`: for **Try again**                               | A `LanguageServer`                                                                             |
+| `ghost_prediction.ask`    | `session`, `path`, `line`, `before`, `after`                            | `text` and `from` (the arm or agent), or `null`                                                |
 
 | Notification               | What it carries                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------ |
 | `language_server.changed`  | A `LanguageServer`: `worktree`, `language`, `program`, `state`, `reason`, and `install`    |
 | `language_server.problems` | `path`, `version`, and at most 1,000 `problems`: `start`, `end`, `severity`, and `message` |
 
-`state` is `off`, `not_installed`, `starting`, `running`, `stopped`, or `failed`.
+`state` is one of these:
+
+| `state`                                    | Meaning                                                                                                        |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `ask`                                      | You haven't chosen for this repo and language                                                                  |
+| `off`                                      | A rule keeps it off. `reason` says which: `your_choice`, `arms_worktree`, `untrusted`, or `rust_analyzer_toml` |
+| `changed`                                  | A program file has a version you didn't accept. `reason` names the file                                        |
+| `not_installed`                            | The program isn't there, or it's too old                                                                       |
+| `starting`, `running`, `stopped`, `failed` | See the diagram above                                                                                          |
+
+`digest` covers the program files that `choices` returned. If one changed since, `choose` gives `-32014`, like `repo_trust.set` ([TDD 0006](0006-gates.md#interfaces)). An arm can't call `choose`: it isn't in tako's MCP server.
 
 **File content goes over the socket here.** TDD 0002 says methods pass paths. But a language server must see text you haven't saved, and so must the ghost prediction. The 1 MB limit keeps every message under the 8 MiB line, even when JSON turns each byte into six. This is an exception to write into TDD 0002.
 
@@ -364,7 +502,9 @@ The editor's menu has **Open in terminal**. It opens the terminal pane of #32 in
 | The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**                                                                            |
 | The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                              |
 | The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                         |
-| The arm changed a toolchain file                     | "rust-analyzer is off. Writer changed rust-toolchain.toml."                                                                               |
+| A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                               |
+| The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                  |
+| A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                             |
 | No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                   |
 | The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction" and why. After 3 in a row, tako stops asking until you open the next file |
 | `takod` is down                                      | You can edit and save. The status line says "Waiting for takod…". Then the app opens the files again                                      |
@@ -377,6 +517,13 @@ The editor's menu has **Open in terminal**. It opens the terminal pane of #32 in
 | `takod` holds the text                                  | No: each save and open sends the file over the socket, and a restart of `takod` stops your work   |
 | **Language servers in `takod`**                         | **Chosen.** Trust, `PATH`, and stopping a process are already there                               |
 | Language servers in the app                             | No: a second copy of that code. The app has no tokio, and the two `lsp-types` versions would meet |
+| **A choice per repo and language**                      | **Chosen.** You decide how much each repo may do                                                  |
+| One switch per repo                                     | No: you said it depends on the repo. A TypeScript part can be fine where a `build.rs` isn't       |
+| A default for every repo                                | No: a repo you cloned a minute ago would start its code                                           |
+| Let repo trust cover it                                 | No: tako doesn't ask about a repo with no config, and that repo can still have a `build.rs`       |
+| **Program files need your yes**                         | **Chosen.** One of them can replace `rustc` with any program                                      |
+| **Syntax themes in Zed's format**                       | **Chosen.** The library reads it, and many themes exist                                           |
+| tako's own theme format                                 | No: one more format to learn, for the same list of names                                          |
 | **A `stat` every second**                               | **Chosen.** One file, any folder, one mechanism                                                   |
 | `notify` in the app, or `worktree.changed` from `takod` | No: both miss some files, so the `stat` before a save stays anyway                                |
 | **Ask when both sides changed**                         | **Chosen.** VS Code does the same                                                                 |
@@ -399,7 +546,7 @@ The target is under 16 ms from a key press to the screen. Two measures cover it:
 1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing`. It opens a real window like `--measure-start-window` does, opens a sample file, and types 500 keys through GPUI's own key path, 30 ms apart. GPUI counts the time from each key to the end of its frame (`Window::input_latency_snapshot`). The step fails when the 99th percentile is 16 ms or more.
 2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Also by hand: type and scroll in a real session with an arm at work.
 
-- **Sample files:** Rust with 1,000 and 34,000 lines, Markdown with 2,000 lines and soft wrap, and one line of 976 KB. The 1,000-line file runs again with a fake language server that sends problems on every edit, and a ghost prediction on every line, once steps 7 and 9 are in.
+- **Sample files:** Rust with 1,000 and 34,000 lines, Markdown with 2,000 lines and soft wrap, and one line of 976 KB. The 1,000-line file runs again with a fake language server that sends problems on every edit, and a ghost prediction on every line, once steps 8 and 11 are in.
 - **The counter is behind GPUI's `profiler` feature.** A `measure` feature of `tako-app` turns it on for this build only. The app you install doesn't have it.
 - **What it can't see:** GPUI's count ends when the frame goes to macOS. The display adds up to one refresh.
 - **If a CI Mac is too slow or uneven,** CI uses the median, and the 99th percentile stays a release check.
@@ -408,8 +555,9 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 
 ### Security and privacy
 
-- **No repo code runs before you say so.** See [Language servers](#language-servers).
-- **What stays open:** a server you turned on runs outside any sandbox, with your rights, like in every other editor.
+- **No repo code runs before you say so,** and you say how much. See [Language servers](#language-servers).
+- **What stays open:** a server you allowed runs outside any sandbox, with your rights, like in every other editor. The [small gap](#what-tako-sends) stays too.
+- **Only `takod` writes your choices.** They sit in `~/.tako`, outside every worktree, so an arm needs your approval to change them ([ADR 0013](../adrs/0013-permission-modes.md)).
 - **The ghost prediction sends code to the agent's provider,** the one the arm already uses. It goes through redaction and respects `read()` deny rules.
 - **Answers are data.** The agent's line and a server's text are drawn, never run. Links in a hover card open only `https`.
 - **Logs** hold paths, states, and times. Never your text.
@@ -421,44 +569,78 @@ Also measured, with no target yet: open to first frame, and the size the grammar
     - `disk_edits`: random texts. The edits turn one into the other, and a caret in an unchanged line stays in it.
     - `finished_line`: Enter, arrow, click, undo, paste, and a blank line.
     - Byte to UTF-16 columns, with an emoji and an accent.
-    - Pool rules, with a fake clock: 10 minutes, the fifth server, one restart, and a stop by tako that isn't a crash.
-- **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before **Turn on**, not installed, crash, crash again, and quit. An arm's `rust-toolchain.toml` keeps it off.
+    - Pool rules, with a fake clock: 10 minutes, the fifth server, the third rust-analyzer, one restart, and a stop by tako that isn't a crash.
+    - Choices: every mix of `run_in`, `repo_code`, your folder, a worktree, and each program file.
+    - Syntax themes: the contrast of each built-in color, a file with two themes, an unknown name, a missing name, and a broken file.
+- **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A changed `rust-toolchain.toml` stops a running server. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
 - **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
 - **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text. Tab on your line and on another. Quit with unsaved text.
-- **On a real Mac,** in `make test-mac`: Cmd+click in a small Rust and a small TypeScript project, with the real servers.
+- **On a real Mac,** in `make test-mac`, with the real servers: Cmd+click in a small Rust and a small TypeScript project. With the repo's own code off, a `build.rs` and a content mapper that each write a file must not run. With it on, they must. Each new server version runs this again.
 
 ## Plan
 
 Each step ships on its own and leaves tako working.
 
-| Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                               | Issue         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
-| 1    | **Mockups.** The missing states from [Mockup screens](#mockup-screens). Screen 12's "Ghost lines on" becomes "Ghost prediction on". Syntax colors as new color roles in TDD 0009. The user approves the drawings before a step builds them                                                                                                                                                                               | #33           |
-| 2    | **Open, edit, save.** The editor in the right pane, the file store, highlighting, plain mode, and the question on close and quit. A click on a path in the thread opens it. Needs the right pane of TDD 0011. If that isn't there, this step builds the empty pane                                                                                                                                                       | #33           |
-| 3    | **`--measure-typing`** in `make check-speed`. #33's speed target holds from here                                                                                                                                                                                                                                                                                                                                         | #33           |
-| 4    | **Changes on disk.** The check, the banner, and Compare                                                                                                                                                                                                                                                                                                                                                                  | #33           |
-| 5    | **Markdown mode,** and **Open in terminal** when #32 is there                                                                                                                                                                                                                                                                                                                                                            | #33           |
-| 6    | **Servers in `takod`.** The list, the pool, text sync, the trust rules, and the methods, tested with the fake server. Waits for question 1                                                                                                                                                                                                                                                                               | #34           |
-| 7    | **Servers on screen.** Cmd+click, hover, problems, and the status line                                                                                                                                                                                                                                                                                                                                                   | #34           |
-| 8    | **Ghost prediction in `takod`.** The agent session, the prompt, the checks, and the usage log. Its tokens need the usage meter (#50)                                                                                                                                                                                                                                                                                     | #35           |
-| 9    | **Ghost prediction on screen.** Finished lines, the row, the chip, and Tab                                                                                                                                                                                                                                                                                                                                               | #35           |
-| 10   | **Side-by-side check.** `make previews` gets the editor in the right pane, expanded, in Markdown mode, and with each banner. Compare them with [screen 12](../../design/previews/ship-a-feature/12-editor.png), [screen 19](../../design/previews/notes/19-notes.png), and the new mockups, in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays | #33, #34, #35 |
+| Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Issue         |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 1    | **Mockups.** The missing screens from [Mockup screens](#mockup-screens), and tako's own syntax theme in light and dark. On screen 12, "LSP ready" becomes "Language server ready", and "Ghost lines on" becomes "Ghost prediction on". You approve each drawing before a step builds it                                                                                                                                                                                                  | #33, #34      |
+| 2    | **Open, edit, save.** The editor in the right pane, the file store, highlighting in tako's theme, plain mode, and the question on close and quit. A click on a path in the thread opens it. Needs the right pane of TDD 0011. If that isn't there, this step builds the empty pane                                                                                                                                                                                                       | #33           |
+| 3    | **`--measure-typing`** in `make check-speed`. #33's speed target holds from here                                                                                                                                                                                                                                                                                                                                                                                                         | #33           |
+| 4    | **Syntax themes.** The other built-in ones, your own files, and the setting. The Settings row comes with #12                                                                                                                                                                                                                                                                                                                                                                             | #33           |
+| 5    | **Changes on disk.** The check, the banner, and Compare                                                                                                                                                                                                                                                                                                                                                                                                                                  | #33           |
+| 6    | **Markdown mode,** and **Open in terminal** when #32 is there                                                                                                                                                                                                                                                                                                                                                                                                                            | #33           |
+| 7    | **Servers in `takod`.** The list, the choices, program files, the pool, text sync, and the methods, tested with the fake server                                                                                                                                                                                                                                                                                                                                                          | #34           |
+| 8    | **Servers on screen.** The choice, the review of a program file, Cmd+click, hover, problems, and the status line. The choices on the Repos page come with that page                                                                                                                                                                                                                                                                                                                      | #34           |
+| 9    | **Sandbox spike.** Run both servers in tako's sandbox, and write down what breaks. Then you decide                                                                                                                                                                                                                                                                                                                                                                                       | A new issue   |
+| 10   | **Ghost prediction in `takod`.** The agent session, the prompt, the checks, and the usage log. Its tokens need the usage meter (#50)                                                                                                                                                                                                                                                                                                                                                     | #35           |
+| 11   | **Ghost prediction on screen.** Finished lines, the row, the chip, and Tab                                                                                                                                                                                                                                                                                                                                                                                                               | #35           |
+| 12   | **Side-by-side check.** `make previews` gets the editor in the right pane, expanded, in Markdown mode, with each banner, with each language server state, and in each built-in syntax theme. Compare them with [screen 12](../../design/previews/ship-a-feature/12-editor.png), [screen 19](../../design/previews/notes/19-notes.png), and the new mockups, in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays | #33, #34, #35 |
 
 **New shared parts:** the hover card, the banner with buttons, and the status line. They go on the parts sheet and in TDD 0009's table.
 
-**Docs that change with the build:** ADR 0014 and TDD 0006 (question 1), TDD 0002 (methods, the error code, the exception for file content), TDD 0003 (`language_servers`), TDD 0008 ("the app writes no file"), TDD 0009 (parts and syntax colors), TDD 0011 (what the watcher covers), and `crates/README.md`.
+**Docs that change with the build:** ADR 0014 and ADR 0004 (texts below), TDD 0002 (methods, the error code, the exception for file content), TDD 0003 (`language_servers`, `program_files/`, `syntax-themes/`, `syntax_theme`), TDD 0008 ("the app writes no file"), TDD 0009 (parts), TDD 0011 (what the watcher covers), and `crates/README.md`.
+
+### Text for the ADRs
+
+These change accepted ADRs, so they go in when you accept this TDD.
+
+**ADR 0014,** after "Repo trust":
+
+```markdown
+### Language servers
+
+A language server can run the repo's own code, even in a repo with no config. So repo trust alone doesn't start one.
+
+- **You choose per repo and per language.** Where it runs: off, in your folder, or also in arms' worktrees. And where it may run the repo's own code, like build scripts, proc macros, and content mappers: never, in your folder, or also in arms' worktrees.
+- **A repo starts with no choice.** Until you choose, no language server runs.
+- **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.
+- **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
+- **The choice lives in `~/.tako`.** A repo file can't set it.
+- **No sandbox yet.** A server runs with your rights. tako tests its sandbox with both servers once they work ([TDD 0012](../tdds/0012-editor.md#plan)).
+```
+
+And under its "Changes":
+
+```markdown
+- **2026-12-21:** You decided that language servers follow a choice per repo, with several levels, not one switch. A test showed that a repo's `rust-analyzer.toml` beats the settings tako sends, so files like it need your yes. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
+```
+
+**ADR 0004,** under "Language servers", in place of "At most 4 servers run at once…":
+
+```markdown
+- At most 4 servers run at once, and at most 2 of them are rust-analyzer: one used 5.1 GB on tako's own repo, or 2.6 GB with cache priming off. When one too many starts, the one of its kind used longest ago stops.
+```
 
 ## Open
 
-Each has a recommended answer. Question 1 changes an ADR.
+Each has a recommended answer. Questions 1 and 2 change an ADR.
 
-1. **Does repo trust cover language servers?** [ADR 0014](../adrs/0014-trust-sandbox.md#repo-trust) covers config files, and never asks about a repo without them. A language server runs the repo's code either way. _Recommended:_ add a rule to ADR 0014: language servers start off, and you turn them on once per repo. In arms' worktrees, build scripts and proc macros stay off.
-2. **Should language servers run in tako's sandbox?** Then an arm's code couldn't read `~/.ssh` through one. But ADR 0014 keeps that sandbox for bots, and nobody has run rust-analyzer or `tsc` in it. This research couldn't: macOS doesn't start a sandbox inside another. _Recommended:_ not in this build. Try both servers in it as a spike after step 7, then decide.
-3. **What does Tab do on the ghost prediction?** The [Workspace](../product/workspace.md#editor) doc says you compare instead of accepting. Screen 12 says "Tab to take". _Recommended:_ keep Tab, but only while your caret is on your own line. You already wrote yours, so you compare first.
-4. **Are hover and problems part of #34?** The issue names only go to definition. Screen 12 shows both. _Recommended:_ yes. They use the same server and the same hooks.
-5. **And Find uses, with "used in 4 places"?** Screen 12 shows them. The list of uses has no mockup. _Recommended:_ yes, as screen 12 shows. Step 1 draws the list, and you approve it. This TDD then gets a method that asks the server for the uses.
-6. **Which syntax colors?** The mockups draw code in one color. _Recommended:_ a quiet set of six roles: keyword, string, number, comment, function, and type. Step 1 draws them in light and dark for you to pick.
+1. **May a repo's own code also run in arms' worktrees?** Without it, names that a Rust macro makes have no type or definition there. With it, a `build.rs` an arm just wrote runs without a permission prompt. _Recommended:_ offer the choice, never pick it for you, and say this risk next to it.
+2. **At most 2 rust-analyzers at once?** [ADR 0004](../adrs/0004-code-views.md#language-servers) allows 4 servers of any kind. Four rust-analyzers on tako's own repo could need 10 to 20 GB. _Recommended:_ yes, at most 2, with cache priming off. The first hover is slower, and later ones aren't.
+3. **Should `cargo check` run on each save, where you allowed the repo's code?** Without it, the editor misses most Rust errors, like borrow errors `[AI INFERRED]`. With it, each save uses CPU, and each worktree gets its own build folder. _Recommended:_ yes. You already said yes to running the code there.
+4. **Should tako also read VS Code themes?** Many more exist. But tako must then map their TextMate scopes to the library's names, and the result is never exact. Zed's converter is GPL, so tako can't copy it. _Recommended:_ not now. Zed's format covers the popular themes, and an agent can convert a file for you.
+5. **Are these the right built-in themes?** tako, GitHub, Light+ and Dark+, and Catppuccin Mocha. _Recommended:_ yes. Each one is readable on tako's backgrounds, and you can add any other as a file.
 
 ## Sources
 
@@ -470,18 +652,28 @@ Read or run on 2026-12-21.
 - gpui-base 1.0.0, `src/input/`: https://crates.io/crates/gpui-base/1.0.0
 - GPUI 0.3.0, `src/window.rs` (`input_latency_snapshot`, `dispatch_keystroke`) and `src/profiler.rs`: https://crates.io/crates/gpui/0.3.0
 - async-lsp 0.2.4: https://crates.io/crates/async-lsp/0.2.4
+- rust-analyzer 0.3.3154, run on tako's repo and on sample repos: https://github.com/rust-lang/rust-analyzer
 - TypeScript 7.1.2, run with `--lsp --stdio`: https://www.npmjs.com/package/typescript/v/7.1.2
+- TypeScript 7, content mappers and `runExternalCode` on `main`: https://github.com/microsoft/typescript-go/tree/main/internal/contentmapper and https://github.com/microsoft/typescript-go/blob/main/internal/lsp/server.go
 - typescript-language-server, README: https://github.com/typescript-language-server/typescript-language-server
 - rust-analyzer, security: https://rust-analyzer.github.io/book/security.html
+- rust-analyzer, diagnostics: https://rust-analyzer.github.io/book/diagnostics.html
 - rust-analyzer, configuration: https://rust-analyzer.github.io/book/configuration.html
 - rust-analyzer, `config.rs` on `master`: https://github.com/rust-lang/rust-analyzer/blob/master/crates/rust-analyzer/src/config.rs
 - VS Code, Workspace Trust: https://code.visualstudio.com/docs/editing/workspaces/workspace-trust
 - VS Code, `files.saveConflictResolution` on `main`: https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/files.contribution.ts
 - Zed, Worktree Trust: https://zed.dev/docs/worktree-trust
+- Zed, themes: https://zed.dev/docs/themes and its theme files, https://github.com/zed-industries/zed/tree/main/assets/themes
+- Zed's theme importer, `Cargo.toml`: https://github.com/zed-industries/zed/blob/main/crates/theme_importer/Cargo.toml
+- GitHub's syntax colors, `@primer/primitives` 11.10.1 (MIT): https://www.npmjs.com/package/@primer/primitives/v/11.10.1
+- VS Code's Light+ and Dark+ themes (MIT): https://github.com/microsoft/vscode/tree/main/extensions/theme-defaults/themes
+- Catppuccin for Zed (MIT): https://github.com/catppuccin/zed
 - LSP 3.18, positions and watched files: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/
 
 [ra-security]: https://rust-analyzer.github.io/book/security.html
 [ra-config]: https://github.com/rust-lang/rust-analyzer/blob/master/crates/rust-analyzer/src/config.rs
+[ra-diagnostics]: https://rust-analyzer.github.io/book/diagnostics.html
 [vscode-trust]: https://code.visualstudio.com/docs/editing/workspaces/workspace-trust
 [vscode-conflict]: https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/files.contribution.ts
 [zed-trust]: https://zed.dev/docs/worktree-trust
+[zed-themes]: https://zed.dev/schema/themes/v0.2.0.json

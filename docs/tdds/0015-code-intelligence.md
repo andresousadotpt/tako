@@ -1,0 +1,483 @@
+# 0015 Code intelligence
+
+**Status:** Review · 2026-12-21
+
+## Context
+
+You asked for everything an IDE gives to read and change code: find uses, declarations, and the rest. This TDD plans it on top of the editor and the language servers of [TDD 0012](0012-editor.md). **Code intelligence** is the name for these features together.
+
+None of it uses AI or costs tokens. The answers come from a language server, or from tako's own code.
+
+It follows these docs:
+
+| Doc                                                        | What it decides for this build                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------- |
+| [Workspace › Editor](../product/workspace.md#editor)       | A small editor you can expand, for when you write code yourself |
+| [TDD 0012](0012-editor.md#language-servers)                | When a server runs, text sync, saves, and changes on disk       |
+| [ADR 0004](../adrs/0004-code-views.md)                     | `async-lsp`, gpui-component's editor, and the diff view         |
+| [ADR 0014](../adrs/0014-trust-sandbox.md)                  | Nothing from a repo runs before you say so                      |
+| [TDD 0005](0005-agents.md#worktrees)                       | Only one turn writes a worktree at a time                       |
+| [TDD 0013](0013-command-palette.md#what-the-palette-lists) | The palette's groups, and `file.find`                           |
+| [Learner model](../learning/model.md#the-skill-dial)       | The blank: code the Writer leaves for you to write              |
+| [Learning science](../learning/science.md)                 | The generation effect: you remember what you make yourself      |
+| [Speed budget](../adrs/README.md#speed-budget)             | Key press to screen in under 16 ms                              |
+
+### Mockup screens
+
+One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-feature/12-editor.png). Its hover card says "used in 4 places", "F12 Go to definition", and "⇧F12 Find uses". Its status line says "No problems". [Screen 6, Palette](../../design/previews/scale/6-palette.png) shows the palette, but no symbols or text matches.
+
+**Everything else has no mockup.** Step 1 of the [Plan](#plan) draws these, in light and dark. You approve each one before a step builds it. This TDD says what each one must show, not how it looks.
+
+| Missing mockup    | What it must show                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| List of places    | Uses, definitions, or implementations, by file, with the line of code. Loading, none, and "500 of 1,204"   |
+| Symbols in a file | The tree of names in the file, with a filter, and the path to your caret above the text                    |
+| Same symbol       | The other uses of the name at your caret, lit in the text                                                  |
+| Folding           | The fold arrow, and a folded block                                                                         |
+| Problems list     | Problems by file, and how you step through them                                                            |
+| Palette groups    | A Symbols group, and a Text group with the line that matches                                               |
+| Completion        | The list, the picked row, and its docs                                                                     |
+| Signature help    | The function's parameters, with the one you're typing                                                      |
+| Quick fixes       | The menu at a problem, and the refactorings in it                                                          |
+| Rename            | The field over the name                                                                                    |
+| Edit preview      | The files a change touches with their diffs, **Apply**, **Cancel**, and the state "Writer is working here" |
+| Calls             | The tree of callers and callees                                                                            |
+| Inlay hints       | Types and parameter names between your code                                                                |
+
+### What the language servers can do
+
+Asked from the servers themselves on 2026-12-21: rust-analyzer 0.3.3154, and `tsc --lsp` from TypeScript 7.1.2.
+
+| Feature                                               | rust-analyzer                   | `tsc`                                |
+| ----------------------------------------------------- | ------------------------------- | ------------------------------------ |
+| Definition, type definition, implementations, uses    | Yes                             | Yes                                  |
+| Declaration                                           | Yes                             | **No**                               |
+| Same symbol, symbols in a file, symbols in the repo   | Yes                             | Yes                                  |
+| Hover, signature help, completion                     | Yes                             | Yes                                  |
+| Problems, asked per file                              | Yes, for open files only        | Yes, for open files only             |
+| Quick fixes                                           | Yes                             | Yes, like "Add import from './time'" |
+| Refactorings, like extract and inline                 | Yes                             | **No**                               |
+| Organize imports, remove unused imports               | No                              | Yes                                  |
+| Rename                                                | Yes                             | Yes                                  |
+| Format a file                                         | Yes, through `rustfmt`          | Yes                                  |
+| Format a selection                                    | No, only with a nightly setting | Yes                                  |
+| Call hierarchy, folding, inlay hints, semantic colors | Yes                             | Yes                                  |
+| Type hierarchy                                        | **No**                          | **No**                               |
+
+What we learned by running them:
+
+- **Edits to other files have no version.** rust-analyzer sends a version for the open file only, and `tsc` for none. So a server can't tell tako that a file changed since. tako must check.
+- **A rename in `tsc` depends on where you start.** On the function itself, it renames every file. On a use in another file, it only adds an alias there: `import { sleep as pause }`.
+- **Completion answers are big.** With nothing typed, `tsc` sent 177 KB. rust-analyzer sent 159 KB for 315 items. Neither can go to the screen as it is.
+- **rust-analyzer finds only types in a repo search,** at most 128, unless a setting asks for all names ([configuration][ra-config]).
+
+### How fast they are
+
+rust-analyzer on tako's own repo (329 files), on an M4 Pro with other builds running. `tsc` answered everything in a small sample in under 10 ms.
+
+| Request                   | First answer | Fastest later answer | Size   |
+| ------------------------- | ------------ | -------------------- | ------ |
+| Ready after start         | 8 to 11 s    |                      |        |
+| Uses                      | 267 ms       | 0.1 ms               |        |
+| Symbols in a file         | 4 ms         | 1.3 ms               | 51 KB  |
+| Symbols in the repo       | 263 ms       | 2.9 ms               |        |
+| Completion                | 524 ms       | 15 ms                | 159 KB |
+| Quick fixes               | 9 ms         | 1.4 ms               |        |
+| Format                    | 37 ms        |                      |        |
+| Inlay hints, one file     | 9 ms         | 5 ms                 | 62 KB  |
+| Semantic colors, one file | 60 ms        | 8 ms                 | 62 KB  |
+
+### What the editor library gives
+
+Read in the source of gpui-base 1.0.0 (`src/input/editor/`) and gpui-component 1.0.0.
+
+| Feature                              | The library has                                                                                                                                                       | tako builds                                             |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Folding                              | All of it, from tree-sitter                                                                                                                                           | Shortcuts                                               |
+| Search in the file, bracket pairs    | All of it                                                                                                                                                             | Nothing                                                 |
+| Completion                           | A list with docs. It asks on each key. No filter and no ranking of its own. Enter takes a row, and Tab doesn't. It ignores the extra edits of an item, like an import | Filter, ranking, and limits, in `takod`                 |
+| Quick fixes                          | A menu, and a hook that applies the picked one                                                                                                                        | The edit itself                                         |
+| Hover, definition, inlay hints       | A hook for each                                                                                                                                                       | The data                                                |
+| Semantic colors                      | A hook. It asks for the whole file 100 ms after an edit. Until then, colors sit at the old place                                                                      | The map from a server's names to the theme's            |
+| Problems                             | Lines under the text                                                                                                                                                  | The list, and stepping through it                       |
+| Same symbol                          | Range decorations, to light up a span                                                                                                                                 | When to ask, and the spans                              |
+| Uses, symbols, calls, search in repo | A tree, a list, and a breadcrumb part                                                                                                                                 | The views and the data                                  |
+| Signature help, rename, format       | **Nothing**                                                                                                                                                           | All of it                                               |
+| An edit with many parts              | `apply_lsp_edits` makes one undo step per part, and is wrong when the parts aren't in order                                                                           | One replace that covers them all, so it's one undo step |
+
+### What other editors do
+
+| Topic                  | VS Code                                                                        | Zed                             | JetBrains                                                         |
+| ---------------------- | ------------------------------------------------------------------------------ | ------------------------------- | ----------------------------------------------------------------- |
+| Preview a change       | On request, and you can leave parts out ([refactoring][vscode-refactor])       | Not checked                     | On request, with a list of conflicts ([refactoring][jb-refactor]) |
+| Save the changed files | Yes, by default (`files.refactoring.autoSave`)                                 | Not checked                     | Not checked                                                       |
+| Undo over many files   | One undo for all. It refuses when a file changed since ([source][vscode-undo]) | Not checked                     | One undo ([refactoring][jb-refactor])                             |
+| Format on save         | Off `[AI INFERRED]`                                                            | On for Rust, off for TypeScript | Not checked                                                       |
+| Inlay hints            | On                                                                             | Off                             | Not checked                                                       |
+| Semantic colors        | On when the theme allows it `[AI INFERRED]`                                    | Off                             | Not checked                                                       |
+
+## Goals
+
+- You reach any use, definition, or symbol without leaving the editor.
+- **A change to many files is safe.** You see it first, no unsaved text is lost, no arm's work is overwritten, and one undo takes it all back.
+- **A key press still reaches the screen in under 16 ms** with every feature on.
+- Completion helps you type names. It never writes code for you.
+- Each feature is hidden when the server doesn't have it. No button does nothing.
+
+## Non-goals
+
+- **Being your main IDE.** No debugger, no run configurations, and no plugins. You keep your own editor for those.
+- **More languages.** Rust, TypeScript, and JavaScript, as in TDD 0012. A new language is a new entry in the server list.
+- **AI in completion.** The ghost prediction is the only place where an agent writes in the editor, and only after you.
+
+## Design
+
+```text
+ app                                        takod
+ ┌───────────────────────────────┐          ┌─────────────────────────────────┐
+ │ caret, keys ─► requests       │ ───────► │ one request per kind and file   │
+ │                               │          │   newer cancels older           │
+ │ lists, cards, decorations     │ ◄─────── │ sort, filter, cap               │──► language server
+ │                               │          │                                 │
+ │ edit set ─► checks ─► preview │ ◄─────── │ server's edit ─► edit set       │
+ │        └──► editor, file store│          │                                 │
+ └──────────────┬────────────────┘          │ text search (no server)         │
+                ▼                           └───────────────┬─────────────────┘
+          the worktree ◄────────────────────────────────────┘ reads
+```
+
+Limits with no source, like counts and times, are first guesses `[AI INFERRED]`. The build measures them.
+
+### The features, in order
+
+The most useful ones that can't break anything come first. "Work" compares the features with each other: small is one view or less, medium is a new view with its data, and large also changes files or needs its own rules.
+
+| #   | Feature                                                   | Needs a server       | Work   | What it costs you                                                      |
+| --- | --------------------------------------------------------- | -------------------- | ------ | ---------------------------------------------------------------------- |
+| 1   | **Places:** uses, definitions, type, implementations      | Yes                  | Medium | Nothing until you ask                                                  |
+| 2   | **Symbols in the file,** same symbol, folding             | Yes, not for folding | Medium | One small request when your caret rests                                |
+| 3   | **Problems list**                                         | Yes                  | Small  | Nothing more than TDD 0012                                             |
+| 4   | **Symbols in the repo**                                   | Yes                  | Small  | One request per pause in the palette                                   |
+| 5   | **Text search in the repo**                               | No                   | Medium | One pass over the files per search                                     |
+| 6   | **Completion**                                            | Yes                  | Large  | The most requests of all: one per word you type                        |
+| 7   | **Signature help**                                        | Yes                  | Small  | One request per `(` and `,`                                            |
+| 8   | **Edits in one file:** format, quick fixes, imports       | Yes                  | Large  | Builds the edit set, which 9 and 10 need                               |
+| 9   | **Edits in many files:** rename, and fixes that reach out | Yes                  | Large  | A preview each time                                                    |
+| 10  | **Refactorings,** in Rust                                 | Yes                  | Small  | Nothing until you ask                                                  |
+| 11  | **Calls**                                                 | Yes                  | Medium | Nothing until you ask                                                  |
+| 12  | **Inlay hints**                                           | Yes                  | Small  | Off at first. Moves your code to the side while it's on                |
+| 13  | **Semantic colors**                                       | Yes                  | Small  | Off at first. About 60 KB per edit, and colors that shift for a moment |
+
+What you don't get, and why, is in [Open](#open), question 5.
+
+### Keys
+
+These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the editor's menu and in the palette.
+
+| Key  | Action              | Key     | Action                       |
+| ---- | ------------------- | ------- | ---------------------------- |
+| F12  | Go to definition    | ⌃Space  | Completion                   |
+| ⇧F12 | Find uses           | ⇧⌘Space | Signature help               |
+| ⇧⌘O  | Symbols in the file | ⌘.      | Quick fixes and refactorings |
+| ⌘T   | Symbols in the repo | F2      | Rename                       |
+| ⇧⌘F  | Text search         | ⇧⌥F     | Format                       |
+| ⇧⌘M  | Problems list       | F8, ⇧F8 | Next and previous problem    |
+
+macOS uses ⌃Space to switch the keyboard language when you have several ([Zed's docs][zed-completions]). The menu and the palette still work then.
+
+### Read code
+
+- **Places.** One list serves uses, definitions, type definitions, implementations, and, for Rust, declarations. Rows go by file, each with its line of code. One answer opens at once. At most 500 show, with the full count. "Used in 4 places" on the hover card comes from the same request, sent after the card shows.
+- **Symbols in the file** is the tree of names. The names around your caret show above the text, and a click opens the tree there. Without a server, tree-sitter's `tags.scm` gives a flat list.
+- **Same symbol.** When your caret rests for 150 ms, the other uses in the file light up.
+- **Folding** is the library's.
+- **Problems list.** All problems of the files you have open in this session. Both servers give problems for open files only, so tako says "in open files". Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems.
+- **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types.
+- **Calls** shows who calls a function, and what it calls. Each level loads when you open it.
+- **Inlay hints** show types and parameter names. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
+- **Semantic colors** let the server say that a name is a parameter or a type. tree-sitter's colors come first, so code never waits for them.
+
+### Text search
+
+`takod` searches the session's repos for a text or a pattern, with the search library of `ripgrep` (`grep-searcher`) and the `ignore` crate that `file.find` also uses. It reads the files on disk. The app searches the texts with unsaved changes itself, and `takod` skips those files.
+
+- Results come while it searches. A new search cancels the old one. It stops at 1,000 matches.
+- It skips what `.gitignore` skips, binary files, and files over 20 MB.
+- It works in every repo and language, trusted or not: it only reads.
+
+The index of `code.search` isn't used here. It finds words, and a search in an editor must find every exact match.
+
+### Completion
+
+**Completion gives you names that exist. It never gives you a line.** It comes from the language server, not from an agent. So it saves typing and looking up, while the thinking stays yours.
+
+1. It opens after two letters of a word, after `.` or `::`, or when you press ⌃Space.
+2. `takod` asks the server once per word. While you go on typing that word, `takod` filters the same answer. It asks again when the server says the answer isn't complete.
+3. `takod` ranks by how well the letters match, then by the server's own order. It sends at most 50 rows.
+4. Enter takes a row. Tab never does. Esc closes the list.
+
+**What it leaves out:** whole lines, code snippets, filled-in arguments, and names you would have to import first. The library can't add the import. **Add import** is a quick fix instead.
+
+**Next to tako's learning ideas:**
+
+| Where                                                              | Completion                                                                                                                        |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Code you write yourself                                            | Opens as you type                                                                                                                 |
+| A [blank](../learning/model.md#the-skill-dial) the Writer left you | Opens only with ⌃Space. You try to recall the name first, which is what makes you remember it ([science](../learning/science.md)) |
+| With the ghost prediction                                          | Never both. Completion works on the word you type. The ghost prediction shows after you leave the line                            |
+
+The blank and its rule ship with the learning loop. See [Open](#open), question 1.
+
+**Signature help** shows the parameters after you type `(`. It stays on in a blank: it tells you what a function needs, not what to write.
+
+### Edits from the server
+
+Rename, quick fixes, refactorings, organize imports, and format all work the same way. The server sends edits, `takod` turns them into an **edit set**, and the app checks and applies it.
+
+An **edit set** is one change that can touch many files. It holds, per file, the path, the state it was made for, and the edits.
+
+**How it's made, in `takod`:**
+
+1. It hashes the files on disk, and notes the version of each open text.
+2. It asks the server. For a rename in `tsc`, it goes to the definition first, so every file gets the new name.
+3. It refuses the whole set if a path is outside this worktree, ignored by git, or reached through a link that leaves the worktree. The same goes for two edits that overlap, and for a file delete.
+4. For a rename, each text it replaces must be the old name. This catches a server that read an old file.
+5. If a file changed since point 1, it starts again, once.
+
+A set can also create or rename a file, like when you rename a Rust module. tako never runs a command that a server sends, so a fix that needs one isn't in the menu.
+
+**How it's applied, in the app:**
+
+| The set changes         | What happens                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Only the file you're in | It applies at once. One undo step                                                                                                   |
+| Any other file          | You see the [preview](#mockup-screens) first, with **Apply** and **Cancel**. No part can be left out: half a rename breaks the code |
+
+**Apply** checks every file again before it writes any. If one changed, nothing is written, and tako makes a new set and a new preview.
+
+| The file                | What happens to it                                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Open, with unsaved text | The edit goes into your text, and the file **stays unsaved**. Nothing you typed reaches the disk without ⌘S. The preview says so |
+| Open, saved             | The edit goes into the text, and tako saves it                                                                                   |
+| Not open                | tako writes it, with the same checks as ⌘S ([TDD 0012](0012-editor.md#save))                                                     |
+
+A server only knows the unsaved text of files in its own language. If a set touches another file with unsaved text, like `Cargo.toml`, tako asks you to save that file first.
+
+If a write fails in the middle, tako puts the written files back and says which one failed.
+
+**Files an arm is writing.** While an arm is in a turn in this worktree, a set that touches more than the file you're in can't be applied. The preview says "Writer is working here", with **Apply when it's done** and **Cancel**. When the turn ends, tako makes the set again, since the code changed, and shows you the new preview. An arm in another worktree doesn't matter: its files are its own.
+
+**Undo.** ⌘Z right after, or **Undo rename** in the editor's menu, takes back the whole set in every file. It works only while every file still has the text the set left. If one changed, tako undoes nothing and names that file. The old texts stay in memory until you quit. In one file, ⌘Z works like any other undo.
+
+**Format** runs only when you ask, not on save.
+
+- **Rust** uses `rustfmt`, with the repo's `rustfmt.toml`. Before each format, `takod` checks for a `rust-analyzer.toml`, which can swap `rustfmt` for any program ([TDD 0012](0012-editor.md#language-servers-today)).
+- **TypeScript** uses the formatter of `tsc`. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format**: it would change every line to another style. See [Open](#open), question 3.
+
+### Parts
+
+**In the app,** in `crates/app/src/editor/`:
+
+| Part           | File              | Job                                                                      |
+| -------------- | ----------------- | ------------------------------------------------------------------------ |
+| Places         | `places.rs`       | The list of uses, definitions, and implementations                       |
+| Symbols        | `symbols.rs`      | The tree of names in the file, and the names around your caret           |
+| Problems list  | `problems.rs`     | The list, and the step to the next one                                   |
+| Calls          | `calls.rs`        | The tree of callers and callees                                          |
+| Completion     | `completion.rs`   | When to ask. Fill the library's list                                     |
+| Signature help | `signature.rs`    | The card above your caret                                                |
+| Edit sets      | `edit_sets.rs`    | Check, apply, and undo a set. Pure rules, with the file store passed in  |
+| Edit preview   | `edit_preview.rs` | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md) |
+
+**In `takod`:**
+
+| Part        | Where                            | Job                                                       |
+| ----------- | -------------------------------- | --------------------------------------------------------- |
+| Requests    | `language_servers/requests.rs`   | One request per kind and file. Cancel the older one       |
+| Features    | `language_servers/features.rs`   | What each server can do, from its answer at start         |
+| Completion  | `language_servers/completion.rs` | Filter, rank, and cap. Pure                               |
+| Edit sets   | `language_servers/edit_sets.rs`  | Turn a server's edit into an edit set, and check it. Pure |
+| Text search | `files/text_search.rs`           | Search the files, next to `file.find`                     |
+
+### Data
+
+Nothing new on disk, except settings in `~/.tako/settings.yaml`:
+
+```yaml
+completion: as_you_type
+inlay_hints: off
+semantic_colors: off
+```
+
+`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`.
+
+### Interfaces
+
+A place in the text is a line and a byte column, as in TDD 0012. Every request about a file has its `path` and `version`, and an answer for an old version is dropped. `PROTOCOL` goes up in each step that adds a message.
+
+| Method                         | Params besides `path` and `version`                                                              | Result                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`  | `places`: also the line's `text`. And `total`                     |
+| `language_server.same_symbol`  | `at`                                                                                             | `spans`                                                           |
+| `language_server.symbols`      |                                                                                                  | A tree: `name`, `kind`, `span`, and `children`                    |
+| `language_server.find_symbols` | `session` and `query`, with no `path`                                                            | At most 50: `name`, `kind`, `path`, and `at`                      |
+| `language_server.calls`        | `at`, `direction`: `callers` or `callees`                                                        | `places`, each with its function's name                           |
+| `language_server.complete`     | `at`, `asked`: `typing` or `key`                                                                 | At most 50 `items`: `label`, `kind`, `detail`, `span`, and `text` |
+| `language_server.item_docs`    | `item`                                                                                           | `docs` in Markdown                                                |
+| `language_server.signature`    | `at`                                                                                             | `label`, the `parameters`, and the `active` one                   |
+| `language_server.hints`        | `lines`                                                                                          | `hints`: `at` and `text`                                          |
+| `language_server.colors`       | `lines`                                                                                          | Spans with a name from the syntax theme                           |
+| `language_server.fixes`        | `span`                                                                                           | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`  |
+| `language_server.make_edits`   | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`        | An edit set                                                       |
+| `file.search_text`             | `session`, `query`, `skip`: paths, and `case`, `word`, and `pattern` as true or false. No `path` | `search`: an ID                                                   |
+
+| Notification      | What it carries                                                      |
+| ----------------- | -------------------------------------------------------------------- |
+| `file.text_found` | `search`, `matches`: `path`, `line`, `text`, and `spans`, and `done` |
+
+An edit set is `files`, and each has a `path`, `base` (the `version` of an open text, or the `hash` of a file on disk), `edits`, and `create` or `rename_from` when it does that.
+
+`LanguageServer` from TDD 0012 gets `features`: the list of what this server can do.
+
+**New error:** `-32029`, can't make this edit. `data` has the `reason`: `outside_worktree`, `overlap`, `changed`, or `refused`, and the `path`. If another TDD takes this code first, this one takes the next free code.
+
+### Errors
+
+| What fails                                 | What you see                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------- |
+| No server runs here                        | The same line as in TDD 0012. The features that need one are gray in the menu |
+| The server is still reading the repo       | "rust-analyzer is reading the repo…" in the list, which fills when it's done  |
+| No uses, no fixes, or no symbols           | "No uses found", in the same place as the list                                |
+| The name can't be renamed                  | The server's reason, next to the field                                        |
+| A rename would change a file outside       | "This rename also changes 2 files outside this worktree. tako can't do that." |
+| A file changed before you picked **Apply** | "api.ts changed. Look again." with the new preview                            |
+| A write fails                              | "tako can't save api.ts: permission denied. Nothing changed."                 |
+| A search pattern is wrong                  | What's wrong and where, under the search field                                |
+
+## Options
+
+| Option                                          | Verdict                                                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| **Read features first, then edits**             | **Chosen.** They help most in tako, where you read what arms wrote. And they can't break a file |
+| Completion first                                | No: it's more work, and an arm writes most of the code                                          |
+| **A preview for each change to many files**     | **Chosen.** Arms work next to you, so a surprise costs more here                                |
+| Apply at once, preview on request, like VS Code | No: you find a wrong rename later, mixed with an arm's changes                                  |
+| **The app writes the files**                    | **Chosen.** It has the unsaved text and the file store. One set of save rules                   |
+| `takod` writes the files                        | No: it would need the app's unsaved text, and a second copy of the save rules                   |
+| **Files with unsaved text stay unsaved**        | **Chosen.** ⌘S is the only thing that puts your typing on disk                                  |
+| Save them too                                   | No: arms and tests would read a half-written line                                               |
+| **`takod` filters completion**                  | **Chosen.** A 159 KB answer never crosses the socket, and the app parses little                 |
+| The app filters it                              | No: the parsing takes time from the frame                                                       |
+| **`ripgrep`'s library for text search**         | **Chosen.** Exact, no index, and no program to install                                          |
+| tako's `code.search` index                      | No: it finds words, not every match, and it covers no unsaved text                              |
+| Run the `rg` program                            | No: tako would have to ship it or ask you to install it                                         |
+
+## Checks
+
+### Speed
+
+**No key press waits for code intelligence.** These rules keep it so:
+
+- **A request leaves after the key's frame,** never in it.
+- **One request per kind and file.** A new one cancels the old one, in `takod` and in the server.
+- **Answers are small.** `takod` sorts, filters, and caps them. The app reads them on a background thread, and only the drawing is on the main thread.
+- **Only visible lines** get hints and semantic colors.
+
+The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, 99th percentile under 16 ms. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
+
+Also measured, as targets and not as a gate: completion shows within 100 ms of the key, and the list of uses within 300 ms, once the server is ready.
+
+**Memory.** rust-analyzer needs 2.6 to 5.1 GB on tako's repo. TDD 0012 limits how many run. These features add no server.
+
+### Security and privacy
+
+- **Nothing here starts a program,** except `rustfmt` through rust-analyzer. The rules for that are in TDD 0012.
+- **A server's edit is untrusted data.** The checks in [Edits from the server](#edits-from-the-server) hold for every one.
+- **tako never runs a server's command.**
+- **Nothing leaves your Mac.** Logs hold kinds, counts, and times, and never code.
+- **Your changes need no permission prompt.** You make them, not an arm.
+
+### Tests
+
+- **Unit, edit sets:** random edits in random order give the same text as one by one. Overlaps, an emoji before the edit, `\r\n`, a new file, a renamed file, a path outside, and a link that leaves the worktree. The caret stays on its word. Undo gives back the exact text.
+- **Unit, completion:** filter, ranking, the cap, and what opens the list, also in a blank.
+- **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
+- **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
+- **Text search:** the same matches as `rg` on a sample repo, plus a match in unsaved text.
+- **On a real Mac,** in `make test-mac`, with both real servers: uses, a rename over two files from a use and from the definition, a quick fix, and a format.
+
+## Plan
+
+It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on its own and leaves tako working.
+
+| Step | What ships                                                                                                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | **Mockups.** Each one from [Mockup screens](#mockup-screens). You approve each before its step starts                                                                                                                    |
+| 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions                                                                                  |
+| 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                           |
+| 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                           |
+| 5    | **Symbols in the repo,** in the palette. Needs #40                                                                                                                                                                       |
+| 6    | **Text search in the repo.** Needs no server, so it can also go first                                                                                                                                                    |
+| 7    | **Completion**                                                                                                                                                                                                           |
+| 8    | **Signature help**                                                                                                                                                                                                       |
+| 9    | **Edits in one file.** The edit set, format, quick fixes, and organize imports                                                                                                                                           |
+| 10   | **Edits in many files.** The preview, the rules for arms, undo over files, and rename                                                                                                                                    |
+| 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                               |
+| 12   | **Calls**                                                                                                                                                                                                                |
+| 13   | **Inlay hints,** off at first                                                                                                                                                                                            |
+| 14   | **Semantic colors,** off at first. If the shifting colors bother you when you try it, it doesn't ship                                                                                                                    |
+| 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays |
+
+**New shared parts:** the list of places, the tree, and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
+
+**Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
+
+## Open
+
+Each has a recommended answer.
+
+1. **How should completion work next to learning?** In a blank, a list of names can give away the answer. _Recommended:_ as you type everywhere, but only with ⌃Space in a blank. No AI, and never more than one name.
+2. **Should a change to many files always show a preview?** It costs one more key for each rename. _Recommended:_ yes. Arms work next to you, and a wrong rename is hard to find later.
+3. **How should tako format TypeScript in a repo with Prettier or Biome?** Those programs come from the repo, so running one runs the repo's code. _Recommended:_ hide **Format** there for now. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.
+4. **Should format run on save?** Zed does it for Rust. _Recommended:_ no. A save should write what you see. It's one key when you want it.
+5. **What stays out?** _Recommended:_ leave these out for now, and add one when you miss it:
+
+    | Feature                                            | Why it's out                                                                  |
+    | -------------------------------------------------- | ----------------------------------------------------------------------------- |
+    | Type hierarchy                                     | Neither server has it. Implementations covers most of it                      |
+    | Refactorings in TypeScript                         | `tsc` has none. An arm can do them                                            |
+    | Import on completion                               | The library can't add the import. **Add import** does it in a second step     |
+    | Snippets                                           | The library doesn't support them, and they write code for you                 |
+    | Peek (code of another file inside this one)        | The list of places shows the line. ⌃- brings you back                         |
+    | Counts above each function (code lens)             | One request per function, and it moves the code. The hover card has the count |
+    | Replace in the whole repo                          | The edit set can do it later. It needs its own design                         |
+    | Fix imports when you move a file                   | tako has no file tree to move files in                                        |
+    | Format while you type, and edit tag pairs together | Small help, and one more request per key                                      |
+    | Expand the selection by syntax                     | Both servers have it, but few people use it `[AI INFERRED]`                   |
+
+6. **Should semantic colors ship at all?** They cost the most data, and the library shows them at the old place until the next answer. _Recommended:_ try them in step 14, off at first, and decide then.
+
+## Sources
+
+Read or run on 2026-12-21.
+
+- rust-analyzer 0.3.3154 and TypeScript 7.1.2 (`tsc --lsp --stdio`), asked for their features and run on sample repos and on tako's repo: https://github.com/rust-lang/rust-analyzer and https://www.npmjs.com/package/typescript/v/7.1.2
+- LSP 3.18, language features, `WorkspaceEdit`, and `TextEdit[]`: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/
+- gpui-base 1.0.0, `src/input/editor/`: https://crates.io/crates/gpui-base/1.0.0
+- gpui-component 1.0.0, `src/popovers/completion_menu.rs`, `src/tree.rs`, and `src/breadcrumb.rs`: https://crates.io/crates/gpui-component/1.0.0
+- rust-analyzer, configuration: https://rust-analyzer.github.io/book/configuration.html
+- VS Code, code navigation: https://code.visualstudio.com/docs/editing/editingevolved
+- VS Code, refactoring: https://code.visualstudio.com/docs/editing/refactoring
+- VS Code, default shortcuts: https://code.visualstudio.com/docs/reference/default-keybindings
+- VS Code, edits over many files and their undo, on `main`: https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/bulkEdit/browser/bulkEditService.ts and https://github.com/microsoft/vscode/blob/main/src/vs/platform/undoRedo/common/undoRedoService.ts
+- Zed, code completions: https://zed.dev/docs/completions
+- Zed, all settings (format on save, inlay hints, semantic tokens): https://zed.dev/docs/reference/all-settings
+- JetBrains, refactoring in RustRover: https://www.jetbrains.com/help/rust/refactoring-source-code.html
+- grep-searcher 0.1.18 (Unlicense or MIT): https://crates.io/crates/grep-searcher/0.1.18
+
+[ra-config]: https://rust-analyzer.github.io/book/configuration.html
+[vscode-refactor]: https://code.visualstudio.com/docs/editing/refactoring
+[vscode-undo]: https://github.com/microsoft/vscode/blob/main/src/vs/platform/undoRedo/common/undoRedoService.ts
+[vscode-keys]: https://code.visualstudio.com/docs/reference/default-keybindings
+[zed-completions]: https://zed.dev/docs/completions
+[jb-refactor]: https://www.jetbrains.com/help/rust/refactoring-source-code.html

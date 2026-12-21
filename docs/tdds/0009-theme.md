@@ -59,7 +59,7 @@ Facts this design starts from, read on 2026-12-21:
 
 ## Non-goals
 
-- **Themes you can add or edit.** tako ships its two themes. No theme files in `~/.tako`, no theme picker.
+- **Themes for the app you can add or edit.** tako ships its two themes, light and dark. Only the colors of code have a picker and your own files: the syntax themes in [TDD 0012](0012-editor.md#syntax-themes).
 - **Your own accent color.** tako blue only.
 - **Pixel tests in CI.** The [visual check](#visual-check) writes PNGs for a person to compare. Nothing fails on a pixel difference. TDD 0004's non-goal stands.
 - **High-contrast and larger text modes.** Later, from macOS's settings.

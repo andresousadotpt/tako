@@ -55,9 +55,10 @@ When a session has several repos:
 | ------------------------------------------------------------------------ | -------------------------------------- |
 | [Learner model](../learning/model.md), practice items, notes, bot memory | `~/.tako`                              |
 | Brain map, business knowledge, learning debt                             | `~/.tako`, per repo                    |
-| Repo settings: learning dial, default loop                               | `~/.tako`, per repo                    |
+| Repo settings: learning dial, default loop, language servers             | `~/.tako`, per repo                    |
 | Skills, arms, loops, bots, schedules                                     | `~/.tako` (yours) or the repo (team's) |
 | Agent profiles                                                           | `~/.tako/agents/`                      |
+| Your syntax themes                                                       | `~/.tako/syntax-themes/`               |
 | Usage log                                                                | `~/.tako/usage/`                       |
 
 See [TDD 0003](../tdds/0003-storage.md#tako) for every file and folder.

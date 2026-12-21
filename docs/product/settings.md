@@ -2,7 +2,7 @@
 
 Settings holds your own defaults, for every repo. The ⚙ in the sidebar footer opens it.
 
-Repo settings (a repo's learning dial, default loop, and business knowledge) live on the Repos page, not here. See [Where files live](sessions.md#where-files-live).
+Repo settings (a repo's learning dial, default loop, language servers, and business knowledge) live on the Repos page, not here. See [Where files live](sessions.md#where-files-live).
 
 ## One file
 
@@ -27,33 +27,34 @@ A new file holds only a link to the docs. A setting that isn't in the file uses 
 
 The list on the left shows the sections, with a search field on top.
 
-| Section            | What you set                                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| General            | Appearance, open at login, practice in the menu bar, the shortcut to open tako, the `tako` command, updates |
-| Agents and models  | The agents tako found, your default agent, model, and effort, permission modes and rules, token use         |
-| MCP servers        | Your MCP servers, global or repo, and the ones found in your agents' own configs                            |
-| Loops and learning | Your default loop, the learning dial for new repos, flash rounds, ghost prediction, retro, drills           |
-| Notifications      | Where each event goes, and macOS Focus                                                                      |
-| Dictation          | The key you hold to talk, the language, the microphone, and the models on your Mac                          |
-| Knowledge library  | Linked repos and folders, indexing, and search by meaning                                                   |
-| Privacy and data   | `~/.tako`, indexes, crash reports, secrets, and resetting the learner model                                 |
-| Tour and checklist | Start the [tour](onboarding.md) again, or open a step you skipped                                           |
-| Integrations       | Soon. See [Integrations](integrations.md)                                                                   |
-| Sharing            | Soon. See [Sharing](../learning/motivation.md#sharing)                                                      |
+| Section            | What you set                                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| General            | Appearance, fonts, syntax theme, open at login, practice in the menu bar, the shortcut to open tako, the `tako` command, updates |
+| Agents and models  | The agents tako found, your default agent, model, and effort, permission modes and rules, token use                              |
+| MCP servers        | Your MCP servers, global or repo, and the ones found in your agents' own configs                                                 |
+| Loops and learning | Your default loop, the learning dial for new repos, flash rounds, ghost prediction, retro, drills                                |
+| Notifications      | Where each event goes, and macOS Focus                                                                                           |
+| Dictation          | The key you hold to talk, the language, the microphone, and the models on your Mac                                               |
+| Knowledge library  | Linked repos and folders, indexing, and search by meaning                                                                        |
+| Privacy and data   | `~/.tako`, indexes, crash reports, secrets, and resetting the learner model                                                      |
+| Tour and checklist | Start the [tour](onboarding.md) again, or open a step you skipped                                                                |
+| Integrations       | Soon. See [Integrations](integrations.md)                                                                                        |
+| Sharing            | Soon. See [Sharing](../learning/motivation.md#sharing)                                                                           |
 
 ## General
 
-| Setting                  | Default        | Notes                                                                                                             |
-| ------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Appearance               | Same as macOS  | Light, dark, or the same as macOS. Also in View › Appearance and the [first-run notice](onboarding.md#first-run). |
-| UI font                  | Inter          | Any font on your Mac. See [TDD 0009](../tdds/0009-theme.md#your-own-fonts)                                        |
-| Code font                | JetBrains Mono | For code, the editor, and the terminal. Any font on your Mac                                                      |
-| Open at login            | On             | So bots and schedules run after a restart                                                                         |
-| Practice in the menu bar | On             | One practice item in the menu. See [Menu bar](workspace.md#menu-bar)                                              |
-| Open from any app        | ⌥ Space        | Opens the command palette on top of the app you're in                                                             |
-| `tako` command           | Installed      | Shows where it's installed. **Install CLI** is also in the app menu                                               |
-| Update on its own        | On             | Installs when nothing runs. See [ADR 0008](../adrs/0008-release.md)                                               |
-| Update channel           | Stable         | Stable or Beta. Beta also gets every stable update                                                                |
+| Setting                  | Default        | Notes                                                                                                                                                                                 |
+| ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Appearance               | Same as macOS  | Light, dark, or the same as macOS. Also in View › Appearance and the [first-run notice](onboarding.md#first-run).                                                                     |
+| UI font                  | Inter          | Any font on your Mac. See [TDD 0009](../tdds/0009-theme.md#your-own-fonts)                                                                                                            |
+| Code font                | JetBrains Mono | For code, the editor, and the terminal. Any font on your Mac                                                                                                                          |
+| Syntax theme             | tako           | The colors of code, one theme for light and one for dark. Pick a built-in one, or add your own file in `~/.tako/syntax-themes/`. See [TDD 0012](../tdds/0012-editor.md#syntax-themes) |
+| Open at login            | On             | So bots and schedules run after a restart                                                                                                                                             |
+| Practice in the menu bar | On             | One practice item in the menu. See [Menu bar](workspace.md#menu-bar)                                                                                                                  |
+| Open from any app        | ⌥ Space        | Opens the command palette on top of the app you're in                                                                                                                                 |
+| `tako` command           | Installed      | Shows where it's installed. **Install CLI** is also in the app menu                                                                                                                   |
+| Update on its own        | On             | Installs when nothing runs. See [ADR 0008](../adrs/0008-release.md)                                                                                                                   |
+| Update channel           | Stable         | Stable or Beta. Beta also gets every stable update                                                                                                                                    |
 
 ## Agents and models
 
