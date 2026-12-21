@@ -11,6 +11,7 @@ use tako_protocol::model::ArmModel;
 use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::labels;
+use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::session_view::{SessionView, Target};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -81,9 +82,10 @@ pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>
         .child(dot(dot_color(arm, failure, cx)))
         .child(
             div()
-                .text_role(TextRole::Label, cx)
+                .text_color(hsla(cx.palette().text))
                 .child(arm.arm.to_string()),
         )
+        .child(repo_badge(&arm.repo.0, BadgeSize::Small, cx))
         .child(state(arm, failure, stopping, cx))
         .children(arm.model.as_ref().map(|model| model_label(arm, model, cx)))
         .children(labels::mode_note(arm, mode_outcome).map(|note| mode_note(arm, note, cx)))

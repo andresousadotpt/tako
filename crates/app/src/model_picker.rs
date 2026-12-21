@@ -4,7 +4,7 @@ use gpui::{
     Anchor, AnyElement, App, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme, Sizable};
 use tako_protocol::agent::{Agent, AgentState};
@@ -12,8 +12,10 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionArm;
 
 use crate::labels;
+use crate::parts::dropdown::CHEVRON;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 
 pub const BUTTON_ID: &str = "model-button";
 
@@ -177,17 +179,33 @@ fn setting(agent: &str, name: Option<&str>, effort: Option<&str>) -> ModelSettin
     }
 }
 
-pub fn render(picker: Picker, view: WeakEntity<SessionView>) -> impl IntoElement {
+pub fn render(
+    picker: Picker,
+    anchor: Anchor,
+    view: WeakEntity<SessionView>,
+    cx: &App,
+) -> impl IntoElement {
     let opening = view.clone();
-    let label = picker.label.clone();
+    let label = format!("{} {CHEVRON}", picker.label);
     let picker = Rc::new(picker);
+    let palette = cx.palette();
     Popover::new("model-picker")
-        .anchor(Anchor::BottomLeft)
+        .anchor(anchor)
         .trigger(
             Button::new(BUTTON_ID)
                 .debug_selector(|| BUTTON_ID.to_string())
-                .outline()
-                .small()
+                .custom(
+                    ButtonCustomVariant::new(cx)
+                        .color(hsla(palette.fill))
+                        .foreground(hsla(palette.label))
+                        .hover(hsla(palette.nav_highlight))
+                        .active(hsla(palette.nav_highlight)),
+                )
+                .xsmall()
+                .h(px(23.))
+                .px_2()
+                .rounded(px(6.))
+                .text_role(TextRole::Detail, cx)
                 .label(label),
         )
         .on_open_change(move |open, _, cx| {

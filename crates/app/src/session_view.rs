@@ -3,14 +3,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AppContext, ClipboardItem, Context, Entity, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription,
-    Window, div, px,
+    Anchor, AnyElement, AppContext, BoxShadow, ClipboardItem, Context, Entity, Hsla,
+    InteractiveElement, IntoElement, ParentElement, PathPromptOptions, Render,
+    StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Window, div, point, px,
 };
-use gpui_component::ActiveTheme;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::select::{Select, SelectEvent, SelectState};
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{ActiveTheme, Icon, IconName};
 use tako_app::live_sessions::{History, LiveSession};
 use tako_protocol::agent::{Agent, AgentState, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams};
@@ -26,13 +27,17 @@ use crate::arm_chip::{self, ChipState};
 use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
+use crate::main_area;
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
 use crate::permission_prompt::{Choices, RuleEditor};
 use crate::session_header::{self, StopAll};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::Rows;
+
+const COMPOSER_SHADOW_ALPHA: f32 = 0.05;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -1094,20 +1099,24 @@ impl SessionView {
         info: Option<&SessionInfo>,
         cx: &Context<SessionView>,
     ) -> impl IntoElement {
-        let theme = cx.theme();
+        let palette = cx.palette();
         let folders = info.map(|info| info.folders.as_slice()).unwrap_or_default();
         div()
             .debug_selector(|| "session-header".to_string())
             .flex()
+            .flex_none()
             .items_center()
             .gap_2()
-            .px_4()
-            .py_3()
+            .h(px(48.))
+            .pl_5()
+            .pr_4()
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(hsla(palette.border))
             .child(
                 div()
-                    .text_role(TextRole::Label, cx)
+                    .mr_1()
+                    .text_role(TextRole::Heading, cx)
+                    .text_color(hsla(palette.text))
                     .child(session.to_string()),
             )
             .children(
@@ -1116,24 +1125,29 @@ impl SessionView {
                     .map(|folder| session_header::folder_badge(folder, cx)),
             )
             .children(info.map(|_| {
-                session_header::add_folder_button(self.adding_folder, cx.entity().downgrade())
+                session_header::add_folder_button(self.adding_folder, cx.entity().downgrade(), cx)
             }))
             .child(div().flex_1())
             .children(self.mode_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "mode-error".to_string())
-                    .text_role(TextRole::Body, cx)
-                    .text_color(theme.danger)
+                    .text_role(TextRole::Detail, cx)
+                    .text_color(hsla(palette.error))
                     .child(error)
             }))
             .children(info.map(|_| {
                 div()
                     .debug_selector(|| "mode-picker".to_string())
-                    .w(px(200.))
+                    .w(px(168.))
                     .child(
                         Select::new(&self.mode_select)
                             .title_prefix(labels::MODE_PREFIX)
                             .menu_width(px(420.))
+                            .h(px(28.))
+                            .px(px(10.))
+                            .rounded(px(6.))
+                            .text_role(TextRole::Detail, cx)
+                            .text_color(hsla(palette.text_soft))
                             .disabled(self.setting_mode.is_some()),
                     )
             }))
@@ -1141,27 +1155,31 @@ impl SessionView {
                 session_header::stop_all_button(
                     StopAll::of(&info.arms, self.stopping_all),
                     cx.entity().downgrade(),
+                    cx,
                 )
             }))
     }
 
-    fn chips(
+    fn arms_row(
         &self,
         info: &SessionInfo,
         target: &Target,
         cx: &Context<SessionView>,
     ) -> impl IntoElement {
         let live = self.live(cx);
+        let palette = cx.palette();
         div()
             .debug_selector(|| "arm-chips".to_string())
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_2()
-            .px_4()
+            .gap_1p5()
+            .px(px(10.))
             .py_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
+            .rounded(px(8.))
+            .border_1()
+            .border_color(hsla(palette.border))
+            .bg(hsla(palette.subtle))
             .children(info.arms.iter().map(|arm| {
                 let state = ChipState {
                     failure: live
@@ -1179,22 +1197,15 @@ impl SessionView {
             .child(arm_chip::new_arm(target == &Target::NewArm, cx))
     }
 
-    fn body(
-        &self,
-        target: &Target,
-        info: Option<&SessionInfo>,
-        cx: &Context<SessionView>,
-    ) -> AnyElement {
-        let Some(info) = info else {
-            let text = self
-                .load_error
-                .clone()
-                .unwrap_or_else(|| labels::LOADING_SESSION.to_string());
-            return line(text, cx);
-        };
-        let Target::Arm(arm) = target else {
-            return new_arm_state(info, cx);
-        };
+    fn loading(&self, cx: &Context<SessionView>) -> AnyElement {
+        let text = self
+            .load_error
+            .clone()
+            .unwrap_or_else(|| labels::LOADING_SESSION.to_string());
+        line(text, cx)
+    }
+
+    fn thread(&self, arm: &ArmId, info: &SessionInfo, cx: &Context<SessionView>) -> AnyElement {
         if let Some((_, error)) = self
             .history_error
             .as_ref()
@@ -1221,6 +1232,8 @@ impl SessionView {
                 MessageScroller::new("transcript", self.scroller.clone(), move |index, _, cx| {
                     rows.render(index, cx)
                 })
+                .with_list_style(StyleRefinement::default().pt(px(28.)).pb_0().px_8())
+                .with_row_style(StyleRefinement::default().pb(px(18.)))
                 .size_full(),
             )
             .into_any_element()
@@ -1242,15 +1255,13 @@ impl SessionView {
                 composer.set_placeholder(placeholder, window, cx)
             });
         }
-        let theme = cx.theme();
+        let palette = cx.palette();
         let can_send = state.can_send() && !self.sending;
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .px_4()
-            .pb_4()
-            .pt_2()
+            .w_full()
             .child(
                 div()
                     .id("composer")
@@ -1260,16 +1271,23 @@ impl SessionView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .p_3()
-                    .rounded(px(8.))
+                    .pt(px(14.))
+                    .px(px(14.))
+                    .pb(px(10.))
+                    .rounded(px(14.))
                     .border_1()
-                    .border_color(theme.border)
+                    .border_color(hsla(palette.border))
+                    .bg(hsla(palette.raised))
+                    .shadow(composer_shadow(cx))
                     .child(
-                        div().debug_selector(|| "composer-input".to_string()).child(
-                            Textarea::new(&self.composer)
-                                .appearance(false)
-                                .disabled(!state.takes_text()),
-                        ),
+                        div()
+                            .debug_selector(|| "composer-input".to_string())
+                            .text_role(TextRole::Message, cx)
+                            .child(
+                                Textarea::new(&self.composer)
+                                    .appearance(false)
+                                    .disabled(!state.takes_text()),
+                            ),
                     )
                     .child(
                         div()
@@ -1277,7 +1295,12 @@ impl SessionView {
                             .items_center()
                             .gap_2()
                             .children(picker.map(|picker| {
-                                model_picker::render(picker, cx.entity().downgrade())
+                                model_picker::render(
+                                    picker,
+                                    menu_anchor(target),
+                                    cx.entity().downgrade(),
+                                    cx,
+                                )
                             }))
                             .child(
                                 div()
@@ -1286,7 +1309,7 @@ impl SessionView {
                                     .min_w_0()
                                     .truncate()
                                     .text_role(TextRole::Detail, cx)
-                                    .text_color(theme.muted_foreground)
+                                    .text_color(hsla(palette.muted))
                                     .child(note),
                             )
                             .child(send_button(can_send, cx)),
@@ -1295,17 +1318,82 @@ impl SessionView {
             .children(self.composer_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "composer-error".to_string())
-                    .text_role(TextRole::Body, cx)
-                    .text_color(cx.theme().danger)
+                    .text_role(TextRole::Detail, cx)
+                    .text_color(hsla(palette.error))
                     .child(error)
             }))
             .children(self.model_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "model-error".to_string())
-                    .text_role(TextRole::Body, cx)
-                    .text_color(cx.theme().danger)
+                    .text_role(TextRole::Detail, cx)
+                    .text_color(hsla(palette.error))
                     .child(error)
             }))
+    }
+
+    fn thread_layout(
+        &mut self,
+        content: AnyElement,
+        info: Option<&SessionInfo>,
+        target: &Target,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
+        let arms_row = info
+            .filter(|info| !info.arms.is_empty())
+            .map(|info| self.arms_row(info, target, cx));
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(div().flex().flex_col().flex_1().min_h_0().child(content))
+            .children(arms_row.map(|row| div().px_8().pb(px(18.)).child(row)))
+            .child(div().px_8().pb_6().child(self.composer(target, window, cx)))
+            .into_any_element()
+    }
+
+    fn new_arm_layout(
+        &mut self,
+        info: &SessionInfo,
+        target: &Target,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
+        let names: Vec<String> = info
+            .folders
+            .iter()
+            .filter_map(|folder| folder.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        let arms_row =
+            (!info.arms.is_empty()).then(|| self.arms_row(info, target, cx).into_any_element());
+        div()
+            .debug_selector(|| "new-arm-state".to_string())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .p_8()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_6()
+                    .w_full()
+                    .max_w(px(640.))
+                    .child(main_area::hero(
+                        NO_SESSION.title,
+                        labels::session_folders(&names),
+                        cx,
+                    ))
+                    .children(arms_row)
+                    .child(self.composer(target, window, cx)),
+            )
+            .into_any_element()
     }
 
     fn composer_state(
@@ -1349,6 +1437,17 @@ impl Render for SessionView {
         let info = self.live(cx).map(|live| live.info().clone());
         let target = self.target(cx);
         self.sync_mode_picker(info.as_ref(), window, cx);
+        let main = match (info.as_ref(), &target) {
+            (Some(info), Target::NewArm) => self.new_arm_layout(info, &target, window, cx),
+            (Some(info), Target::Arm(arm)) => {
+                let thread = self.thread(arm, info, cx);
+                self.thread_layout(thread, Some(info), &target, window, cx)
+            }
+            (None, _) => {
+                let loading = self.loading(cx);
+                self.thread_layout(loading, None, &target, window, cx)
+            }
+        };
         div()
             .id("session-view")
             .debug_selector(|| "session-view".to_string())
@@ -1357,19 +1456,14 @@ impl Render for SessionView {
             .flex_1()
             .min_h_0()
             .size_full()
+            .bg(hsla(cx.palette().background))
             .child(self.header(&session, info.as_ref(), cx))
             .children(
                 self.header_error
                     .clone()
                     .map(|error| session_header::header_error(error, cx)),
             )
-            .children(info.as_ref().map(|info| self.chips(info, &target, cx)))
-            .child(div().flex().flex_col().flex_1().min_h_0().child(self.body(
-                &target,
-                info.as_ref(),
-                cx,
-            )))
-            .child(self.composer(&target, window, cx))
+            .child(main)
             .into_any_element()
     }
 }
@@ -1399,60 +1493,67 @@ fn running_arms(info: &SessionInfo) -> Vec<ArmId> {
 }
 
 fn send_button(enabled: bool, cx: &Context<SessionView>) -> impl IntoElement {
-    let theme = cx.theme();
+    let palette = cx.palette();
+    let (fill, arrow) = if enabled {
+        (palette.primary, palette.primary_text)
+    } else {
+        (palette.border, palette.faint)
+    };
     let button = div()
         .id("send-button")
         .debug_selector(|| "send-button".to_string())
-        .px_3()
-        .py_1()
-        .rounded(px(6.))
-        .text_role(TextRole::Body, cx)
-        .child(labels::SEND);
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_full()
+        .bg(hsla(fill))
+        .tooltip(|window, cx| Tooltip::new(labels::SEND).build(window, cx))
+        .child(
+            Icon::new(IconName::ArrowUp)
+                .size(px(16.))
+                .text_color(hsla(arrow)),
+        );
     if enabled {
         button
             .cursor_pointer()
-            .bg(theme.primary)
-            .text_color(theme.primary_foreground)
             .on_click(cx.listener(|view, _, window, cx| view.send(window, cx)))
     } else {
-        button.bg(theme.muted).text_color(theme.muted_foreground)
+        button
     }
+}
+
+fn menu_anchor(target: &Target) -> Anchor {
+    match target {
+        Target::NewArm => Anchor::TopLeft,
+        Target::Arm(_) => Anchor::BottomLeft,
+    }
+}
+
+fn composer_shadow(cx: &Context<SessionView>) -> Vec<BoxShadow> {
+    let alpha = if cx.theme().is_dark() {
+        cx.palette().shadow_alpha
+    } else {
+        COMPOSER_SHADOW_ALPHA
+    };
+    vec![BoxShadow {
+        color: Hsla::black().opacity(alpha),
+        offset: point(px(0.), px(2.)),
+        blur_radius: px(6.),
+        spread_radius: px(0.),
+        inset: false,
+    }]
 }
 
 fn line(text: String, cx: &Context<SessionView>) -> AnyElement {
     div()
         .debug_selector(|| "transcript-line".to_string())
-        .px_4()
-        .py_3()
-        .text_role(TextRole::Body, cx)
-        .text_color(cx.theme().muted_foreground)
+        .px_8()
+        .pt(px(28.))
+        .text_role(TextRole::Message, cx)
+        .text_color(hsla(cx.palette().muted))
         .child(text)
-        .into_any_element()
-}
-
-fn new_arm_state(info: &SessionInfo, cx: &Context<SessionView>) -> AnyElement {
-    let names: Vec<String> = info
-        .folders
-        .iter()
-        .filter_map(|folder| folder.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
-        .collect();
-    div()
-        .debug_selector(|| "new-arm-state".to_string())
-        .flex()
-        .flex_col()
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .p_8()
-        .child(div().text_role(TextRole::Title, cx).child(NO_SESSION.title))
-        .child(
-            div()
-                .text_role(TextRole::Body, cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(labels::session_folders(&names)),
-        )
         .into_any_element()
 }
 

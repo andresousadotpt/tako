@@ -16,6 +16,7 @@ use crate::labels;
 use crate::permission_prompt::{self, Prompt};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 
 pub struct Rows {
     pub connection: Entity<Connection>,
@@ -58,8 +59,6 @@ impl Rows {
         };
         div()
             .debug_selector(move || format!("entry-{index}"))
-            .px_4()
-            .py_1()
             .child(element)
             .into_any_element()
     }
@@ -127,8 +126,8 @@ impl Rows {
         let body = open.then(|| {
             div()
                 .pl_4()
-                .text_role(TextRole::Body, cx)
-                .text_color(cx.theme().muted_foreground)
+                .text_role(TextRole::Detail, cx)
+                .text_color(hsla(cx.palette().muted))
                 .child(text)
         });
         div()
@@ -188,17 +187,16 @@ impl Rows {
             .debug_selector(move || format!("fold-{index}"))
             .flex()
             .gap_2()
-            .text_role(TextRole::Body, cx)
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(cx.palette().muted))
             .cursor_pointer()
             .on_click(move |_, _, cx| {
                 view.update(cx, |view, cx| view.toggle_entry(index, cx))
                     .ok();
             })
-            .child(div().text_color(cx.theme().muted_foreground).child(arrow))
+            .child(arrow)
             .child(text)
-            .children(
-                details.map(|details| div().text_color(cx.theme().muted_foreground).child(details)),
-            )
+            .children(details)
     }
 }
 
@@ -213,11 +211,12 @@ fn you(text: String, cx: &App) -> AnyElement {
         .child(
             div()
                 .max_w(px(560.))
-                .px_3()
-                .py_2()
-                .rounded(px(8.))
-                .bg(cx.theme().secondary)
+                .px(px(14.))
+                .py(px(10.))
+                .rounded(px(14.))
+                .bg(hsla(cx.palette().fill))
                 .text_role(TextRole::Message, cx)
+                .text_color(hsla(cx.palette().text))
                 .child(text),
         )
         .into_any_element()
@@ -228,6 +227,7 @@ fn markdown(index: usize, text: String, cx: &App) -> AnyElement {
     TextView::markdown(id, SharedString::from(text))
         .selectable(true)
         .text_role(TextRole::Message, cx)
+        .text_color(hsla(cx.palette().text))
         .into_any_element()
 }
 

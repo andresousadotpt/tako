@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use gpui::{
-    Anchor, AnyElement, App, InteractiveElement, IntoElement, ParentElement, Styled, WeakEntity,
-    div, px,
+    Anchor, AnyElement, App, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::popover::Popover;
@@ -13,6 +13,7 @@ use crate::labels;
 use crate::parts::repo_badge::folder_chip;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 
 pub const ADD_FOLDER_ID: &str = "add-folder";
 pub const STOP_ALL_ID: &str = "stop-all";
@@ -56,23 +57,46 @@ pub fn folder_badge(folder: &Path, cx: &App) -> impl IntoElement {
     folder_chip(&folder.display().to_string(), None, cx).debug_selector(move || selector)
 }
 
-pub fn add_folder_button(busy: bool, view: WeakEntity<SessionView>) -> impl IntoElement {
-    Button::new(ADD_FOLDER_ID)
+pub fn add_folder_button(busy: bool, view: WeakEntity<SessionView>, cx: &App) -> impl IntoElement {
+    let palette = cx.palette();
+    let hover = hsla(palette.fill);
+    let chip = div()
+        .id(ADD_FOLDER_ID)
         .debug_selector(|| ADD_FOLDER_ID.to_string())
-        .ghost()
-        .xsmall()
-        .label(labels::ADD_FOLDER)
-        .disabled(busy)
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(22.))
+        .px_2()
+        .rounded(px(6.))
+        .border_1()
+        .border_dashed()
+        .border_color(hsla(palette.border_strong))
+        .text_role(TextRole::Detail, cx)
+        .text_color(hsla(palette.muted))
+        .child(labels::ADD_FOLDER);
+    if busy {
+        return chip.text_color(hsla(palette.faint));
+    }
+    chip.cursor_pointer()
+        .hover(move |style| style.bg(hover))
         .on_click(move |_, _, cx| {
             view.update(cx, |view, cx| view.add_folder(cx)).ok();
         })
 }
 
-pub fn stop_all_button(stop_all: StopAll, view: WeakEntity<SessionView>) -> AnyElement {
+pub fn stop_all_button(stop_all: StopAll, view: WeakEntity<SessionView>, cx: &App) -> AnyElement {
+    let palette = cx.palette();
     let button = Button::new(STOP_ALL_ID)
         .debug_selector(|| STOP_ALL_ID.to_string())
         .outline()
-        .small()
+        .xsmall()
+        .h(px(29.))
+        .px_3()
+        .rounded(px(6.))
+        .border_color(hsla(palette.border))
+        .text_role(TextRole::Detail, cx)
+        .text_color(hsla(palette.text_soft))
         .label(labels::STOP_ALL)
         .disabled(stop_all.is_off());
     if stop_all.is_off() || !stop_all.asks {

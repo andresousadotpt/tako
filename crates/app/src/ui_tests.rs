@@ -856,6 +856,16 @@ fn the_composer_starts_a_new_arm_in_a_session_with_none(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_session_with_no_arms_shows_the_composer_under_the_title_and_no_arms_row(
+    cx: &mut TestAppContext,
+) {
+    let harness = open_api_session(Vec::new(), cx);
+    assert!(harness.is_on_screen("hero-logo", cx));
+    assert!(harness.is_on_screen("composer", cx));
+    assert!(!harness.is_on_screen("arm-chips", cx));
+}
+
+#[gpui::test]
 fn the_composer_prompts_the_selected_arm(cx: &mut TestAppContext) {
     let harness = open_api_session(
         vec![
@@ -1636,6 +1646,7 @@ fn a_pick_before_any_arm_sets_the_session_model_and_the_agent_of_the_new_arm(
         [json!({"session": "api", "model": {"agent": "claude-code", "name": "sonnet"}})]
     );
     assert_eq!(model_button_label(&harness, cx).as_deref(), Some("sonnet"));
+    harness.click("hero-logo", cx);
     type_in_composer(&harness, "Add retry.", cx);
     let window = harness.window(cx);
     cx.simulate_keystrokes(window.into(), "enter");

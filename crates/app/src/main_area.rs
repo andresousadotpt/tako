@@ -1,6 +1,8 @@
+use std::sync::{Arc, LazyLock};
+
 use gpui::{
-    Context, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, px,
+    App, Context, Entity, Image, ImageFormat, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, img, px,
 };
 use gpui_component::ActiveTheme;
 
@@ -8,8 +10,16 @@ use crate::link_state::{Banner, BannerAction};
 use crate::pages::{EmptyState, NO_SESSION};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 use crate::trust_view::{self, SessionTrust};
 use crate::workspace::{Selection, Workspace};
+
+const LOGO_SIZE: f32 = 40.;
+
+static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let png = include_bytes!("../../../assets/logo/png/tako-128.png");
+    Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
+});
 
 pub fn render(
     selection: &Selection,
@@ -60,15 +70,55 @@ fn content(
     cx: &Context<Workspace>,
 ) -> gpui::AnyElement {
     match selection {
-        Selection::Home => {
-            empty_state(NO_SESSION.title, NO_SESSION.body.to_string(), cx).into_any_element()
-        }
+        Selection::Home => home(cx).into_any_element(),
         Selection::Page(page) => {
             let EmptyState { title, body } = page.empty_state();
             empty_state(title, body.to_string(), cx).into_any_element()
         }
         Selection::Session(_) => session_view.clone().into_any_element(),
     }
+}
+
+fn home(cx: &Context<Workspace>) -> gpui::Div {
+    div()
+        .debug_selector(|| "empty-state".to_string())
+        .flex()
+        .flex_col()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .p_8()
+        .bg(hsla(cx.palette().background))
+        .child(hero(NO_SESSION.title, NO_SESSION.body.to_string(), cx))
+}
+
+pub fn hero(title: &'static str, subtitle: String, cx: &App) -> gpui::Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(
+            img(LOGO.clone())
+                .debug_selector(|| "hero-logo".to_string())
+                .size(px(LOGO_SIZE))
+                .rounded(px(10.))
+                .mb_3(),
+        )
+        .child(
+            div()
+                .text_role(TextRole::Hero, cx)
+                .text_color(hsla(palette.text))
+                .child(title),
+        )
+        .child(
+            div()
+                .mt_2()
+                .text_role(TextRole::Body, cx)
+                .text_center()
+                .text_color(hsla(palette.muted))
+                .child(subtitle),
+        )
 }
 
 fn empty_state(title: &'static str, body: String, cx: &Context<Workspace>) -> gpui::Div {
