@@ -659,7 +659,7 @@ Each step ships on its own and leaves tako working.
 
 ## Start again
 
-**Status:** Accepted · 2026-12-21. The [states with no mockup](#states-with-no-mockup) wait for their drawings.
+**Status:** Accepted · 2026-12-21. The drawings of the [states with no mockup](#states-with-no-mockup) wait for approval.
 
 **Start again** brings a failed arm back in its own worktree, with its old agent session, and goes on with the turn that failed. [Screen 42](../../design/previews/fix-an-error/42-failed-arm.png) shows it next to **Ask an agent**. This part plans it for issue #144.
 
@@ -735,13 +735,13 @@ An arm that fails before it has a worktree isn't in the session file, so it has 
 
 ### States with no mockup
 
-Each needs a drawing that you approve before we build it:
+Each drawing waits for approval. Nobody builds it before you approve it:
 
-1. The arm while it starts again, after the click.
-2. A **Start again** that was refused: the agent isn't ready, or the worktree is gone.
-3. A new agent session under an old transcript: the agent doesn't know what's above.
-4. A failed arm after `takod` restarted: the error with no transcript.
-5. A failed turn on an arm that still runs.
+1. The arm while it starts again, after the click ([screen 80](../../design/previews/fix-an-error/80-starting-again.png)).
+2. A **Start again** that was refused: the agent isn't ready, or the worktree is gone ([screen 81](../../design/previews/fix-an-error/81-start-again-refused.png)).
+3. A new agent session under an old transcript: the agent doesn't know what's above ([screen 82](../../design/previews/fix-an-error/82-new-agent-session.png)).
+4. A failed arm after `takod` restarted: the error with no transcript ([screen 83](../../design/previews/fix-an-error/83-failed-arm-after-restart.png)).
+5. A failed turn on an arm that still runs ([screen 84](../../design/previews/fix-an-error/84-failed-turn.png)).
 
 ### Options
 

@@ -5,6 +5,26 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
+## Waiting for approval
+
+New drawings. Nobody builds them until the user approves them.
+
+| #   | Screen                                                                                        | Plan                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 80  | [A failed arm starts again](previews/fix-an-error/80-starting-again.png)                      | [Start again](../docs/tdds/0005-agents.md#start-again)                                                                  |
+| 81  | [Start again was refused](previews/fix-an-error/81-start-again-refused.png)                   | [Start again](../docs/tdds/0005-agents.md#start-again)                                                                  |
+| 82  | [A new agent session](previews/fix-an-error/82-new-agent-session.png)                         | [Start again](../docs/tdds/0005-agents.md#start-again)                                                                  |
+| 83  | [A failed arm after `takod` restarted](previews/fix-an-error/83-failed-arm-after-restart.png) | [Start again](../docs/tdds/0005-agents.md#start-again)                                                                  |
+| 84  | [A failed turn](previews/fix-an-error/84-failed-turn.png)                                     | [Start again](../docs/tdds/0005-agents.md#start-again)                                                                  |
+| 85  | [Delete: a gone folder and changes](previews/ship-a-feature/85-delete-gone-and-changes.png)   | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                                       |
+| 86  | [After a merge: a kept worktree](previews/ship-a-feature/86-worktree-kept.png)                | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                                       |
+| 87  | [After a merge: uncommitted changes](previews/ship-a-feature/87-worktree-question.png)        | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                                       |
+| 88  | [The editor's menu](previews/editor/88-menu.png)                                              | [New terminal here](../docs/tdds/0012-editor.md#new-terminal-here), [Keys](../docs/tdds/0015-code-intelligence.md#keys) |
+| 89  | [Choose when a language server runs](previews/editor/89-language-server-choice.png)           | [Language servers](../docs/tdds/0012-editor.md#language-servers)                                                        |
+| 90  | [A changed program file](previews/editor/90-changed-program-file.png)                         | [Language servers](../docs/tdds/0012-editor.md#language-servers)                                                        |
+| 91  | [The language server's states](previews/editor/91-language-server-states.png)                 | [Language servers](../docs/tdds/0012-editor.md#language-servers)                                                        |
+| 92  | [Repos: language servers](previews/repos-and-settings/92-repos-language-servers.png)          | [Language servers](../docs/tdds/0012-editor.md#language-servers)                                                        |
+
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).

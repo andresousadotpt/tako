@@ -4,7 +4,7 @@ tako's mockups. Open [mockups.figcraft](mockups.figcraft) in FigCraft.
 
 > Draft. The base looks like tools you already use. Only the parts that are new to tako look new.
 
-To do after the ADRs: [fixes.md](fixes.md).
+To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.md).
 
 ## The idea
 
@@ -19,22 +19,22 @@ To do after the ADRs: [fixes.md](fixes.md).
 
 The file has one page per journey. On each page, the screens go left to right in the order you meet them. Edge cases (empty, error, at scale) sit in a row below. A screen can show up on more than one page.
 
-| Page                             | Screens                                       | Previews                                                          |
-| -------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
-| 0 Shared                         | Sidebar, colors, patterns                     | [shared](previews/shared/README.md)                               |
-| 1 Onboarding                     | 21, 25, 26; below: 27                         | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67 | [ship-a-feature](previews/ship-a-feature/README.md)               |
-| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42                 | [fix-an-error](previews/fix-an-error/README.md)                   |
-| 4 Learn a new codebase           | 4, 3                                          | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
-| 5 Practice and learning sessions | 16, 17                                        | [practice-and-learning](previews/practice-and-learning/README.md) |
-| 6 Build your own                 | 13, 14                                        | [build-your-own](previews/build-your-own/README.md)               |
-| 7 Delegate to a bot              | 7, 15, 22, 5                                  | [delegate-to-a-bot](previews/delegate-to-a-bot/README.md)         |
-| 8 Notes                          | 19                                            | [notes](previews/notes/README.md)                                 |
-| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34              | [repos-and-settings](previews/repos-and-settings/README.md)       |
-| 10 Progress                      | 20                                            | [progress](previews/progress/README.md)                           |
-| 11 Scale                         | 6, 3, 9; below: 43–49                         | [scale](previews/scale/README.md)                                 |
-| 12 Terminal                      | 68–74                                         | [terminal](previews/terminal/README.md)                           |
-| 13 Editor                        | 75–79                                         | [editor](previews/editor/README.md)                               |
+| Page                             | Screens                                              | Previews                                                          |
+| -------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------- |
+| 0 Shared                         | Sidebar, colors, patterns                            | [shared](previews/shared/README.md)                               |
+| 1 Onboarding                     | 21, 25, 26; below: 27                                | [onboarding](previews/onboarding/README.md)                       |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87 | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84                 | [fix-an-error](previews/fix-an-error/README.md)                   |
+| 4 Learn a new codebase           | 4, 3                                                 | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
+| 5 Practice and learning sessions | 16, 17                                               | [practice-and-learning](previews/practice-and-learning/README.md) |
+| 6 Build your own                 | 13, 14                                               | [build-your-own](previews/build-your-own/README.md)               |
+| 7 Delegate to a bot              | 7, 15, 22, 5                                         | [delegate-to-a-bot](previews/delegate-to-a-bot/README.md)         |
+| 8 Notes                          | 19                                                   | [notes](previews/notes/README.md)                                 |
+| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92          | [repos-and-settings](previews/repos-and-settings/README.md)       |
+| 10 Progress                      | 20                                                   | [progress](previews/progress/README.md)                           |
+| 11 Scale                         | 6, 3, 9; below: 43–49                                | [scale](previews/scale/README.md)                                 |
+| 12 Terminal                      | 68–74                                                | [terminal](previews/terminal/README.md)                           |
+| 13 Editor                        | 75–79, 88–91                                         | [editor](previews/editor/README.md)                               |
 
 ## Screens
 
@@ -118,6 +118,19 @@ The file has one page per journey. On each page, the screens go left to right in
 | 77  | [When a file changes on disk](previews/editor/77-changed-on-disk.png)                           | VS Code                     | The banner names the arm that changed the file                                                            |
 | 78  | [tako's syntax theme](previews/editor/78-tako-syntax-theme.png)                                 | GitHub                      | Six colors that read well on every background                                                             |
 | 79  | [Built-in syntax themes](previews/editor/79-built-in-syntax-themes.png)                         | VS Code's theme list        | The themes keep tako's background                                                                         |
+| 80  | [A failed arm starts again](previews/fix-an-error/80-starting-again.png)                        | A chat                      | The red box turns gray, and its buttons go. Same worktree, same model                                     |
+| 81  | [Start again was refused](previews/fix-an-error/81-start-again-refused.png)                     | An error in a chat          | The first error stays. A line in bold says why the arm can't start                                        |
+| 82  | [A new agent session](previews/fix-an-error/82-new-agent-session.png)                           | A chat                      | A line marks what the agent doesn't know                                                                  |
+| 83  | [A failed arm after `takod` restarted](previews/fix-an-error/83-failed-arm-after-restart.png)   | An error in a chat          | The error, and why the transcript is empty                                                                |
+| 84  | [A failed turn](previews/fix-an-error/84-failed-turn.png)                                       | An error in a chat          | The arm still runs, so you write to it to go on                                                           |
+| 85  | [Delete: a gone folder and changes](previews/ship-a-feature/85-delete-gone-and-changes.png)     | GitHub Desktop              | One question for both. **Delete anyway** or **Keep session**                                              |
+| 86  | [After a merge: a kept worktree](previews/ship-a-feature/86-worktree-kept.png)                  | A chat                      | tako says which file it kept, and where                                                                   |
+| 87  | [After a merge: uncommitted changes](previews/ship-a-feature/87-worktree-question.png)          | GitHub Desktop              | tako asks before it deletes the worktree                                                                  |
+| 88  | [The editor's menu](previews/editor/88-menu.png)                                                | VS Code                     | **New terminal here**, then the rows of code intelligence                                                 |
+| 89  | [Choose when a language server runs](previews/editor/89-language-server-choice.png)             | A permission prompt         | Two questions, each with what it lets the repo do. Nothing starts before you answer                       |
+| 90  | [A changed program file](previews/editor/90-changed-program-file.png)                           | A code review               | The change to a file that picks which programs run. **Not now** is the dark button                        |
+| 91  | [The language server's states](previews/editor/91-language-server-states.png)                   | VS Code, Zed                | The status line says why a server is off, and has one button                                              |
+| 92  | [Repos: language servers](previews/repos-and-settings/92-repos-language-servers.png)            | Linear team settings        | The same two choices, per repo and per language                                                           |
 
 ## Brain map
 

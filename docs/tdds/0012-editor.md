@@ -56,7 +56,15 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                             |
 | [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)               | The other built-in themes on the same code, and the three colors tako changes                           |
 
-The language server screens have no mockup yet. The user approves them before a step builds them: the choice of when a server runs, the look at a changed program file, a server that's off, missing, starting, or stopped, and the choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png).
+These drawings wait for approval. Nobody builds them before you approve them:
+
+| Screen                                                                                               | What it shows                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [88 The editor's menu](../../design/previews/editor/88-menu.png)                                     | **New terminal here**, and the rows [TDD 0015](0015-code-intelligence.md#keys) adds later     |
+| [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)  | The two questions, what each answer lets the repo do, and the [program files](#program-files) |
+| [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                | The change, **Accept and start**, and **Not now**                                             |
+| [91 The language server's states](../../design/previews/editor/91-language-server-states.png)        | The status line for a server that's off, missing, starting, running, or stopped               |
+| [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png) | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)   |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -274,7 +282,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 `takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 2 seconds. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the repo, like the one in `node_modules`.
 
-**You choose when a server runs, per repo and per language.** The first time you open a Rust file in a repo, nothing starts. The status line asks, never a dialog. You can change your choice later from the status line or on the Repos page. There are two questions:
+**You choose when a server runs, per repo and per language.** The first time you open a Rust file in a repo, nothing starts. The status line asks, never a dialog ([screen 89](../../design/previews/editor/89-language-server-choice.png), waits for approval). You can change your choice later from the status line or on the Repos page. There are two questions:
 
 | Where it runs                       | What it lets the repo do                                                                                                                  |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -462,7 +470,7 @@ tako writes these files itself from the published colors, and credits each one i
 
 ### New terminal here
 
-The editor's menu has **New terminal here**. It starts a shell in the file's worktree, in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)). Until #32 ships, the item isn't there. **Open in terminal** means something else: it opens an arm in its agent's own CLI.
+The editor's menu has **New terminal here** ([screen 88](../../design/previews/editor/88-menu.png), waits for approval). It starts a shell in the file's worktree, in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)). Until #32 ships, the item isn't there. **Open in terminal** means something else: it opens an arm in its agent's own CLI.
 
 ### Data
 

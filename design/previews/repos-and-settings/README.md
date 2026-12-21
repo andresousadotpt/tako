@@ -12,3 +12,4 @@ Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.f
 8. [24-knowledge-library.png](24-knowledge-library.png): the knowledge library and search by meaning
 9. [33-privacy-and-data.png](33-privacy-and-data.png): `~/.tako`, crash reports, secrets, reset
 10. [34-tour-and-checklist.png](34-tour-and-checklist.png): start the tour again, and the steps you skipped
+11. [92-repos-language-servers.png](92-repos-language-servers.png): edge case: the choices for language servers on the Repos page (waits for approval)
