@@ -417,7 +417,8 @@ From now on, every TDD that builds or changes a screen:
 
 1. **Names its mockup screens** in its Context, like "screens 1 and 8", with links to their PNGs in `design/previews/`.
 2. **Uses the shared parts and the color roles.** No hex value in a view. A new part goes in `parts/`, on the parts sheet, and in this TDD's [Shared parts](#shared-parts) table.
-3. **Ends its Plan with a side-by-side check** against those PNGs, in light and dark, with the [visual check](#visual-check).
+3. **Follows the mockup.** When no mockup shows a screen, a state, or a part, the Plan draws it first, and the user approves the drawing before any step builds it.
+4. **Ends its Plan with a side-by-side check** against those PNGs, in light and dark, with the [visual check](#visual-check).
 
 The [`tdd` skill](../../.agents/skills/tdd/SKILL.md) holds this rule too (#133).
 

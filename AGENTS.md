@@ -54,6 +54,14 @@ Research first, write it down, then build. Never plan or build from a guess.
 
 They often come in order: an RFC asks, ADRs record what the user decided, and a TDD plans the build.
 
+### Mockups first
+
+The mockups in [design/](design/README.md) decide how every screen looks.
+
+- **Follow the mockup.** Build what it shows. If you can't, or two mockups disagree, stop and ask the user. Never pick another look yourself.
+- **No mockup, no build.** A screen, a state, or a part that no mockup shows gets one first. Draw it in `design/mockups.figcraft`, and add its PNG to [design/previews/](design/previews/README.md).
+- **The user approves every new mockup** before you build from it. An accepted TDD doesn't approve a mockup that isn't drawn yet.
+
 ### Glossary
 
 [GLOSSARY.md](GLOSSARY.md) lists every tako term. Use it, and keep it up to date.
