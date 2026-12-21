@@ -22,6 +22,9 @@ use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
 use crate::shell;
+use crate::theme::fonts::{DEFAULT_MONO_FONT, DEFAULT_UI_FONT};
+use crate::theme::palette::{DARK, LIGHT, Palette};
+use crate::theme::{self, TakoTheme};
 use crate::workspace::{Selection, Workspace};
 
 mod attach;
@@ -401,6 +404,50 @@ fn appearance_file(value: &str) -> serde_json::Map<String, serde_json::Value> {
     let mut settings = serde_json::Map::new();
     settings.insert("appearance".to_string(), json!(value));
     settings
+}
+
+fn assert_draws_with(palette: &'static Palette, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        assert_eq!(cx.palette(), palette);
+        assert_eq!(cx.theme().background, theme::hsla(palette.background));
+        assert_eq!(cx.theme().foreground, theme::hsla(palette.text));
+    });
+}
+
+#[gpui::test]
+fn light_and_dark_draw_with_tako_s_palette(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    let window = harness.window(cx);
+    cx.dispatch_action(window.into(), UseDarkAppearance);
+    cx.run_until_parked();
+    assert_draws_with(&DARK, cx);
+    cx.dispatch_action(window.into(), UseLightAppearance);
+    cx.run_until_parked();
+    assert_draws_with(&LIGHT, cx);
+}
+
+#[gpui::test]
+fn the_bundled_fonts_are_the_default(cx: &mut TestAppContext) {
+    let _harness = Harness::start(cx);
+    cx.update(|cx| {
+        assert_eq!(cx.theme().font_family, DEFAULT_UI_FONT);
+        assert_eq!(cx.theme().mono_font_family, DEFAULT_MONO_FONT);
+    });
+}
+
+#[gpui::test]
+fn a_font_that_is_not_installed_falls_back_to_the_bundled_one(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    let mut settings = appearance_file("dark");
+    settings.insert("ui_font".to_string(), json!("Gone Sans"));
+    settings.insert("mono_font".to_string(), json!("Gone Mono"));
+    takod.set_settings_file(settings);
+    let _harness = Harness::start_with(cx, takod, true);
+    cx.update(|cx| {
+        assert!(cx.theme().is_dark());
+        assert_eq!(cx.theme().font_family, DEFAULT_UI_FONT);
+        assert_eq!(cx.theme().mono_font_family, DEFAULT_MONO_FONT);
+    });
 }
 
 #[gpui::test]

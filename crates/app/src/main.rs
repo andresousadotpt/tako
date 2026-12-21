@@ -15,6 +15,7 @@ mod menus;
 mod mode_picker;
 mod model_picker;
 mod pages;
+mod parts;
 mod permission_prompt;
 mod repo_trust;
 mod retry;
@@ -23,11 +24,14 @@ mod session_view;
 mod sessions;
 mod shell;
 mod sidebar;
+mod theme;
 mod transcript_view;
 mod tray;
 mod trust_view;
 mod workspace;
 
+#[cfg(all(test, target_os = "macos"))]
+mod previews;
 #[cfg(test)]
 mod ui_tests;
 
@@ -69,6 +73,11 @@ fn main() -> ExitCode {
     let app = application().with_assets(assets::source());
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
+        if launch.parts_sheet {
+            parts::sheet::open(cx);
+            cx.activate(true);
+            return;
+        }
         match launch.measure_start {
             Some(measure) => measure::start(measure, connector, cx),
             None if launch.background => {

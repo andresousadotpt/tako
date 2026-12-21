@@ -52,6 +52,7 @@ gpui = "=0.3.0"
 gpui-component = "=1.0.0"
 gpui-kit-assets = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "bundled"] }
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+gpui_platform_apple = { version = "=0.3.0", features = ["font-kit"] }
 futures = "0.3.34"
 jiff = "0.2.46"
 objc2 = "0.6.5"

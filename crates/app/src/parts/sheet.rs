@@ -1,0 +1,217 @@
+use std::rc::Rc;
+
+use gpui::{
+    App, AppContext, Bounds, Context, Div, IntoElement, ParentElement, Render, SharedString,
+    Styled, Window, WindowBounds, WindowOptions, div, px, size,
+};
+
+use crate::appearance;
+use crate::parts::button::{ButtonKind, button, shortcut_hint};
+use crate::parts::context_card::{ContextCard, context_card};
+use crate::parts::context_ring::context_ring;
+use crate::parts::dropdown::dropdown;
+use crate::parts::error_line::error_line;
+use crate::parts::model_cell::model_cell;
+use crate::parts::repo_badge::{BadgeSize, folder_chip, repo_badge};
+use crate::parts::toggle::toggle;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{self, TakoTheme, hsla};
+
+pub const WIDTH: f32 = 1200.0;
+pub const HEIGHT: f32 = 900.0;
+
+const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
+
+#[derive(Default)]
+pub struct PartsSheet;
+
+impl Render for PartsSheet {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<PartsSheet>) -> impl IntoElement {
+        let palette = cx.palette();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_6()
+            .p_8()
+            .bg(hsla(palette.background))
+            .text_color(hsla(palette.text))
+            .child(div().text_role(TextRole::Title, cx).child("Shared parts"))
+            .child(
+                div()
+                    .flex()
+                    .gap_8()
+                    .child(type_sample(cx))
+                    .child(controls(cx)),
+            )
+            .child(badges_and_ring(cx))
+            .child(cards(cx))
+            .child(section(
+                "Error with Ask an agent",
+                error_line(
+                    "sheet-ask",
+                    "Failed on Mon 14 Dec at 09:00: infra: remote rejected (auth), exit 1",
+                    Rc::new(|_, _, _| {}),
+                    cx,
+                )
+                .w(px(760.)),
+                cx,
+            ))
+    }
+}
+
+fn section(title: &'static str, content: impl IntoElement, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .text_role(TextRole::Section, cx)
+                .text_color(hsla(cx.palette().muted))
+                .child(title),
+        )
+        .child(content)
+}
+
+fn row() -> Div {
+    div().flex().items_center().gap_3()
+}
+
+fn type_sample(cx: &App) -> Div {
+    let palette = cx.palette();
+    let line = |role: TextRole, text: &'static str| div().text_role(role, cx).child(text);
+    section(
+        "Type",
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(line(TextRole::Title, "Inter Bold 20 · page title"))
+            .child(line(TextRole::Hero, "What are we working on?"))
+            .child(line(TextRole::Heading, "Add retry to sync client"))
+            .child(line(TextRole::Label, "Inter SemiBold 13 · labels"))
+            .child(line(TextRole::Body, "Inter Regular 13 · body"))
+            .child(line(TextRole::Message, "Inter Regular 14 · the transcript"))
+            .child(
+                line(TextRole::Detail, "Inter Regular 12 · muted detail")
+                    .text_color(hsla(palette.muted)),
+            )
+            .child(
+                line(TextRole::Small, "Inter Regular 11 · counts and hints")
+                    .text_color(hsla(palette.muted)),
+            )
+            .child(line(TextRole::Section, "Needs you").text_color(hsla(palette.muted)))
+            .child(line(
+                TextRole::Mono,
+                "JetBrains Mono 12 · paths, code, logs",
+            ))
+            .child(line(TextRole::MonoSmall, "feat/retry-sync")),
+        cx,
+    )
+}
+
+fn controls(cx: &App) -> Div {
+    section(
+        "Controls",
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                row()
+                    .child(button(
+                        "sheet-secondary",
+                        "Button",
+                        ButtonKind::Secondary,
+                        cx,
+                    ))
+                    .child(button("sheet-primary", "Button", ButtonKind::Primary, cx))
+                    .child(button("sheet-disabled", "Button", ButtonKind::Disabled, cx))
+                    .child(
+                        button("sheet-ghost", "New session", ButtonKind::Ghost, cx)
+                            .child(shortcut_hint("⌘N", cx)),
+                    ),
+            )
+            .child(
+                row()
+                    .child(toggle("sheet-toggle-on", true, cx))
+                    .child(toggle("sheet-toggle-off", false, cx))
+                    .child(dropdown("sheet-dropdown", "Auto", cx)),
+            )
+            .child(model_cell("Sonnet 5.5 · low", "from the arm", cx)),
+        cx,
+    )
+}
+
+fn badges_and_ring(cx: &App) -> Div {
+    section(
+        "Repo badges, folder chips, and the context ring",
+        row()
+            .children(REPOS.map(|repo| repo_badge(repo, BadgeSize::Small, cx)))
+            .children(REPOS.map(|repo| repo_badge(repo, BadgeSize::Large, cx)))
+            .child(folder_chip(
+                "sync-service",
+                Some(SharedString::from("feat/retry-sync")),
+                cx,
+            ))
+            .child(folder_chip("web", None, cx))
+            .child(context_ring(0.42, cx))
+            .child(context_ring(0.86, cx)),
+        cx,
+    )
+}
+
+fn cards(cx: &App) -> Div {
+    section(
+        "Context card",
+        row()
+            .items_start()
+            .child(context_card(
+                ContextCard {
+                    arm: "Writer".into(),
+                    model: "Codex default · high · from the arm".into(),
+                    context: "84k / 200k".into(),
+                    used: 0.42,
+                    used_in_task: "236k tokens".into(),
+                    note: "When the context fills up, the agent compacts it on its own.".into(),
+                },
+                cx,
+            ))
+            .child(context_card(
+                ContextCard {
+                    arm: "Reader".into(),
+                    model: "Sonnet 5.5 · low · from the arm".into(),
+                    context: "172k / 200k".into(),
+                    used: 0.86,
+                    used_in_task: "410k tokens".into(),
+                    note:
+                        "Almost full. The agent may compact it soon, and the arm can lose details."
+                            .into(),
+                },
+                cx,
+            )),
+        cx,
+    )
+}
+
+pub fn open(cx: &mut App) {
+    gpui_component::init(cx);
+    theme::init(cx);
+    appearance::init(cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(WIDTH), px(HEIGHT)),
+            cx,
+        ))),
+        ..WindowOptions::default()
+    };
+    let opening = cx.open_window(options, |_, cx| cx.new(|_| PartsSheet));
+    cx.spawn(async move |_| {
+        if let Err(error) = opening.await {
+            eprintln!("tako-app: can't open the parts sheet: {error}");
+        }
+    })
+    .detach();
+}

@@ -11,6 +11,7 @@ use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::labels;
 use crate::session_view::SessionView;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 
 pub const ADD_FOLDER_ID: &str = "add-folder";
 pub const STOP_ALL_ID: &str = "stop-all";
@@ -57,7 +58,7 @@ pub fn folder_badge(folder: &Path, cx: &App) -> impl IntoElement {
         .rounded(px(4.))
         .border_1()
         .border_color(cx.theme().border)
-        .text_xs()
+        .text_role(TextRole::Detail, cx)
         .child(name)
 }
 
@@ -97,7 +98,7 @@ pub fn stop_all_button(stop_all: StopAll, view: WeakEntity<SessionView>) -> AnyE
                 .flex_col()
                 .gap_2()
                 .w(px(280.))
-                .text_sm()
+                .text_role(TextRole::Body, cx)
                 .child(labels::stop_all_question(stop_all.arms))
                 .child(
                     div().flex().justify_end().child(
@@ -122,7 +123,7 @@ pub fn header_error(error: String, cx: &App) -> impl IntoElement {
         .debug_selector(|| HEADER_ERROR_ID.to_string())
         .px_4()
         .py_1()
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .text_color(cx.theme().danger)
         .child(error)
 }

@@ -1,12 +1,13 @@
 use gpui::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    Context, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px,
 };
 use gpui_component::ActiveTheme;
 
 use crate::link_state::{Banner, BannerAction};
 use crate::pages::{EmptyState, NO_SESSION};
 use crate::session_view::SessionView;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::trust_view::{self, SessionTrust};
 use crate::workspace::{Selection, Workspace};
 
@@ -80,16 +81,11 @@ fn empty_state(title: &'static str, body: String, cx: &Context<Workspace>) -> gp
         .justify_center()
         .gap_2()
         .p_8()
-        .child(
-            div()
-                .text_xl()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
+        .child(div().text_role(TextRole::Title, cx).child(title))
         .child(
             div()
                 .max_w(px(420.))
-                .text_sm()
+                .text_role(TextRole::Body, cx)
                 .text_center()
                 .text_color(cx.theme().muted_foreground)
                 .child(body),
@@ -106,7 +102,7 @@ fn banner_bar(banner: Banner, cx: &Context<Workspace>) -> impl IntoElement {
         .gap_4()
         .px_4()
         .py_2()
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .bg(theme.secondary)
         .border_b_1()
         .border_color(theme.border)

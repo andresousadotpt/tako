@@ -1,0 +1,46 @@
+use std::rc::Rc;
+
+use gpui::{
+    App, ClickEvent, Div, ElementId, ParentElement, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
+};
+
+use crate::parts::button::{ButtonKind, button};
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+
+pub const ASK_AN_AGENT: &str = "Ask an agent";
+
+pub type OnAsk = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+pub fn error_line(
+    id: impl Into<ElementId>,
+    message: impl Into<SharedString>,
+    on_ask: OnAsk,
+    cx: &App,
+) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .py_2()
+        .pl_3()
+        .pr_2()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(hsla(palette.error_border))
+        .bg(hsla(palette.error_box))
+        .child(
+            div()
+                .min_w_0()
+                .text_role(TextRole::Detail, cx)
+                .text_color(hsla(palette.error))
+                .child(message.into()),
+        )
+        .child(
+            button(id, ASK_AN_AGENT, ButtonKind::Primary, cx)
+                .on_click(move |event, window, cx| on_ask(event, window, cx)),
+        )
+}

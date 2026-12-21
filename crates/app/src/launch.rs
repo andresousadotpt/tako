@@ -5,6 +5,7 @@ const QUIT_AFTER: &str = "--quit-after";
 const BACKGROUND: &str = "--background";
 const MEASURE_START: &str = "--measure-start";
 const MEASURE_START_WINDOW: &str = "--measure-start-window";
+const PARTS_SHEET: &str = "--parts-sheet";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartMeasure {
@@ -17,6 +18,7 @@ pub struct Launch {
     pub quit_after: Option<Duration>,
     pub background: bool,
     pub measure_start: Option<StartMeasure>,
+    pub parts_sheet: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +57,7 @@ impl Launch {
                 BACKGROUND => launch.background = dev_only(BACKGROUND, dev_build)?,
                 MEASURE_START => launch.measure_start = Some(StartMeasure::NoDraw),
                 MEASURE_START_WINDOW => launch.measure_start = Some(StartMeasure::Window),
+                PARTS_SHEET => launch.parts_sheet = dev_only(PARTS_SHEET, dev_build)?,
                 _ => {}
             }
         }
@@ -123,6 +126,15 @@ mod tests {
         assert_eq!(
             parse(&["--background"], false),
             Err(LaunchError::DevBuildOnly("--background"))
+        );
+    }
+
+    #[test]
+    fn the_parts_sheet_works_only_in_a_dev_build() {
+        assert!(parse(&["--parts-sheet"], true).unwrap().parts_sheet);
+        assert_eq!(
+            parse(&["--parts-sheet"], false),
+            Err(LaunchError::DevBuildOnly("--parts-sheet"))
         );
     }
 

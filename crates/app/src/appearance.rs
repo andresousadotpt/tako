@@ -1,6 +1,8 @@
 use gpui::{App, Global, WindowAppearance};
-use gpui_component::{Theme, ThemeMode};
+use gpui_component::ThemeMode;
 use serde_json::Value;
+
+use crate::theme;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Appearance {
@@ -66,8 +68,18 @@ pub fn theme_mode(appearance: Appearance, macos: WindowAppearance) -> ThemeMode 
 }
 
 fn apply(cx: &mut App) {
-    let mode = theme_mode(chosen(cx), cx.window_appearance());
-    Theme::change(mode, None, cx);
+    let chosen = chosen(cx);
+    cx.set_window_appearance(forced_window_appearance(chosen));
+    let mode = theme_mode(chosen, cx.window_appearance());
+    theme::apply(mode, cx);
+}
+
+fn forced_window_appearance(appearance: Appearance) -> Option<WindowAppearance> {
+    match appearance {
+        Appearance::SameAsMacOs => None,
+        Appearance::Light => Some(WindowAppearance::Light),
+        Appearance::Dark => Some(WindowAppearance::Dark),
+    }
 }
 
 #[cfg(test)]

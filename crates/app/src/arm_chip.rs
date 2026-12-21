@@ -12,6 +12,7 @@ use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::labels;
 use crate::session_view::{SessionView, Target};
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 
 pub fn chip_id(arm: &SessionArm) -> String {
     format!("arm-chip-{}", arm.arm)
@@ -79,7 +80,7 @@ pub fn render(arm: &SessionArm, chip_state: ChipState, cx: &Context<SessionView>
         .child(dot(dot_color(arm, failure, cx)))
         .child(
             div()
-                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_role(TextRole::Label, cx)
                 .child(arm.arm.to_string()),
         )
         .child(state(arm, failure, stopping, cx))
@@ -114,7 +115,7 @@ fn chip(id: String, selected: bool, cx: &Context<SessionView>) -> gpui::Stateful
         .rounded(px(999.))
         .border_1()
         .border_color(theme.border)
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .cursor_pointer()
         .hover(move |style| style.bg(hover));
     if selected {
@@ -150,7 +151,7 @@ fn mode_note(arm: &SessionArm, note: String, cx: &Context<SessionView>) -> impl 
     let selector = mode_id(arm);
     div()
         .debug_selector(move || selector)
-        .text_xs()
+        .text_role(TextRole::Detail, cx)
         .text_color(cx.theme().muted_foreground)
         .child(note)
 }
@@ -161,7 +162,7 @@ fn model_label(arm: &SessionArm, model: &ArmModel, cx: &Context<SessionView>) ->
     let label = div()
         .id(gpui::SharedString::from(id))
         .debug_selector(move || selector)
-        .text_xs()
+        .text_role(TextRole::Detail, cx)
         .text_color(cx.theme().muted_foreground)
         .child(labels::model_label(model));
     match model.reason.clone() {
@@ -238,7 +239,7 @@ fn copied_note(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement 
     let selector = copied_id(arm);
     div()
         .debug_selector(move || selector)
-        .text_xs()
+        .text_role(TextRole::Detail, cx)
         .text_color(cx.theme().muted_foreground)
         .child(labels::ATTACH_COPIED)
 }
@@ -254,7 +255,7 @@ fn chip_action(
         .debug_selector(move || selector)
         .px_2()
         .rounded(px(999.))
-        .text_xs()
+        .text_role(TextRole::Detail, cx)
         .bg(cx.theme().background)
         .border_1()
         .border_color(cx.theme().border)

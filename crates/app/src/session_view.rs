@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AppContext, ClipboardItem, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled,
-    Subscription, Window, div, px,
+    AnyElement, AppContext, ClipboardItem, Context, Entity, InteractiveElement, IntoElement,
+    ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription,
+    Window, div, px,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
@@ -31,6 +31,7 @@ use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
 use crate::permission_prompt::{Choices, RuleEditor};
 use crate::session_header::{self, StopAll};
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::transcript_view::Rows;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1106,7 +1107,7 @@ impl SessionView {
             .border_color(theme.border)
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_role(TextRole::Label, cx)
                     .child(session.to_string()),
             )
             .children(
@@ -1121,7 +1122,7 @@ impl SessionView {
             .children(self.mode_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "mode-error".to_string())
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .text_color(theme.danger)
                     .child(error)
             }))
@@ -1284,7 +1285,7 @@ impl SessionView {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_xs()
+                                    .text_role(TextRole::Detail, cx)
                                     .text_color(theme.muted_foreground)
                                     .child(note),
                             )
@@ -1294,14 +1295,14 @@ impl SessionView {
             .children(self.composer_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "composer-error".to_string())
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .text_color(cx.theme().danger)
                     .child(error)
             }))
             .children(self.model_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "model-error".to_string())
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .text_color(cx.theme().danger)
                     .child(error)
             }))
@@ -1405,7 +1406,7 @@ fn send_button(enabled: bool, cx: &Context<SessionView>) -> impl IntoElement {
         .px_3()
         .py_1()
         .rounded(px(6.))
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .child(labels::SEND);
     if enabled {
         button
@@ -1423,7 +1424,7 @@ fn line(text: String, cx: &Context<SessionView>) -> AnyElement {
         .debug_selector(|| "transcript-line".to_string())
         .px_4()
         .py_3()
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -1445,15 +1446,10 @@ fn new_arm_state(info: &SessionInfo, cx: &Context<SessionView>) -> AnyElement {
         .justify_center()
         .gap_2()
         .p_8()
+        .child(div().text_role(TextRole::Title, cx).child(NO_SESSION.title))
         .child(
             div()
-                .text_xl()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(NO_SESSION.title),
-        )
-        .child(
-            div()
-                .text_sm()
+                .text_role(TextRole::Body, cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(labels::session_folders(&names)),
         )

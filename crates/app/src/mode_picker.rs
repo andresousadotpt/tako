@@ -8,6 +8,7 @@ use tako_protocol::mode::ArmMode;
 use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::labels;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 
 const WARNS_ABOUT_DENY_RULES: [PermissionMode; 2] =
     [PermissionMode::AutoReview, PermissionMode::FullAccess];
@@ -144,7 +145,7 @@ impl SelectItem for ModeOption {
                     .debug_selector(move || note)
                     .min_w_0()
                     .truncate()
-                    .text_xs()
+                    .text_role(TextRole::Detail, cx)
                     .text_color(cx.theme().muted_foreground)
                     .child(text)
             }))

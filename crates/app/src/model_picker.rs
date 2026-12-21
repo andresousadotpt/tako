@@ -13,6 +13,7 @@ use tako_protocol::session::SessionArm;
 
 use crate::labels;
 use crate::session_view::SessionView;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 
 pub const BUTTON_ID: &str = "model-button";
 
@@ -205,7 +206,7 @@ fn panel(picker: &Picker, view: &WeakEntity<SessionView>, cx: &App) -> AnyElemen
         .flex_col()
         .gap_1()
         .w(px(300.))
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .child(section(
             labels::AGENT_HEADING,
             &choices.agents,
@@ -225,7 +226,7 @@ fn panel(picker: &Picker, view: &WeakEntity<SessionView>, cx: &App) -> AnyElemen
             div()
                 .debug_selector(|| "model-picker-note".to_string())
                 .pt_2()
-                .text_xs()
+                .text_role(TextRole::Detail, cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(labels::NEW_ARMS_USE_THIS_MODEL),
         )
@@ -247,7 +248,7 @@ fn section(
         .child(
             div()
                 .px_2()
-                .text_xs()
+                .text_role(TextRole::Detail, cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(heading),
         )
@@ -285,7 +286,7 @@ fn choice_row(
                 .debug_selector(move || note)
                 .min_w_0()
                 .truncate()
-                .text_xs()
+                .text_role(TextRole::Detail, cx)
                 .child(reason)
         }));
     if choice.grayed_out.is_some() {

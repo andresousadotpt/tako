@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 use gpui_component::ActiveTheme;
@@ -15,6 +15,7 @@ use crate::connection::Connection;
 use crate::labels;
 use crate::permission_prompt::{self, Prompt};
 use crate::session_view::SessionView;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 
 pub struct Rows {
     pub connection: Entity<Connection>,
@@ -46,7 +47,7 @@ impl Rows {
             .is_some_and(|view| view.read(cx).is_open(index));
         let element = match row {
             Row::Entry(Entry::You(text)) => you(text, cx),
-            Row::Entry(Entry::Text(text)) => markdown(index, text),
+            Row::Entry(Entry::Text(text)) => markdown(index, text, cx),
             Row::Entry(Entry::Thought(text)) => self.thought(index, text, open, cx),
             Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm.worktree, open, cx),
             Row::Entry(Entry::Notice(text)) => notice(text, cx),
@@ -126,7 +127,7 @@ impl Rows {
         let body = open.then(|| {
             div()
                 .pl_4()
-                .text_sm()
+                .text_role(TextRole::Body, cx)
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
         });
@@ -156,8 +157,7 @@ impl Rows {
                 .flex_col()
                 .gap_1()
                 .pl_4()
-                .font_family("JetBrains Mono")
-                .text_xs()
+                .text_role(TextRole::Mono, cx)
                 .children(
                     tool.content
                         .iter()
@@ -188,7 +188,7 @@ impl Rows {
             .debug_selector(move || format!("fold-{index}"))
             .flex()
             .gap_2()
-            .text_sm()
+            .text_role(TextRole::Body, cx)
             .cursor_pointer()
             .on_click(move |_, _, cx| {
                 view.update(cx, |view, cx| view.toggle_entry(index, cx))
@@ -217,17 +217,17 @@ fn you(text: String, cx: &App) -> AnyElement {
                 .py_2()
                 .rounded(px(8.))
                 .bg(cx.theme().secondary)
-                .text_sm()
+                .text_role(TextRole::Message, cx)
                 .child(text),
         )
         .into_any_element()
 }
 
-fn markdown(index: usize, text: String) -> AnyElement {
+fn markdown(index: usize, text: String, cx: &App) -> AnyElement {
     let id = ElementId::NamedInteger("text".into(), index as u64);
     TextView::markdown(id, SharedString::from(text))
         .selectable(true)
-        .text_sm()
+        .text_role(TextRole::Message, cx)
         .into_any_element()
 }
 
@@ -238,14 +238,14 @@ fn notice(text: String, cx: &App) -> AnyElement {
         .rounded(px(6.))
         .border_1()
         .border_color(cx.theme().border)
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .child(text)
         .into_any_element()
 }
 
 fn muted(text: String, cx: &App) -> AnyElement {
     div()
-        .text_xs()
+        .text_role(TextRole::Detail, cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
@@ -258,9 +258,8 @@ fn failed(failure: &ArmFailed, cx: &App) -> AnyElement {
         .rounded(px(6.))
         .border_1()
         .border_color(cx.theme().danger)
-        .text_sm()
         .text_color(cx.theme().danger)
-        .font_weight(FontWeight::MEDIUM)
+        .text_role(TextRole::Label, cx)
         .child(labels::arm_failed(failure))
         .into_any_element()
 }

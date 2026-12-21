@@ -2,13 +2,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyElement, Context, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::ActiveTheme;
 use tako_protocol::trust::{DiffLine, LineChange, RepoTrust, TrustChange, TrustItem, TrustState};
 
 use crate::repo_trust::TrustPrompts;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::workspace::Workspace;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,13 +59,8 @@ pub fn prompt(report: &RepoTrust, cx: &Context<Workspace>) -> AnyElement {
         .border_1()
         .border_color(theme.border)
         .bg(theme.secondary)
-        .child(
-            div()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title(report)),
-        )
-        .child(div().text_sm().child(body(report)))
+        .child(div().text_role(TextRole::Title, cx).child(title(report)))
+        .child(div().text_role(TextRole::Body, cx).child(body(report)))
         .children(
             groups(&report.items)
                 .into_iter()
@@ -92,7 +88,7 @@ pub fn banner(report: &RepoTrust, cx: &Context<Workspace>) -> AnyElement {
         .gap_4()
         .px_4()
         .py_2()
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .bg(theme.secondary)
         .border_b_1()
         .border_color(theme.border)
@@ -137,26 +133,18 @@ fn group_view(group: ItemGroup<'_>, cx: &Context<Workspace>) -> impl IntoElement
         .flex()
         .flex_col()
         .gap_2()
-        .child(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(group.heading),
-        )
+        .child(div().text_role(TextRole::Label, cx).child(group.heading))
         .children(group.items.into_iter().map(|item| item_view(item, cx)))
 }
 
 fn item_view(item: &TrustItem, cx: &Context<Workspace>) -> impl IntoElement {
-    let theme = cx.theme();
     div()
         .flex()
         .flex_col()
         .gap_1()
         .child(
             div()
-                .font_family(theme.mono_font_family.clone())
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_sm()
+                .text_role(TextRole::Mono, cx)
                 .child(item.path.display().to_string()),
         )
         .children(
@@ -178,8 +166,7 @@ fn change_view(change: &TrustChange, cx: &Context<Workspace>) -> impl IntoElemen
         .flex_col()
         .child(
             div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_role(TextRole::Label, cx)
                 .child(format!("Changes in {}", change.path.display())),
         )
         .children(change.lines.iter().map(|line| diff_line(line, cx)))
@@ -199,15 +186,14 @@ fn diff_line(line: &DiffLine, cx: &Context<Workspace>) -> impl IntoElement {
 fn code_line(text: String, color: Option<Hsla>, cx: &Context<Workspace>) -> impl IntoElement {
     let theme = cx.theme();
     div()
-        .font_family(theme.mono_font_family.clone())
-        .text_xs()
+        .text_role(TextRole::Mono, cx)
         .text_color(color.unwrap_or(theme.muted_foreground))
         .child(text)
 }
 
 fn warning_line(warning: &str, cx: &Context<Workspace>) -> impl IntoElement {
     div()
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .text_color(cx.theme().warning)
         .child(warning.to_string())
 }

@@ -11,7 +11,7 @@ use crate::connection::{Connection, ConnectionEvent};
 use crate::connector::Connector;
 use crate::install_cli::{self, InstallError, Installed};
 use crate::workspace::{Selection, Workspace};
-use crate::{actions, appearance, bundle, menus, sessions};
+use crate::{actions, appearance, bundle, menus, sessions, theme};
 
 const RESTART: &str = "Restart";
 const NOT_NOW: &str = "Not now";
@@ -43,6 +43,7 @@ pub fn start_in_background(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mu
 
 pub fn set_up(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
     gpui_component::init(cx);
+    theme::init(cx);
     appearance::init(cx);
     actions::register(cx);
     menus::set(cx);

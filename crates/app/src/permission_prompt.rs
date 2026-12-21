@@ -12,6 +12,7 @@ use tako_protocol::rule::RuleScope;
 
 use crate::labels;
 use crate::session_view::SessionView;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
 
 const ALLOW_ONCE: &str = "allow_once";
 const REJECT_ONCE: &str = "reject_once";
@@ -173,7 +174,7 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
         .rounded(px(6.))
         .border_1()
         .border_color(theme.warning)
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .child(div().debug_selector(move || title_selector).child(title))
         .child(
             div()
@@ -203,7 +204,7 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
                 ))
                 .children(no_one_time_yes.map(|reason| {
                     div()
-                        .text_xs()
+                        .text_role(TextRole::Detail, cx)
                         .text_color(theme.muted_foreground)
                         .child(reason)
                 })),
@@ -325,7 +326,7 @@ fn rule_field(
         .children(field.error.clone().map(|error| {
             div()
                 .debug_selector(move || error_selector)
-                .text_xs()
+                .text_role(TextRole::Detail, cx)
                 .text_color(cx.theme().danger)
                 .child(error)
         }))
@@ -346,7 +347,7 @@ fn button(
         .px_3()
         .py_1()
         .rounded(px(6.))
-        .text_sm()
+        .text_role(TextRole::Body, cx)
         .child(label);
     let Some(on_click) = on_click else {
         return button.bg(theme.muted).text_color(theme.muted_foreground);

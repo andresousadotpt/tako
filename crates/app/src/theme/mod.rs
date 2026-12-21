@@ -1,0 +1,58 @@
+pub mod components;
+#[cfg(test)]
+mod contrast;
+pub mod fonts;
+pub mod palette;
+pub mod type_scale;
+
+use gpui::{App, Hsla, rgb};
+use gpui_component::{ActiveTheme, Theme, ThemeMode};
+
+use crate::theme::fonts::Fonts;
+use crate::theme::palette::{Color, DARK, LIGHT, Palette};
+
+pub fn init(cx: &mut App) {
+    fonts::load_bundled(cx);
+    cx.set_global(Fonts::default());
+}
+
+pub fn apply(mode: ThemeMode, cx: &mut App) {
+    let fonts = chosen_fonts(cx);
+    Theme::update(cx, |theme| {
+        theme.light_theme = components::config(ThemeMode::Light, &fonts);
+        theme.dark_theme = components::config(ThemeMode::Dark, &fonts);
+    });
+    Theme::change(mode, None, cx);
+}
+
+pub fn choose_fonts(fonts: Fonts, cx: &mut App) {
+    let fonts = fonts.keep_installed(&fonts::installed(cx));
+    if cx.try_global::<Fonts>() == Some(&fonts) {
+        return;
+    }
+    cx.set_global(fonts);
+    let mode = cx.theme().mode;
+    apply(mode, cx);
+}
+
+fn chosen_fonts(cx: &App) -> Fonts {
+    cx.try_global::<Fonts>().cloned().unwrap_or_default()
+}
+
+pub trait TakoTheme {
+    fn palette(&self) -> &'static Palette;
+}
+
+impl TakoTheme for App {
+    fn palette(&self) -> &'static Palette {
+        if self.theme().is_dark() {
+            &DARK
+        } else {
+            &LIGHT
+        }
+    }
+}
+
+pub fn hsla(color: Color) -> Hsla {
+    rgb(color.0).into()
+}

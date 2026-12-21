@@ -255,7 +255,7 @@ The repo is public. Redaction tests need text that looks like a token, but the r
 
 - UI tests check state and layout, not pixels.
 - No real I/O: the test scheduler waits on nothing outside the test. That's why UI tests use the fake `takod`.
-- `VisualTestAppContext` and `HeadlessAppContext` can render real frames to an image. They're for the screenshot tests in Non-goals, not for now.
+- `VisualTestAppContext` and `HeadlessAppContext` can render real frames to an image. tako uses `HeadlessAppContext` for `make previews`, a visual check a person reads, not a test gate. See [TDD 0009](0009-theme.md#visual-check).
 
 ### The real Mac
 

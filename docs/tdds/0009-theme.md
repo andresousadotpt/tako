@@ -89,7 +89,7 @@ One palette in Rust code holds every color role, with a light and a dark value. 
 | Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                    |
 | Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, and calls `theme::apply`                                                  |
 | Shared parts | `parts/*.rs`               | The reusable views in [Shared parts](#shared-parts)                                                    |
-| Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check                                     |
+| Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check. `tako-app --parts-sheet` opens it  |
 | Previews     | `previews.rs` (tests only) | Renders the parts sheet and screens 1 and 8 to PNGs, with no window. See [Visual check](#visual-check) |
 
 ### Color roles
@@ -294,7 +294,7 @@ pub fn init(cx: &mut App);                       // load fonts, install tako's t
 pub fn apply(appearance: Appearance, cx: &mut App);
 pub trait TakoTheme { fn palette(&self) -> &'static Palette; }   // impl for App
 pub enum TextRole { Title, Hero, Heading, Label, Body, Message, Button, Detail, Small, Section, Mono, MonoSmall, BadgeCode }
-pub trait TextRoleExt: Styled { fn text_role(self, role: TextRole) -> Self; }
+pub trait TextRoleExt: Styled { fn text_role(self, role: TextRole, cx: &App) -> Self; }
 ```
 
 1. `theme::init` loads the fonts, then builds `light_config()` and `dark_config()`: name "tako light" or "tako dark", `font.family` from `ui_font`, `mono_font.family` from `mono_font`, `font.size` 16, `radius` 6, `radius.lg` 10, and the colors below.
@@ -425,6 +425,8 @@ The `tdd` skill in `.agents/skills/` should get this rule too, in its own change
 GPUI renders offscreen, so tako can check a screen with no window on screen.
 
 - **`make previews`** runs the ignored tests in `previews.rs`. Each test opens a view in a `HeadlessAppContext` with macOS's text system, tako's fonts, and the Metal headless renderer, at the mockup's size (1440 × 900 for screens). It renders the view in light and dark, and writes `target/previews/<name>-light.png` and `<name>-dark.png`.
+- **macOS's text system** comes from `gpui_platform_apple::AppleTextSystem`, a dev-dependency. `gpui_platform::current_platform` won't start off the main thread, and test threads aren't the main thread.
+- **Metal needs the GPU.** A sandbox that hides the GPU gives "accessing a compatible Metal device". Run `make previews` outside it.
 - **Side by side:** for light, the test also writes `<name>-side-by-side.png`, with the mockup PNG on the left and the render on the right. Dark has no mockup. You compare it with the light render.
 - **The views get sample data:** the same sessions, repos, and arms as the mockups ("Add retry to sync client", `sync-service`, `web`), from the fake `takod`.
 - **Who checks:** the agent that builds the step lists the differences it sees. The user signs off.
