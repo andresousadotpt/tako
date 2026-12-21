@@ -30,6 +30,7 @@ use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, Waiting};
 use super::queued::QueuedPrompt;
 use super::redaction::redact_shown;
+use super::signed_out::{self, Said};
 use super::workplace::{self, Workplace};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
@@ -206,7 +207,7 @@ fn fail_start(
     failure: Failure,
     process: Option<&AgentProcess>,
 ) {
-    notify_failed(daemon, &spec.arm, failure, process);
+    notify_failed(daemon, spec, failure, process);
     end_arm(daemon, spec);
     temp::remove(&spec.temp);
 }
@@ -394,12 +395,23 @@ fn agent_failure(error: &Error) -> Failure {
     }
 }
 
-fn notify_failed(daemon: &Daemon, arm: &ArmId, failure: Failure, process: Option<&AgentProcess>) {
+fn notify_failed(
+    daemon: &Daemon,
+    spec: &ArmSpec,
+    failure: Failure,
+    process: Option<&AgentProcess>,
+) {
     let known_values = daemon.secret_values();
-    let failed = ArmFailed {
-        arm: arm.clone(),
+    let said = Said {
+        agent: &spec.agent,
+        shown_name: &spec.shown_name,
         code: failure.code,
-        message: tako_redact::redact(&failure.message, &known_values),
+        message: &failure.message,
+    };
+    let failed = ArmFailed {
+        arm: spec.arm.clone(),
+        code: failure.code,
+        message: signed_out::shown_message(&said, &known_values),
         stderr: process
             .map(|process| process.last_stderr_lines(&known_values))
             .unwrap_or_default(),
@@ -818,7 +830,7 @@ impl Runner {
     fn turn_failed(&mut self, turn: &Turn, error: &Error) {
         let Some(limit) = pause::rate_limit(i32::from(error.code), error.data.as_ref()) else {
             let failure = agent_failure(error);
-            notify_failed(&self.daemon, &self.spec.arm, failure, Some(&self.process));
+            notify_failed(&self.daemon, &self.spec, failure, Some(&self.process));
             self.went_on();
             return;
         };
@@ -933,7 +945,7 @@ impl Runner {
             code: code::INTERNAL_ERROR,
             message: format!("{} stopped.", self.spec.shown_name),
         };
-        notify_failed(&self.daemon, &self.spec.arm, failure, Some(&self.process));
+        notify_failed(&self.daemon, &self.spec, failure, Some(&self.process));
         end_arm(&self.daemon, &self.spec);
         workplace::forget_agent_session(&self.daemon, &self.spec.arm);
         temp::remove(&self.spec.temp);

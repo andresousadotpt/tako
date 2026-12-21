@@ -8,6 +8,7 @@ pub mod permissions;
 pub mod queued;
 pub mod redaction;
 pub mod runner;
+pub mod signed_out;
 pub mod temp;
 pub mod workplace;
 

@@ -41,13 +41,14 @@ pub struct Expect {
     pub params: Option<Value>,
     pub updates: Vec<SessionUpdate>,
     pub reply: Option<Value>,
+    pub error: Option<ScriptedError>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 enum ExpectForm {
     Method(Method),
-    Exchange(Exchange),
+    Exchange(Box<Exchange>),
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -60,6 +61,8 @@ struct Exchange {
     updates: Vec<SessionUpdate>,
     #[serde(default)]
     reply: Option<Value>,
+    #[serde(default)]
+    error: Option<ScriptedError>,
 }
 
 impl From<ExpectForm> for Expect {
@@ -70,12 +73,14 @@ impl From<ExpectForm> for Expect {
                 params: None,
                 updates: Vec::new(),
                 reply: None,
+                error: None,
             },
             ExpectForm::Exchange(exchange) => Expect {
                 method: exchange.method,
                 params: exchange.params,
                 updates: exchange.updates,
                 reply: exchange.reply,
+                error: exchange.error,
             },
         }
     }
@@ -161,7 +166,7 @@ pub struct WriteFile {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScriptedError {
     pub code: i32,

@@ -158,7 +158,7 @@ steps:
 | `crash`           | Exits at once, with code 1 and the step on stderr, like `fake-agent: Step 4 crashes the fake agent`                                                                                                                                                                                                                     |
 
 - **YAML, like every tako file.** `serde-saphyr` reads it. `send` and `ask_permission.tool_call` take ACP's types as they are, so a script can send any update without new code.
-- **`expect` can check and reply.** The long form names the `method`, the `params` the request must hold, the `updates` to send before the answer, and a `reply` that adds fields to the answer, all in ACP's own JSON. `updates` on `session/load` replay a conversation:
+- **`expect` can check and reply.** The long form names the `method`, the `params` the request must hold, the `updates` to send before the answer, and a `reply` that adds fields to the answer, all in ACP's own JSON. `updates` on `session/load` replay a conversation. An `error`, with the fields of the `error` step, refuses the request:
 
     ```yaml
     - expect:

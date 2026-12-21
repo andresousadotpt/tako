@@ -234,6 +234,9 @@ fn exchange(
     for update in &expect.updates {
         notify(&connection, &SessionId::new(SESSION_ID), update.clone())?;
     }
+    if let Some(error) = &expect.error {
+        return responder.respond_with_error(error.clone().into_error());
+    }
     match request {
         ClientRequest::PromptRequest(prompt) => {
             let turn = run_turn(

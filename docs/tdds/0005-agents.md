@@ -562,18 +562,29 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 
 ### Errors
 
-| What fails                        | What you see                                                                                        |
-| --------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A profile doesn't parse           | Settings › Agents: the file, line, column, and the parser's message                                 |
-| No Node or npm for an npm adapter | "Claude Code needs Node. Install it, then try again"                                                |
-| The fetch fails                   | The chip: "Couldn't fetch claude-agent-acp 0.118.1", with **Try again** and the npm output          |
-| The tarball's checksum differs    | "The download of claude-agent-acp 0.118.1 doesn't match its checksum. tako didn't run it"           |
-| An installed file changed         | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it", with **Reinstall** |
-| A command form's version differs  | A warning on the chip: "Tested with 0.74.1. You have 0.75.0". The arm still runs                    |
-| The agent isn't signed in         | "Claude Code isn't signed in. Sign in with its own CLI", from `authMethods` or the error            |
-| The agent exits during a turn     | `arm.failed` with its last stderr lines, and **Start again**                                        |
-| `git worktree add` fails          | The arm doesn't start. The chip shows git's message                                                 |
-| The mode isn't offered            | The mode is grayed out, with the reason. The arm doesn't start in another mode                      |
+| What fails                        | What you see                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A profile doesn't parse           | Settings › Agents: the file, line, column, and the parser's message                                          |
+| No Node or npm for an npm adapter | "Claude Code needs Node. Install it, then try again"                                                         |
+| The fetch fails                   | The chip: "Couldn't fetch claude-agent-acp 0.118.1", with **Try again** and the npm output                   |
+| The tarball's checksum differs    | "The download of claude-agent-acp 0.118.1 doesn't match its checksum. tako didn't run it"                    |
+| An installed file changed         | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it", with **Reinstall**          |
+| A command form's version differs  | A warning on the chip: "Tested with 0.74.1. You have 0.75.0". The arm still runs                             |
+| The agent isn't signed in         | "Claude Code isn't signed in. Sign in with its own CLI", from the error. See [Not signed in](#not-signed-in) |
+| The agent exits during a turn     | `arm.failed` with its last stderr lines, and **Start again**                                                 |
+| `git worktree add` fails          | The arm doesn't start. The chip shows git's message                                                          |
+| The mode isn't offered            | The mode is grayed out, with the reason. The arm doesn't start in another mode                               |
+
+#### Not signed in
+
+ACP's code for it is `-32000`, Authentication required. JSON-RPC lets any server use that code for its own errors. So `takod` also checks that the message starts with "Authentication required", as both shipped adapters send it. Any other `-32000` shows the agent's own text.
+
+| Agent       | When it says so                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| Claude Code | At the prompt. At the start only when it refuses your account, like one from the wrong organization     |
+| Codex       | At the start, on `session/new`, `session/load`, and `session/resume`. At the prompt on a rejected login |
+
+At the start, the arm fails. At the prompt, only the turn fails, and the arm still runs. The agent's own text goes to the log, with secrets removed.
 
 ## Options
 
@@ -794,6 +805,14 @@ Read on 2026-12-19.
 - git worktree: https://git-scm.com/docs/git-worktree
 - Both shipped adapters run over ACP: [ADR 0003 spike results](../adrs/0003-agents.md#spike-results)
 - The fake agent: [TDD 0004 › Fake agent](0004-tests.md#fake-agent), and `crates/testkit/src/fake_agent/`
+
+Read on 2026-12-21, for [Not signed in](#not-signed-in) and the replay in [Pause queue](#pause-queue):
+
+- `@agentclientprotocol/sdk` 2.15.0, `RequestError.authRequired`: "Authentication required", then `: ` and the details, if any: https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-2.15.0.tgz
+- `claude-agent-acp` 0.118.1, a failed login at the prompt, and `loadAndReplay`, which sends the whole replay before it answers: https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.118.1/src/v1/acp-agent.ts
+- `claude-agent-acp` 0.118.1, the accounts it refuses at the start: https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.118.1/src/startup-failure.ts
+- `codex-acp` 2.16.1, `checkAuthorization` at the start, and `loadSessionAndReplayHistoryOnce`, which sends the whole replay before it answers: https://github.com/agentclientprotocol/codex-acp/blob/v2.16.1/src/CodexAcpServer.ts
+- `codex-acp` 2.16.1, a rejected login at the prompt: https://github.com/agentclientprotocol/codex-acp/blob/v2.16.1/src/CodexEventHandler.ts
 
 Read on 2026-12-21, for [Start again](#start-again):
 
