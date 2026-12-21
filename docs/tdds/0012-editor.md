@@ -46,7 +46,7 @@ Four other TDDs touch it:
 
 Screen 12 also shows parts that other work builds: "used in 4 places" and **Find uses** on the hover card ([TDD 0015](0015-code-intelligence.md)), the card "Your line and the Writer's" (the learning loop), dictation (#17), and the terminal popover (#32).
 
-The [Editor](../../design/previews/editor/README.md) screens show more states. They wait for the user's approval:
+The [Editor](../../design/previews/editor/README.md) screens show more states:
 
 | Screen                                                                                                | What it shows                                                                                           |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -212,7 +212,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 A file opens from a path in the thread's tool calls, from Cmd+click, from a file in the Story tab, and from the command palette.
 
 1. The app reads it on a background thread, with its hash, size, times, and mode.
-2. The editor takes the right pane in place of its tabs. **Expand** gives it the whole area next to the sidebar. **Collapse** puts it back.
+2. The editor takes the right pane in place of its tabs. **Expand** gives it the whole area next to the sidebar, under the session's top bar ([screen 75](../../design/previews/editor/75-expanded.png)). **Collapse** puts it back.
 3. The head shows the repo badge and the path. A file in an arm's worktree also shows the arm's name, since the same path can exist in two worktrees.
 4. The language server hears about it, if there is one for this language.
 
@@ -222,8 +222,8 @@ One file shows at a time. ⌃- goes back to the one before. tako keeps every fil
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | Up to 1 MB                                             | Everything on                                                                                                           |
 | Over 1 MB, or with a line over 10,000 bytes            | **Plain mode:** no highlighting, no language server, no ghost prediction. The status line says "Plain mode, large file" |
-| Over 20 MB, not UTF-8, or binary                       | Doesn't open. "tako can't edit this file", with **Open in another app**                                                 |
-| Outside the session's folders, like a library's source | Opens read-only                                                                                                         |
+| Over 20 MB, not UTF-8, or binary                       | Doesn't open. "tako can't edit this file", with the reason, like "It isn't text", and **Open in another app**           |
+| Outside the session's folders, like a library's source | Opens read-only. The status line says "Read-only: outside this session's folders"                                       |
 
 **Highlighting** covers Rust, TypeScript, JavaScript, JSON, YAML, TOML, Markdown, Python, Go, Bash, HTML, and CSS. Other files open as plain text with everything else on. The grammars go in the app only, so `make check-linux` doesn't have to compile their C code (#105).
 
@@ -243,7 +243,7 @@ One file shows at a time. ⌃- goes back to the one before. tako keeps every fil
 - **A file with hard links** gets written in place, since a rename would cut the link.
 - **`\r\n` files stay that way.** The text uses `\n` while you edit, and gets `\r\n` back on save. A mixed file isn't changed. A byte order mark and a missing last line break stay too.
 - **A small gap remains:** an arm that writes between steps 2 and 4 loses its write. macOS has no rename that checks the old content `[AI INFERRED]`. The arm's version stays in its tool call in the thread.
-- **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. ⌘W closes the editor first, and the window only when no editor is open.
+- **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. When you quit, one question covers every unsaved file and lists them ([screen 77](../../design/previews/editor/77-changed-on-disk.png)). ⌘W closes the editor first, and the window only when no editor is open.
 
 ### A file that changes on disk
 
@@ -254,11 +254,11 @@ The app looks at the open file with one `stat`: every second while it's on scree
 | Saved     | Changed           | The editor takes the new text at once. Your caret, scroll, and undo stay. The changed lines light up for a second |
 | Unsaved   | Changed           | Your text stays. A banner shows, and ⌘S waits for your answer                                                     |
 | Unsaved   | Same as your text | Counts as saved                                                                                                   |
-| Any       | Deleted           | "This file was deleted on disk", with **Save it again** and **Close**                                             |
+| Any       | Deleted           | "This file was deleted on disk. The text here is the only copy.", with **Save it again** and **Close**            |
 
-The banner says "**Writer changed this file.** You have unsaved text." It names the arm when a tool call in this worktree lists the file. If not, it says "This file changed on disk."
+The banner says "**Writer changed this file.** You have unsaved text." It names the arm when a tool call in this worktree lists the file. If not, it says "This file changed on disk." [Screen 77](../../design/previews/editor/77-changed-on-disk.png) shows it.
 
-- **Compare** shows both sides in gpui-component's `Diff` view, read-only.
+- **Compare** is the main button. It shows the disk on the left and your text on the right, in gpui-component's `Diff` view. Both are read-only. **Back** goes back to your text.
 - **Keep mine** saves your text over the new file.
 - **Take theirs** replaces your text. Undo brings it back.
 
@@ -402,12 +402,31 @@ syntax_theme:
 
 **Built in:**
 
-| Theme            | Modes          | License                       | Contrast on tako's backgrounds                                                                   |
-| ---------------- | -------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| tako (default)   | Light and dark | tako's own                    | Step 1 draws it: keyword, string, number, comment, function, and type. The rest stays `text`     |
-| GitHub           | Light and dark | MIT, Primer                   | All 14 colors pass AA. The lowest is 4.87                                                        |
-| Light+ and Dark+ | Light and dark | MIT, Microsoft (from VS Code) | Number and type in light (4.17), and comment in dark (4.47), miss AA. tako changes these three   |
-| Catppuccin Mocha | Dark           | MIT, Catppuccin               | All pass. The lowest is 5.28. Its light theme, Latte, misses on 11 of 13 colors, so it stays out |
+| Theme            | Modes          | License                       | Contrast on tako's backgrounds                                                                                             |
+| ---------------- | -------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| tako (default)   | Light and dark | tako's own                    | All six colors pass. The lowest is 4.98 in light and 5.81 in dark                                                          |
+| GitHub           | Light and dark | MIT, Primer                   | All 14 colors pass AA. The lowest is 4.87                                                                                  |
+| Light+ and Dark+ | Light and dark | MIT, Microsoft (from VS Code) | Number and type in light (4.17), and comment in dark (4.47), miss AA, so tako changes these three. Then the lowest is 4.67 |
+| Catppuccin Mocha | Dark           | MIT, Catppuccin               | All pass. The lowest is 5.28. Its light theme, Latte, misses on 11 of 13 colors, so it stays out                           |
+
+**tako's own theme** has six colors. The rest of the code is `text`, and comments aren't italic ([screen 78](../../design/previews/editor/78-tako-syntax-theme.png)):
+
+| Name     | Light     | Dark      |
+| -------- | --------- | --------- |
+| Keyword  | `#7E22CE` | `#C4B5FD` |
+| String   | `#166534` | `#86EFAC` |
+| Number   | `#9A3412` | `#FBBF24` |
+| Comment  | `#63636B` | `#A1A1AA` |
+| Function | `#1C4D8D` | `#8DB8EE` |
+| Type     | `#0F766E` | `#5EEAD4` |
+
+**The three colors tako changes** ([screen 79](../../design/previews/editor/79-built-in-syntax-themes.png)):
+
+| Color          | Published | In tako   | Lowest contrast |
+| -------------- | --------- | --------- | --------------- |
+| Light+, number | `#098658` | `#087B50` | 4.19 → 4.83     |
+| Light+, type   | `#267F99` | `#23758D` | 4.17 → 4.78     |
+| Dark+, comment | `#6A9955` | `#6E9F58` | 4.47 → 4.80     |
 
 tako writes these files itself from the published colors, and credits each one in the About window ([ADR 0015](../adrs/0015-license.md)). One Light, Ayu Light, and Gruvbox Light fail on 5 to 12 colors of 13, so they aren't built in.
 
@@ -508,19 +527,19 @@ language_servers:
 
 ### Errors
 
-| What fails                                           | What you see                                                                                                                              |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Read or save fails                                   | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved                                                       |
-| macOS blocks the folder                              | The same, with a link to System Settings › Files and Folders                                                                              |
-| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**                                                                            |
-| The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                              |
-| The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                         |
-| A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                               |
-| The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                  |
-| A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                             |
-| No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                   |
-| The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction" and why. After 3 in a row, tako stops asking until you open the next file |
-| `takod` is down                                      | You can edit and save. The status line says "Waiting for takod…". Then the app opens the files again                                      |
+| What fails                                           | What you see                                                                                                                                                    |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read or save fails                                   | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved. **Ask an agent**                                                           |
+| macOS blocks the folder                              | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent** |
+| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**                                                                                                  |
+| The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                    |
+| The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                               |
+| A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                     |
+| The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                        |
+| A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                                                   |
+| No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                                         |
+| The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction" and why. After 3 in a row, tako stops asking until you open the next file                       |
+| `takod` is down                                      | You can edit and save. The status line says "Waiting for takod…". Then the app opens the files again                                                            |
 
 ## Options
 

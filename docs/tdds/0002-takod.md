@@ -206,7 +206,7 @@ A mismatch happens when the app updated while bots ran, so the old `takod` still
 **Terminal shells.** A restart ends every terminal shell, like a dev server. So before the app calls `takod.quit_when_idle`, it checks `terminals` in `takod.status`:
 
 - **No shells run:** the app restarts `takod` with no prompt.
-- **Shells run:** the app asks "Restart takod? These shells will end", and lists each shell by session and title. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**.
+- **Shells run:** the app asks "Restart takod? These shells will end. Arms that work now finish first." It lists each shell with its repo, title, and session, in tako's own dialog ([screen 73](../../design/previews/terminal/73-questions.png)). **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**.
 
 When `takod.quit_when_idle` arrives:
 

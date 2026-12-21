@@ -32,17 +32,17 @@ A PTY (pseudo-terminal) is the pair of files between a terminal and its shell.
 | [11 Diff story](../../design/previews/ship-a-feature/11-diff-story.png)                                                              | The same pane, with the **Terminal** tab next to **Story**                                            |
 | [12 Editor](../../design/previews/ship-a-feature/12-editor.png)                                                                      | The popover of **Open in terminal ⌘T**: the `tako attach` command, **Copy**, and **Open in terminal** |
 
-**The [Terminal](../../design/previews/terminal/README.md) screens show the rest.** They wait for the user's approval:
+**The [Terminal](../../design/previews/terminal/README.md) screens show the rest:**
 
-| Screen                                                                                | What it shows                                                                                                                                   |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [68 Terminal](../../design/previews/terminal/68-terminal.png)                         | The tab with a shell, the row of terminals, and the cursor with focus                                                                           |
-| [69 Terminal colors](../../design/previews/terminal/69-colors.png)                    | In light and dark: the 16 colors, bold, selected text, scrolled up, and the cursor with and without focus                                       |
-| [70 Open and switch terminals](../../design/previews/terminal/70-open-and-switch.png) | No terminal yet, picking the folder or worktree, several terminals with the list and **×**, and the limit of 50                                 |
-| [71 When a shell ends](../../design/previews/terminal/71-shell-ends.png)              | An ended shell with its exit code, a shell that can't start, a lost terminal, and a `takod` crash                                               |
-| [72 An agent's CLI](../../design/previews/terminal/72-agent-cli.png)                  | An arm open in its agent's CLI, and an arm whose agent has no ACP ("Terminal only")                                                             |
-| [73 Questions](../../design/previews/terminal/73-questions.png)                       | Closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod` (a macOS dialog today) |
-| [74 Links and clipboard](../../design/previews/terminal/74-links-and-clipboard.png)   | A link with its address, a link tako doesn't open, text you compose with an input method, and the notice when a program sets your clipboard     |
+| Screen                                                                                | What it shows                                                                                                                                  |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| [68 Terminal](../../design/previews/terminal/68-terminal.png)                         | The tab with a shell, the row of terminals, and the cursor with focus                                                                          |
+| [69 Terminal colors](../../design/previews/terminal/69-colors.png)                    | In light and dark: the 16 colors, bold, selected text, scrolled up, and the cursor with and without focus                                      |
+| [70 Open and switch terminals](../../design/previews/terminal/70-open-and-switch.png) | No terminal yet, picking the folder or worktree, several terminals with the list and **×**, and the limit of 50                                |
+| [71 When a shell ends](../../design/previews/terminal/71-shell-ends.png)              | An ended shell with its exit code, a shell that can't start, a lost terminal, and a `takod` crash                                              |
+| [72 An agent's CLI](../../design/previews/terminal/72-agent-cli.png)                  | An arm open in its agent's CLI, and an arm whose agent has no ACP ("Terminal only")                                                            |
+| [73 Questions](../../design/previews/terminal/73-questions.png)                       | Closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod`, in tako's own dialog |
+| [74 Links and clipboard](../../design/previews/terminal/74-links-and-clipboard.png)   | A link with its address, a link tako doesn't open, text you compose with an input method, and the notice when a program sets your clipboard    |
 
 ### What exists today
 
@@ -160,9 +160,15 @@ No Keychain value, MCP token, or arm variable is ever in it.
 
 ### Where terminals live
 
-Every session screen has a **Terminal** tab in its right pane, also next to **Story**. The tab lists the session's terminals.
+Every session screen has a **Terminal** tab in its right pane, also next to **Story**.
+
+- **A row under the tabs** has the session's terminals, each with its repo badge and its title ([screen 68](../../design/previews/terminal/68-terminal.png)). **×** closes one. When they don't all fit, an item like "2 more ⌄" opens the whole list.
+- **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others.
+- **+ New** lists the session's folders and the worktrees of the arms.
 
 - **Open in terminal ⌘T** opens the arm's CLI in a tako terminal. **Copy** gives you the `tako attach` command for your own app. tako doesn't start another app, because that needs a macOS permission for each one.
+- **While an arm is in its CLI,** its chip says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako." **Show the terminal** on the card goes to its terminal. The composer is off, with "Exit the CLI to use this arm in tako" ([screen 72](../../design/previews/terminal/72-agent-cli.png)).
+- **A [PTY arm](0005-agents.md#pty-arms)** lives in this tab too. Its chip says "Terminal only". Its card names the command that starts it, and says "This agent has no ACP. It asks for permission in its terminal, and tako can't count its tokens." It has **Show the terminal** too. The composer is off, with "Type in the terminal to use this arm".
 - **Focus decides what ⌘T does.** In the editor, it finds [symbols in the repo](0015-code-intelligence.md#keys).
 - **Open terminal** in Settings, for a signed-out agent, opens the **Terminal** tab of your last session, with the command typed but not run. With no session, it copies the command.
 
@@ -211,17 +217,19 @@ For a moment, output for the old size can arrive at the new size, as over `ssh`.
 
 ### Closing and ending
 
-| What happens               | Your shells                                                                                                                                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **The shell exits**        | `takod` closes the channel and sends `terminal.exited`. If the shell ends with code 0 while you look at it, like after `exit`, its terminal closes. Otherwise it stays with its last screen until you close it, so you see why your dev server stopped |
-| **You close a terminal**   | It ends. If a program runs in front of the shell, like `npm`, the app asks first and names it                                                                                                                                                          |
-| **Cmd+Q**                  | They go on, with no question                                                                                                                                                                                                                           |
-| **Stop all and quit**      | They all end                                                                                                                                                                                                                                           |
-| **You delete the session** | They end. `session.delete` first returns `-32031` with the running ones. The app lists them, you confirm, and it sends `end_terminals` with the IDs you saw                                                                                            |
-| **A pull request merges**  | `takod` keeps a worktree while a shell that started there runs. The session's line about it names the terminal                                                                                                                                         |
-| **The app crashes**        | They go on                                                                                                                                                                                                                                             |
-| **`takod` restarts**       | They end. The app asks first and lists them ([TDD 0002](0002-takod.md#protocol-version))                                                                                                                                                               |
-| **`takod` crashes**        | They end, because macOS hangs up their PTYs. The app says so and keeps the last screen while it's open                                                                                                                                                 |
+The questions are on [screen 73](../../design/previews/terminal/73-questions.png), and what an ended shell shows is on [screen 71](../../design/previews/terminal/71-shell-ends.png).
+
+| What happens               | Your shells                                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The shell exits**        | `takod` closes the channel and sends `terminal.exited`. If the shell ends with code 0 while you look at it, like after `exit`, its terminal closes. Otherwise it stays with its last screen until you close it, so you see why your dev server stopped. A line says "This shell ended with code 1.", with **Close** |
+| **You close a terminal**   | It ends. If a program runs in front of the shell, like `npm`, the app asks first and names it                                                                                                                                                                                                                       |
+| **Cmd+Q**                  | They go on, with no question                                                                                                                                                                                                                                                                                        |
+| **Stop all and quit**      | They all end                                                                                                                                                                                                                                                                                                        |
+| **You delete the session** | They end. `session.delete` first returns `-32031` with the running ones. The app lists them, you confirm, and it sends `end_terminals` with the IDs you saw                                                                                                                                                         |
+| **A pull request merges**  | `takod` keeps a worktree while a shell that started there runs. The session's line about it names the terminal                                                                                                                                                                                                      |
+| **The app crashes**        | They go on                                                                                                                                                                                                                                                                                                          |
+| **`takod` restarts**       | They end. The app asks first and lists them, in its own dialog ([TDD 0002](0002-takod.md#protocol-version))                                                                                                                                                                                                         |
+| **`takod` crashes**        | They end, because macOS hangs up their PTYs. The app keeps the last screen while it's open. It says "takod crashed and started again. Your 2 shells in this session ended.", with **Ask an agent** and **Close**                                                                                                    |
 
 **How `takod` ends a shell:** SIGHUP, as when a terminal window closes, because an interactive shell ignores SIGINT and SIGTERM. After 2 seconds, SIGTERM to every process still on the PTY. After 2 more, SIGKILL. A program that left the PTY on purpose, like a Docker container, goes on.
 
@@ -279,8 +287,9 @@ tako uses **its own small binding** to the official prebuilt library.
 - **Only changed rows.** The core reports them. The view keeps the shaped text of each row, and shapes only the changed ones. Cells with the same style are one run, with a fixed cell width.
 - **A program that draws in one go** (mode 2026) shows no half-drawn screen. tako waits up to 1 second for its end.
 - **Fonts.** `mono_font` from the settings, at the size of the `mono` text role. tako adds JetBrains Mono Bold, Italic, and Bold Italic, about 0.3 MB each. No ligatures: a cell is a character. A missing character, like an emoji, comes from macOS.
-- **Colors.** The 16 terminal colors, text, background, cursor, and selection become color roles in [TDD 0009](0009-theme.md#color-roles), for light and dark, with the values from the mockup. The other 240 colors are the standard ones. When the theme changes, old output changes too.
-- **The cursor** has the shape the program asks for. It blinks only if the program asks, and never without focus.
+- **Colors.** The 16 terminal colors, text, background, cursor, and selection are color roles in [TDD 0009](0009-theme.md#color-roles), for light and dark. The other 240 colors are the standard ones. When the theme changes, old output changes too.
+- **The cursor** has the shape the program asks for. It blinks only if the program asks, and never without focus. Without focus, it's an outline ([screen 69](../../design/previews/terminal/69-colors.png)).
+- **When you scroll up,** **Go to the end** takes you back to the newest line.
 
 **Keys and text:**
 
@@ -293,7 +302,7 @@ tako uses **its own small binding** to the official prebuilt library.
 
 - **Select** with a drag, a double-click for a word, a triple-click for a line. A copy joins lines that only wrapped, and leaves out spaces at the end.
 - **A program that asks for the mouse gets it.** Hold ⇧ to select anyway.
-- **Links:** web addresses in the text, and links a program sets (OSC 8). ⌘+click opens one.
+- **Links:** web addresses in the text, and links a program sets (OSC 8). Hold ⌘ over one to see its address. ⌘+click opens it. If tako doesn't open that kind of address, it says why: "tako only opens web and mail links" ([screen 74](../../design/previews/terminal/74-links-and-clipboard.png)).
 
 **Accessibility:** the view has the terminal role. VoiceOver reads the rows on screen, and the cursor's line when it changes. Color is never the only sign in tako's own parts.
 
@@ -327,6 +336,7 @@ Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a termin
 | What fails                              | What you see                                                                            |
 | --------------------------------------- | --------------------------------------------------------------------------------------- |
 | The shell doesn't start                 | "Can't start /bin/zsh: permission denied." with **Ask an agent**                        |
+| The 51st terminal                       | "50 terminals are open, the most tako can run. Close one first."                        |
 | The channel closes while the shell runs | Nothing. The app attaches again. After 3 tries: "Lost the terminal." with **Try again** |
 | The snapshot can't be read              | The same. The log names the terminal, never its content                                 |
 

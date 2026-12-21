@@ -22,10 +22,10 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 18. [58-plan-found.png](58-plan-found.png): edge case: what tako found in your prompt
 19. [59-compare-folded.png](59-compare-folded.png): edge case: a right guess, folded
 20. [60-compare-gap.png](60-compare-gap.png): edge case: a gap
-21. [61-push-rejected.png](61-push-rejected.png): edge case: a rejected push. Waiting for approval
-22. [62-second-pr-fails.png](62-second-pr-fails.png): edge case: the second of three PRs fails. Waiting for approval
-23. [63-session-menu.png](63-session-menu.png): edge case: a session's right-click menu. Waiting for approval
-24. [64-delete-ignored-files.png](64-delete-ignored-files.png): edge case: delete a session when only ignored files would be lost. Waiting for approval
-25. [65-delete-folder-gone.png](65-delete-folder-gone.png): edge case: delete a session when a repo's folder is gone. Waiting for approval
-26. [66-kept-branch.png](66-kept-branch.png): edge case: the note about a kept branch after a delete. Waiting for approval
-27. [67-session-menu-arm-working.png](67-session-menu-arm-working.png): edge case: the same menu while an arm works. Waiting for approval
+21. [61-push-rejected.png](61-push-rejected.png): edge case: a rejected push
+22. [62-second-pr-fails.png](62-second-pr-fails.png): edge case: the second of three PRs fails
+23. [63-session-menu.png](63-session-menu.png): edge case: a session's right-click menu
+24. [64-delete-ignored-files.png](64-delete-ignored-files.png): edge case: delete a session when only ignored files would be lost
+25. [65-delete-folder-gone.png](65-delete-folder-gone.png): edge case: delete a session when a repo's folder is gone
+26. [66-kept-branch.png](66-kept-branch.png): edge case: the note about a kept branch after a delete
+27. [67-session-menu-arm-working.png](67-session-menu-arm-working.png): edge case: the same menu while an arm works

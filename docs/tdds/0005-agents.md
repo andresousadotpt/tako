@@ -482,7 +482,7 @@ The app's **Open in terminal** does the same in the session's **Terminal** tab (
 
 A profile with `pty: true` runs the agent's own terminal UI in a PTY that `takod` owns, like a terminal shell. The arm's pane is a terminal on the binary channel ([TDD 0002](0002-takod.md#binary-channel)). You type into it.
 
-- No `arm.update`, no permission prompts in tako, no usage, no mode, and no handoffs. The chip says "Terminal only".
+- No `arm.update`, no permission prompts in tako, no usage, no mode, and no handoffs. The chip says "Terminal only", and the arm's card says why ([TDD 0016](0016-terminal.md#where-terminals-live)).
 - It still gets its own worktree, and stop sends SIGINT, SIGTERM, and SIGKILL.
 - No shipped profile needs it ([ADR 0019](../adrs/0019-shipped-agents.md)). It's for your own profiles. It waits for the terminal work (#32, #81).
 

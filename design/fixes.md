@@ -5,14 +5,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
-## Waiting for approval
-
-New drawings. Nobody builds them until the user approves them.
-
-- **Git, [TDD 0011](../docs/tdds/0011-git.md).** Screens 61 to 67 in [Ship a feature across repos](previews/ship-a-feature/README.md). [Screen 64](previews/ship-a-feature/64-delete-ignored-files.png) is a proposal: it adds a question that the TDD doesn't have yet.
-- **Terminal, [TDD 0016](../docs/tdds/0016-terminal.md).** Screens 68 to 74 in [Terminal](previews/terminal/README.md). They also set the terminal colors for [TDD 0009](../docs/tdds/0009-theme.md#color-roles).
-- **Editor, [TDD 0012](../docs/tdds/0012-editor.md).** Screens 75 to 79 in [Editor](previews/editor/README.md).
-
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).

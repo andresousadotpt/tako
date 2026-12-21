@@ -358,7 +358,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 - **Attach button (M2):** **Attach** on the context card copies `tako attach api-2` and shows "Copied. Run it in a terminal, then pick the arm." When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal", as the [design fixes](../../design/fixes.md) ask. This closes #24.
     - Every arm that isn't attached shows **Attach**, stopped arms too: `takod` can attach them. During a turn, `tako attach` gets `-32010` and says why.
     - The note stays on the context card until the arm attaches, or you open another session.
-- **Open in terminal (M3):** comes with the terminal (#32). It opens the arm in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)).
+- **Open in terminal (M3):** comes with the terminal (#32). It opens the arm in the session's **Terminal** tab. The arm's context card then gets **Show the terminal** ([TDD 0016](0016-terminal.md#where-terminals-live)).
 
 ### Errors
 

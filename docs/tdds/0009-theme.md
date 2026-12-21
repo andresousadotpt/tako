@@ -151,6 +151,21 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 | `log_control_text`   | Text on that button                               | `#F4F4F5` | `#F4F4F5` |
 | `log_track`          | The scroll bar's track, and that button on hover  | `#3F3F46` | `#3F3F46` |
 
+**Terminal.** The 16 colors a program can pick, from [screen 69](../../design/previews/terminal/69-colors.png). Each is a role, like `terminal_red` and `terminal_bright_red`:
+
+| Color   | Light     | Light, bright | Dark      | Dark, bright |
+| ------- | --------- | ------------- | --------- | ------------ |
+| Black   | `#18181B` | `#71717A`     | `#52525B` | `#A1A1AA`    |
+| Red     | `#B91C1C` | `#DC2626`     | `#F87171` | `#FCA5A5`    |
+| Green   | `#15803D` | `#047857`     | `#4ADE80` | `#86EFAC`    |
+| Yellow  | `#A16207` | `#B45309`     | `#FBBF24` | `#FCD34D`    |
+| Blue    | `#1C4D8D` | `#2563EB`     | `#8DB8EE` | `#BFDBFE`    |
+| Magenta | `#A21CAF` | `#C026D3`     | `#F0ABFC` | `#F5D0FE`    |
+| Cyan    | `#0E7490` | `#0F766E`     | `#67E8F9` | `#A5F3FC`    |
+| White   | `#52525B` | `#3F3F46`     | `#D4D4D8` | `#F4F4F5`    |
+
+The rest of the terminal uses roles from above: `background` behind it, `text` for its text and its cursor, and `ice_strong` behind selected text, which is `text` too.
+
 **Repo badges.** Each pair is a fill and its text. The first four are in the mockups. The last four are new. All come from Tailwind's color scales. In light, the fill is step 100 and the text step 700. In dark, they're 950 and 300. Gray follows the mockups instead: 200 and 600 in light, 700 and 200 in dark.
 
 | Hue     | Light fill | Light text | Dark fill | Dark text | In the mockups    |
@@ -188,6 +203,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `text`             | `nav_highlight` | 14.62 Pass    | 12.64 Pass    |
 | `text`             | `fill`          | 16.12 Pass    | 13.55 Pass    |
 | `text`             | `raised`        | 17.72 Pass    | 14.94 Pass    |
+| `text`             | `ice_strong`    | 13.52 Pass    | 10.25 Pass    |
 | `text_soft`        | `background`    | 10.44 Pass    | 11.99 Pass    |
 | `text_soft`        | `sidebar`       | 9.75 Pass     | 12.76 Pass    |
 | `text_soft`        | `fill`          | 9.50 Pass     | 10.08 Pass    |
@@ -236,6 +252,7 @@ What the fails mean, and the rules that fix them:
 - **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. The user agreed on 2026-12-21.
 - **On `fill` and `nav_highlight`, use `label`, not `muted`.** In light, `muted` there fails (4.40 and 3.99).
 - **`soon` on `soon_badge` and the orange badge just pass** (4.51 and 4.52). Don't make either fill darker.
+- **The terminal colors pass on `background`,** except black in dark (2.29). The lowest others are 4.71 in light and 6.40 in dark. Programs use black mostly as a background, so it stays dark `[AI INFERRED]`.
 - **Shapes (3:1).** The ring's used part, the toggle when on, and `active` pass on `background` in both modes (lowest: `tako_blue` in dark, 3.01). The toggle when off and input borders don't (`border_strong`: 1.48 light, 1.70 dark). Like macOS's own controls, they rely on the knob, the label, and the placeholder `[AI INFERRED]`.
 
 ### Type scale
