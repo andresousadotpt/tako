@@ -29,6 +29,6 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 25. [65-delete-folder-gone.png](65-delete-folder-gone.png): edge case: delete a session when a repo's folder is gone
 26. [66-kept-branch.png](66-kept-branch.png): edge case: the note about a kept branch after a delete
 27. [67-session-menu-arm-working.png](67-session-menu-arm-working.png): edge case: the same menu while an arm works
-28. [85-delete-gone-and-changes.png](85-delete-gone-and-changes.png): edge case: delete a session when a repo's folder is gone and another repo has uncommitted changes (waits for approval)
-29. [86-worktree-kept.png](86-worktree-kept.png): edge case: after a merge, tako kept a worktree with an ignored file (waits for approval)
-30. [87-worktree-question.png](87-worktree-question.png): edge case: after a merge, a worktree has uncommitted changes (waits for approval)
+28. [85-delete-gone-and-changes.png](85-delete-gone-and-changes.png): edge case: delete a session when a repo's folder is gone and another repo has uncommitted changes
+29. [86-worktree-kept.png](86-worktree-kept.png): edge case: after a merge, tako kept a worktree with an ignored file
+30. [87-worktree-question.png](87-worktree-question.png): edge case: after a merge, a worktree has uncommitted changes

@@ -8,8 +8,8 @@ Exports of the page "3 Fix an error" in [mockups.figcraft](../../mockups.figcraf
 4. [39-long-log-folded.png](39-long-log-folded.png): edge case: a long log folds to its last 6 lines
 5. [40-long-log-opened.png](40-long-log-opened.png): edge case: the same log, opened
 6. [42-failed-arm.png](42-failed-arm.png): edge case: a failed arm, with Start again and Ask an agent
-7. [80-starting-again.png](80-starting-again.png): edge case: a failed arm while it starts again (waits for approval)
-8. [81-start-again-refused.png](81-start-again-refused.png): edge case: Start again was refused: the agent isn't ready, or the worktree is gone (waits for approval)
-9. [82-new-agent-session.png](82-new-agent-session.png): edge case: a new agent session under an old transcript (waits for approval)
-10. [83-failed-arm-after-restart.png](83-failed-arm-after-restart.png): edge case: a failed arm after `takod` restarted (waits for approval)
-11. [84-failed-turn.png](84-failed-turn.png): edge case: a failed turn on an arm that still runs (waits for approval)
+7. [80-starting-again.png](80-starting-again.png): edge case: a failed arm while it starts again
+8. [81-start-again-refused.png](81-start-again-refused.png): edge case: Start again was refused: the agent isn't ready, or the worktree is gone
+9. [82-new-agent-session.png](82-new-agent-session.png): edge case: a new agent session under an old transcript
+10. [83-failed-arm-after-restart.png](83-failed-arm-after-restart.png): edge case: a failed arm after `takod` restarted
+11. [84-failed-turn.png](84-failed-turn.png): edge case: a failed turn on an arm that still runs

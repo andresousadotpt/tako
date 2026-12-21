@@ -187,7 +187,7 @@ These stay out for now. tako adds one when you miss it:
 
 ### Keys
 
-These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the editor's menu ([screen 88](../../design/previews/editor/88-menu.png), waits for approval) and in the palette.
+These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the editor's menu ([screen 88](../../design/previews/editor/88-menu.png)) and in the palette.
 
 | Key  | Action              | Key     | Action                       |
 | ---- | ------------------- | ------- | ---------------------------- |

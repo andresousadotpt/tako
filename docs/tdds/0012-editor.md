@@ -48,23 +48,18 @@ Screen 12 also shows parts that other work builds: "used in 4 places" and **Find
 
 The [Editor](../../design/previews/editor/README.md) screens show more states:
 
-| Screen                                                                                                | What it shows                                                                                           |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| [75 Editor, expanded](../../design/previews/editor/75-expanded.png)                                   | **Collapse** in place of **Expand**. The session's top bar stays                                        |
-| [76 Files with limits, and a failed save](../../design/previews/editor/76-limits-and-failed-save.png) | A read-only file, plain mode, a file tako can't edit, a save that fails, and a folder that macOS blocks |
-| [77 When a file changes on disk](../../design/previews/editor/77-changed-on-disk.png)                 | The banner, **Compare**, a deleted file, and the question about unsaved text                            |
-| [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                             |
-| [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)               | The other built-in themes on the same code, and the three colors tako changes                           |
-
-These drawings wait for approval. Nobody builds them before you approve them:
-
-| Screen                                                                                               | What it shows                                                                                 |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [88 The editor's menu](../../design/previews/editor/88-menu.png)                                     | **New terminal here**, and the rows [TDD 0015](0015-code-intelligence.md#keys) adds later     |
-| [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)  | The two questions, what each answer lets the repo do, and the [program files](#program-files) |
-| [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                | The change, **Accept and start**, and **Not now**                                             |
-| [91 The language server's states](../../design/previews/editor/91-language-server-states.png)        | The status line for a server that's off, missing, starting, running, or stopped               |
-| [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png) | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)   |
+| Screen                                                                                                | What it shows                                                                                                               |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [75 Editor, expanded](../../design/previews/editor/75-expanded.png)                                   | **Collapse** in place of **Expand**. The session's top bar stays                                                            |
+| [76 Files with limits, and a failed save](../../design/previews/editor/76-limits-and-failed-save.png) | A read-only file, plain mode, a file tako can't edit, a save that fails, and a folder that macOS blocks                     |
+| [77 When a file changes on disk](../../design/previews/editor/77-changed-on-disk.png)                 | The banner, **Compare**, a deleted file, and the question about unsaved text                                                |
+| [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                                                 |
+| [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)               | The other built-in themes on the same code, and the three colors tako changes                                               |
+| [88 The editor's menu](../../design/previews/editor/88-menu.png)                                      | **Cut**, **Copy**, **Paste**, and **New terminal here**, and the rows [TDD 0015](0015-code-intelligence.md#keys) adds later |
+| [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)   | The two questions, what each answer lets the repo do, and the [program files](#program-files)                               |
+| [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                 | The change, **Accept and start**, and **Not now**                                                                           |
+| [91 The language server's states](../../design/previews/editor/91-language-server-states.png)         | The status line for a server that's off, missing, starting, running, or stopped                                             |
+| [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                                 |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -282,7 +277,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 `takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 2 seconds. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the repo, like the one in `node_modules`.
 
-**You choose when a server runs, per repo and per language.** The first time you open a Rust file in a repo, nothing starts. The status line asks, never a dialog ([screen 89](../../design/previews/editor/89-language-server-choice.png), waits for approval). You can change your choice later from the status line or on the Repos page. There are two questions:
+**You choose when a server runs, per repo and per language.** The first time you open a Rust file in a repo, nothing starts. The status line asks, never a dialog: **Choose** opens a card above it ([screen 89](../../design/previews/editor/89-language-server-choice.png)). You can change your choice later from the status line or on the Repos page, between "Rules and skills" and "Business knowledge" ([screen 92](../../design/previews/repos-and-settings/92-repos-language-servers.png)). There are two questions:
 
 | Where it runs                       | What it lets the repo do                                                                                                                  |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -316,7 +311,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, and `rust-analyzer.toml`, in any folder of the repo. TypeScript has none.
 
 - **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
-- **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "Writer changed rust-toolchain.toml", with **Review**. You see the diff, and accept it or not.
+- **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)).
 - **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ.
 
 #### What tako sends
@@ -365,7 +360,10 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 - **Cmd+hover** underlines a name that has a definition. **Cmd+click** or F12 opens it. With several, tako takes the first until [TDD 0015](0015-code-intelligence.md) adds the list.
 - **Hover** shows a card with the type, its docs, and the file. TDD 0015 adds the count of uses and **Find uses**.
 - **Problems** get a line under the text and a count in the status line: "No problems", "2 problems". For Rust, `cargo check` finds most of them, and [only where you allowed it](#what-tako-sends).
+- **While you haven't chosen:** "rust-analyzer is off until you choose", with **Choose**.
+- **Where you chose Off:** "rust-analyzer is off", or "rust-analyzer is off in worktrees", with **Change**.
 - **While it reads the repo:** "rust-analyzer is reading the repo…". A request in that time waits up to 10 seconds.
+- **After 10 minutes without use:** "rust-analyzer stopped to save memory. It starts again when you use it".
 
 ### Ghost prediction
 
@@ -470,7 +468,7 @@ tako writes these files itself from the published colors, and credits each one i
 
 ### New terminal here
 
-The editor's menu has **New terminal here** ([screen 88](../../design/previews/editor/88-menu.png), waits for approval). It starts a shell in the file's worktree, in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)). Until #32 ships, the item isn't there. **Open in terminal** means something else: it opens an arm in its agent's own CLI.
+The editor's menu has **Cut**, **Copy**, **Paste**, and **New terminal here** ([screen 88](../../design/previews/editor/88-menu.png)). Cut and Copy are gray while nothing is selected. **New terminal here** starts a shell in the file's worktree, in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)). Until #32 ships, that row isn't there. **Open in terminal** means something else: it opens an arm in its agent's own CLI.
 
 ### Data
 
@@ -538,7 +536,7 @@ language_servers:
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Read or save fails                                   | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved. **Ask an agent**                                                           |
 | macOS blocks the folder                              | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent** |
-| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**                                                                                                  |
+| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**. For TypeScript: "TypeScript 7 isn't installed"                                                  |
 | The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                    |
 | The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                               |
 | A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                     |
@@ -623,8 +621,8 @@ Each step ships on its own and leaves tako working.
 
 | Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Issue         |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 1    | **Mockups.** The missing screens from [Mockup screens](#mockup-screens), and tako's own syntax theme in light and dark. You approve each drawing before a step builds it                                                                                                                                                                                                                                                                                                                 | #33, #34      |
-| 2    | **Open, edit, save.** The editor in the right pane, the file store, highlighting in tako's theme, plain mode, and the question on close and quit. A click on a path in the thread opens it. Needs the right pane of TDD 0011. If that isn't there, this step builds the empty pane                                                                                                                                                                                                       | #33           |
+| 1    | **Mockups.** The screens from [Mockup screens](#mockup-screens), and tako's own syntax theme in light and dark. You approve each drawing before a step builds it                                                                                                                                                                                                                                                                                                                         | #33, #34      |
+| 2    | **Open, edit, save.** The editor in the right pane, the file store, highlighting in tako's theme, plain mode, the menu with Cut, Copy, and Paste, and the question on close and quit. A click on a path in the thread opens it. Needs the right pane of TDD 0011. If that isn't there, this step builds the empty pane                                                                                                                                                                   | #33           |
 | 3    | **`--measure-typing`** in `make check-speed`. #33's speed target holds from here                                                                                                                                                                                                                                                                                                                                                                                                         | #33           |
 | 4    | **Syntax themes.** The other built-in ones, your own files, and the setting. The Settings row comes with #12                                                                                                                                                                                                                                                                                                                                                                             | #33           |
 | 5    | **Changes on disk.** The check, the banner, and Compare                                                                                                                                                                                                                                                                                                                                                                                                                                  | #33           |

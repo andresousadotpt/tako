@@ -4,7 +4,7 @@ tako's mockups. Open [mockups.figcraft](mockups.figcraft) in FigCraft.
 
 > Draft. The base looks like tools you already use. Only the parts that are new to tako look new.
 
-To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.md).
+To do after the ADRs: [fixes.md](fixes.md).
 
 ## The idea
 
@@ -126,7 +126,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 85  | [Delete: a gone folder and changes](previews/ship-a-feature/85-delete-gone-and-changes.png)     | GitHub Desktop              | One question for both. **Delete anyway** or **Keep session**                                              |
 | 86  | [After a merge: a kept worktree](previews/ship-a-feature/86-worktree-kept.png)                  | A chat                      | tako says which file it kept, and where                                                                   |
 | 87  | [After a merge: uncommitted changes](previews/ship-a-feature/87-worktree-question.png)          | GitHub Desktop              | tako asks before it deletes the worktree                                                                  |
-| 88  | [The editor's menu](previews/editor/88-menu.png)                                                | VS Code                     | **New terminal here**, then the rows of code intelligence                                                 |
+| 88  | [The editor's menu](previews/editor/88-menu.png)                                                | VS Code                     | **Cut**, **Copy**, **Paste**, and **New terminal here**. Code intelligence adds the rest                  |
 | 89  | [Choose when a language server runs](previews/editor/89-language-server-choice.png)             | A permission prompt         | Two questions, each with what it lets the repo do. Nothing starts before you answer                       |
 | 90  | [A changed program file](previews/editor/90-changed-program-file.png)                           | A code review               | The change to a file that picks which programs run. **Not now** is the dark button                        |
 | 91  | [The language server's states](previews/editor/91-language-server-states.png)                   | VS Code, Zed                | The status line says why a server is off, and has one button                                              |

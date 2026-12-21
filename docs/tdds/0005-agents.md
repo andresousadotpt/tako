@@ -562,7 +562,7 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 | What fails                        | What you see                                                                                        |
 | --------------------------------- | --------------------------------------------------------------------------------------------------- |
 | A profile doesn't parse           | Settings › Agents: the file, line, column, and the parser's message                                 |
-| No Node or npm for an npm adapter | "Claude Code needs Node. Install it, then press Refresh"                                            |
+| No Node or npm for an npm adapter | "Claude Code needs Node. Install it, then try again"                                                |
 | The fetch fails                   | The chip: "Couldn't fetch claude-agent-acp 0.118.1", with **Try again** and the npm output          |
 | The tarball's checksum differs    | "The download of claude-agent-acp 0.118.1 doesn't match its checksum. tako didn't run it"           |
 | An installed file changed         | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it", with **Reinstall** |
@@ -659,7 +659,7 @@ Each step ships on its own and leaves tako working.
 
 ## Start again
 
-**Status:** Accepted · 2026-12-21. The drawings of the [states with no mockup](#states-with-no-mockup) wait for approval.
+**Status:** Accepted · 2026-12-21
 
 **Start again** brings a failed arm back in its own worktree, with its old agent session, and goes on with the turn that failed. [Screen 42](../../design/previews/fix-an-error/42-failed-arm.png) shows it next to **Ask an agent**. This part plans it for issue #144.
 
@@ -733,15 +733,13 @@ One `PROTOCOL` bump covers these:
 
 An arm that fails before it has a worktree isn't in the session file, so it has no **Start again**.
 
-### States with no mockup
+### Screens
 
-Each drawing waits for approval. Nobody builds it before you approve it:
-
-1. The arm while it starts again, after the click ([screen 80](../../design/previews/fix-an-error/80-starting-again.png)).
-2. A **Start again** that was refused: the agent isn't ready, or the worktree is gone ([screen 81](../../design/previews/fix-an-error/81-start-again-refused.png)).
-3. A new agent session under an old transcript: the agent doesn't know what's above ([screen 82](../../design/previews/fix-an-error/82-new-agent-session.png)).
-4. A failed arm after `takod` restarted: the error with no transcript ([screen 83](../../design/previews/fix-an-error/83-failed-arm-after-restart.png)).
-5. A failed turn on an arm that still runs ([screen 84](../../design/previews/fix-an-error/84-failed-turn.png)).
+- **Starting again** ([screen 80](../../design/previews/fix-an-error/80-starting-again.png)): a gray box replaces the red one, its buttons go, and the session moves to Running.
+- **Refused** ([screen 81](../../design/previews/fix-an-error/81-start-again-refused.png)): the first error stays, with the reason under it. When the worktree is gone, **Start again** goes away and **Ask an agent** stays.
+- **A new agent session** ([screen 82](../../design/previews/fix-an-error/82-new-agent-session.png)): your last prompt shows again under the line that says so.
+- **After `takod` restarted** ([screen 83](../../design/previews/fix-an-error/83-failed-arm-after-restart.png)): a gray line says why the transcript is empty.
+- **A failed turn** ([screen 84](../../design/previews/fix-an-error/84-failed-turn.png)): only **Ask an agent**. The arm's dot is green, since the arm still runs.
 
 ### Options
 
@@ -760,8 +758,8 @@ Each drawing waits for approval. Nobody builds it before you approve it:
 1. **Two failures.** `arm.turn_failed`, `state: failed`, and `failure` in `session.get` and the session file. The error of a failed turn clears at the next turn. Socket and UI tests.
 2. **Keep the way back.** On a crash, stop the process group, keep `agent_session` and the history, and put the turn that failed in the `queue`. Skip failed arms when a session opens. `arm.prompt` brings a failed arm back. Socket tests with the fake agent's `crash` step.
 3. **`arm.start_again`.** The checks, load or a new agent session, and the queue. Socket tests: a crash before and after an update, `-32002` and another error on load, a second crash, each refusal, and a `takod` restart.
-4. **Mockups** for the states above. You approve them.
-5. **The button** on the error line, from screen 42, and the new states. UI tests with `FakeTakod`. Then a side-by-side check against screen 42 in light and dark, with `make previews`.
+4. **Mockups:** the [screens](#screens) above. Done.
+5. **The button** on the error line, from screen 42, and the new states. UI tests with `FakeTakod`. Then a side-by-side check against screens 42 and 80 to 84 in light and dark, with `make previews`.
 
 Each step also updates the text it changes: [When the agent exits](#acp-client), the [pause queue](#pause-queue) table, [Interfaces](#interfaces), and [Errors](#errors) here, and [TDD 0008](0008-session-view.md#errors).
 
