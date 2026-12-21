@@ -326,7 +326,7 @@ The task's rows come first in the thread: your prompt, the loop line, and the pl
 - **The follow-up,** like "Why a key?", sends that text to the arm in `by` with `arm.prompt`, and selects the arm. It's off when the arm is stopped or attached.
 - **"✦ Saved for practice in 2 days"** comes from `practice_due`.
 
-**A pin** is a row under its diff line, like a review comment: "Your guess ✓" filled, "✦ Surprise" with an outline. Click a column in the card, and the diff scrolls to its first pin.
+**Pins** sit on the right edge of a diff line, as in screen 2: "Your guess ✓" filled, "✦ Surprise" with an outline. gpui-component's `Diff` view has no slot there. So tako adds a row with no height under the line, and draws the pin up from it, over the line `[AI INFERRED]`. Step 8 tries that first. If it can't match screen 2, the step stops and asks the user. Click a column in the card, and the diff scrolls to its first pin.
 
 To place a pin, `pins.rs` looks at the file in the diff now:
 
@@ -342,7 +342,7 @@ To place a pin, `pins.rs` looks at the file in the diff now:
 1. **A right pane** in the session view, 580 px wide in a 1440 px window, with tabs. It can show one other view in place of its tabs.
 2. **One diff per repo for the task,** in the pane's Story tab. It names a file by worktree and path. A task has one worktree per repo, so a pin's repo ID and path name one file.
 3. **Lines by side and number:** old or new, counted from 1, with the line's text in the app's memory.
-4. **A row under a line, and a slot on a file's header,** for an element this TDD draws.
+4. **A row under a line, and a slot on a file's header,** for an element this TDD draws. The pins start from that row.
 5. **A way to scroll** to a file and a line.
 6. **A signal when the diff changes,** so the pins move with it.
 7. **Deleting a session** also deletes `~/.tako/sessions/<session>/`.
@@ -447,7 +447,7 @@ Each step ships on its own and leaves tako working. All of it is #41.
 
 | Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | **Mockups and docs.** Draw what screens 10 and 2 don't show: a skipped step, what tako found under the loop line, a folded compare, and a gap. Update TDDs 0001, 0002, 0003, 0005, and 0008 with the new messages, files, and states. TDD 0001's "plan preview" becomes "plan view"                                                                                                                                                                                                                                                             |
+| 1    | **Mockups and docs.** Draw what screens 10 and 2 don't show: a skipped step, a step you edit, what tako found under the loop line, a folded compare, and a gap. The user approves the drawings before a step builds them. Update TDDs 0001, 0002, 0003, 0005, and 0008 with the new messages, files, and states. TDD 0001's "plan preview" becomes "plan view"                                                                                                                                                                                  |
 | 2    | **`takod`.** The task types, the store, the change rules, the methods, `waits_for`, and the sample files. Unit, golden, and socket tests. No screen changes                                                                                                                                                                                                                                                                                                                                                                                     |
 | 3    | **Trait, fake, and sidebar.** The new calls on `Takod` and `FakeTakod`, the task in `LiveSession`, and "Plan waiting for you" and "Compare ready" in the sidebar                                                                                                                                                                                                                                                                                                                                                                                |
 | 4    | **Shared parts.** The tag, the step mark, and the "All" badge, on the parts sheet and in TDD 0009's table. The new contrast pairs                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -467,8 +467,7 @@ Each has a recommended answer. None needs a new ADR or a change to one.
 4. **Can you still change steps after Go?** Screens 1 and 2 don't show it. _Recommended:_ yes, for steps that haven't started. The [explore loop](../loops/explore.md) needs it: you reorder and skip as you learn.
 5. **Does an open compare put the session under Needs you?** Screen 2 shows it there. _Recommended:_ yes, until **Got it** or the session's next task. It never sends a notification, as [Settings](../product/settings.md) says for guesses.
 6. **What does the green dot on step 3 in screen 2 mean?** The steps before it have a ✓. _Recommended:_ done, with an open compare. **Got it** turns it into a ✓.
-7. **What does Space do?** Screen 2 says "Space side by side", but already shows both columns. _Recommended:_ it folds and opens the card. A right guess starts folded, so it costs you one glance.
-8. **Where does a pin sit?** Screen 2 shows it at the right edge of its line, but gpui-component's `Diff` view has no slot there. _Recommended:_ a row under the line, which has room for "✦ Surprise". The other choice is a small mark next to the line number, with no text.
+7. **What does Space do?** Screen 2 says "Space side by side", but already shows both columns. _Recommended:_ it folds and opens the card. A right guess starts folded, so it costs you one glance. Step 1 draws the folded card, and you approve it.
 
 ## Sources
 
