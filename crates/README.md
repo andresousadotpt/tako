@@ -1,6 +1,6 @@
 # Crates
 
-tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), six libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
+tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), seven libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
 
 | Folder                      | Crate              | What it is                                                                                                                                                                                                                                           |
 | --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -13,6 +13,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | [search/](search)           | `tako-search`      | Fuzzy search for the command palette: `rank` finds and orders names and file paths, on `frizbee` ([ADR 0021](../docs/adrs/0021-fuzzy-search.md))                                                                                                     |
 | [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                                                                                            |
 | [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                                                                                 |
+| [terminal/](terminal)       | `tako-terminal`    | The terminal core: turn a terminal's output into a screen with libghostty-vt, and encode keys ([TDD 0016](../docs/tdds/0016-terminal.md#the-core-interface))                                                                                         |
 | [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, `FakeCli` for `gh` and `glab`, sample tokens, [sample tasks](testkit/fixtures/tasks/README.md), a program run with a time limit, and a small HTTP `post` |
 | [integration/](integration) | `tako-integration` | The socket tests, the end-to-end test, and the `fake-agent`, `fake-cli`, and `tako-cli` programs. Socket tests run `takod` in the test process on a temp home. The end-to-end test runs the `takod` program                                          |
 
@@ -520,6 +521,31 @@ Stack trace:
 - **`TAKO_HOME`.** With it set, logs go to `$TAKO_HOME/logs/`, so a test never touches your real logs.
 - **Filter.** `TAKO_LOG` takes an `EnvFilter`, like `TAKO_LOG=takod=debug`. The default is `info`.
 - **Tracy.** Build with `--features tracy`, like `cargo run -p takod --features tracy`, and connect the Tracy profiler. The feature is off by default, and a release build with it fails to compile.
+
+## Terminal core
+
+`tako-terminal` holds the `TerminalCore` trait and `GhosttyCore`, which runs libghostty-vt 1.1.0 ([TDD 0016](../docs/tdds/0016-terminal.md#the-binding)).
+
+| File                  | Job                                                                                          |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `build.rs`            | Download the library, check its sha256, and link it. Does nothing on Linux                   |
+| `core.rs`             | The `TerminalCore` trait, its requests, and its errors                                       |
+| `input.rs`            | Keys, mouse events, pastes, and focus changes                                                |
+| `screen.rs`           | The screen: rows of spans with one look each, the cursor, the modes, and the scroll position |
+| `text.rs`             | Clean a title, and check which links open                                                    |
+| `ghostty.rs`          | `GhosttyCore`: set up the library's terminal, feed it, and collect what programs ask for     |
+| `ghostty/sys.rs`      | The C functions, structs, and numbers of the library that tako uses                          |
+| `ghostty/owned.rs`    | Free each library object once                                                                |
+| `ghostty/effects.rs`  | The callbacks: answers, titles, sizes, and clipboard writes                                  |
+| `ghostty/encode.rs`   | Encode keys, the mouse, pastes, and focus                                                    |
+| `ghostty/select.rs`   | Select and copy text, and find links                                                         |
+| `ghostty/snapshot.rs` | Write and restore a terminal snapshot                                                        |
+| `ghostty/view.rs`     | Read the changed rows                                                                        |
+
+- **Unsafe code.** Only the `ghostty` module has any.
+- **Build with no network.** Set `TAKO_GHOSTTY_FOLDER` to a folder with `ghostty-vt-1.1.0.xcframework.zip`. The sha256 is checked there too.
+- **Tests.** [terminal/tests/contract.rs](terminal/tests/contract.rs) checks the core against the output of `zsh`, `vim`, `less`, and a build, recorded in `terminal/tests/output/`. A unit test compares each C struct with the library's own type list.
+- **Speed.** [terminal/examples/core-speed.rs](terminal/examples/core-speed.rs) prints the times and the snapshot size for a log of 10,000 lines.
 
 ## Fake agent
 

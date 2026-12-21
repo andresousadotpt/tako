@@ -238,23 +238,33 @@ A running shell doesn't delay a `takod` restart. Only arms and bots do, as in TD
 ### The core interface
 
 ```rust
-pub trait TerminalCore {
+pub trait TerminalCore: Sized {
+    fn new(size: GridSize) -> Result<Self, CoreFailed>;
     fn feed(&mut self, output: &[u8]) -> Vec<Request>;
-    fn resize(&mut self, size: GridSize);
-    fn set_colors(&mut self, colors: &TerminalColors);
+    fn resize(&mut self, size: GridSize) -> Vec<Request>;
+    fn set_colors(&mut self, colors: &TerminalColors) -> Vec<Request>;
     fn read_changed_rows(&mut self, screen: &mut Screen);
     fn scroll(&mut self, by: Scroll);
     fn encode(&mut self, input: Input) -> Result<Vec<u8>, UnsafePaste>;
     fn select(&mut self, step: SelectStep) -> Option<String>;
     fn link_at(&self, cell: Cell) -> Option<String>;
-    fn snapshot(&mut self) -> Result<Vec<u8>, UnfinishedSequence>;
-    fn restore(snapshot: &mut dyn Read) -> Result<Self, BadSnapshot> where Self: Sized;
+    fn snapshot(&mut self) -> Result<Vec<u8>, SnapshotError>;
+    fn restore(
+        snapshot: &mut dyn Read,
+        screen_ready: &mut dyn FnMut(Screen),
+    ) -> Result<Self, BadSnapshot>;
+    fn clear(&mut self) -> Option<Vec<u8>>;
     fn compress(&mut self);
 }
 ```
 
-- **`Request`** is what a program asked for: an answer to write, a title, or a clipboard write.
+- **`Request`** is what a program asked for: an answer to write, a title, or a clipboard write. A program can also ask to hear about a new size or theme, so `resize` and `set_colors` return requests too.
 - **`Input`** is a key, a mouse event, a paste, or a focus change. The bytes depend on the modes the program set, so the core encodes them.
+- **`Screen`** holds the rows. Each row has a `revision` that goes up when the row changes, so the view knows which rows to shape again.
+- **`select`** starts, extends, copies, or clears a selection. Only a copy returns text.
+- **`restore`** calls `screen_ready` with the screen before it reads the scrollback.
+- **`SnapshotError`** says whether a long sequence isn't finished, or the library failed.
+- **`clear`** removes all but the cursor's line, and returns the bytes that do it. It returns nothing in the middle of a sequence, and changes nothing in a full-screen program.
 - **No type of the library leaves the crate.** `takod` and the app see only tako's types.
 
 **The fallback.** `alacritty_terminal` 0.26.0 fits: the spike did feed, rows, and answers. It has no snapshot and no key encoder. tako would write both. This build ships one core, and keeps the trait and its contract tests. Two cores mean every feature twice, and libghostty-vt has shown no problem.
@@ -419,7 +429,7 @@ CI fails when the median is 16 ms or more, because its Mac is a virtual machine.
 
 - **Contract tests** for `TerminalCore`: recorded output of `zsh`, `vim`, `less`, and a build gives the expected rows, cursor, and modes. Cutting the output at any byte gives the same screen. A restored snapshot gives the same screen as the original, also with later output.
 - **Binding:** the size and layout of each C struct against the library's own type list (`ghostty_type_json`). A wrong sha256 stops the build.
-- **Random bytes** into the core, 60 seconds per release: no crash.
+- **Random bytes** into the core: half a second in `cargo test`, and 60 seconds per release with `cargo test -p tako-terminal random -- --ignored`. No crash.
 - **Unit:** the environment list, title cleaning, which links open, key encoding with ⌥, and the paste question.
 - **Socket,** with a small script as the shell:
     - Open, type, resize, exit with a code, and close.

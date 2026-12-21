@@ -22,6 +22,7 @@ pub mod start;
 pub mod storage;
 pub mod takod;
 pub mod task;
+pub mod terminal;
 pub mod trust;
 pub mod types;
 pub mod worktree;

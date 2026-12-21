@@ -7078,6 +7078,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tako-terminal"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "tako-protocol",
+]
+
+[[package]]
 name = "tako-testkit"
 version = "0.1.0"
 dependencies = [

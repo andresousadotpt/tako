@@ -1,0 +1,5 @@
+[1m[7m%[27m[1m[0m                                                                                [0m[27m[24m[J% [K[?2004hlls -F[?2004l
+greet.c		notes.txt	src/
+[1m[7m%[27m[1m[0m                                                                                [0m[27m[24m[J% [K[?2004hpprint -P '%B%F{red}bold red%f%b 字 e[7m<0301>[27m'[?2004l
+[1m[31mbold red[39m[0m 字 é
+[1m[7m%[27m[1m[0m                                                                                [0m[27m[24m[J% [K[?2004heecho typing
