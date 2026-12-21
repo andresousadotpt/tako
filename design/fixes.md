@@ -23,6 +23,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 ## Fix an error
 
 - **Should fix, [18-debug](previews/fix-an-error/18-debug.png).** "One more time, with a blank", not "with a gap". A gap means "I don't know this". See [The skill dial](../docs/learning/model.md#the-skill-dial).
+- **Should fix, [23-ask-an-agent](previews/fix-an-error/23-ask-an-agent.png).** `[REDACTED]`, not "[removed by tako]": tako uses one marker everywhere. See [TDD 0010](../docs/tdds/0010-ask-an-agent.md#open).
 
 ## Practice and learning sessions
 
