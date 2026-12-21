@@ -3,18 +3,20 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    Render, Styled, Subscription, Window, div,
+    PathPromptOptions, Render, Styled, Subscription, Window, div,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::input::{InputEvent, InputState};
 use tako_platform::launch_agent;
+use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, ShownError};
 use tako_protocol::types::{SessionId, SessionSummary};
+use tako_protocol::{CallError, code};
 
 use crate::actions::{CloseWindow, NewSession};
 use crate::connection::Connection;
-use crate::link_state::BannerAction;
+use crate::link_state::{BannerAction, LinkState};
 use crate::pages::Page;
-use crate::session_view::SessionView;
+use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
 use crate::trust_view::{self, SessionTrust};
 use crate::{appearance, labels, main_area};
@@ -32,6 +34,7 @@ pub struct Workspace {
     session_view: Entity<SessionView>,
     search: Entity<InputState>,
     focus_handle: FocusHandle,
+    asking: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -47,6 +50,9 @@ impl Workspace {
         focus_handle.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
+            cx.subscribe(&session_view, |workspace, _, ask: &AskAnAgent, cx| {
+                workspace.ask_an_agent(ask.source.clone(), ask.shown.clone(), cx)
+            }),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -60,6 +66,7 @@ impl Workspace {
             session_view,
             search,
             focus_handle,
+            asking: false,
             _subscriptions: subscriptions,
         }
     }
@@ -120,6 +127,111 @@ impl Workspace {
     pub fn review_trust(&mut self, folder: &Path, cx: &mut Context<Workspace>) {
         self.connection
             .update(cx, |connection, cx| connection.review_trust(folder, cx));
+    }
+
+    pub fn ask_an_agent(
+        &mut self,
+        source: ErrorSource,
+        shown: ShownError,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.asking || self.connection.read(cx).state() != LinkState::Connected {
+            return;
+        }
+        self.asking = true;
+        self.show_ask_error(None, cx);
+        let params = ErrorAskParams {
+            source,
+            shown,
+            folder: None,
+        };
+        self.send_ask(params, cx);
+    }
+
+    fn send_ask(&mut self, params: ErrorAskParams, cx: &mut Context<Workspace>) {
+        let asking = self.connection.update(cx, |connection, cx| {
+            connection.ask_about_error(params.clone(), cx)
+        });
+        cx.spawn(async move |workspace, cx| {
+            let asked = asking.await;
+            workspace
+                .update(cx, |workspace, cx| workspace.asked(params, asked, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn asked(
+        &mut self,
+        params: ErrorAskParams,
+        asked: Result<ErrorAskResult, CallError>,
+        cx: &mut Context<Workspace>,
+    ) {
+        let error = match asked {
+            Err(CallError::Rpc(error)) if error.code == code::NO_FOLDER => {
+                return self.pick_ask_folder(params, cx);
+            }
+            Err(CallError::Rpc(error)) if error.code == code::NOT_FOUND => {
+                Some(labels::ERROR_GONE.to_string())
+            }
+            Err(error) => Some(error.to_string()),
+            Ok(_) => None,
+        };
+        self.asking = false;
+        self.show_ask_error(error.map(|error| (params.source, error)), cx);
+    }
+
+    fn pick_ask_folder(&mut self, params: ErrorAskParams, cx: &mut Context<Workspace>) {
+        let picking = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(labels::FOLDER_FOR_THE_ERROR.into()),
+        });
+        cx.spawn(async move |workspace, cx| {
+            let picked = match picking.await {
+                Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Ok(None),
+            };
+            workspace
+                .update(cx, |workspace, cx| {
+                    workspace.ask_folder_picked(params, picked, cx)
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    fn ask_folder_picked(
+        &mut self,
+        params: ErrorAskParams,
+        picked: Result<Option<PathBuf>, String>,
+        cx: &mut Context<Workspace>,
+    ) {
+        match picked {
+            Ok(Some(folder)) => self.send_ask(
+                ErrorAskParams {
+                    folder: Some(folder),
+                    ..params
+                },
+                cx,
+            ),
+            Ok(None) => self.asking = false,
+            Err(error) => {
+                self.asking = false;
+                self.show_ask_error(Some((params.source, error)), cx);
+            }
+        }
+    }
+
+    fn show_ask_error(
+        &mut self,
+        error: Option<(ErrorSource, String)>,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.session_view
+            .update(cx, |view, cx| view.set_ask_error(error, cx));
     }
 
     fn session_trust(&self, cx: &Context<Workspace>) -> Option<SessionTrust> {

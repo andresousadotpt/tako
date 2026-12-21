@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, Div, ElementId, ParentElement, SharedString, StatefulInteractiveElement,
-    Styled, Window, div, px,
+    App, ClickEvent, Div, ElementId, InteractiveElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::parts::button::{ButtonKind, button};
@@ -25,9 +25,8 @@ pub fn error_line(
         .items_center()
         .justify_between()
         .gap_3()
-        .py_2()
-        .pl_3()
-        .pr_2()
+        .px_3()
+        .py(px(10.))
         .rounded(px(6.))
         .border_1()
         .border_color(hsla(palette.error_border))
@@ -41,6 +40,7 @@ pub fn error_line(
         )
         .child(
             button(id, ASK_AN_AGENT, ButtonKind::Primary, cx)
+                .debug_selector(|| "ask-an-agent".to_string())
                 .on_click(move |event, window, cx| on_ask(event, window, cx)),
         )
 }

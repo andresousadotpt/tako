@@ -94,6 +94,7 @@ pub const TEXT_PAIRS: &[TextPair] = &[
     pair("success on background", |p| p.success, |p| p.background),
     pair("success on sidebar", |p| p.success, |p| p.sidebar),
     pair("success on success_box", |p| p.success, |p| p.success_box),
+    pair("log_text on log_box", |p| p.log_text, |p| p.log_box),
 ];
 
 pub const DISABLED_PAIRS: &[TextPair] = &[

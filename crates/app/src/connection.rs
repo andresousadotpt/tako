@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tako_app::live_sessions::LiveSessions;
 use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
+use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
@@ -201,7 +202,25 @@ impl Connection {
         params: ArmStartParams,
         cx: &mut Context<Connection>,
     ) -> Task<Result<ArmStartResult, CallError>> {
-        self.call(cx, move |takod| takod.start_arm(&params))
+        let session = params.session.clone();
+        let starting = self.call(cx, move |takod| takod.start_arm(&params));
+        cx.spawn(async move |this, cx| {
+            let started = starting.await?;
+            this.update(cx, |connection, cx| {
+                connection.live.forget_first_message(&session);
+                cx.notify();
+            })
+            .ok();
+            Ok(started)
+        })
+    }
+
+    pub fn ask_about_error(
+        &mut self,
+        params: ErrorAskParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<ErrorAskResult, CallError>> {
+        self.call(cx, move |takod| takod.ask_about_error(&params))
     }
 
     pub fn prompt_arm(

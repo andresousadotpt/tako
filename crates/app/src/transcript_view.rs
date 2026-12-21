@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, WeakEntity, div, px,
+    AnyElement, App, ClickEvent, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::text::TextView;
@@ -12,6 +13,7 @@ use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::parts::error_line::error_line;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -51,7 +53,7 @@ impl Rows {
             Row::Entry(Entry::Notice(text)) => notice(text, cx),
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
-            Row::Failure(failure) => failed(&failure, cx),
+            Row::Failure(failure) => self.failed(&failure, cx),
             Row::Arms => return self.arms(cx),
         };
         div()
@@ -78,7 +80,9 @@ impl Rows {
         let waits = live
             .waits_for_the_limit(&self.arm)
             .then_some(Row::WaitsForTheLimit);
-        let failure = arm.failure().cloned().map(Row::Failure);
+        let failure = arm
+            .failure()
+            .map(|failure| Row::Failure(failure.failed.clone()));
         let arms = (!live.info().arms.is_empty()).then_some(Row::Arms);
         let row = waits
             .into_iter()
@@ -93,6 +97,36 @@ impl Rows {
             .upgrade()
             .and_then(|view| view.read(cx).arms_row(self.view.clone(), cx))
             .unwrap_or_else(|| div().into_any_element())
+    }
+
+    fn failed(&self, failure: &ArmFailed, cx: &App) -> AnyElement {
+        let view = self.view.clone();
+        let arm = self.arm.clone();
+        let ask = Rc::new(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| view.ask_an_agent(&arm, cx)).ok();
+        });
+        let ask_error = self
+            .view
+            .upgrade()
+            .and_then(|view| view.read(cx).ask_error_of(&self.arm).cloned());
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(error_line(
+                "ask-an-agent",
+                labels::arm_failed(failure),
+                ask,
+                cx,
+            ))
+            .children(ask_error.map(|error| {
+                div()
+                    .debug_selector(|| "ask-error".to_string())
+                    .text_role(TextRole::Detail, cx)
+                    .text_color(hsla(cx.palette().error))
+                    .child(error)
+            }))
+            .into_any_element()
     }
 
     fn waits_for_the_limit(&self, cx: &App) -> AnyElement {
@@ -231,18 +265,5 @@ fn muted(text: String, cx: &App) -> AnyElement {
         .text_role(TextRole::Detail, cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
-        .into_any_element()
-}
-
-fn failed(failure: &ArmFailed, cx: &App) -> AnyElement {
-    div()
-        .px_3()
-        .py_2()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(cx.theme().danger)
-        .text_color(cx.theme().danger)
-        .text_role(TextRole::Label, cx)
-        .child(labels::arm_failed(failure))
         .into_any_element()
 }

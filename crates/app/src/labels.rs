@@ -58,6 +58,10 @@ pub const STOP: &str = "Stop";
 pub const STOP_ALL: &str = "Stop all";
 pub const STOPPING: &str = "Stopping…";
 pub const ADD_FOLDER: &str = "+ Folder";
+pub const FOLDER_FOR_THE_ERROR: &str = "Open here";
+pub const ERROR_GONE: &str = "This error is gone. tako can't write the message for it.";
+pub const ASK_SUBTITLE: &str = "tako wrote the first message from the error. Read it, add what you know, then send. Nothing is sent yet.";
+pub const NOTES_PLACEHOLDER: &str = "Add what you know here…";
 pub const ADD_FOLDER_PROMPT: &str = "Add to the session";
 pub const ATTACH: &str = "Attach";
 pub const ATTACH_COPIED: &str = "Copied. Run it in a terminal, then pick the arm.";
@@ -283,6 +287,15 @@ pub fn tool_content(content: &ToolContent, worktree: &Path) -> String {
         } => format!("{} +{added} −{removed}", relative(path, worktree)),
         ToolContent::Terminal(terminal) => format!("Terminal {terminal}"),
     }
+}
+
+pub fn secrets_removed(removed: u32) -> String {
+    let secrets = if removed == 1 {
+        "1 secret".to_string()
+    } else {
+        format!("{removed} secrets")
+    };
+    format!("✓ {secrets} removed before you see it")
 }
 
 pub fn arm_failed(failure: &ArmFailed) -> String {
@@ -748,6 +761,12 @@ mod tests {
             arm_failed(&failure("node: not found\n")),
             "The agent quit.\nnode: not found"
         );
+    }
+
+    #[test]
+    fn the_note_counts_the_removed_secrets() {
+        assert_eq!(secrets_removed(1), "✓ 1 secret removed before you see it");
+        assert_eq!(secrets_removed(3), "✓ 3 secrets removed before you see it");
     }
 
     fn agent_that_attaches(attach: bool) -> Agent {

@@ -13,6 +13,7 @@ mod link_state;
 mod main_area;
 mod measure;
 mod menus;
+mod message_card;
 mod mode_picker;
 mod model_picker;
 mod pages;

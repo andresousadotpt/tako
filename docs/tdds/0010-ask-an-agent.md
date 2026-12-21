@@ -95,20 +95,21 @@ Errors that get the button later, each with the screen that shows it:
 
 ### Parts
 
-| Part            | Where                               | Job                                                                                                          |
-| --------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Protocol types  | `crates/protocol/src/ask.rs`        | `ErrorAskParams`, `ErrorSource`, `ShownError`, `ErrorAskResult`, `FirstMessage`. `Client::ask_about_error`   |
-| Redaction count | `crates/redact/src/lib.rs`          | `redact_counted` returns the text and how many secrets it removed. `redact` calls it and keeps its signature |
-| Error report    | `crates/takod/src/ask/report.rs`    | The `ErrorReport`: each fact as an optional field. Filled per source from what `takod` holds                 |
-| Template        | `crates/takod/src/ask/template.rs`  | Render an `ErrorReport` to text. Pure: no I/O, no clock                                                      |
-| Last steps      | `crates/takod/src/ask/steps.rs`     | The titles of the last 3 tool calls in an arm's history                                                      |
-| Last work       | `crates/takod/src/arms.rs`          | Keep each ended arm's session, repo, agent, and last steps, since its history goes when it fails             |
-| Method          | `crates/takod/src/ask_methods.rs`   | `error.ask`: find the folder, fill, render, redact, open the session, keep the first message                 |
-| Session file    | `crates/takod/src/sessions/file.rs` | A `first_message` field. `session.get` returns it. The first `arm.start` in the session clears it            |
-| App action      | `crates/app/src/workspace.rs`       | `ask_an_agent(source, shown)`: call `error.ask`, ask for a folder on `-32022`, show an error if it fails     |
-| Failure row     | `crates/app/src/transcript_view.rs` | The arm's failure uses the `error_line` part, with **Ask an agent**                                          |
-| Session view    | `crates/app/src/session_view.rs`    | Fill the composer from `first_message`. The empty state says "Ask an agent" and shows the removed count      |
-| Trait and fake  | `tako-protocol`, `tako-testkit`     | `Takod::ask_about_error`, and `FakeTakod` with it                                                            |
+| Part            | Where                               | Job                                                                                                                                |
+| --------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Protocol types  | `crates/protocol/src/ask.rs`        | `ErrorAskParams`, `ErrorSource`, `ShownError`, `ErrorAskResult`, `FirstMessage`. `Client::ask_about_error`                         |
+| Redaction count | `crates/redact/src/lib.rs`          | `redact_counted` returns the text and how many secrets it removed. `redact` calls it and keeps its signature                       |
+| Error report    | `crates/takod/src/ask/report.rs`    | The `ErrorReport`: each fact as an optional field. Filled per source from what `takod` holds                                       |
+| Template        | `crates/takod/src/ask/template.rs`  | Render an `ErrorReport` to text. Pure: no I/O, no clock                                                                            |
+| Last steps      | `crates/takod/src/ask/steps.rs`     | The titles of the last 3 tool calls in an arm's history                                                                            |
+| Last work       | `crates/takod/src/arms.rs`          | Keep each ended arm's session, repo, agent, and last steps, since its history goes when it fails                                   |
+| Method          | `crates/takod/src/ask_methods.rs`   | `error.ask`: find the folder, fill, render, redact, open the session, keep the first message                                       |
+| Session file    | `crates/takod/src/sessions/file.rs` | A `first_message` field. `session.get` returns it. The first `arm.start` in the session clears it                                  |
+| App action      | `crates/app/src/workspace.rs`       | `ask_an_agent(source, shown)`: call `error.ask`, ask for a folder on `-32022`, show an error if it fails                           |
+| Failure row     | `crates/app/src/transcript_view.rs` | The arm's failure uses the `error_line` part, with **Ask an agent**                                                                |
+| Session view    | `crates/app/src/session_view.rs`    | Show the message card and the "Ask an agent" empty state while the session has a `first_message`. Send the message with your notes |
+| Message card    | `crates/app/src/message_card.rs`    | Draw the first message and the removed note. Join the message and your notes into one prompt                                       |
+| Trait and fake  | `tako-protocol`, `tako-testkit`     | `Takod::ask_about_error`, and `FakeTakod` with it                                                                                  |
 
 ### Data
 
@@ -266,17 +267,19 @@ Like screen 23, the message shows as a card on top of the composer, and you add 
 
 **The message card** renders `first_message.text` as Markdown with `TextView::markdown`, like agent text in the transcript:
 
-- The first line, the headline, in `label`.
-- Each fact on its own line in `message`.
-- The output under "Log (last n lines)", in a code block in `mono` on a dark box.
+- The first line, the headline, in `heading`.
+- Each fact on its own line in `body`, in `text_soft`, 22 px per line.
+- The output in a code block in `mono`, `log_text` on `log_box`. "Log (last n lines):" is the first line in the box.
 - A log of more than 6 lines starts folded, like [screen 39](../../design/previews/fix-an-error/39-long-log-folded.png): its last 6 lines, a line like "⋯ 34 earlier lines", and **Show all 40 lines**. The agent always gets the whole message.
 - Opened, the log grows until your notes reach the bottom of the window, like [screen 40](../../design/previews/fix-an-error/40-long-log-opened.png). If it still doesn't fit, only the log scrolls, by whole lines. It opens at the end, always shows its scroll bar, and its title says which lines you see. **Show the last 6 lines** folds it again.
 - The card itself never scrolls. It isn't a shared part: only this view uses it.
+- A `*` or `_` in a fact shows as written: the app escapes it for the card. The agent gets the text as `takod` wrote it.
 
 So the template writes Markdown: the headline as `**bold**`, one fact per line, and the output in a fenced `text` block.
 
-The empty state changes while the session has a first message, like screen 23:
+The empty state and the composer change while the session has a first message, like screen 23:
 
+- The composer is 820 px wide, with a `tako_blue` border and your notes in `body`. The line that names the agent of a new arm is hidden.
 - The title says "Ask an agent", and the line under it: "tako wrote the first message from the error. Read it, add what you know, then send. Nothing is sent yet."
 - When `removed` is 1 or more, a note in `success` on `success_box`: "✓ 1 secret removed before you see it", or "✓ 3 secrets removed …".
 
@@ -286,7 +289,7 @@ The empty state changes while the session has a first message, like screen 23:
 2. You click it. The app calls `error.ask` with `{kind: arm, arm: claude-code-1}`, the message and stderr it showed, and the time it got them.
 3. `takod` finds the arm's session and repo folder, `~/code/sync-service`. It reads the arm's last 3 tool calls, and the versions.
 4. It renders the message, redacts it, and opens a session in `~/code/sync-service`. The new session ID is `sync-service-2`. Its file holds `first_message`.
-5. `app.show_session` selects it. The view loads it and fills the composer.
+5. `app.show_session` selects it. The view loads it and shows the message card.
 6. You add "It started after I upgraded Node" and press Enter. `arm.start` starts the arm, and `takod` clears `first_message`.
 
 ### Errors

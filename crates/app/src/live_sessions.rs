@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
+use jiff::Zoned;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
     ArmFailed, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED,
 };
+use tako_protocol::ask::FirstMessage;
 use tako_protocol::method;
 use tako_protocol::mode::ArmMode;
 use tako_protocol::model::{ArmModel, ModelSetting};
@@ -33,7 +35,13 @@ pub struct LiveArm {
     transcript: Transcript,
     history: History,
     waiting: Vec<Waiting>,
-    failure: Option<ArmFailed>,
+    failure: Option<Failure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub failed: ArmFailed,
+    pub at: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -110,6 +118,12 @@ impl LiveSessions {
                 true
             }
             None => false,
+        }
+    }
+
+    pub fn forget_first_message(&mut self, session: &SessionId) {
+        if let Some(live) = self.sessions.get_mut(session) {
+            live.info.first_message = None;
         }
     }
 
@@ -239,7 +253,7 @@ impl LiveSessions {
             info.in_turn = false;
         }
         if let Some(arm) = live.arms.get_mut(&failed.arm) {
-            arm.failure = Some(failed);
+            arm.failure = Some(Failure { failed, at: now() });
         }
         true
     }
@@ -306,6 +320,13 @@ impl LiveSession {
         self.info.arms.iter().find(|info| &info.arm == arm)
     }
 
+    pub fn first_message(&self) -> Option<&FirstMessage> {
+        self.info
+            .first_message
+            .as_ref()
+            .filter(|_| self.arms.is_empty())
+    }
+
     pub fn arm(&self, arm: &ArmId) -> Option<&LiveArm> {
         self.arms.get(arm)
     }
@@ -354,7 +375,7 @@ impl LiveArm {
         self.history
     }
 
-    pub fn failure(&self) -> Option<&ArmFailed> {
+    pub fn failure(&self) -> Option<&Failure> {
         self.failure.as_ref()
     }
 
@@ -414,6 +435,10 @@ fn shown_in_history(history: &[Value], waiting: &[Waiting]) -> usize {
         .unwrap_or(0)
 }
 
+fn now() -> String {
+    Zoned::now().strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+}
+
 fn read<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {
     params.and_then(|params| serde_json::from_value(params).ok())
 }
@@ -422,6 +447,7 @@ fn read<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {
 mod tests {
     use std::path::PathBuf;
 
+    use jiff::Timestamp;
     use serde_json::json;
     use tako_protocol::model::ModelSource;
     use tako_protocol::storage::RepoId;
@@ -854,10 +880,10 @@ mod tests {
             stderr: "boom".to_string(),
         };
         assert!(note(&mut live, method::ARM_FAILED, json!(failed)));
-        assert_eq!(
-            session(&live).arm(&arm_id()).unwrap().failure(),
-            Some(&failed)
-        );
+        let session = session(&live);
+        let failure = session.arm(&arm_id()).unwrap().failure().unwrap();
+        assert_eq!(failure.failed, failed);
+        assert!(failure.at.parse::<Timestamp>().is_ok(), "{}", failure.at);
     }
 
     fn prompt(permission: &str, arm: &str) -> PermissionAsked {

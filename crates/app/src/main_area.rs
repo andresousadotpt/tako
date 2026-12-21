@@ -103,7 +103,7 @@ pub fn hero(title: &'static str, subtitle: String, cx: &App) -> gpui::Div {
                 .debug_selector(|| "hero-logo".to_string())
                 .size(px(LOGO_SIZE))
                 .rounded(px(10.))
-                .mb_3(),
+                .mb_2(),
         )
         .child(
             div()

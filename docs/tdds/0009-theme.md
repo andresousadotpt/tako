@@ -143,6 +143,8 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 | `soon_badge`   | The "Soon" badge, the ring's track near the limit | `#FEF3C7` | `#3A2A0C` |
 | `success`      | "PR ready", a step that's done                    | `#15803D` | `#4ADE80` |
 | `success_box`  | The success box                                   | `#F0FDF4` | `#0F2A1A` |
+| `log_box`      | The box behind a log                              | `#18181B` | `#111113` |
+| `log_text`     | Text on `log_box`                                 | `#E4E4E7` | `#E4E4E7` |
 
 **Repo badges.** Each pair is a fill and its text. The first four are in the mockups. The last four are new. All come from Tailwind's color scales. In light, the fill is step 100 and the text step 700. In dark, they're 950 and 300. Gray follows the mockups instead: 200 and 600 in light, 700 and 200 in dark.
 
@@ -211,6 +213,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `success`        | `background`    | 5.02 Pass     | 10.17 Pass    |
 | `success`        | `sidebar`       | 4.68 Pass     | 10.82 Pass    |
 | `success`        | `success_box`   | 4.79 Pass     | 8.82 Pass     |
+| `log_text`       | `log_box`       | 13.96 Pass    | 14.86 Pass    |
 | Badge violet     | its fill        | 5.98 Pass     | 8.25 Pass     |
 | Badge teal       | its fill        | 4.86 Pass     | 9.78 Pass     |
 | Badge orange     | its fill        | 4.52 Pass     | 9.28 Pass     |

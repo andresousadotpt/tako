@@ -32,6 +32,7 @@ use crate::theme::palette::{DARK, LIGHT, Palette};
 use crate::theme::{self, TakoTheme};
 use crate::workspace::{Selection, Workspace};
 
+mod ask_an_agent;
 mod attach;
 mod stop_and_folders;
 mod unsent_text;

@@ -2,20 +2,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, AnyElement, App, AppContext, BoxShadow, ClipboardItem, Context, Entity, Hsla,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Pixels, Point,
-    Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, WeakEntity, Window,
-    div, point, px,
+    Anchor, AnyElement, App, AppContext, BoxShadow, ClipboardItem, Context, Entity, EventEmitter,
+    Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Pixels,
+    Point, Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, WeakEntity,
+    Window, div, point, px,
 };
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::select::{Select, SelectEvent, SelectState};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme, Icon, IconName};
+use gpui_component::{ActiveTheme, Icon, IconName, Size};
 use tako_app::live_sessions::{History, LiveSession};
 use tako_protocol::agent::{Agent, AgentState, PermissionMode};
-use tako_protocol::arm::{ArmId, ArmStartParams};
+use tako_protocol::arm::{ArmFailed, ArmId, ArmStartParams};
+use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
 use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
@@ -30,9 +32,11 @@ use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::main_area;
+use crate::message_card;
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
+use crate::parts::error_line::ASK_AN_AGENT;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
 use crate::sidebar;
@@ -40,6 +44,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::Rows;
 
+const NEW_ARM_WIDTH: f32 = 640.;
 const COMPOSER_SHADOW_ALPHA: f32 = 0.05;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +58,7 @@ struct Tail {
     entries: usize,
     waits: bool,
     failed: bool,
+    ask_error: Option<String>,
     arms: Vec<ArmId>,
 }
 
@@ -70,6 +76,13 @@ struct RowsNow {
     changed: Vec<usize>,
     tail: Tail,
 }
+
+pub struct AskAnAgent {
+    pub source: ErrorSource,
+    pub shown: ShownError,
+}
+
+impl EventEmitter<AskAnAgent> for SessionView {}
 
 pub struct SessionView {
     connection: Entity<Connection>,
@@ -102,6 +115,8 @@ pub struct SessionView {
     adding_folder: bool,
     header_error: Option<String>,
     copied: Option<ArmId>,
+    ask_error: Option<(ErrorSource, String)>,
+    focused_notes: bool,
     card: CardState,
     _subscriptions: Vec<Subscription>,
 }
@@ -166,6 +181,8 @@ impl SessionView {
             adding_folder: false,
             header_error: None,
             copied: None,
+            ask_error: None,
+            focused_notes: false,
             card: CardState::default(),
             _subscriptions: subscriptions,
         }
@@ -192,6 +209,8 @@ impl SessionView {
         self.adding_folder = false;
         self.header_error = None;
         self.copied = None;
+        self.ask_error = None;
+        self.focused_notes = false;
         self.card = CardState::default();
         self.sync(cx);
         cx.notify();
@@ -318,7 +337,7 @@ impl SessionView {
     pub fn chip_state(&self, arm: &ArmId, cx: &gpui::App) -> Option<String> {
         let session = self.session.as_ref()?;
         let live = self.connection.read(cx).live_sessions().session(session)?;
-        let failure = live.arm(arm).and_then(|live| live.failure());
+        let failure = failure_of(live, arm);
         Some(labels::chip_state(
             live.arm_info(arm)?,
             failure,
@@ -449,6 +468,44 @@ impl SessionView {
         cx.write_to_clipboard(ClipboardItem::new_string(labels::attach_command(session)));
         self.copied = Some(arm);
         cx.notify();
+    }
+
+    pub fn ask_an_agent(&mut self, arm: &ArmId, cx: &mut Context<SessionView>) {
+        let Some(failure) = self
+            .live(cx)
+            .and_then(|live| live.arm(arm))
+            .and_then(|live| live.failure())
+        else {
+            return;
+        };
+        let ask = AskAnAgent {
+            source: ErrorSource::Arm { arm: arm.clone() },
+            shown: ShownError {
+                message: failure.failed.message.clone(),
+                output: failure.failed.stderr.clone(),
+                at: failure.at.clone(),
+            },
+        };
+        cx.emit(ask);
+    }
+
+    pub fn set_ask_error(
+        &mut self,
+        error: Option<(ErrorSource, String)>,
+        cx: &mut Context<SessionView>,
+    ) {
+        self.ask_error = error;
+        self.sync_scroller(cx);
+        cx.notify();
+    }
+
+    pub fn ask_error_of(&self, arm: &ArmId) -> Option<&String> {
+        self.ask_error
+            .as_ref()
+            .filter(
+                |(source, _)| matches!(source, ErrorSource::Arm { arm: failed } if failed == arm),
+            )
+            .map(|(_, error)| error)
     }
 
     pub fn stop_all(&mut self, cx: &mut Context<SessionView>) {
@@ -945,6 +1002,7 @@ impl SessionView {
             entries: transcript.entries().len(),
             waits: session.waits_for_the_limit(&arm),
             failed: live.failure().is_some(),
+            ask_error: self.ask_error_of(&arm).cloned(),
             arms: session
                 .info()
                 .arms
@@ -999,14 +1057,19 @@ impl SessionView {
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         self.sync_unsent(window, cx);
-        let prompt = self.composer.read(cx).value().trim().to_string();
+        let target = self.target(cx);
+        let typed = self.composer.read(cx).value().trim().to_string();
+        let prompt = match self.first_message(&target, cx) {
+            Some(message) => message_card::prompt(message, &typed),
+            None => typed,
+        };
         if prompt.is_empty() || self.sending {
             return;
         }
         let Some(session) = self.session.clone() else {
             return;
         };
-        match self.target(cx) {
+        match target {
             Target::Arm(arm) => self.prompt_arm(session, arm, prompt, window, cx),
             Target::NewArm => self.start_arm(session, prompt, window, cx),
         }
@@ -1130,6 +1193,27 @@ impl SessionView {
         }
     }
 
+    fn first_message<'a>(&self, target: &Target, cx: &'a App) -> Option<&'a FirstMessage> {
+        self.live(cx)
+            .and_then(LiveSession::first_message)
+            .filter(|_| *target == Target::NewArm)
+    }
+
+    fn focus_notes(&mut self, target: &Target, window: &mut Window, cx: &mut Context<SessionView>) {
+        if self.focused_notes || self.first_message(target, cx).is_none() {
+            return;
+        }
+        self.focused_notes = true;
+        self.composer
+            .update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
+    fn message_card(&self, target: &Target, cx: &Context<SessionView>) -> Option<AnyElement> {
+        let session = self.session.as_ref()?;
+        let message = self.first_message(target, cx)?;
+        Some(message_card::render(session, message, cx))
+    }
+
     fn live<'a>(&self, cx: &'a App) -> Option<&'a LiveSession> {
         let session = self.session.as_ref()?;
         self.connection.read(cx).live_sessions().session(session)
@@ -1248,7 +1332,7 @@ impl SessionView {
             .bg(hsla(palette.subtle))
             .children(info.arms.iter().map(|arm| {
                 let state = ChipState {
-                    failure: live.arm(&arm.arm).and_then(|live| live.failure()).cloned(),
+                    failure: failure_of(live, &arm.arm).cloned(),
                     mode_note: labels::mode_note(arm, self.mode_outcomes.get(&arm.arm)),
                     selected: target == Target::Arm(arm.arm.clone()),
                     asking: !self.prompts_of(&arm.arm, cx).is_empty(),
@@ -1334,6 +1418,16 @@ impl SessionView {
                 composer.set_placeholder(placeholder, window, cx)
             });
         }
+        let message_card = self.message_card(target, cx);
+        let asks = message_card.is_some();
+        let input = Textarea::new(&self.composer)
+            .appearance(false)
+            .disabled(!state.takes_text());
+        let input = if asks {
+            input.text_role(TextRole::Body, cx)
+        } else {
+            input
+        };
         let palette = cx.palette();
         let can_send = state.can_send() && !self.sending;
         div()
@@ -1347,7 +1441,11 @@ impl SessionView {
                     .flex_col()
                     .rounded(px(14.))
                     .border_1()
-                    .border_color(hsla(palette.border))
+                    .border_color(hsla(if asks {
+                        palette.tako_blue
+                    } else {
+                        palette.border
+                    }))
                     .bg(hsla(palette.raised))
                     .shadow(composer_shadow(cx))
                     .children(self.prompt_cards(target, cx))
@@ -1359,19 +1457,22 @@ impl SessionView {
                             .on_action(cx.listener(SessionView::escape))
                             .flex()
                             .flex_col()
-                            .gap_2()
+                            .gap(px(if asks { 14. } else { 8. }))
                             .pt(px(14.))
                             .px(px(14.))
                             .pb(px(10.))
+                            .children(message_card)
                             .child(
                                 div()
                                     .debug_selector(|| "composer-input".to_string())
+                                    .when(asks, |notes| {
+                                        notes
+                                            .mx(-Size::Medium.input_px())
+                                            .mt(px(-6.) - Size::Medium.input_py())
+                                            .mb(-Size::Medium.input_py())
+                                    })
                                     .text_role(TextRole::Message, cx)
-                                    .child(
-                                        Textarea::new(&self.composer)
-                                            .appearance(false)
-                                            .disabled(!state.takes_text()),
-                                    ),
+                                    .child(input),
                             )
                             .child(
                                 div()
@@ -1488,6 +1589,22 @@ impl SessionView {
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
         let arms_row = self.arms_row(cx.entity().downgrade(), cx);
+        let message = self.first_message(target, cx);
+        let removed = message.and_then(|message| message_card::removed_note(message, cx));
+        let (title, subtitle, width, gap) = match message {
+            Some(_) => (
+                ASK_AN_AGENT,
+                labels::ASK_SUBTITLE.to_string(),
+                message_card::WIDTH,
+                17.,
+            ),
+            None => (
+                NO_SESSION.title,
+                labels::session_folders(&names),
+                NEW_ARM_WIDTH,
+                24.,
+            ),
+        };
         div()
             .debug_selector(|| "new-arm-state".to_string())
             .flex()
@@ -1495,23 +1612,29 @@ impl SessionView {
             .flex_1()
             .min_h_0()
             .items_center()
-            .justify_center()
-            .p_8()
+            .map(|state| match message {
+                Some(_) => state.pt(px(40.)).px_8(),
+                None => state.justify_center().p_8(),
+            })
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap_6()
+                    .gap(px(gap))
                     .w_full()
-                    .max_w(px(640.))
-                    .child(main_area::hero(
-                        NO_SESSION.title,
-                        labels::session_folders(&names),
-                        cx,
-                    ))
+                    .max_w(px(width))
+                    .child(main_area::hero(title, subtitle, cx))
                     .children(arms_row)
-                    .child(self.composer(target, window, cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(9.))
+                            .w_full()
+                            .children(removed.map(|note| div().flex().child(note)))
+                            .child(self.composer(target, window, cx)),
+                    ),
             )
             .into_any_element()
     }
@@ -1539,11 +1662,11 @@ impl SessionView {
                 let note = agent_for_new_arm(session_model, your_model, &self.agents)
                     .map(|agent| labels::new_arm_note(&agent))
                     .unwrap_or_default();
-                (
-                    labels::NEW_ARM_PLACEHOLDER.to_string(),
-                    note,
-                    Composer::Free,
-                )
+                let (placeholder, note) = match self.first_message(target, cx) {
+                    Some(_) => (labels::NOTES_PLACEHOLDER, String::new()),
+                    None => (labels::NEW_ARM_PLACEHOLDER, note),
+                };
+                (placeholder.to_string(), note, Composer::Free)
             }
         }
     }
@@ -1558,6 +1681,7 @@ impl Render for SessionView {
         let target = self.target(cx);
         self.sync_mode_picker(info.as_ref(), window, cx);
         self.sync_unsent(window, cx);
+        self.focus_notes(&target, window, cx);
         let main = match (info.as_ref(), &target) {
             (Some(info), Target::NewArm) => self.new_arm_layout(info, &target, window, cx),
             (Some(info), Target::Arm(arm)) => {
@@ -1604,6 +1728,10 @@ pub fn agent_for_new_arm(
                 .find(|agent| agent.state == AgentState::Ready)
                 .map(|agent| agent.name.clone())
         })
+}
+
+fn failure_of<'a>(live: &'a LiveSession, arm: &ArmId) -> Option<&'a ArmFailed> {
+    live.arm(arm)?.failure().map(|failure| &failure.failed)
 }
 
 fn running_arms(info: &SessionInfo) -> Vec<ArmId> {

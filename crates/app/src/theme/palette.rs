@@ -65,6 +65,8 @@ pub struct Palette {
     pub soon_badge: Color,
     pub success: Color,
     pub success_box: Color,
+    pub log_box: Color,
+    pub log_text: Color,
     pub shadow_alpha: f32,
     pub badges: [BadgeColors; BADGE_HUES],
 }
@@ -105,6 +107,8 @@ pub const LIGHT: Palette = Palette {
     soon_badge: Color(0xFEF3C7),
     success: Color(0x15803D),
     success_box: Color(0xF0FDF4),
+    log_box: Color(0x18181B),
+    log_text: Color(0xE4E4E7),
     shadow_alpha: 0.12,
     badges: [
         badge(0xEDE9FE, 0x6D28D9),
@@ -147,6 +151,8 @@ pub const DARK: Palette = Palette {
     soon_badge: Color(0x3A2A0C),
     success: Color(0x4ADE80),
     success_box: Color(0x0F2A1A),
+    log_box: Color(0x111113),
+    log_text: Color(0xE4E4E7),
     shadow_alpha: 0.40,
     badges: [
         badge(0x2E1065, 0xC4B5FD),
