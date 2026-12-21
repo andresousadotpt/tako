@@ -271,6 +271,8 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 
 `tako_redact::redact(text, known_values)` returns the text with each secret replaced by `[REDACTED]`. It is the one redaction function for crash reports, `arm.update`, `arm.failed`, permission prompts, Ask an agent, and bot episodes. `known_values` holds every value in the secret store: `tako_platform::secrets::values(store)`.
 
+`redact_counted` returns the same text and how many secrets it removed: one for each `[REDACTED]` it wrote.
+
 1. **Keywords.** An `aho-corasick` search finds each rule's keywords. Text with none skips the regexes.
 2. **Regexes.** A `RegexSet` finds the rules that match.
 3. **Entropy.** A match below the rule's entropy, or on an allowlist, stays.

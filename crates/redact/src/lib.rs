@@ -15,10 +15,24 @@ pub const REDACTED: &str = "[REDACTED]";
 
 static GITLEAKS: LazyLock<Detector> = LazyLock::new(Detector::from_gitleaks_rules);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redacted {
+    pub text: String,
+    pub removed: usize,
+}
+
 pub fn redact(text: &str, known_values: &[impl AsRef<str>]) -> String {
+    redact_counted(text, known_values).text
+}
+
+pub fn redact_counted(text: &str, known_values: &[impl AsRef<str>]) -> Redacted {
     let mut found = GITLEAKS.find(text);
     found.extend(known_value_ranges(text, known_values));
-    spans::replace(text, found, REDACTED)
+    let merged = spans::merge(text, found);
+    Redacted {
+        text: spans::replace(text, &merged, REDACTED),
+        removed: merged.len(),
+    }
 }
 
 fn known_value_ranges(text: &str, known_values: &[impl AsRef<str>]) -> Vec<Range<usize>> {
