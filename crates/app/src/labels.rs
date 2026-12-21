@@ -9,6 +9,7 @@ use tako_protocol::agent::{Agent, PermissionMode};
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
+use tako_protocol::rule::RuleScope;
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::types::SessionId;
 
@@ -27,6 +28,10 @@ pub const DENY: &str = "Deny";
 pub const GLOBAL_SCOPE: &str = "Global";
 pub const REPO_SCOPE: &str = "Repo";
 pub const ADD_AND_ALLOW: &str = "Add and allow";
+pub const ALWAYS_ALLOW_NOTE: &str =
+    "Always allow adds a rule, then allows this run. Edit the rule first if you want.";
+pub const RULE_HEADING: &str = "Rule";
+pub const SAVE_IN_HEADING: &str = "Save in";
 pub const NO_RULE: &str = "Write a rule, or cancel.";
 pub const NEEDS_YOU: &str = "Needs you";
 pub const RUNNING: &str = "Running";
@@ -289,30 +294,85 @@ pub fn arm_failed(failure: &ArmFailed) -> String {
     }
 }
 
-pub fn prompt_title(arm: &ArmId, agent: &str, tool_call: &Value, worktree: &Path) -> String {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptQuestion {
+    pub title: String,
+    pub subject: Option<String>,
+}
+
+pub fn prompt_question(
+    arm: &ArmId,
+    agent: &str,
+    tool_call: &Value,
+    worktree: &Path,
+) -> PromptQuestion {
     let asker = format!("{arm} ({agent})");
     match (
         prompt_action(tool_call, worktree),
         text_at(tool_call, "/title"),
     ) {
-        (Some(action), _) => format!("{asker} wants to {action}"),
-        (None, Some(title)) => format!("{asker} asks: {title}"),
-        (None, None) => format!("{asker} asks for permission"),
+        (Some((verb, subject)), _) => PromptQuestion {
+            title: format!("{asker} wants to {verb}"),
+            subject: Some(subject),
+        },
+        (None, Some(title)) => PromptQuestion {
+            title: format!("{asker} asks"),
+            subject: Some(title.to_string()),
+        },
+        (None, None) => PromptQuestion {
+            title: format!("{asker} asks for permission"),
+            subject: None,
+        },
     }
+}
+
+pub fn prompt_waits(arm: &ArmId) -> String {
+    format!("{arm} waits until you answer.")
+}
+
+pub fn prompt_mode(mode: PermissionMode) -> String {
+    format!("{} mode", mode.name())
+}
+
+pub fn prompt_meta(arm: &ArmId, tool_call: &Value) -> String {
+    let what = match text_at(tool_call, "/kind") {
+        Some("execute") => "asks to run a command",
+        Some("fetch") => "asks to fetch a page",
+        Some("read") => "asks to read a file",
+        Some("edit") => "asks to edit a file",
+        Some("delete") => "asks to delete a file",
+        Some("move") => "asks to move a file",
+        _ => "asks for permission",
+    };
+    format!("{arm} {what}")
 }
 
 pub fn no_one_time_yes(agent: &str) -> String {
     format!("{agent} offers no one-time yes here")
 }
 
-fn prompt_action(tool_call: &Value, worktree: &Path) -> Option<String> {
+pub fn repo_scope(repo: &str) -> String {
+    format!("{REPO_SCOPE}: {repo}")
+}
+
+pub fn scope_hint(scope: RuleScope) -> &'static str {
+    match scope {
+        RuleScope::Repo => "This repo only, in .tako",
+        _ => "Every repo, in ~/.tako",
+    }
+}
+
+fn prompt_action(tool_call: &Value, worktree: &Path) -> Option<(&'static str, String)> {
     let kind = text_at(tool_call, "/kind")?;
     let first_path =
         || text_at(tool_call, "/locations/0/path").map(|path| relative(Path::new(path), worktree));
     match kind {
-        "execute" => command_of(tool_call).map(|command| format!("run `{command}`")),
-        "fetch" => text_at(tool_call, "/rawInput/url").map(|url| format!("fetch {url}")),
-        "read" | "edit" | "delete" | "move" => first_path().map(|path| format!("{kind} `{path}`")),
+        "execute" => command_of(tool_call).map(|command| ("run", command)),
+        "fetch" => text_at(tool_call, "/rawInput/url").map(|url| ("fetch", url.to_string())),
+        "read" => first_path().map(|path| ("read", path)),
+        "edit" => first_path().map(|path| ("edit", path)),
+        "delete" => first_path().map(|path| ("delete", path)),
+        "move" => first_path().map(|path| ("move", path)),
         _ => None,
     }
 }
@@ -624,34 +684,60 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_names_the_arm_the_agent_and_the_action() {
+    fn a_prompt_names_the_arm_the_agent_and_what_it_asks_for() {
         let arm = ArmId("claude-code-1".to_string());
-        let title =
-            |tool_call: Value| prompt_title(&arm, "claude-code", &tool_call, Path::new(WORKTREE));
+        let question = |tool_call: Value| {
+            prompt_question(&arm, "claude-code", &tool_call, Path::new(WORKTREE))
+        };
+        let asked = |title: &str, subject: Option<&str>| PromptQuestion {
+            title: format!("claude-code-1 (claude-code) {title}"),
+            subject: subject.map(str::to_string),
+        };
         assert_eq!(
-            title(
+            question(
                 serde_json::json!({"kind": "execute", "rawInput": {"command": "pnpm test sync"}})
             ),
-            "claude-code-1 (claude-code) wants to run `pnpm test sync`"
+            asked("wants to run", Some("pnpm test sync"))
         );
         assert_eq!(
-            title(serde_json::json!({"kind": "execute", "rawInput": {"command": ["git", "push"]}})),
-            "claude-code-1 (claude-code) wants to run `git push`"
+            question(
+                serde_json::json!({"kind": "execute", "rawInput": {"command": ["git", "push"]}})
+            ),
+            asked("wants to run", Some("git push"))
         );
         assert_eq!(
-            title(serde_json::json!({
+            question(serde_json::json!({
                 "kind": "edit",
                 "locations": [{"path": format!("{WORKTREE}/src/net.ts")}],
             })),
-            "claude-code-1 (claude-code) wants to edit `src/net.ts`"
+            asked("wants to edit", Some("src/net.ts"))
         );
         assert_eq!(
-            title(serde_json::json!({"kind": "fetch", "rawInput": {"url": "https://example.com"}})),
-            "claude-code-1 (claude-code) wants to fetch https://example.com"
+            question(
+                serde_json::json!({"kind": "fetch", "rawInput": {"url": "https://example.com"}})
+            ),
+            asked("wants to fetch", Some("https://example.com"))
         );
         assert_eq!(
-            title(serde_json::json!({"kind": "other", "title": "linear/create_issue"})),
-            "claude-code-1 (claude-code) asks: linear/create_issue"
+            question(serde_json::json!({"kind": "other", "title": "linear/create_issue"})),
+            asked("asks", Some("linear/create_issue"))
+        );
+        assert_eq!(
+            question(serde_json::json!({"kind": "other"})),
+            asked("asks for permission", None)
+        );
+    }
+
+    #[test]
+    fn the_sidebar_line_says_what_the_arm_asks_for() {
+        let arm = ArmId("tester".to_string());
+        assert_eq!(
+            prompt_meta(&arm, &serde_json::json!({"kind": "execute"})),
+            "tester asks to run a command"
+        );
+        assert_eq!(
+            prompt_meta(&arm, &serde_json::json!({"kind": "other"})),
+            "tester asks for permission"
         );
     }
 

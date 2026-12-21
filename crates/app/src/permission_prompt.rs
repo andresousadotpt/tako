@@ -1,18 +1,21 @@
 use std::path::Path;
 
 use gpui::{
-    AnyElement, App, AppContext, Entity, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, AppContext, Div, Entity, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
 };
-use gpui_component::ActiveTheme;
+use gpui_component::Sizable;
 use gpui_component::input::{Input, InputState};
 use serde_json::Value;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
 use tako_protocol::rule::RuleScope;
 
 use crate::labels;
+use crate::parts::button::{ButtonKind, button};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 
 const ALLOW_ONCE: &str = "allow_once";
 const REJECT_ONCE: &str = "reject_once";
@@ -124,15 +127,101 @@ pub struct Prompt<'a> {
     pub asked: &'a PermissionAsked,
     pub agent: &'a str,
     pub worktree: &'a Path,
+    pub mode: Option<PermissionMode>,
     pub answering: bool,
     pub editor: Option<&'a RuleEditor>,
 }
 
+const LABEL_WIDTH: f32 = 54.;
+
 pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyElement {
     let asked = prompt.asked;
-    let theme = cx.theme();
+    let palette = cx.palette();
+    let question =
+        labels::prompt_question(&asked.arm, prompt.agent, &asked.tool_call, prompt.worktree);
+    let selector = prompt_id(&asked.permission);
+    let body = match prompt.editor {
+        Some(editor) => rule_editor(editor, asked, view, cx).into_any_element(),
+        None => answers(&prompt, view, cx).into_any_element(),
+    };
+    div()
+        .debug_selector(move || selector)
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .pt(px(12.))
+        .pb(px(14.))
+        .px(px(14.))
+        .border_b_1()
+        .border_color(hsla(palette.border))
+        .child(head(&asked.permission, question.title, prompt.mode, cx))
+        .children(question.subject.map(|subject| code_box(subject, cx)))
+        .child(body)
+        .into_any_element()
+}
+
+fn head(
+    permission: &PermissionId,
+    title: String,
+    mode: Option<PermissionMode>,
+    cx: &App,
+) -> impl IntoElement {
+    let palette = cx.palette();
+    let title_selector = title_id(permission);
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .size(px(7.))
+                .rounded_full()
+                .bg(hsla(palette.soon)),
+        )
+        .child(
+            div()
+                .debug_selector(move || title_selector)
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_role(TextRole::Label, cx)
+                .text_color(hsla(palette.text))
+                .child(title),
+        )
+        .children(mode.map(|mode| {
+            div()
+                .flex_none()
+                .text_role(TextRole::Small, cx)
+                .text_color(hsla(palette.muted))
+                .child(labels::prompt_mode(mode))
+        }))
+}
+
+fn code_box(subject: String, cx: &App) -> impl IntoElement {
+    let palette = cx.palette();
+    div()
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.sidebar))
+        .text_role(TextRole::Mono, cx)
+        .text_color(hsla(palette.text))
+        .child(subject)
+}
+
+fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
+    div()
+        .text_role(TextRole::Detail, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(text.into())
+}
+
+fn answers(prompt: &Prompt, view: WeakEntity<SessionView>, cx: &App) -> impl IntoElement {
+    let asked = prompt.asked;
     let choices = Choices::of(&asked.options);
-    let title = labels::prompt_title(&asked.arm, prompt.agent, &asked.tool_call, prompt.worktree);
     let no_one_time_yes = choices
         .allow_once
         .is_none()
@@ -151,70 +240,49 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
             }
         })
     };
-    let always_allow =
-        (free && prompt.editor.is_none() && choices.allow_once.is_some()).then(|| {
-            let view = view.clone();
-            let permission = permission.clone();
-            move |window: &mut Window, cx: &mut App| {
-                view.update(cx, |view, cx| {
-                    view.open_rule_editor(permission.clone(), window, cx)
-                })
-                .ok();
-            }
-        });
-    let selector = prompt_id(permission);
-    let title_selector = title_id(permission);
+    let always_allow = (free && choices.allow_once.is_some()).then(|| {
+        let view = view.clone();
+        let permission = permission.clone();
+        move |window: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| {
+                view.open_rule_editor(permission.clone(), window, cx)
+            })
+            .ok();
+        }
+    });
     div()
-        .debug_selector(move || selector)
         .flex()
         .flex_col()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(theme.warning)
-        .text_role(TextRole::Body, cx)
-        .child(div().debug_selector(move || title_selector).child(title))
+        .gap(px(10.))
+        .child(note(labels::prompt_waits(&asked.arm), cx))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(button(
+                .child(answer_button(
                     allow_once_id(permission),
                     labels::ALLOW_ONCE,
-                    true,
+                    ButtonKind::Primary,
                     answer(choices.allow_once.clone()),
                     cx,
                 ))
-                .child(button(
+                .child(answer_button(
                     always_allow_id(permission),
                     labels::ALWAYS_ALLOW,
-                    false,
+                    ButtonKind::Secondary,
                     always_allow,
                     cx,
                 ))
-                .child(button(
+                .child(answer_button(
                     deny_id(permission),
                     labels::DENY,
-                    false,
+                    ButtonKind::Secondary,
                     answer(choices.deny.clone()),
                     cx,
                 ))
-                .children(no_one_time_yes.map(|reason| {
-                    div()
-                        .text_role(TextRole::Detail, cx)
-                        .text_color(theme.muted_foreground)
-                        .child(reason)
-                })),
+                .children(no_one_time_yes.map(|reason| note(reason, cx))),
         )
-        .children(
-            prompt
-                .editor
-                .map(|editor| rule_editor(editor, asked, view, cx)),
-        )
-        .into_any_element()
 }
 
 fn rule_editor(
@@ -225,27 +293,6 @@ fn rule_editor(
 ) -> impl IntoElement {
     let permission = &asked.permission;
     let free = !editor.saving;
-    let scopes = std::iter::once(RuleScope::Global)
-        .chain(asked.repo_folder.is_some().then_some(RuleScope::Repo));
-    let scope_button = |scope: RuleScope| {
-        let view = view.clone();
-        let picked = permission.clone();
-        let pick = free.then_some(move |_: &mut Window, cx: &mut App| {
-            view.update(cx, |view, cx| view.pick_rule_scope(&picked, scope, cx))
-                .ok();
-        });
-        let label = match scope {
-            RuleScope::Repo => labels::REPO_SCOPE,
-            _ => labels::GLOBAL_SCOPE,
-        };
-        button(
-            scope_id(permission, scope),
-            label,
-            editor.scope == scope,
-            pick,
-            cx,
-        )
-    };
     let save = free.then(|| {
         let view = view.clone();
         let permission = permission.clone();
@@ -265,44 +312,141 @@ fn rule_editor(
     div()
         .flex()
         .flex_col()
-        .gap_2()
-        .pt_2()
-        .border_t_1()
-        .border_color(cx.theme().border)
-        .children(
-            editor
-                .fields
-                .iter()
-                .enumerate()
-                .map(|(index, field)| rule_field(permission, index, field, free, cx)),
-        )
+        .gap(px(10.))
+        .child(note(labels::ALWAYS_ALLOW_NOTE, cx))
+        .children(editor.fields.iter().enumerate().map(|(index, field)| {
+            let heading = (index == 0).then_some(labels::RULE_HEADING);
+            labeled_row(heading, rule_field(permission, index, field, free, cx), cx)
+        }))
+        .child(labeled_row(
+            Some(labels::SAVE_IN_HEADING),
+            save_in(editor, asked, view, cx),
+            cx,
+        ))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .children(scopes.map(scope_button)),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(button(
+                .child(answer_button(
                     add_and_allow_id(permission),
                     labels::ADD_AND_ALLOW,
-                    true,
+                    ButtonKind::Primary,
                     save,
                     cx,
                 ))
-                .child(button(
+                .child(answer_button(
                     cancel_rules_id(permission),
                     labels::CANCEL,
-                    false,
+                    ButtonKind::Secondary,
                     cancel,
                     cx,
                 )),
         )
+}
+
+fn labeled_row(heading: Option<&'static str>, content: impl IntoElement, cx: &App) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .w(px(LABEL_WIDTH))
+                .pt(px(7.))
+                .text_role(TextRole::Button, cx)
+                .text_color(hsla(cx.palette().text))
+                .children(heading),
+        )
+        .child(div().flex_1().min_w_0().child(content))
+}
+
+fn save_in(
+    editor: &RuleEditor,
+    asked: &PermissionAsked,
+    view: WeakEntity<SessionView>,
+    cx: &App,
+) -> impl IntoElement {
+    let permission = &asked.permission;
+    let free = !editor.saving;
+    let repo = asked
+        .repo_folder
+        .as_ref()
+        .map(|folder| match folder.file_name() {
+            Some(name) => labels::repo_scope(&name.to_string_lossy()),
+            None => labels::REPO_SCOPE.to_string(),
+        });
+    let options = std::iter::once((RuleScope::Global, labels::GLOBAL_SCOPE.to_string()))
+        .chain(repo.map(|label| (RuleScope::Repo, label)));
+    let segment = |(scope, label): (RuleScope, String)| {
+        let view = view.clone();
+        let picked = permission.clone();
+        let pick = free.then_some(move |_: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| view.pick_rule_scope(&picked, scope, cx))
+                .ok();
+        });
+        segment(
+            scope_id(permission, scope),
+            label,
+            editor.scope == scope,
+            pick,
+            cx,
+        )
+    };
+    let palette = cx.palette();
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .p(px(2.))
+                .rounded(px(6.))
+                .bg(hsla(palette.fill))
+                .children(options.map(segment)),
+        )
+        .child(note(labels::scope_hint(editor.scope), cx))
+}
+
+fn segment(
+    id: String,
+    label: String,
+    picked: bool,
+    on_click: Option<impl Fn(&mut Window, &mut App) + 'static>,
+    cx: &App,
+) -> impl IntoElement {
+    let palette = cx.palette();
+    let selector = id.clone();
+    let segment = div()
+        .id(SharedString::from(id))
+        .debug_selector(move || selector)
+        .px(px(10.))
+        .py(px(4.))
+        .rounded(px(5.))
+        .border_1()
+        .child(label);
+    let segment = if picked {
+        segment
+            .bg(hsla(palette.background))
+            .border_color(hsla(palette.border))
+            .text_role(TextRole::Button, cx)
+            .text_color(hsla(palette.text))
+    } else {
+        segment
+            .border_color(hsla(palette.fill))
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.label))
+    };
+    match on_click {
+        Some(on_click) => segment
+            .cursor_pointer()
+            .on_click(move |_, window, cx| on_click(window, cx)),
+        None => segment,
+    }
 }
 
 fn rule_field(
@@ -321,46 +465,35 @@ fn rule_field(
         .child(
             div()
                 .debug_selector(move || selector)
-                .child(Input::new(&field.input).disabled(field.added || !free)),
+                .text_role(TextRole::Mono, cx)
+                .child(
+                    Input::new(&field.input)
+                        .small()
+                        .disabled(field.added || !free),
+                ),
         )
         .children(field.error.clone().map(|error| {
             div()
                 .debug_selector(move || error_selector)
                 .text_role(TextRole::Detail, cx)
-                .text_color(cx.theme().danger)
+                .text_color(hsla(cx.palette().error))
                 .child(error)
         }))
 }
 
-fn button(
+fn answer_button(
     id: String,
     label: &'static str,
-    primary: bool,
+    kind: ButtonKind,
     on_click: Option<impl Fn(&mut Window, &mut App) + 'static>,
     cx: &App,
 ) -> impl IntoElement {
-    let theme = cx.theme();
     let selector = id.clone();
-    let button = div()
-        .id(SharedString::from(id))
-        .debug_selector(move || selector)
-        .px_3()
-        .py_1()
-        .rounded(px(6.))
-        .text_role(TextRole::Body, cx)
-        .child(label);
     let Some(on_click) = on_click else {
-        return button.bg(theme.muted).text_color(theme.muted_foreground);
+        return button(id, label, ButtonKind::Disabled, cx).debug_selector(move || selector);
     };
-    let button = if primary {
-        button
-            .bg(theme.primary)
-            .text_color(theme.primary_foreground)
-    } else {
-        button.border_1().border_color(theme.border)
-    };
-    button
-        .cursor_pointer()
+    button(id, label, kind, cx)
+        .debug_selector(move || selector)
         .on_click(move |_, window, cx| on_click(window, cx))
 }
 

@@ -8,12 +8,10 @@ use gpui_component::ActiveTheme;
 use gpui_component::text::TextView;
 use tako_app::transcript::{Entry, ToolEntry};
 use tako_protocol::arm::{ArmFailed, ArmId};
-use tako_protocol::permission::PermissionAsked;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels;
-use crate::permission_prompt::{self, Prompt};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -29,12 +27,10 @@ enum Row {
     Entry(Entry),
     WaitsForTheLimit,
     Failure(ArmFailed),
-    Prompt(PermissionAsked),
     Arms,
 }
 
 struct ArmOf {
-    agent: String,
     worktree: PathBuf,
 }
 
@@ -56,7 +52,6 @@ impl Rows {
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
             Row::Failure(failure) => failed(&failure, cx),
-            Row::Prompt(asked) => self.prompt(&asked, &arm, cx),
             Row::Arms => return self.arms(cx),
         };
         div()
@@ -69,16 +64,12 @@ impl Rows {
         let connection = self.connection.read(cx);
         let sessions = connection.live_sessions();
         let live = sessions.session(&self.session)?;
-        let arm_of = live.arm_info(&self.arm).map_or_else(
-            || ArmOf {
-                agent: String::new(),
-                worktree: PathBuf::new(),
-            },
-            |info| ArmOf {
-                agent: info.agent.clone(),
-                worktree: info.worktree.clone(),
-            },
-        );
+        let arm_of = ArmOf {
+            worktree: live
+                .arm_info(&self.arm)
+                .map(|info| info.worktree.clone())
+                .unwrap_or_default(),
+        };
         let arm = live.arm(&self.arm)?;
         let entries = arm.transcript().entries();
         if let Some(entry) = entries.get(index) {
@@ -88,32 +79,13 @@ impl Rows {
             .waits_for_the_limit(&self.arm)
             .then_some(Row::WaitsForTheLimit);
         let failure = arm.failure().cloned().map(Row::Failure);
-        let prompts = sessions
-            .prompts(&self.session)
-            .filter(|prompt| prompt.arm == self.arm)
-            .cloned()
-            .map(Row::Prompt);
         let arms = (!live.info().arms.is_empty()).then_some(Row::Arms);
         let row = waits
             .into_iter()
             .chain(failure)
-            .chain(prompts)
             .chain(arms)
             .nth(index - entries.len())?;
         Some((row, arm_of))
-    }
-
-    fn prompt(&self, asked: &PermissionAsked, arm: &ArmOf, cx: &App) -> AnyElement {
-        let view = self.view.upgrade();
-        let view = view.as_ref().map(|view| view.read(cx));
-        let prompt = Prompt {
-            asked,
-            agent: &arm.agent,
-            worktree: &arm.worktree,
-            answering: view.is_some_and(|view| view.is_answering(&asked.permission)),
-            editor: view.and_then(|view| view.rule_editor(&asked.permission)),
-        };
-        permission_prompt::render(prompt, self.view.clone(), cx)
     }
 
     fn arms(&self, cx: &App) -> AnyElement {

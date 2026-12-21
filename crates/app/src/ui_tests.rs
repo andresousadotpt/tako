@@ -1013,7 +1013,7 @@ fn close(harness: &Harness, permission: &str, cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_prompt_shows_at_the_end_of_its_arms_transcript(cx: &mut TestAppContext) {
+fn a_prompt_shows_on_top_of_the_composer(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
     ask(
         &harness,
@@ -1021,7 +1021,7 @@ fn a_prompt_shows_at_the_end_of_its_arms_transcript(cx: &mut TestAppContext) {
         cx,
     );
     assert!(harness.is_on_screen("prompt-p1", cx));
-    assert!(harness.is_on_screen("entry-3", cx));
+    assert!(harness.is_on_screen("composer", cx));
     assert!(harness.is_on_screen("allow-once-p1", cx));
     assert!(harness.is_on_screen("deny-p1", cx));
     assert!(harness.is_on_screen("prompt-title-p1", cx));
@@ -1077,7 +1077,6 @@ fn permission_closed_removes_the_prompt(cx: &mut TestAppContext) {
     );
     close(&harness, "p1", cx);
     assert!(!harness.is_on_screen("prompt-p1", cx));
-    assert!(!harness.is_on_screen("entry-3", cx));
 }
 
 #[gpui::test]
@@ -1098,7 +1097,7 @@ fn an_answer_to_a_closed_prompt_removes_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_chip_dot_shows_while_a_prompt_is_open(cx: &mut TestAppContext) {
+fn the_chip_and_sidebar_dots_show_while_a_prompt_is_open(cx: &mut TestAppContext) {
     let harness = open_api_session(
         vec![
             listed_arm("codex-1", "codex", true),
@@ -1115,8 +1114,10 @@ fn the_chip_dot_shows_while_a_prompt_is_open(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("prompt-dot-claude-code-1", cx));
     assert!(!harness.is_on_screen("prompt-dot-codex-1", cx));
     assert!(!harness.is_on_screen("prompt-p1", cx));
+    assert!(harness.is_on_screen("asking-api", cx));
     close(&harness, "p1", cx);
     assert!(!harness.is_on_screen("prompt-dot-claude-code-1", cx));
+    assert!(!harness.is_on_screen("asking-api", cx));
 }
 
 fn in_state(id: &str, folder: &str, state: SessionState) -> SessionSummary {

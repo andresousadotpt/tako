@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
@@ -33,7 +33,7 @@ use crate::main_area;
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
-use crate::permission_prompt::{Choices, RuleEditor};
+use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
 use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -53,8 +53,6 @@ struct Tail {
     entries: usize,
     waits: bool,
     failed: bool,
-    prompts: Vec<PermissionId>,
-    editors: u64,
     arms: Vec<ArmId>,
 }
 
@@ -86,7 +84,6 @@ pub struct SessionView {
     sending: bool,
     answering: BTreeSet<PermissionId>,
     editors: BTreeMap<PermissionId, RuleEditor>,
-    editor_changes: u64,
     history_error: Option<(ArmId, String)>,
     open_entries: BTreeSet<usize>,
     scroller: Entity<MessageScrollerState>,
@@ -149,7 +146,6 @@ impl SessionView {
             sending: false,
             answering: BTreeSet::new(),
             editors: BTreeMap::new(),
-            editor_changes: 0,
             history_error: None,
             open_entries: BTreeSet::new(),
             scroller,
@@ -640,12 +636,12 @@ impl SessionView {
         };
         let editor = RuleEditor::open(&asked.suggested, window, cx);
         self.editors.insert(permission, editor);
-        self.editors_changed(cx);
+        cx.notify();
     }
 
     pub fn close_rule_editor(&mut self, permission: &PermissionId, cx: &mut Context<SessionView>) {
         if self.editors.remove(permission).is_some() {
-            self.editors_changed(cx);
+            cx.notify();
         }
     }
 
@@ -686,14 +682,14 @@ impl SessionView {
         }
         if let Some((empty, _)) = rules.iter().find(|(_, rule)| rule.is_empty()) {
             editor.fields[*empty].error = Some(labels::NO_RULE.to_string());
-            self.editors_changed(cx);
+            cx.notify();
             return;
         }
         let scope = editor.scope;
         let folder = asked.repo_folder.filter(|_| scope == RuleScope::Repo);
         editor.saving = true;
         self.answering.insert(permission.clone());
-        self.editors_changed(cx);
+        cx.notify();
         cx.spawn(async move |view, cx| {
             for (index, rule) in rules {
                 let change = PermissionRuleChangeParams {
@@ -718,7 +714,7 @@ impl SessionView {
             }
             view.update(cx, |view, cx| {
                 view.editors.remove(&permission);
-                view.editors_changed(cx);
+                cx.notify();
                 view.send_answer(permission, allow_once, cx);
             })
             .ok();
@@ -761,14 +757,8 @@ impl SessionView {
             editor.saving = false;
         }
         self.answering.remove(permission);
-        self.editors_changed(cx);
-        false
-    }
-
-    fn editors_changed(&mut self, cx: &mut Context<SessionView>) {
-        self.editor_changes += 1;
-        self.sync_scroller(cx);
         cx.notify();
+        false
     }
 
     fn open_prompt(
@@ -946,8 +936,6 @@ impl SessionView {
             entries: transcript.entries().len(),
             waits: session.waits_for_the_limit(&arm),
             failed: live.failure().is_some(),
-            prompts: self.prompts_of(&arm, cx),
-            editors: self.editor_changes,
             arms: session
                 .info()
                 .arms
@@ -958,7 +946,6 @@ impl SessionView {
         let rows = tail.entries
             + usize::from(tail.waits)
             + usize::from(tail.failed)
-            + tail.prompts.len()
             + usize::from(!tail.arms.is_empty());
         let seen = self.shown.as_ref().map_or(0, |shown| shown.revision);
         Some(RowsNow {
@@ -1313,55 +1300,61 @@ impl SessionView {
             .w_full()
             .child(
                 div()
-                    .id("composer")
-                    .debug_selector(|| "composer".to_string())
-                    .key_context("Composer")
-                    .on_action(cx.listener(SessionView::escape))
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .pt(px(14.))
-                    .px(px(14.))
-                    .pb(px(10.))
                     .rounded(px(14.))
                     .border_1()
                     .border_color(hsla(palette.border))
                     .bg(hsla(palette.raised))
                     .shadow(composer_shadow(cx))
+                    .children(self.prompt_cards(target, cx))
                     .child(
                         div()
-                            .debug_selector(|| "composer-input".to_string())
-                            .text_role(TextRole::Message, cx)
-                            .child(
-                                Textarea::new(&self.composer)
-                                    .appearance(false)
-                                    .disabled(!state.takes_text()),
-                            ),
-                    )
-                    .child(
-                        div()
+                            .id("composer")
+                            .debug_selector(|| "composer".to_string())
+                            .key_context("Composer")
+                            .on_action(cx.listener(SessionView::escape))
                             .flex()
-                            .items_center()
+                            .flex_col()
                             .gap_2()
-                            .children(picker.map(|picker| {
-                                model_picker::render(
-                                    picker,
-                                    menu_anchor(target),
-                                    cx.entity().downgrade(),
-                                    cx,
-                                )
-                            }))
+                            .pt(px(14.))
+                            .px(px(14.))
+                            .pb(px(10.))
                             .child(
                                 div()
-                                    .debug_selector(|| "composer-note".to_string())
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_role(TextRole::Detail, cx)
-                                    .text_color(hsla(palette.muted))
-                                    .child(note),
+                                    .debug_selector(|| "composer-input".to_string())
+                                    .text_role(TextRole::Message, cx)
+                                    .child(
+                                        Textarea::new(&self.composer)
+                                            .appearance(false)
+                                            .disabled(!state.takes_text()),
+                                    ),
                             )
-                            .child(send_button(can_send, cx)),
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .children(picker.map(|picker| {
+                                        model_picker::render(
+                                            picker,
+                                            menu_anchor(target),
+                                            cx.entity().downgrade(),
+                                            cx,
+                                        )
+                                    }))
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "composer-note".to_string())
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_role(TextRole::Detail, cx)
+                                            .text_color(hsla(palette.muted))
+                                            .child(note),
+                                    )
+                                    .child(send_button(can_send, cx)),
+                            ),
                     ),
             )
             .children(self.composer_error.clone().map(|error| {
@@ -1378,6 +1371,35 @@ impl SessionView {
                     .text_color(hsla(palette.error))
                     .child(error)
             }))
+    }
+
+    fn prompt_cards(&self, target: &Target, cx: &Context<SessionView>) -> Vec<AnyElement> {
+        let (Target::Arm(arm), Some(session)) = (target, self.session.as_ref()) else {
+            return Vec::new();
+        };
+        let connection = self.connection.read(cx);
+        let sessions = connection.live_sessions();
+        let info = sessions
+            .session(session)
+            .and_then(|live| live.arm_info(arm));
+        let view = cx.entity().downgrade();
+        sessions
+            .prompts(session)
+            .filter(|asked| &asked.arm == arm)
+            .map(|asked| {
+                let prompt = Prompt {
+                    asked,
+                    agent: info.map_or("", |info| info.agent.as_str()),
+                    worktree: info.map_or(Path::new(""), |info| info.worktree.as_path()),
+                    mode: info
+                        .and_then(|info| info.mode.as_ref())
+                        .and_then(|mode| mode.mode),
+                    answering: self.is_answering(&asked.permission),
+                    editor: self.rule_editor(&asked.permission),
+                };
+                permission_prompt::render(prompt, view.clone(), cx)
+            })
+            .collect()
     }
 
     fn thread_layout(

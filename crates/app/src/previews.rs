@@ -11,6 +11,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::method;
+use tako_protocol::permission::PermissionId;
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_testkit::FakeTakod;
 
@@ -18,6 +19,7 @@ use crate::appearance;
 use crate::connector::Connector;
 use crate::fake_connector::FakeConnector;
 use crate::parts::sheet::{self, PartsSheet};
+use crate::session_view::Target;
 use crate::shell;
 use crate::theme;
 use crate::workspace::{Selection, Workspace};
@@ -201,7 +203,7 @@ fn sample_arm(arm: &str, agent: &str, in_turn: bool) -> Value {
         "worktree": format!("{SAMPLE_HOME}/.tako/worktrees/sync-service/{arm}"),
         "branch": format!("tako/retry/{arm}"),
         "state": "running",
-        "mode": null,
+        "mode": {"arm": arm, "mode": "ask", "grayed_out": [], "reason": null},
         "model": {
             "arm": arm,
             "agent": agent,
@@ -272,11 +274,46 @@ fn appearance_setting(mode: ThemeMode) -> serde_json::Map<String, Value> {
     serde_json::Map::from_iter([(appearance::SETTING.to_string(), json!(appearance))])
 }
 
-fn render_workspace(mode: ThemeMode, selection: Selection, card: Option<&str>) -> Picture {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prompted {
+    No,
+    Asking,
+    AlwaysAllow,
+}
+
+const SAMPLE_ASKER: &str = "tester";
+const SAMPLE_PERMISSION: &str = "p1";
+
+fn sample_asked() -> Value {
+    json!({
+        "permission": SAMPLE_PERMISSION,
+        "session": SAMPLE_SESSION,
+        "arm": SAMPLE_ASKER,
+        "tool_call": {
+            "toolCallId": "call-2",
+            "title": "pnpm test sync",
+            "kind": "execute",
+            "rawInput": {"command": "pnpm test sync"},
+        },
+        "options": [
+            {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+            {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+        ],
+        "suggested": ["run(pnpm test *)"],
+        "repo_folder": sample_folder("sync-service"),
+    })
+}
+
+fn render_workspace(
+    mode: ThemeMode,
+    selection: Selection,
+    card: Option<&str>,
+    prompted: Prompted,
+) -> Picture {
     let mut cx = headless_app();
     let takod = sample_takod();
     takod.set_settings_file(appearance_setting(mode));
-    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
+    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod.clone(), true));
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
@@ -301,6 +338,26 @@ fn render_workspace(mode: ThemeMode, selection: Selection, card: Option<&str>) -
         .expect("can't open the card");
         cx.run_until_parked();
     }
+    if prompted != Prompted::No {
+        takod.notify_app(method::PERMISSION_ASKED, Some(sample_asked()));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            window.update(cx, |workspace, window, cx| {
+                workspace.session_view().update(cx, |view, cx| {
+                    view.pick(Target::Arm(ArmId(SAMPLE_ASKER.to_string())), cx);
+                    if prompted == Prompted::AlwaysAllow {
+                        view.open_rule_editor(
+                            PermissionId(SAMPLE_PERMISSION.to_string()),
+                            window,
+                            cx,
+                        );
+                    }
+                })
+            })
+        })
+        .expect("can't open the prompt");
+        cx.run_until_parked();
+    }
     let image = cx
         .capture_screenshot(window.into())
         .expect("can't render the window");
@@ -311,10 +368,16 @@ fn render_workspace(mode: ThemeMode, selection: Selection, card: Option<&str>) -
     }
 }
 
-fn preview_screen(name: &str, mockup: &str, selection: Selection, card: Option<&str>) {
+fn preview_screen(
+    name: &str,
+    mockup: &str,
+    selection: Selection,
+    card: Option<&str>,
+    prompted: Prompted,
+) {
     let folder = output_folder();
-    let light = render_workspace(ThemeMode::Light, selection.clone(), card);
-    let dark = render_workspace(ThemeMode::Dark, selection, card);
+    let light = render_workspace(ThemeMode::Light, selection.clone(), card, prompted);
+    let dark = render_workspace(ThemeMode::Dark, selection, card, prompted);
     write_png(&light, &folder.join(format!("{name}-light.png")));
     write_png(&dark, &folder.join(format!("{name}-dark.png")));
     let mockup = read_png(
@@ -336,6 +399,31 @@ fn workspace_screen() {
         "ship-a-feature/1-workspace.png",
         Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
         Some("writer"),
+        Prompted::No,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn permission_prompt_screen() {
+    preview_screen(
+        "37-permission-prompt",
+        "ship-a-feature/37-permission-prompt.png",
+        Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
+        None,
+        Prompted::Asking,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn always_allow_screen() {
+    preview_screen(
+        "38-always-allow",
+        "ship-a-feature/38-always-allow.png",
+        Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
+        None,
+        Prompted::AlwaysAllow,
     );
 }
 
@@ -347,6 +435,7 @@ fn new_session_screen() {
         "ship-a-feature/8-new-session.png",
         Selection::Home,
         None,
+        Prompted::No,
     );
 }
 

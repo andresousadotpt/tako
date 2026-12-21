@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
@@ -8,7 +9,7 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputState};
 use gpui_component::{Icon, IconName, Sizable};
-use tako_protocol::types::{SessionState, SessionSummary};
+use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 
 use crate::labels;
 use crate::link_state::arms_working;
@@ -33,6 +34,7 @@ pub struct SidebarData<'a> {
     pub selection: &'a Selection,
     pub sessions: &'a [SessionSummary],
     pub search: &'a Entity<InputState>,
+    pub asking: &'a BTreeMap<SessionId, String>,
     pub arms: u32,
 }
 
@@ -237,7 +239,7 @@ fn session_list(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement
     list.children(
         GROUP_ORDER
             .into_iter()
-            .filter_map(|state| group(state, &in_group(&matching, state), data.selection, cx)),
+            .filter_map(|state| group(state, &in_group(&matching, state), data, cx)),
     )
 }
 
@@ -255,7 +257,7 @@ pub fn in_group<'a>(
 fn group(
     state: SessionState,
     sessions: &[&SessionSummary],
-    selection: &Selection,
+    data: &SidebarData,
     cx: &Context<Workspace>,
 ) -> Option<AnyElement> {
     if sessions.is_empty() {
@@ -263,9 +265,12 @@ fn group(
     }
     let rows = sessions.iter().map(|summary| {
         let selector = group_row_id(summary);
-        div()
-            .debug_selector(move || selector)
-            .child(session_item(summary, selection, cx))
+        div().debug_selector(move || selector).child(session_item(
+            summary,
+            data.selection,
+            data.asking.get(&summary.session),
+            cx,
+        ))
     });
     let group_selector = format!("group-{}", group_id(state));
     Some(
@@ -283,6 +288,7 @@ fn group(
 fn session_item(
     summary: &SessionSummary,
     selection: &Selection,
+    asking: Option<&String>,
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let session = summary.session.clone();
@@ -311,7 +317,26 @@ fn session_item(
                 .child(sessions::title(summary)),
         )
         .child(folder_chips(summary, cx))
+        .children(asking.map(|line| asking_line(summary, line.clone(), cx)))
         .into_any_element()
+}
+
+pub fn asking_line_id(summary: &SessionSummary) -> String {
+    format!("asking-{}", summary.session)
+}
+
+fn asking_line(summary: &SessionSummary, line: String, cx: &App) -> impl IntoElement {
+    let soon = hsla(cx.palette().soon);
+    let selector = asking_line_id(summary);
+    div()
+        .debug_selector(move || selector)
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .text_role(TextRole::Small, cx)
+        .text_color(soon)
+        .child(div().flex_none().size(px(6.)).rounded_full().bg(soon))
+        .child(div().truncate().child(line))
 }
 
 fn folder_chips(summary: &SessionSummary, cx: &App) -> impl IntoElement {

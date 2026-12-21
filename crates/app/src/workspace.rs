@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -7,7 +8,7 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use gpui_component::input::{InputEvent, InputState};
 use tako_platform::launch_agent;
-use tako_protocol::types::SessionId;
+use tako_protocol::types::{SessionId, SessionSummary};
 
 use crate::actions::{CloseWindow, NewSession};
 use crate::connection::Connection;
@@ -139,6 +140,7 @@ impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         let connection = self.connection.read(cx);
         let sessions = connection.sessions().to_vec();
+        let asking = asking_lines(&sessions, connection);
         let arms = connection.status().arms;
         let banner = connection.state().banner();
         let trust = self.session_trust(cx);
@@ -158,6 +160,7 @@ impl Render for Workspace {
                     selection: &self.selection,
                     sessions: &sessions,
                     search: &self.search,
+                    asking: &asking,
                     arms,
                 },
                 cx,
@@ -170,4 +173,21 @@ impl Render for Workspace {
                 cx,
             ))
     }
+}
+
+fn asking_lines(
+    sessions: &[SessionSummary],
+    connection: &Connection,
+) -> BTreeMap<SessionId, String> {
+    let live = connection.live_sessions();
+    sessions
+        .iter()
+        .filter_map(|summary| {
+            let asked = live.prompts(&summary.session).next()?;
+            Some((
+                summary.session.clone(),
+                labels::prompt_meta(&asked.arm, &asked.tool_call),
+            ))
+        })
+        .collect()
 }
