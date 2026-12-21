@@ -192,6 +192,7 @@ fn sample_summary(id: &str, folders: &[&str], state: SessionState) -> SessionSum
         session: SessionId(id.to_string()),
         folders: folders.iter().map(|name| sample_folder(name)).collect(),
         state,
+        waits_for: None,
     }
 }
 

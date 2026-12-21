@@ -1,0 +1,84 @@
+task: task-1
+session: retry
+prompt: Add retry with backoff to the sync client. Don't send a write twice.
+plan:
+    state: approved
+    revision: 4
+    by: { name: Splitter, arm: splitter-1 }
+    found: { intent: feature, area: src/sync/, known: false, stakes: low }
+    loop:
+        runs: feature
+        levels:
+            - { from: task, name: null }
+            - { from: session, name: null }
+            - { from: repo, name: feature, repo: github.com/example/sync-service }
+            - { from: you, name: auto }
+    arms:
+        - stage: Read
+          name: Reader
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: low }
+          model_from: arm
+          off: null
+        - stage: Plan
+          name: Splitter
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: low }
+          model_from: arm
+          off: null
+        - stage: Write
+          name: Writer
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: codex, effort: high }
+          model_from: arm
+          off: null
+        - stage: Test
+          name: Tester
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: medium }
+          model_from: loop
+          off: null
+        - stage: Review
+          name: Reviewer
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: opus, effort: high }
+          model_from: arm
+          off: null
+        - stage: Review
+          name: Skeptic
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: opus, effort: high }
+          model_from: arm
+          off: null
+    steps:
+        - step: s1
+          text: Find where sync calls happen
+          repo: github.com/example/sync-service
+          size: small
+          state: done
+          changed: null
+        - step: s2
+          text: Reuse the retry helper if there is one
+          repo: github.com/example/sync-service
+          size: small
+          state: done
+          changed: null
+        - step: s3
+          text: Add retry where it is safe
+          repo: github.com/example/sync-service
+          size: medium
+          state: running
+          changed: null
+        - step: s4
+          text: Show “Retrying…” in the web app
+          repo: github.com/example/web
+          size: small
+          state: waiting
+          changed: null
+compares: []

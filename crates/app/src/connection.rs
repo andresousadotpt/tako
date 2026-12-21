@@ -396,6 +396,7 @@ impl Connection {
             .find(|summary| summary.session == changed.session);
         if let Some(summary) = listed {
             summary.state = changed.state;
+            summary.waits_for = changed.waits_for;
         }
     }
 

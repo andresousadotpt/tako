@@ -32,6 +32,7 @@ use crate::rule_methods;
 use crate::secrets::SecretCall;
 use crate::session_methods;
 use crate::storage;
+use crate::task_methods;
 use crate::trust_methods;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +187,13 @@ impl Connection {
                 id,
                 agent_methods::fetch(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::TASK_CHANGE_PLAN => {
+                self.reply(id, task_methods::change_plan(&self.daemon, params))
+            }
+            method::TASK_START => self.reply(id, task_methods::start(&self.daemon, params)),
+            method::TASK_CLOSE_COMPARE => {
+                self.reply(id, task_methods::close_compare(&self.daemon, params))
+            }
             method::ERROR_ASK => self.reply_later(
                 id,
                 ask_methods::ask(Arc::clone(&self.daemon), params.cloned()),

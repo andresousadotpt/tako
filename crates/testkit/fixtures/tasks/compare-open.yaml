@@ -1,0 +1,111 @@
+task: task-1
+session: retry
+prompt: Add retry with backoff to the sync client. Don't send a write twice.
+plan:
+    state: approved
+    revision: 4
+    by: { name: Splitter, arm: splitter-1 }
+    found: { intent: feature, area: src/sync/, known: false, stakes: low }
+    loop:
+        runs: feature
+        levels:
+            - { from: task, name: null }
+            - { from: session, name: null }
+            - { from: repo, name: feature, repo: github.com/example/sync-service }
+            - { from: you, name: auto }
+    arms:
+        - stage: Read
+          name: Reader
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: low }
+          model_from: arm
+          off: null
+        - stage: Plan
+          name: Splitter
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: low }
+          model_from: arm
+          off: null
+        - stage: Write
+          name: Writer
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: codex, effort: high }
+          model_from: arm
+          off: null
+        - stage: Test
+          name: Tester
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: medium }
+          model_from: loop
+          off: null
+        - stage: Review
+          name: Reviewer
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: opus, effort: high }
+          model_from: arm
+          off: null
+        - stage: Review
+          name: Skeptic
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: claude-code, name: opus, effort: high }
+          model_from: arm
+          off: null
+    steps:
+        - step: s1
+          text: Find where sync calls happen
+          repo: github.com/example/sync-service
+          size: small
+          state: done
+          changed: null
+        - step: s2
+          text: Reuse the retry helper if there is one
+          repo: github.com/example/sync-service
+          size: small
+          state: done
+          changed: null
+        - step: s3
+          text: Add retry where it is safe
+          repo: github.com/example/sync-service
+          size: medium
+          state: done
+          changed: null
+        - step: s4
+          text: Show “Retrying…” in the web app
+          repo: github.com/example/web
+          size: small
+          state: running
+          changed: null
+compares:
+    - compare: c1
+      state: open
+      step: s3
+      by: { name: Writer, arm: writer-1 }
+      question: Where will the retry go?
+      confidence: fairly_sure
+      guess:
+          - { text: Only in push(), right: true }
+      result:
+          - { text: push(), surprise: false }
+          - { text: a key per batch, surprise: true }
+      why: "A retry can send the same write twice. The Writer added key: batch.id, so the server saves it once."
+      follow_up: Why a key?
+      practice_due: 2026-12-23
+      pins:
+          - kind: guess
+            repo: github.com/example/sync-service
+            path: src/sync/client.ts
+            side: new
+            line: 41
+            text: "  const res = await withRetry(() => push(batch), {"
+          - kind: surprise
+            repo: github.com/example/sync-service
+            path: src/sync/client.ts
+            side: new
+            line: 43
+            text: "    key: batch.id,"

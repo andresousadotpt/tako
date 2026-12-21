@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"task.change_plan","params":{"change":{"kind":"skip","step":"s1"},"session":"api","task":"task-1"}}

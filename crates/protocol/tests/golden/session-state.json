@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"session.state","params":{"session":"api","state":"running"}}
+{"jsonrpc":"2.0","method":"session.state","params":{"session":"api","state":"running","waits_for":null}}

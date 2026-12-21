@@ -1,8 +1,19 @@
 use std::collections::BTreeMap;
 
-use tako_protocol::types::{SessionId, SessionState, SessionStateChanged};
+use tako_protocol::types::{SessionId, SessionState, SessionStateChanged, WaitsFor};
 
-pub type States = BTreeMap<SessionId, SessionState>;
+pub type States = BTreeMap<SessionId, Standing>;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub state: SessionState,
+    pub waits_for: Option<WaitsFor>,
+}
+
+const RUNNING: Standing = Standing {
+    state: SessionState::Running,
+    waits_for: None,
+};
 
 pub fn derive<'a>(
     in_turn: impl IntoIterator<Item = &'a SessionId>,
@@ -10,15 +21,32 @@ pub fn derive<'a>(
 ) -> States {
     let mut states = States::new();
     for session in in_turn {
-        states.insert(session.clone(), SessionState::Running);
+        states.insert(session.clone(), RUNNING);
     }
-    for session in asking {
-        states.insert(session.clone(), SessionState::NeedsYou);
-    }
+    let prompts = asking
+        .into_iter()
+        .map(|session| (session, WaitsFor::Permission));
+    add_waits(&mut states, prompts);
     states
 }
 
-pub fn of(states: &States, session: &SessionId) -> SessionState {
+pub fn add_waits<'a>(
+    states: &mut States,
+    waits: impl IntoIterator<Item = (&'a SessionId, WaitsFor)>,
+) {
+    for (session, waits_for) in waits {
+        let standing = states.entry(session.clone()).or_default();
+        let first = standing
+            .waits_for
+            .map_or(waits_for, |earlier| earlier.min(waits_for));
+        *standing = Standing {
+            state: SessionState::NeedsYou,
+            waits_for: Some(first),
+        };
+    }
+}
+
+pub fn of(states: &States, session: &SessionId) -> Standing {
     states.get(session).copied().unwrap_or_default()
 }
 
@@ -29,9 +57,13 @@ pub fn changes(sent: &States, now: &States) -> Vec<SessionStateChanged> {
     sessions
         .into_iter()
         .filter(|session| of(sent, session) != of(now, session))
-        .map(|session| SessionStateChanged {
-            session: session.clone(),
-            state: of(now, session),
+        .map(|session| {
+            let Standing { state, waits_for } = of(now, session);
+            SessionStateChanged {
+                session: session.clone(),
+                state,
+                waits_for,
+            }
         })
         .collect()
 }
@@ -47,27 +79,60 @@ mod tests {
     #[test]
     fn a_session_with_no_turn_and_no_prompt_is_done() {
         let states = derive([], []);
-        assert_eq!(of(&states, &id("api")), SessionState::Done);
+        assert_eq!(of(&states, &id("api")).state, SessionState::Done);
     }
 
     #[test]
     fn an_arm_in_a_turn_makes_its_session_running() {
         let states = derive([&id("api")], []);
-        assert_eq!(of(&states, &id("api")), SessionState::Running);
-        assert_eq!(of(&states, &id("web")), SessionState::Done);
+        assert_eq!(of(&states, &id("api")).state, SessionState::Running);
+        assert_eq!(of(&states, &id("web")).state, SessionState::Done);
     }
 
     #[test]
     fn an_open_prompt_beats_a_turn() {
         let states = derive([&id("api"), &id("web")], [&id("api")]);
-        assert_eq!(of(&states, &id("api")), SessionState::NeedsYou);
-        assert_eq!(of(&states, &id("web")), SessionState::Running);
+        assert_eq!(of(&states, &id("api")).state, SessionState::NeedsYou);
+        assert_eq!(of(&states, &id("web")).state, SessionState::Running);
     }
 
     #[test]
     fn an_open_prompt_with_no_turn_still_needs_you() {
         let states = derive([], [&id("api")]);
-        assert_eq!(of(&states, &id("api")), SessionState::NeedsYou);
+        assert_eq!(of(&states, &id("api")).state, SessionState::NeedsYou);
+    }
+
+    #[test]
+    fn a_prompt_comes_before_a_plan_and_a_plan_before_a_compare() {
+        let mut states = derive([&id("web")], [&id("api")]);
+        add_waits(
+            &mut states,
+            [
+                (&id("api"), WaitsFor::Plan),
+                (&id("web"), WaitsFor::Compare),
+                (&id("web"), WaitsFor::Plan),
+                (&id("docs"), WaitsFor::Compare),
+            ],
+        );
+        for (session, waits_for) in [
+            ("api", WaitsFor::Permission),
+            ("web", WaitsFor::Plan),
+            ("docs", WaitsFor::Compare),
+        ] {
+            let standing = of(&states, &id(session));
+            assert_eq!(standing.state, SessionState::NeedsYou);
+            assert_eq!(standing.waits_for, Some(waits_for));
+        }
+    }
+
+    #[test]
+    fn a_session_that_waits_for_something_else_is_a_change() {
+        let sent = derive([], [&id("api")]);
+        let mut now = States::new();
+        add_waits(&mut now, [(&id("api"), WaitsFor::Plan)]);
+        let changed = changes(&sent, &now);
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].waits_for, Some(WaitsFor::Plan));
     }
 
     #[test]

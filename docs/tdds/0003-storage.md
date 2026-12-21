@@ -102,6 +102,7 @@ It follows these docs:
 ├── repos/<repo ID>/             everything tako keeps about one repo
 ├── usage/YYYY-MM.jsonl          the usage log
 ├── sessions/<session>.yaml      session files
+├── sessions/<session>/task-<n>.yaml  a session's tasks: the plan and its compares
 ├── adapters/                    npm adapters, in <package>@<version>/
 ├── worktrees/                   one per arm, in <repo ID>/<session>/<arm>/
 └── crashes/                     crash reports
@@ -126,6 +127,7 @@ Each file, its format, and who writes it:
 | `repos/<repo ID>/`             | See below                                                                                                                                  | You and `takod`                          | See below          |
 | `usage/`                       | JSONL, append only ([TDD 0001](0001-token-use.md#data))                                                                                    | `takod`                                  | Usage totals       |
 | `sessions/`                    | YAML: a session's folders, repos, mode, and arms ([TDD 0005](0005-agents.md#sessions))                                                     | `takod`                                  | Sessions           |
+| `sessions/<session>/`          | YAML, one file per task: your prompt, its plan, and its compares ([TDD 0014](0014-plan-compare.md#data))                                   | `takod`                                  | Tasks              |
 | `adapters/`                    | An npm install, with a `blake3` hash of every file ([TDD 0005](0005-agents.md#adapters))                                                   | `takod`                                  | Adapters           |
 | `worktrees/`                   | Git worktrees, one per arm ([TDD 0005](0005-agents.md#worktrees))                                                                          | `git`, and the arms                      | Arms, code views   |
 | `crashes/<time>-<program>.txt` | Plain text: a stack trace with secrets removed ([ADR 0006](../adrs/0006-system.md)). See [crates/](../../crates/README.md#crash-reports)   | The crash handler                        | Settings › Privacy |

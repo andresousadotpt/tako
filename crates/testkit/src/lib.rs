@@ -4,6 +4,7 @@ pub mod http;
 mod memory_secret_store;
 pub mod process;
 pub mod sample;
+mod sample_task;
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,7 @@ use tempfile::TempDir;
 
 pub use fake_takod::{FAKE_PID, FakeTakod};
 pub use memory_secret_store::MemorySecretStore;
+pub use sample_task::{SAMPLE_TASKS, sample_task, sample_task_path};
 
 pub struct TempHome {
     folder: TempDir,

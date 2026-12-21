@@ -66,10 +66,10 @@ Facts this design starts from, read on 2026-12-20:
 
 ## Non-goals
 
-- **Loops, the plan, and the planner.** M4 picks arms from a loop ([TDD 0001](0001-token-use.md#planner)). Until then, you start arms by hand.
+- **Loops, the plan, and the planner.** M4 picks arms from a loop ([TDD 0001](0001-token-use.md#planner)). Until then, you start arms by hand. [TDD 0014](0014-plan-compare.md) adds the plan view and the compare view to the session view.
 - **The context ring and token use.** TDD 0001 adds them to the chip.
 - **Diffs, the editor, and the terminal pane.** M3 builds them ([ADR 0004](../adrs/0004-code-views.md)). A tool call with a diff shows its path and line counts only.
-- **Predict and compare.** M5.
+- **Predict.** M5.
 - **Settings pages,** as above.
 - **PTY arms.** They need the terminal pane.
 
@@ -141,7 +141,7 @@ pub enum Entry {
 - **Open prompts** sit beside the sessions, not in them, so the sidebar can mark a session you haven't opened. Each prompt goes under the `session` that `permission.asked` names.
 - **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, and `arm.stopped` change it there, so each value has one home. `session.changed` replaces `info` and keeps each listed arm's transcript.
 - **In a turn.** `arm.turn_started` sets `in_turn`. Your prompt in `arm.update` doesn't: it can wait in the pause queue, or behind the turn that runs now. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it. A turn that fails on a rate limit ends with the stop reason `queued`: it clears `in_turn` but adds no turn end to the transcript, so "Waits for the limit" shows.
-- **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry until M4 shows plans. An update the app can't parse adds no entry, and goes to the log.
+- **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry: they are the agent's own to-do list, not tako's plan ([TDD 0014](0014-plan-compare.md#non-goals)). An update the app can't parse adds no entry, and goes to the log.
 - **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, a terminal ID, or "`src/sync/client.ts` +9 −2" for a diff. A `tool_call_update` that comes before its `tool_call` adds the entry, and the `tool_call` fills it in. The line counts leave out the lines the old and new text share at the start and the end. That's exact for one changed block, and counts too many for several. M3 brings real diffs.
 - **Revisions.** Each entry keeps the revision of its last change. The view asks `changed_since(revision)` and measures only those rows again.
 - **The schema crate.** The app depends on `agent-client-protocol-schema` 1.25.0 alone, with no default features, the version `agent-client-protocol` 5.9.0 pins in `Cargo.lock`. Not the whole `agent-client-protocol` crate, which brings its own runtime. A test checks that the two versions match.
@@ -196,11 +196,11 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 
 `list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 
-`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once. `session.state` updates the session's `state` in the sidebar's list instead.
+`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once. `session.state` updates the session's `state` and `waits_for` in the sidebar's list instead.
 
 ### The screen
 
-It follows design screen 1, without the plan, the guess, and the diff pane:
+It follows design screen 1, without the plan, the guess, and the diff pane. [TDD 0014](0014-plan-compare.md#the-plan-view) adds the plan and the compare:
 
 ```
 ┌ top bar ────────────────────────────────────────────────────────────────────┐

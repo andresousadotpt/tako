@@ -46,6 +46,13 @@ use tako_protocol::storage::{
     FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, RepoId,
     RepoIdentifyParams, RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
 };
+use tako_protocol::task::{
+    ArmOff, ArmSwap, Author, Compare, CompareId, CompareState, Confidence, DiffSide, Found,
+    GuessPart, Intent, LoopChoice, LoopLevel, LoopSource, Pin, PinKind, Plan, PlanArm, PlanChange,
+    PlanChangedReason, PlanState, ResultPart, Stakes, Step, StepChange, StepId, StepSize,
+    StepState, Task, TaskChangePlanParams, TaskChanged, TaskCloseCompareParams, TaskId,
+    TaskStartParams,
+};
 use tako_protocol::trust::{
     DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
     TrustChange, TrustItem, TrustState,
@@ -54,7 +61,7 @@ use tako_protocol::types::{
     ClientKind, Empty, HelloParams, HelloResult, MismatchData, SecretCheckResult, SecretNameParams,
     SecretSetParams, SessionId, SessionListResult, SessionOpenParams, SessionOpenResult,
     SessionState, SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult,
-    StopReason, Stopping, Terminal, TerminalId,
+    StopReason, Stopping, Terminal, TerminalId, WaitsFor,
 };
 use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method};
 
@@ -283,6 +290,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(permission_messages());
     all.extend(session_messages());
     all.extend(ask_messages());
+    all.extend(task_messages());
     all.extend(mode_messages());
     all.extend(trust_messages());
     all.extend(rule_messages());
@@ -900,6 +908,7 @@ fn session_info() -> SessionInfo {
             text: "**The arm codex-1 failed.** Find the cause and fix it.".to_string(),
             removed: 1,
         }),
+        task: Some(task()),
     }
 }
 
@@ -946,6 +955,213 @@ fn ask_messages() -> Vec<(&'static str, String)> {
         (
             "error-no-folder",
             error(RpcError::no_folder(&settings_source())),
+        ),
+    ]
+}
+
+fn task_id() -> TaskId {
+    TaskId("task-1".to_string())
+}
+
+fn step_id(step: &str) -> StepId {
+    StepId(step.to_string())
+}
+
+fn loop_level(from: LoopSource, name: Option<&str>, repo: Option<RepoId>) -> LoopLevel {
+    LoopLevel {
+        from,
+        name: name.map(str::to_string),
+        repo,
+    }
+}
+
+fn plan() -> Plan {
+    Plan {
+        state: PlanState::Waiting,
+        revision: 2,
+        by: Some(Author {
+            name: "Splitter".to_string(),
+            arm: ArmId("splitter-1".to_string()),
+        }),
+        found: Found {
+            intent: Intent::Feature,
+            area: Some("src/sync/".to_string()),
+            known: false,
+            stakes: Stakes::Low,
+        },
+        loop_choice: LoopChoice {
+            runs: "feature".to_string(),
+            levels: vec![
+                loop_level(LoopSource::Task, None, None),
+                loop_level(LoopSource::Session, None, None),
+                loop_level(LoopSource::Repo, Some("feature"), Some(api_repo())),
+                loop_level(LoopSource::You, Some("auto"), None),
+            ],
+        },
+        arms: vec![PlanArm {
+            stage: "Review".to_string(),
+            name: "Reviewer".to_string(),
+            repos: vec![api_repo()],
+            swaps: vec![ArmSwap {
+                repo: api_repo(),
+                name: "rust-reviewer".to_string(),
+            }],
+            model: ModelSetting {
+                agent: Some("claude-code".to_string()),
+                name: Some("opus".to_string()),
+                effort: Some("high".to_string()),
+            },
+            model_from: Some(ModelSource::Arm),
+            off: Some(ArmOff::Session),
+        }],
+        steps: vec![
+            Step {
+                step: step_id("s1"),
+                text: "Wrap push() in withRetry()".to_string(),
+                repo: Some(api_repo()),
+                size: Some(StepSize::Small),
+                state: StepState::Waiting,
+                changed: Some(StepChange::MovedUp),
+            },
+            Step {
+                step: step_id("s2"),
+                text: "Tests in every repo".to_string(),
+                repo: None,
+                size: None,
+                state: StepState::Skipped,
+                changed: None,
+            },
+        ],
+    }
+}
+
+fn compare() -> Compare {
+    Compare {
+        compare: CompareId("c1".to_string()),
+        state: CompareState::Open,
+        step: Some(step_id("s1")),
+        by: Author {
+            name: "Writer".to_string(),
+            arm: ArmId("writer-1".to_string()),
+        },
+        question: "Where will the retry go?".to_string(),
+        confidence: Some(Confidence::FairlySure),
+        guess: vec![GuessPart {
+            text: "Only in push()".to_string(),
+            right: true,
+        }],
+        result: vec![ResultPart {
+            text: "a key per batch".to_string(),
+            surprise: true,
+        }],
+        why: "A retry can send the same write twice.".to_string(),
+        follow_up: Some("Why a key?".to_string()),
+        practice_due: Some("2026-12-23".to_string()),
+        pins: vec![Pin {
+            kind: PinKind::Surprise,
+            repo: api_repo(),
+            path: "src/sync/client.ts".to_string(),
+            side: DiffSide::New,
+            line: 43,
+            text: "    key: batch.id,".to_string(),
+        }],
+    }
+}
+
+fn task() -> Task {
+    Task {
+        task: task_id(),
+        session: session(),
+        prompt: "Add retry with backoff to the sync client.".to_string(),
+        plan: Some(plan()),
+        compares: vec![compare()],
+    }
+}
+
+fn change_plan(change: PlanChange) -> String {
+    let params = TaskChangePlanParams {
+        session: session(),
+        task: task_id(),
+        change,
+    };
+    request(method::TASK_CHANGE_PLAN, Some(value(params)))
+}
+
+fn task_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "task-changed",
+            notification(
+                method::TASK_CHANGED,
+                TaskChanged {
+                    session: session(),
+                    task: task(),
+                },
+            ),
+        ),
+        (
+            "task-change-plan-add-request",
+            change_plan(PlanChange::Add {
+                text: "Accept the idempotency key in POST /sync".to_string(),
+                repo: Some(api_repo()),
+                after: Some(step_id("s1")),
+            }),
+        ),
+        (
+            "task-change-plan-edit-request",
+            change_plan(PlanChange::Edit {
+                step: step_id("s1"),
+                text: "Wrap push() and pull() in withRetry()".to_string(),
+                repo: None,
+            }),
+        ),
+        (
+            "task-change-plan-move-request",
+            change_plan(PlanChange::Move {
+                step: step_id("s2"),
+                after: None,
+            }),
+        ),
+        (
+            "task-change-plan-skip-request",
+            change_plan(PlanChange::Skip {
+                step: step_id("s1"),
+            }),
+        ),
+        (
+            "task-change-plan-restore-request",
+            change_plan(PlanChange::Restore {
+                step: step_id("s2"),
+            }),
+        ),
+        ("task-change-plan-result", result(Empty {})),
+        (
+            "task-start-request",
+            request(
+                method::TASK_START,
+                Some(value(TaskStartParams {
+                    session: session(),
+                    task: task_id(),
+                    revision: 2,
+                })),
+            ),
+        ),
+        ("task-start-result", result(Empty {})),
+        (
+            "task-close-compare-request",
+            request(
+                method::TASK_CLOSE_COMPARE,
+                Some(value(TaskCloseCompareParams {
+                    session: session(),
+                    task: task_id(),
+                    compare: CompareId("c1".to_string()),
+                })),
+            ),
+        ),
+        ("task-close-compare-result", result(Empty {})),
+        (
+            "error-plan-changed",
+            error(RpcError::plan_changed(PlanChangedReason::Revision)),
         ),
     ]
 }
@@ -1160,6 +1376,7 @@ fn core_messages() -> Vec<(&'static str, String)> {
                     session: session(),
                     folders: folders(),
                     state: SessionState::NeedsYou,
+                    waits_for: Some(WaitsFor::Plan),
                 }],
             }),
         ),
@@ -1170,6 +1387,7 @@ fn core_messages() -> Vec<(&'static str, String)> {
                 SessionStateChanged {
                     session: session(),
                     state: SessionState::Running,
+                    waits_for: None,
                 },
             ),
         ),

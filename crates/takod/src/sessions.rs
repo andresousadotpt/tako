@@ -76,13 +76,24 @@ impl Sessions {
         self.get(session).map(|file| file.folders.clone())
     }
 
+    pub fn ids(&self) -> Vec<SessionId> {
+        self.newest_first
+            .iter()
+            .map(|file| file.session.clone())
+            .collect()
+    }
+
     pub fn list(&self, states: &States) -> Vec<SessionSummary> {
         self.newest_first
             .iter()
-            .map(|file| SessionSummary {
-                session: file.session.clone(),
-                folders: file.folders.clone(),
-                state: state::of(states, &file.session),
+            .map(|file| {
+                let standing = state::of(states, &file.session);
+                SessionSummary {
+                    session: file.session.clone(),
+                    folders: file.folders.clone(),
+                    state: standing.state,
+                    waits_for: standing.waits_for,
+                }
             })
             .collect()
     }
@@ -152,7 +163,9 @@ impl Sessions {
 
     fn is_taken(&self, candidate: &str) -> bool {
         let id = SessionId(candidate.to_string());
-        self.get(&id).is_some() || file::path(&self.folder, &id).exists()
+        self.get(&id).is_some()
+            || file::path(&self.folder, &id).exists()
+            || self.folder.join(candidate).exists()
     }
 }
 
@@ -280,6 +293,14 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let mut sessions = sessions(home.path());
         fs::write(home.path().join("sessions/api.yaml"), "not a session").unwrap();
+        assert_eq!(open(&mut sessions, &["/repos/api"]).session.0, "api-2");
+    }
+
+    #[test]
+    fn a_name_with_a_folder_of_old_tasks_is_taken() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        fs::create_dir(home.path().join("sessions/api")).unwrap();
         assert_eq!(open(&mut sessions, &["/repos/api"]).session.0, "api-2");
     }
 

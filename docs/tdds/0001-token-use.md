@@ -184,6 +184,7 @@ Both shipped adapters report rate limits the same way, by their source ([ADR 000
 | Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only        | One line per arm turn                                       | Source |
 | Usage totals   | SQLite in the cache folder                        | Built from the log: tokens per session, agent, and bot      | Cache  |
 | Handoff files  | `.tako/handoffs/` in the arm's worktree           | Markdown                                                    | Source |
+| Plans          | `~/.tako/sessions/<session>/task-<n>.yaml`        | One file per task ([TDD 0014](0014-plan-compare.md#data))   | Source |
 
 A usage log line holds no prompt text:
 
@@ -208,13 +209,13 @@ A usage log line holds no prompt text:
 
 `takod` adds these JSON-RPC methods and notifications ([ADR 0002](../adrs/0002-process-model.md)):
 
-| Name            | Kind         | What                                                                                                                            |
-| --------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `task.plan`     | Request      | Returns the arms, each with its model setting and source                                                                        |
-| `task.start`    | Request      | Starts the plan you saw. Changes to arms and models go through `task.change_plan` ([TDD 0014](0014-plan-compare.md#interfaces)) |
-| `arm.usage`     | Notification | An arm's `used`, `size`, and `tokens` so far, at most 4 times a second. `tokens` is `null` when the agent sends no `usage`      |
-| `usage_log.sum` | Request      | `since`: a date. Returns `agents` and `bots`, each with its `tokens` since then                                                 |
-| `arm.paused`    | Notification | An arm paused for a rate limit, with the time it goes on                                                                        |
+| Name            | Kind         | What                                                                                                                                                   |
+| --------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `task.plan`     | Request      | Reads the prompt, and returns the task with its plan: the loop, and each arm with its model setting and source ([TDD 0014](0014-plan-compare.md#data)) |
+| `task.start`    | Request      | Starts the plan you saw. Changes to arms and models go through `task.change_plan` ([TDD 0014](0014-plan-compare.md#interfaces))                        |
+| `arm.usage`     | Notification | An arm's `used`, `size`, and `tokens` so far, at most 4 times a second. `tokens` is `null` when the agent sends no `usage`                             |
+| `usage_log.sum` | Request      | `since`: a date. Returns `agents` and `bots`, each with its `tokens` since then                                                                        |
+| `arm.paused`    | Notification | An arm paused for a rate limit, with the time it goes on                                                                                               |
 
 ### UI
 

@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"task.change_plan","params":{"change":{"after":"s1","kind":"add","repo":"github.com/acme/api","text":"Accept the idempotency key in POST /sync"},"session":"api","task":"task-1"}}

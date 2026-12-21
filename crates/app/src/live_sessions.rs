@@ -448,6 +448,7 @@ mod tests {
             model: None,
             arms,
             first_message: None,
+            task: None,
         }
     }
 

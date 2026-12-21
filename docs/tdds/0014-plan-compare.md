@@ -94,25 +94,25 @@ A **task** is one piece of work in a session: your prompt, its **plan**, and its
 
 ### Parts
 
-| Part           | Where                                        | Job                                                                                     |
-| -------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Task types     | `crates/protocol/src/task.rs`                | `Task`, `Plan`, `Step`, `Compare`, the params, and `Compare::outcome`                   |
-| Change rules   | `crates/takod/src/tasks/change.rs`           | Apply one change to a plan, or refuse it. Pure                                          |
-| Task store     | `crates/takod/src/tasks.rs`, `tasks/file.rs` | Keep each session's newest task. Redact it, write its file, and tell the app            |
-| Methods        | `crates/takod/src/task_methods.rs`           | `task.change_plan`, `task.start`, `task.close_compare`                                  |
-| Live task      | `crates/app/src/live_sessions.rs`            | The task of each session the app opened                                                 |
-| Plan card      | `crates/app/src/plan_card.rs`                | The two looks of the plan: waiting and running                                          |
-| Loop panel     | `crates/app/src/loop_panel.rs`               | Which loop runs, and its arms with their models. In the right pane while the plan waits |
-| Compare card   | `crates/app/src/compare_card.rs`             | The outcome, the reason, the two columns, and the buttons                               |
-| Pins           | `crates/app/src/pins.rs`                     | Find the diff line each pin sits on. Pure                                               |
-| Labels         | `crates/app/src/labels.rs`                   | Every text built from the data, like "sync-service first, then web". Pure               |
-| Tag, step mark | `crates/app/src/parts/`                      | Two new [shared parts](0009-theme.md#shared-parts)                                      |
+| Part           | Where                                                              | Job                                                                                     |
+| -------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Task types     | `crates/protocol/src/task.rs`                                      | `Task`, `Plan`, `Step`, `Compare`, the params, and `Compare::outcome`                   |
+| Change rules   | `crates/takod/src/tasks/change.rs`                                 | Apply one change to a plan, or refuse it. Pure                                          |
+| Task store     | `crates/takod/src/tasks.rs`, `tasks/file.rs`, `tasks/redaction.rs` | Keep each session's newest task. Redact it, write its file, and tell the app            |
+| Methods        | `crates/takod/src/task_methods.rs`                                 | `task.change_plan`, `task.start`, `task.close_compare`                                  |
+| Live task      | `crates/app/src/live_sessions.rs`                                  | The task of each session the app opened                                                 |
+| Plan card      | `crates/app/src/plan_card.rs`                                      | The two looks of the plan: waiting and running                                          |
+| Loop panel     | `crates/app/src/loop_panel.rs`                                     | Which loop runs, and its arms with their models. In the right pane while the plan waits |
+| Compare card   | `crates/app/src/compare_card.rs`                                   | The outcome, the reason, the two columns, and the buttons                               |
+| Pins           | `crates/app/src/pins.rs`                                           | Find the diff line each pin sits on. Pure                                               |
+| Labels         | `crates/app/src/labels.rs`                                         | Every text built from the data, like "sync-service first, then web". Pure               |
+| Tag, step mark | `crates/app/src/parts/`                                            | Two new [shared parts](0009-theme.md#shared-parts)                                      |
 
 The cards aren't shared parts: only the session view uses them.
 
 ### Data
 
-One file per task: `~/.tako/sessions/<session>/task-<n>.yaml`. It holds the same shape the app gets.
+One file per task: `~/.tako/sessions/<session>/task-<n>.yaml`. It holds the same shape the app gets. The file with the highest number is the newest task. Its `session` and `task` must match its path.
 
 ```yaml
 task: task-1
@@ -189,17 +189,17 @@ compares:
             }
 ```
 
-**Plan**
+**Plan.** `null` until `set_plan` brings the first one.
 
-| Field      | What                                                                                                                                                     |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`    | `writing`: an arm still writes it. `waiting`: it waits for you. `approved`: you pressed **Go**                                                           |
-| `revision` | Goes up by 1 on each change. **Go** sends the one you saw                                                                                                |
-| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                   |
-| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                   |
-| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                |
-| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` names a repo's own arm. `off` is `session`, `repo`, or `null` |
-| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                               |
+| Field      | What                                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `state`    | `writing`: an arm still writes it. `waiting`: it waits for you. `approved`: you pressed **Go**                                                                                                   |
+| `revision` | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                              |
+| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                           |
+| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                           |
+| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                                                        |
+| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` lists each `repo` that runs its own arm, with the arm's `name`. `off` is `session`, `repo`, or `null` |
+| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                                                                       |
 
 **Step**
 
@@ -214,7 +214,10 @@ compares:
 
 **Compare**
 
-- **`guess` and `result` are lists,** so one shape holds a pick ("Only in push()"), a list of files, and a hypothesis that's half right. An empty `guess` is a gap.
+- **`guess` and `result` are lists,** so one shape holds a pick ("Only in push()"), a list of files, and a hypothesis that's half right.
+- **A gap** has an empty `guess`, and `confidence` is `null`.
+- **`state`** is `open` until **Got it** or the session's next task, then `closed`.
+- **`step`** is `null` for a compare on the whole plan.
 - **The outcome isn't stored.** `Compare::outcome` works it out, so the app and #53 always agree:
 
 | Outcome    | When                                               | Tag                  | The card starts |
@@ -259,14 +262,16 @@ New messages:
 | `skip`    | `step`                  | Leaves it in the plan, marked. No arm runs it                 |
 | `restore` | `step`                  | Brings back a step you skipped                                |
 
-- **You can change a step until it starts,** before **Go** and after. A step can't move above one that has started.
+- **You can change a step until it starts,** before **Go** and after. While an arm still writes the plan, you can't: the arm's next steps would replace your change.
+- **No step moves above one that has started,** and none is added there. A skipped step that comes back keeps its place, even above one that has started. It runs next.
+- **`changed` stays** when you skip or restore a step, or drop it where it was.
 - **#47 adds its own kinds** here for the intent, the area, the stakes, the loop, the arms, and the models. So every change to a plan goes one way, and `task.start` carries none.
 
-| Code     | Name           | When                                                                        | `data`                                           |
-| -------- | -------------- | --------------------------------------------------------------------------- | ------------------------------------------------ |
-| `-32004` | Not found      | The session, task, step, or compare doesn't exist                           | `kind`, `id`                                     |
-| `-32602` | Invalid params | An empty `text`, a `repo` that isn't in the session, or no step left to run | `field`                                          |
-| `-32023` | Plan changed   | New. The step has started, or `revision` is old, or the plan doesn't wait   | `reason`: `step_started`, `revision`, or `state` |
+| Code     | Name           | When                                                                                                                                               | `data`                                           |
+| -------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `-32004` | Not found      | The session, task, step, or compare doesn't exist                                                                                                  | `kind`, `id`                                     |
+| `-32602` | Invalid params | An empty `text`, a `repo` that isn't in the session, an `after` that is the step itself, or no step left to run                                    | `field`: `text`, `repo`, `after`, or `steps`     |
+| `-32023` | Plan changed   | New. The step has started, `revision` is old, or the plan's state doesn't allow it: **Go** needs `waiting`, a change needs `waiting` or `approved` | `reason`: `step_started`, `revision`, or `state` |
 
 `-32022` belongs to [TDD 0010](0010-ask-an-agent.md#interfaces). If another TDD takes `-32023` first, this one takes the next free code.
 
@@ -274,18 +279,18 @@ New messages:
 
 #### For the loops
 
-`takod`'s task store has four functions for later issues. Each one redacts, saves, and sends `task.changed`.
+`takod`'s task store has four functions for later issues. Each one redacts, saves, and sends `task.changed`. The store sets the IDs of tasks and compares, and the plan's `revision`. The last three get `-32004` for a task that isn't the newest one.
 
-| Function                               | Who calls it                                                   |
-| -------------------------------------- | -------------------------------------------------------------- |
-| `add_task(session, prompt)`            | #47, for a new prompt. It closes the last task's open compares |
-| `set_plan(session, task, plan)`        | #47 for the loop and arms, #43 for the Splitter's steps        |
-| `set_step(session, task, step, state)` | #43, as arms start and finish a step                           |
-| `add_compare(session, task, compare)`  | #53, only after your guess is in, so the result never leaks    |
+| Function                               | Who calls it                                                                       |
+| -------------------------------------- | ---------------------------------------------------------------------------------- |
+| `add_task(session, prompt)`            | #47, for a new prompt. It closes the last task's open compares, and returns the ID |
+| `set_plan(session, task, plan)`        | #47 for the loop and arms, #43 for the Splitter's steps                            |
+| `set_step(session, task, step, state)` | #43, as arms start and finish a step                                               |
+| `add_compare(session, task, compare)`  | #53, only after your guess is in, so the result never leaks. Returns the ID        |
 
 The runner takes the next `waiting` step from the store each time. So a step you skip or move mid-run counts at once.
 
-The diff story needs the order of the repos ([TDD 0011](0011-git.md#across-repos)). `Plan::repo_order` returns it: each repo once, in the order of the steps that aren't skipped.
+The diff story needs the order of the repos ([TDD 0011](0011-git.md#across-repos)). `Plan::repo_order` returns it: each repo once, in the order of the steps that aren't skipped. A step for every repo names none, so it adds none.
 
 ### The plan view
 
@@ -429,7 +434,7 @@ Three text pairs are new, and go on `contrast::TEXT_PAIRS`. All pass AA:
     - A change is one small file write in `takod`. The drag itself never waits for `takod`.
     - `takod` reads one small task file per session when it starts, since the session state needs it. It holds them in memory after that. The app's start still makes one `session.list` call, so it stays inside the 300 ms [speed budget](../adrs/README.md#speed-budget) `[AI INFERRED]`.
 - **Security and privacy:**
-    - Agents write the steps, the reason, and the pins' lines, so they can hold a secret. The store redacts every text field before it saves or sends the task.
+    - Agents write the steps, the reason, and the pins' lines, so they can hold a secret. The store redacts every text field before it saves or sends the task. IDs and the names of arms and loops stay, since `takod` looks things up by them.
     - Agent text shows as plain text, never as Markdown with links.
     - The files stay in `~/.tako`. Nothing leaves your Mac.
 - **Tests:**

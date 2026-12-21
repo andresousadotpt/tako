@@ -453,6 +453,7 @@ mod tests {
             session: SessionId("s".to_string()),
             folders: folders.iter().map(PathBuf::from).collect(),
             state: SessionState::Done,
+            waits_for: None,
         }
     }
 
@@ -461,6 +462,7 @@ mod tests {
             session: SessionId(id.to_string()),
             folders: Vec::new(),
             state,
+            waits_for: None,
         }
     }
 

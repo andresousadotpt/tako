@@ -11,6 +11,7 @@ use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::storage::RepoId;
+use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
     ClientKind, MismatchData, SessionId, SessionListResult, ShowSessionParams, Status,
     StopAllResult, StopReason, Stopping,
@@ -31,6 +32,7 @@ use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
 use crate::sessions::{self, Opened, Sessions};
 use crate::storage::Storage;
+use crate::tasks::{Tasks, redact_task};
 use crate::trust::Trust;
 
 pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -51,6 +53,7 @@ impl Work {
 #[derive(Default)]
 struct Shared {
     sessions: Sessions,
+    tasks: Tasks,
     clients: Clients,
     work: Work,
     draining: bool,
@@ -106,6 +109,7 @@ impl Daemon {
             trust: Trust::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
+                tasks: Tasks::new(&config.home),
                 ..Shared::default()
             }),
             config,
@@ -164,6 +168,34 @@ impl Daemon {
         let mut shared = self.shared();
         shared.sessions.load();
         self.arms.number_after(shared.sessions.arm_ids());
+        let sessions = shared.sessions.ids();
+        shared.tasks.load(&sessions);
+        shared.sent_states = self.session_states(&shared);
+    }
+
+    pub fn task(&self, session: &SessionId) -> Option<Task> {
+        let mut task = self.shared().tasks.get(session).cloned()?;
+        redact_task(&mut task, &self.secret_values());
+        Some(task)
+    }
+
+    pub(crate) fn change_tasks<T>(
+        &self,
+        session: &SessionId,
+        change: impl FnOnce(&mut Tasks, &[String]) -> Result<T, RpcError>,
+    ) -> Result<T, RpcError> {
+        let known_values = self.secret_values();
+        let mut shared = self.shared();
+        if shared.sessions.get(session).is_none() {
+            return Err(RpcError::not_found("session", &session.0));
+        }
+        let result = change(&mut shared.tasks, &known_values)?;
+        if let Some(task) = shared.tasks.get(session).cloned() {
+            let session = session.clone();
+            shared.notify_apps(method::TASK_CHANGED, TaskChanged { session, task });
+        }
+        self.send_session_states(&mut shared);
+        Ok(result)
     }
 
     pub fn session_file(&self, session: &SessionId) -> Result<SessionFile, RpcError> {
@@ -270,8 +302,14 @@ impl Daemon {
         self.send_session_states(&mut shared);
     }
 
+    fn session_states(&self, shared: &Shared) -> States {
+        let mut states = self.arms.session_states();
+        state::add_waits(&mut states, shared.tasks.waits());
+        states
+    }
+
     fn send_session_states(&self, shared: &mut Shared) {
-        let now = self.arms.session_states();
+        let now = self.session_states(shared);
         for changed in state::changes(&shared.sent_states, &now) {
             shared.notify_apps(method::SESSION_STATE, changed);
         }
@@ -379,9 +417,10 @@ impl Daemon {
     }
 
     pub fn list_sessions(&self) -> SessionListResult {
-        let states = self.arms.session_states();
+        let shared = self.shared();
+        let states = self.session_states(&shared);
         SessionListResult {
-            sessions: self.shared().sessions.list(&states),
+            sessions: shared.sessions.list(&states),
         }
     }
 

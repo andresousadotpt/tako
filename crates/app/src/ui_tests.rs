@@ -124,6 +124,7 @@ fn session(id: &str, folder: &str) -> SessionSummary {
         session: SessionId(id.to_string()),
         folders: vec![PathBuf::from(folder)],
         state: SessionState::Done,
+        waits_for: None,
     }
 }
 

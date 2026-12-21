@@ -34,6 +34,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
             .map(|record| arm_info(daemon, record))
             .collect(),
         first_message: file.first_message.clone(),
+        task: daemon.task(&file.session),
     }
 }
 

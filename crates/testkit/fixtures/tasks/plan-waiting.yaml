@@ -1,0 +1,84 @@
+task: task-1
+session: retry
+prompt: Add retry with backoff to the sync client. Don't send a write twice.
+plan:
+    state: waiting
+    revision: 2
+    by: { name: Splitter, arm: splitter-1 }
+    found: { intent: feature, area: src/sync/, known: false, stakes: low }
+    loop:
+        runs: feature
+        levels:
+            - { from: task, name: null }
+            - { from: session, name: null }
+            - { from: repo, name: feature, repo: github.com/example/sync-service }
+            - { from: you, name: auto }
+    arms:
+        - stage: Read
+          name: Reader
+          repos: [github.com/example/sync-service, github.com/example/web, github.com/example/api]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: low }
+          model_from: arm
+          off: null
+        - stage: Plan
+          name: Splitter
+          repos: [github.com/example/sync-service, github.com/example/web, github.com/example/api]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: low }
+          model_from: arm
+          off: null
+        - stage: Write
+          name: Writer
+          repos: [github.com/example/sync-service, github.com/example/web, github.com/example/api]
+          swaps: []
+          model: { agent: codex, effort: high }
+          model_from: arm
+          off: null
+        - stage: Test
+          name: Tester
+          repos: [github.com/example/sync-service, github.com/example/web, github.com/example/api]
+          swaps: []
+          model: { agent: claude-code, name: sonnet, effort: medium }
+          model_from: loop
+          off: null
+        - stage: Review
+          name: Reviewer
+          repos: [github.com/example/sync-service, github.com/example/web, github.com/example/api]
+          swaps: [{ repo: github.com/example/api, name: rust-reviewer }]
+          model: { agent: claude-code, name: opus, effort: high }
+          model_from: arm
+          off: null
+        - stage: Review
+          name: Skeptic
+          repos: [github.com/example/sync-service, github.com/example/web, github.com/example/api]
+          swaps: []
+          model: { agent: claude-code, name: opus, effort: high }
+          model_from: arm
+          off: session
+    steps:
+        - step: s1
+          text: Wrap push() in withRetry()
+          repo: github.com/example/sync-service
+          size: small
+          state: waiting
+          changed: null
+        - step: s3
+          text: Show “Retrying…” in SyncBanner
+          repo: github.com/example/web
+          size: small
+          state: waiting
+          changed: moved_up
+        - step: s2
+          text: Send an idempotency key so a write lands once
+          repo: github.com/example/sync-service
+          size: medium
+          state: waiting
+          changed: null
+        - step: s4
+          text: Tests in every repo, then the Reviewer checks
+          repo: null
+          size: medium
+          state: waiting
+          changed: null
+compares: []

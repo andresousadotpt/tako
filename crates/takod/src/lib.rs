@@ -36,6 +36,8 @@ mod sessions;
 mod settings;
 mod start;
 mod storage;
+mod task_methods;
+pub mod tasks;
 pub mod trust;
 mod trust_methods;
 mod watcher;

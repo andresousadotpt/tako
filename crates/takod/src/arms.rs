@@ -588,28 +588,28 @@ mod tests {
         let arms = Arms::default();
         let (arm, _commands) = arms.add(&api(), &api_repo(), "codex");
         assert_eq!(
-            state::of(&arms.session_states(), &api()),
+            state::of(&arms.session_states(), &api()).state,
             SessionState::Done
         );
         arms.set_in_turn(&arm, true);
         assert_eq!(
-            state::of(&arms.session_states(), &api()),
+            state::of(&arms.session_states(), &api()).state,
             SessionState::Running
         );
         let asked = ask(&arms, &arm);
         assert_eq!(
-            state::of(&arms.session_states(), &api()),
+            state::of(&arms.session_states(), &api()).state,
             SessionState::NeedsYou
         );
         arms.answer_permission(&asked.permission, "allow-once")
             .unwrap();
         assert_eq!(
-            state::of(&arms.session_states(), &api()),
+            state::of(&arms.session_states(), &api()).state,
             SessionState::Running
         );
         arms.set_in_turn(&arm, false);
         assert_eq!(
-            state::of(&arms.session_states(), &api()),
+            state::of(&arms.session_states(), &api()).state,
             SessionState::Done
         );
     }

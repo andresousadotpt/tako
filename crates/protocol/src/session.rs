@@ -10,6 +10,7 @@ use crate::method;
 use crate::mode::ArmMode;
 use crate::model::{ArmModel, ModelSetting};
 use crate::storage::RepoId;
+use crate::task::Task;
 use crate::types::SessionId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +27,7 @@ pub struct SessionInfo {
     pub model: Option<ModelSetting>,
     pub arms: Vec<SessionArm>,
     pub first_message: Option<FirstMessage>,
+    pub task: Option<Task>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
