@@ -28,7 +28,7 @@ It follows these docs:
 | [6 Command palette](../../design/previews/scale/6-palette.png)        | A card over the dimmed workspace. You typed "login sometimes fails on the first try". The first row starts a new session with that text, with chips for the folder, the loop, and the learning. Under it: the same task as urgent, and related sessions, tours, and questions. A footer lists the keys |
 | [28 General](../../design/previews/repos-and-settings/28-general.png) | The setting "Open tako from any app", with a `⌥ Space` dropdown                                                                                                                                                                                                                                        |
 
-Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut. They wait for the user's approval.
+Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut.
 
 ### What exists today
 
@@ -150,6 +150,8 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 "-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
 
 The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit.
+
+**Delete session** ships with #36. It deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)).
 
 ### Add an action
 

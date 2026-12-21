@@ -420,11 +420,11 @@ The name never changes, even when you add folders. It's safe as a file name and 
 
 Each session has a state. The sidebar groups sessions by it, like screen 1.
 
-| State       | When                                                                    |
-| ----------- | ----------------------------------------------------------------------- |
-| `needs_you` | A permission prompt is open, a plan waits for you, or a compare is open |
-| `running`   | An arm in the session is in a turn                                      |
-| `done`      | Neither: no arm is in a turn, and nothing waits for you                 |
+| State       | When                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| `needs_you` | A permission prompt is open, a plan waits for you, or a compare is open, unless you guessed right |
+| `running`   | An arm in the session is in a turn                                                                |
+| `done`      | Neither: no arm is in a turn, and nothing waits for you                                           |
 
 - **Needs you wins.** A prompt opens during a turn, so a session with an open prompt is `needs_you`, not `running`. The same goes for a plan and a compare.
 - **`waits_for`** says why a session needs you: `permission`, `plan`, or `compare`. With several, the first in this order wins. It's `null` in any other state. Only the session's newest task counts ([TDD 0014](0014-plan-compare.md#interfaces)).

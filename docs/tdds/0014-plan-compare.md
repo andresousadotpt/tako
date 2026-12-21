@@ -38,7 +38,7 @@ The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53
 
 [Screen 18](../../design/previews/fix-an-error/18-debug.png) uses the compare card for a hypothesis. #45 builds that screen. The shape here fits it.
 
-Screens 56 to 60 in [Ship a feature across repos](../../design/previews/ship-a-feature/README.md) show the rest: a skipped step, a step you edit, what tako found, a folded compare, and a gap. They wait for the user's approval.
+Screens 56 to 60 in [Ship a feature across repos](../../design/previews/ship-a-feature/README.md) show the rest: a skipped step, a step you edit, what tako found, a folded compare, and a gap.
 
 ### What exists today
 
@@ -242,7 +242,7 @@ Changes to what exists:
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session.get` and `session.changed`           | `task`: the session's newest task, or `null`                                                                                                        |
 | `session.list` and `session.state`            | `waits_for`: `permission`, `plan`, `compare`, or `null`, so the sidebar can say why a session needs you. With several, the first in this order wins |
-| [Session state](0005-agents.md#session-state) | A plan that waits, or an open compare, makes a session `needs_you`                                                                                  |
+| [Session state](0005-agents.md#session-state) | A plan that waits, or an open compare, makes a session `needs_you`. A compare where you guessed right doesn't                                       |
 
 New messages:
 
@@ -472,9 +472,9 @@ None. What the user decided on 2026-12-21:
 - **Changes to arms and models also go through `task.change_plan`,** so there's one way to change a plan.
 - **A task is one file,** `~/.tako/sessions/<session>/task-<n>.yaml`, deleted with the session. The learner model keeps its own results, so they outlive it.
 - **You can change a step after Go,** until it starts. The [explore loop](../loops/explore.md) needs it: you reorder and skip as you learn.
-- **An open compare puts the session under Needs you,** until **Got it** or the session's next task. It never sends a notification, as [Settings](../product/settings.md) says for guesses.
+- **An open compare puts the session under Needs you,** until **Got it** or the session's next task. A compare where you guessed right doesn't: it needs no reading. A compare never sends a notification, as [Settings](../product/settings.md) says for guesses.
 - **The green dot on step 3 in screen 2** means done, with an open compare. **Got it** turns it into a ✓.
-- **Space folds and opens the compare card.** A right guess starts folded. Step 1 draws the folded card, and the user approves it.
+- **Space folds and opens the compare card.** A right guess starts folded, like [screen 59](../../design/previews/ship-a-feature/59-compare-folded.png).
 
 ## Sources
 

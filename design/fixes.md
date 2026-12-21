@@ -9,10 +9,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 
 New drawings. Nobody builds them until the user approves them.
 
-- **Ask an agent, [TDD 0010](../docs/tdds/0010-ask-an-agent.md).** Pick one for a long message: option A ([39](previews/fix-an-error/39-long-log-folded.png) and [40](previews/fix-an-error/40-long-log-opened.png)) or option B ([41](previews/fix-an-error/41-long-message-scrolls.png)). Then the [failed arm](previews/fix-an-error/42-failed-arm.png).
-- **Command palette, [TDD 0013](../docs/tdds/0013-command-palette.md).** Screens 43 to 49 in [Scale](previews/scale/README.md).
-- **Git, [TDD 0011](../docs/tdds/0011-git.md).** Screens 50 to 55 in [Ship a feature across repos](previews/ship-a-feature/README.md).
-- **Plan and compare, [TDD 0014](../docs/tdds/0014-plan-compare.md).** Screens 56 to 60 in [Ship a feature across repos](previews/ship-a-feature/README.md).
+- **A long first message, [TDD 0010](../docs/tdds/0010-ask-an-agent.md).** Pick one: option A ([39](previews/fix-an-error/39-long-log-folded.png) and [40](previews/fix-an-error/40-long-log-opened.png)) or option B ([41](previews/fix-an-error/41-long-message-scrolls.png)).
 
 ## Every screen
 
