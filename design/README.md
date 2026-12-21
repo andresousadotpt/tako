@@ -24,7 +24,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 0 Shared                         | Sidebar, colors, patterns        | [shared](previews/shared/README.md)                               |
 | 1 Onboarding                     | 21, 25, 26; below: 27            | [onboarding](previews/onboarding/README.md)                       |
 | 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12  | [ship-a-feature](previews/ship-a-feature/README.md)               |
-| 3 Fix an error                   | 22, 23, 18                       | [fix-an-error](previews/fix-an-error/README.md)                   |
+| 3 Fix an error                   | 22, 23, 18; below: 39–42         | [fix-an-error](previews/fix-an-error/README.md)                   |
 | 4 Learn a new codebase           | 4, 3                             | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
 | 5 Practice and learning sessions | 16, 17                           | [practice-and-learning](previews/practice-and-learning/README.md) |
 | 6 Build your own                 | 13, 14                           | [build-your-own](previews/build-your-own/README.md)               |
@@ -36,46 +36,50 @@ The file has one page per journey. On each page, the screens go left to right in
 
 ## Screens
 
-| #   | Screen                                                                                | Looks like                  | What's new                                                                               |
-| --- | ------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
-| 1   | [Workspace](previews/ship-a-feature/1-workspace.png)                                  | Cursor, Codex               | Two repos, one session. The diff hides until you guess. A context ring on each arm       |
-| 2   | [Compare](previews/ship-a-feature/2-compare.png)                                      | A code review               | Your guess is a pin in the diff, like a review comment                                   |
-| 3   | [Brain map: Graph](previews/learn-a-new-codebase/3-graph.png)                         | Obsidian's graph view       | Global. Repos fold into clusters, and repos you didn't touch this month fade             |
-| 4   | [Brain map: Repo map](previews/learn-a-new-codebase/4-repo-map.png)                   | A disk-usage map            | One repo. Click a folder to open it. Code you never read shows dashed                    |
-| 5   | [Menu bar](previews/delegate-to-a-bot/5-menu-bar.png)                                 | Raycast, 1Password          | One practice card while you wait, in the menu bar                                        |
-| 6   | [Command palette](previews/scale/6-palette.png)                                       | Raycast, Linear             | tako picks the folder, the loop, and how much learning                                   |
-| 7   | [Bots](previews/delegate-to-a-bot/7-bots.png)                                         | Linear inbox, Notion agents | Each bot gets a face. A stuck bot asks, never guesses                                    |
-| 8   | [New session](previews/ship-a-feature/8-new-session.png)                              | Claude, ChatGPT new chat    | ⌘N opens an empty chat. Add folders in the composer or the top bar                       |
-| 9   | [Repos](previews/repos-and-settings/9-repos.png)                                      | Linear team settings        | The learning dial, skills, and business knowledge follow the repo                        |
-| 10  | [Plan, loop and arms](previews/ship-a-feature/10-plan.png)                            | Cursor plan mode            | You pick a loop, not arms. Each arm shows its model and where it came from               |
-| 11  | [Diff story and PRs](previews/ship-a-feature/11-diff-story.png)                       | A GitHub PR                 | Why, main change, side effects. You write the summary; tako checks it                    |
-| 12  | [Editor](previews/ship-a-feature/12-editor.png)                                       | VS Code, Zed                | The agent's line shows only after you type yours                                         |
-| 13  | [Arms](previews/build-your-own/13-arms.png)                                           | Raycast extensions          | Global or repo for every arm. Each arm shows its model, effort, and where they come from |
-| 14  | [Loop canvas](previews/build-your-own/14-loop-canvas.png)                             | n8n, Zapier                 | The canvas and the YAML are the same file. Set a model for the loop or one stage         |
-| 15  | [Bot memory](previews/delegate-to-a-bot/15-bot-memory.png)                            | A review inbox              | Only outside facts wait for you. tako flags orders that look like facts                  |
-| 16  | [Learning session](previews/practice-and-learning/16-learning.png)                    | A guided tutorial           | Six short steps. The Reader's map lights up as you trace                                 |
-| 17  | [Practice formats](previews/practice-and-learning/17-practice.png)                    | Anki, Exercism              | Eight formats, all from your own code, each with its source                              |
-| 18  | [Debug and retro](previews/fix-an-error/18-debug.png)                                 | An incident review          | Your hypothesis first, and how sure you are. After 3 good runs, tako offers a skill      |
-| 19  | [Notes](previews/notes/19-notes.png)                                                  | Bear, Obsidian              | A Markdown notes app. Notes from bots and tako are marked                                |
-| 20  | [Progress](previews/progress/20-progress.png)                                         | GitHub insights             | Real numbers, no streaks. A ledger of black boxes. Team sharing comes later              |
-| 21  | [First run](previews/onboarding/21-first-run.png)                                     | Linear, Notion first run    | The whole app at once. A small notice of what tako found. The tour on top                |
-| 22  | [Schedules](previews/delegate-to-a-bot/22-schedules.png)                              | Cron dashboards             | Scripts at set times, apart from bots. A failed run has Ask an agent                     |
-| 23  | [Ask an agent](previews/fix-an-error/23-ask-an-agent.png)                             | A bug report form           | tako writes the first message from the failed run and removes secrets                    |
-| 24  | [Settings: Knowledge library](previews/repos-and-settings/24-knowledge-library.png)   | macOS System Settings       | Search by meaning is off until you turn it on                                            |
-| 25  | [Tour, step 4](previews/onboarding/25-tour-step-4.png)                                | Product tours               | The tour runs in your first real session                                                 |
-| 26  | [Bots empty, tour step 8](previews/onboarding/26-bots-empty.png)                      | Linear empty states         | Ideas, not a blank list. Skipped steps wait in the checklist                             |
-| 27  | [Empty states](previews/onboarding/27-empty-states.png)                               | Linear empty states         | Each page says what it's for and gives one thing to do                                   |
-| 28  | [Settings: General](previews/repos-and-settings/28-general.png)                       | macOS System Settings       | Every setting is a line in `~/.tako/settings.yaml`                                       |
-| 29  | [Settings: Agents and models](previews/repos-and-settings/29-agents-and-models.png)   | Zed external agents         | Your agents, your login. One default agent, model, and effort for every arm              |
-| 30  | [Settings: Loops and learning](previews/repos-and-settings/30-loops-and-learning.png) | macOS System Settings       | Your default loop and the learning dial for new repos                                    |
-| 31  | [Settings: Notifications](previews/repos-and-settings/31-notifications.png)           | macOS Notifications         | Learning prompts stay in tako. A stuck bot notifies                                      |
-| 32  | [Settings: Dictation](previews/repos-and-settings/32-dictation.png)                   | macOS Dictation             | Local models. Your voice never leaves your Mac                                           |
-| 33  | [Settings: Privacy and data](previews/repos-and-settings/33-privacy-and-data.png)     | macOS Privacy               | Plain files. You can't turn off secrets removal                                          |
-| 34  | [Settings: Tour and checklist](previews/repos-and-settings/34-tour-and-checklist.png) | Linear onboarding           | Skipped steps wait here, with no nagging                                                 |
-| 35  | [Settings: MCP servers](previews/repos-and-settings/35-mcp-servers.png)               | Zed context servers         | Add a server once. Every agent gets it over ACP. Add with an agent                       |
-| 36  | [Model picker](previews/ship-a-feature/36-model-picker.png)                           | Claude, Cursor model picker | Pick the agent, model, and effort for this session. Arms that set their own keep them    |
-| 37  | [Permission prompt](previews/ship-a-feature/37-permission-prompt.png)                 | Claude Code's prompt        | The arm and its agent ask. Allow once, Always allow, or Deny                             |
-| 38  | [Always allow](previews/ship-a-feature/38-always-allow.png)                           | Claude Code's prompt        | Edit the rule tako suggests, then save it global or in the repo                          |
+| #   | Screen                                                                                    | Looks like                  | What's new                                                                               |
+| --- | ----------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| 1   | [Workspace](previews/ship-a-feature/1-workspace.png)                                      | Cursor, Codex               | Two repos, one session. The diff hides until you guess. A context ring on each arm       |
+| 2   | [Compare](previews/ship-a-feature/2-compare.png)                                          | A code review               | Your guess is a pin in the diff, like a review comment                                   |
+| 3   | [Brain map: Graph](previews/learn-a-new-codebase/3-graph.png)                             | Obsidian's graph view       | Global. Repos fold into clusters, and repos you didn't touch this month fade             |
+| 4   | [Brain map: Repo map](previews/learn-a-new-codebase/4-repo-map.png)                       | A disk-usage map            | One repo. Click a folder to open it. Code you never read shows dashed                    |
+| 5   | [Menu bar](previews/delegate-to-a-bot/5-menu-bar.png)                                     | Raycast, 1Password          | One practice card while you wait, in the menu bar                                        |
+| 6   | [Command palette](previews/scale/6-palette.png)                                           | Raycast, Linear             | tako picks the folder, the loop, and how much learning                                   |
+| 7   | [Bots](previews/delegate-to-a-bot/7-bots.png)                                             | Linear inbox, Notion agents | Each bot gets a face. A stuck bot asks, never guesses                                    |
+| 8   | [New session](previews/ship-a-feature/8-new-session.png)                                  | Claude, ChatGPT new chat    | ⌘N opens an empty chat. Add folders in the composer or the top bar                       |
+| 9   | [Repos](previews/repos-and-settings/9-repos.png)                                          | Linear team settings        | The learning dial, skills, and business knowledge follow the repo                        |
+| 10  | [Plan, loop and arms](previews/ship-a-feature/10-plan.png)                                | Cursor plan mode            | You pick a loop, not arms. Each arm shows its model and where it came from               |
+| 11  | [Diff story and PRs](previews/ship-a-feature/11-diff-story.png)                           | A GitHub PR                 | Why, main change, side effects. You write the summary; tako checks it                    |
+| 12  | [Editor](previews/ship-a-feature/12-editor.png)                                           | VS Code, Zed                | The agent's line shows only after you type yours                                         |
+| 13  | [Arms](previews/build-your-own/13-arms.png)                                               | Raycast extensions          | Global or repo for every arm. Each arm shows its model, effort, and where they come from |
+| 14  | [Loop canvas](previews/build-your-own/14-loop-canvas.png)                                 | n8n, Zapier                 | The canvas and the YAML are the same file. Set a model for the loop or one stage         |
+| 15  | [Bot memory](previews/delegate-to-a-bot/15-bot-memory.png)                                | A review inbox              | Only outside facts wait for you. tako flags orders that look like facts                  |
+| 16  | [Learning session](previews/practice-and-learning/16-learning.png)                        | A guided tutorial           | Six short steps. The Reader's map lights up as you trace                                 |
+| 17  | [Practice formats](previews/practice-and-learning/17-practice.png)                        | Anki, Exercism              | Eight formats, all from your own code, each with its source                              |
+| 18  | [Debug and retro](previews/fix-an-error/18-debug.png)                                     | An incident review          | Your hypothesis first, and how sure you are. After 3 good runs, tako offers a skill      |
+| 19  | [Notes](previews/notes/19-notes.png)                                                      | Bear, Obsidian              | A Markdown notes app. Notes from bots and tako are marked                                |
+| 20  | [Progress](previews/progress/20-progress.png)                                             | GitHub insights             | Real numbers, no streaks. A ledger of black boxes. Team sharing comes later              |
+| 21  | [First run](previews/onboarding/21-first-run.png)                                         | Linear, Notion first run    | The whole app at once. A small notice of what tako found. The tour on top                |
+| 22  | [Schedules](previews/delegate-to-a-bot/22-schedules.png)                                  | Cron dashboards             | Scripts at set times, apart from bots. A failed run has Ask an agent                     |
+| 23  | [Ask an agent](previews/fix-an-error/23-ask-an-agent.png)                                 | A bug report form           | tako writes the first message from the failed run and removes secrets                    |
+| 24  | [Settings: Knowledge library](previews/repos-and-settings/24-knowledge-library.png)       | macOS System Settings       | Search by meaning is off until you turn it on                                            |
+| 25  | [Tour, step 4](previews/onboarding/25-tour-step-4.png)                                    | Product tours               | The tour runs in your first real session                                                 |
+| 26  | [Bots empty, tour step 8](previews/onboarding/26-bots-empty.png)                          | Linear empty states         | Ideas, not a blank list. Skipped steps wait in the checklist                             |
+| 27  | [Empty states](previews/onboarding/27-empty-states.png)                                   | Linear empty states         | Each page says what it's for and gives one thing to do                                   |
+| 28  | [Settings: General](previews/repos-and-settings/28-general.png)                           | macOS System Settings       | Every setting is a line in `~/.tako/settings.yaml`                                       |
+| 29  | [Settings: Agents and models](previews/repos-and-settings/29-agents-and-models.png)       | Zed external agents         | Your agents, your login. One default agent, model, and effort for every arm              |
+| 30  | [Settings: Loops and learning](previews/repos-and-settings/30-loops-and-learning.png)     | macOS System Settings       | Your default loop and the learning dial for new repos                                    |
+| 31  | [Settings: Notifications](previews/repos-and-settings/31-notifications.png)               | macOS Notifications         | Learning prompts stay in tako. A stuck bot notifies                                      |
+| 32  | [Settings: Dictation](previews/repos-and-settings/32-dictation.png)                       | macOS Dictation             | Local models. Your voice never leaves your Mac                                           |
+| 33  | [Settings: Privacy and data](previews/repos-and-settings/33-privacy-and-data.png)         | macOS Privacy               | Plain files. You can't turn off secrets removal                                          |
+| 34  | [Settings: Tour and checklist](previews/repos-and-settings/34-tour-and-checklist.png)     | Linear onboarding           | Skipped steps wait here, with no nagging                                                 |
+| 35  | [Settings: MCP servers](previews/repos-and-settings/35-mcp-servers.png)                   | Zed context servers         | Add a server once. Every agent gets it over ACP. Add with an agent                       |
+| 36  | [Model picker](previews/ship-a-feature/36-model-picker.png)                               | Claude, Cursor model picker | Pick the agent, model, and effort for this session. Arms that set their own keep them    |
+| 37  | [Permission prompt](previews/ship-a-feature/37-permission-prompt.png)                     | Claude Code's prompt        | The arm and its agent ask. Allow once, Always allow, or Deny                             |
+| 38  | [Always allow](previews/ship-a-feature/38-always-allow.png)                               | Claude Code's prompt        | Edit the rule tako suggests, then save it global or in the repo                          |
+| 39  | [Ask an agent: a long log, folded](previews/fix-an-error/39-long-log-folded.png)          | GitHub Actions logs         | Waiting for approval. Option A: the log shows its last 6 lines, where the error is       |
+| 40  | [Ask an agent: a long log, opened](previews/fix-an-error/40-long-log-opened.png)          | GitHub Actions logs         | Waiting for approval. Option A, opened: only the log scrolls, by whole lines             |
+| 41  | [Ask an agent: a long message scrolls](previews/fix-an-error/41-long-message-scrolls.png) | A chat message              | Waiting for approval. Option B: the card scrolls and says how many lines are left        |
+| 42  | [Failed arm](previews/fix-an-error/42-failed-arm.png)                                     | An error in a chat          | Waiting for approval. **Start again** and **Ask an agent** at the end of the transcript  |
 
 ## Brain map
 

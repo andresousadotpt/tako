@@ -5,6 +5,12 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
+## Waiting for approval
+
+New drawings. Nobody builds them until the user approves them.
+
+- **Ask an agent, [TDD 0010](../docs/tdds/0010-ask-an-agent.md).** Pick one for a long message: option A ([39](previews/fix-an-error/39-long-log-folded.png) and [40](previews/fix-an-error/40-long-log-opened.png)) or option B ([41](previews/fix-an-error/41-long-message-scrolls.png)). Then the [failed arm](previews/fix-an-error/42-failed-arm.png).
+
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).
@@ -25,7 +31,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 ## Fix an error
 
 - **Should fix, [18-debug](previews/fix-an-error/18-debug.png).** "One more time, with a blank", not "with a gap". A gap means "I don't know this". See [The skill dial](../docs/learning/model.md#the-skill-dial).
-- **Should fix, [23-ask-an-agent](previews/fix-an-error/23-ask-an-agent.png).** `[REDACTED]`, not "[removed by tako]": tako uses one marker everywhere. See [TDD 0010](../docs/tdds/0010-ask-an-agent.md#open).
 
 ## Practice and learning sessions
 
