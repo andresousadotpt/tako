@@ -419,7 +419,7 @@ From now on, every TDD that builds or changes a screen:
 2. **Uses the shared parts and the color roles.** No hex value in a view. A new part goes in `parts/`, on the parts sheet, and in this TDD's [Shared parts](#shared-parts) table.
 3. **Ends its Plan with a side-by-side check** against those PNGs, in light and dark, with the [visual check](#visual-check).
 
-The `tdd` skill in `.agents/skills/` should get this rule too, in its own change.
+The [`tdd` skill](../../.agents/skills/tdd/SKILL.md) holds this rule too (#133).
 
 ### Visual check
 

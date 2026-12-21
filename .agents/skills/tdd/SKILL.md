@@ -17,6 +17,16 @@ Write a TDD before you build something that:
 
 Skip it for a small, clear change. If you still need to decide whether to build it, write an [RFC](../rfc/SKILL.md) first.
 
+## UI TDDs
+
+A TDD that builds or changes a screen also follows the [rule for UI TDDs](../../../docs/tdds/0009-theme.md#rule-for-ui-tdds):
+
+1. **Name the mockup screens** in Context, like "screens 1 and 8", with links to their PNGs in `design/previews/`.
+2. **Use the shared parts and the color roles.** No hex value in a view. A new part goes in `crates/app/src/parts/`, on the parts sheet, and in TDD 0009's Shared parts table.
+3. **End the Plan with a side-by-side check** against those PNGs, in light and dark, with `make previews`. See the [visual check](../../../docs/tdds/0009-theme.md#visual-check).
+
+If the screen has no mockup yet, draw it first.
+
 ## Steps
 
 1. Load the `research` skill and research the design.
@@ -101,3 +111,4 @@ Only the user sets Accepted.
 - [ ] Every plan step leaves tako working.
 - [ ] Every fact has a source, or `[AI INFERRED]`.
 - [ ] The table in `docs/tdds/README.md` has the new row.
+- [ ] A UI TDD names its mockup screens and ends its Plan with a side-by-side check.
