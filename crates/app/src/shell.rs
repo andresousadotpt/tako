@@ -5,17 +5,51 @@ use gpui::{
     App, AppContext, AsyncApp, Bounds, Entity, Global, PromptLevel, Task, TitlebarOptions,
     WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
+use gpui_kit_assets::IconName;
 use tako_protocol::types::{SessionId, Terminal};
 
+use crate::actions::{CloseWindow, InstallCli, Quit, StopAllAndQuit};
 use crate::connection::{Connection, ConnectionEvent};
 use crate::connector::Connector;
 use crate::install_cli::{self, InstallError, Installed};
+use crate::palette::registry::{PaletteAction, When};
 use crate::workspace::{Selection, Workspace};
 use crate::{actions, appearance, bundle, menus, sessions, theme};
 
 const RESTART: &str = "Restart";
 const NOT_NOW: &str = "Not now";
 const OK: &str = "OK";
+
+pub const PALETTE_ACTIONS: &[PaletteAction] = &[
+    PaletteAction {
+        name: "Close window",
+        keywords: &[],
+        icon: IconName::X,
+        when: When::Always,
+        action: || Box::new(CloseWindow),
+    },
+    PaletteAction {
+        name: "Install the tako command",
+        keywords: &["CLI", "terminal"],
+        icon: IconName::SquareTerminal,
+        when: When::Always,
+        action: || Box::new(InstallCli),
+    },
+    PaletteAction {
+        name: "Quit tako",
+        keywords: &["exit"],
+        icon: IconName::LogOut,
+        when: When::Always,
+        action: || Box::new(Quit),
+    },
+    PaletteAction {
+        name: "Stop all and quit",
+        keywords: &["exit"],
+        icon: IconName::LogOut,
+        when: When::Always,
+        action: || Box::new(StopAllAndQuit),
+    },
+];
 
 pub type QuitApp = Rc<dyn Fn(&mut App)>;
 
@@ -71,6 +105,29 @@ pub fn show_window(cx: &mut App) {
         }
     })
     .detach();
+}
+
+pub fn toggle_palette(cx: &mut App) {
+    cx.defer(|cx| match window(cx) {
+        Some(window) => toggle_palette_in(window, cx),
+        None => {
+            let opening = open_window(cx);
+            cx.spawn(async move |cx| {
+                if let Some(window) = opening.await {
+                    cx.update(|cx| toggle_palette_in(window, cx));
+                }
+            })
+            .detach();
+        }
+    });
+}
+
+fn toggle_palette_in(window: WindowHandle<Workspace>, cx: &mut App) {
+    window
+        .update(cx, |workspace, window, cx| {
+            workspace.toggle_palette(window, cx)
+        })
+        .ok();
 }
 
 pub fn quit(cx: &mut App) {

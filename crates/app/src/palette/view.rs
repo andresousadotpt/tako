@@ -1,0 +1,446 @@
+use std::ops::Range;
+
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    AnyElement, App, AppContext, BoxShadow, Context, Entity, EventEmitter, Hsla,
+    InteractiveElement, IntoElement, KeyBinding, KeyContext, ParentElement, Pixels, Render, Role,
+    ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Window, actions, div, point, px,
+};
+use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::kbd::Kbd;
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit_assets::IconName;
+use tako_protocol::types::SessionId;
+
+use crate::connection::Connection;
+use crate::labels;
+use crate::link_state::LinkState;
+use crate::palette::list::RowScroll;
+use crate::palette::registry::Now;
+use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
+use crate::palette::rows::{self, Group, Lists, Pick, Row};
+use crate::parts::button::shortcut_hint;
+use crate::parts::key_cap::key_cap;
+use crate::session_view::SessionView;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+use crate::workspace;
+
+actions!(
+    command_palette,
+    [SelectPrevious, SelectNext, PickRow, Dismiss]
+);
+
+pub const WIDTH: Pixels = px(600.);
+pub const TOP: Pixels = px(150.);
+const FIELD_HEIGHT: Pixels = px(56.);
+const FOOTER_HEIGHT: Pixels = px(36.);
+const LIST_PADDING: Pixels = px(8.);
+const LIST_ROOM: Pixels = px(453.);
+const BELOW_THE_CARD: Pixels = px(24.);
+const RADIUS: Pixels = px(12.);
+const BORDER: Pixels = px(1.);
+const SCROLL_BAR_WIDTH: Pixels = px(6.);
+const SCROLL_BAR_RADIUS: Pixels = px(3.);
+
+const KEY_CONTEXT: &str = "CommandPalette";
+const FIELD_CONTEXT: Option<&str> = Some("CommandPalette > Input");
+const WORKSPACE_CONTEXT: &str = "Workspace";
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("up", SelectPrevious, FIELD_CONTEXT),
+        KeyBinding::new("down", SelectNext, FIELD_CONTEXT),
+        KeyBinding::new("enter", PickRow, FIELD_CONTEXT),
+        KeyBinding::new("escape", Dismiss, FIELD_CONTEXT),
+    ]);
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PaletteEvent {
+    Closed,
+    Picked(Pick),
+}
+
+#[derive(Clone, Copy)]
+enum Item {
+    Heading(&'static str),
+    Row(usize),
+}
+
+pub struct PaletteView {
+    connection: Entity<Connection>,
+    session_view: Entity<SessionView>,
+    session: Option<SessionId>,
+    field: Entity<InputState>,
+    groups: Vec<Group>,
+    selected: usize,
+    scroll: RowScroll,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<PaletteEvent> for PaletteView {}
+
+impl PaletteView {
+    pub fn new(
+        connection: Entity<Connection>,
+        session_view: Entity<SessionView>,
+        session: Option<SessionId>,
+        window: &mut Window,
+        cx: &mut Context<PaletteView>,
+    ) -> PaletteView {
+        let field =
+            cx.new(|cx| InputState::new(window, cx).placeholder(labels::PALETTE_PLACEHOLDER));
+        field.update(cx, |field, cx| field.focus(window, cx));
+        let subscriptions = vec![
+            cx.observe(&connection, |palette, _, cx| palette.refresh(cx)),
+            cx.subscribe(&field, |palette, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    palette.query_changed(cx);
+                }
+            }),
+        ];
+        let mut palette = PaletteView {
+            connection,
+            session_view,
+            session,
+            field,
+            groups: Vec::new(),
+            selected: 0,
+            scroll: RowScroll::default(),
+            _subscriptions: subscriptions,
+        };
+        palette.groups = palette.listed(cx);
+        palette
+    }
+
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<PaletteView>) {
+        self.field.update(cx, |field, cx| {
+            field.set_value(text.to_string(), window, cx)
+        });
+        self.query_changed(cx);
+    }
+
+    #[cfg(test)]
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    #[cfg(test)]
+    pub fn query(&self, cx: &App) -> String {
+        self.field.read(cx).value().to_string()
+    }
+
+    pub fn selected_row(&self) -> Option<&Row> {
+        self.row_at(self.selected)
+    }
+
+    fn row_at(&self, index: usize) -> Option<&Row> {
+        self.groups.iter().flat_map(|group| &group.rows).nth(index)
+    }
+
+    fn row_count(&self) -> usize {
+        self.groups.iter().map(|group| group.rows.len()).sum()
+    }
+
+    fn items(&self) -> Vec<Item> {
+        let mut next_row = 0..;
+        self.groups
+            .iter()
+            .flat_map(|group| {
+                let rows = next_row.by_ref().take(group.rows.len()).map(Item::Row);
+                std::iter::once(Item::Heading(group.heading))
+                    .chain(rows)
+                    .collect::<Vec<Item>>()
+            })
+            .collect()
+    }
+
+    fn listed(&self, cx: &App) -> Vec<Group> {
+        let connection = self.connection.read(cx);
+        rows::groups(
+            &self.field.read(cx).value(),
+            &Lists {
+                now: &self.now(cx),
+                sessions: connection.sessions(),
+                asking: &workspace::asking_lines(connection.sessions(), connection),
+            },
+        )
+    }
+
+    fn now(&self, cx: &App) -> Now {
+        let linked = self.connection.read(cx).state() == LinkState::Connected;
+        let session_view = self.session_view.read(cx);
+        Now {
+            session_open: linked && self.session.is_some(),
+            arm_running: session_view.can_stop_all(cx),
+            modes: session_view.offered_modes(),
+        }
+    }
+
+    fn query_changed(&mut self, cx: &mut Context<PaletteView>) {
+        self.groups = self.listed(cx);
+        self.selected = 0;
+        self.scroll.to_the_top();
+        cx.notify();
+    }
+
+    fn refresh(&mut self, cx: &mut Context<PaletteView>) {
+        let picked = self.selected_row().map(|row| row.pick.clone());
+        self.groups = self.listed(cx);
+        self.selected = self
+            .groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .position(|row| Some(&row.pick) == picked.as_ref())
+            .unwrap_or_default();
+        cx.notify();
+    }
+
+    fn select(&mut self, index: usize, cx: &mut Context<PaletteView>) {
+        if self.selected != index {
+            self.selected = index;
+            cx.notify();
+        }
+    }
+
+    fn move_selection(&mut self, step: isize, cx: &mut Context<PaletteView>) {
+        let rows = self.row_count();
+        if rows == 0 {
+            return;
+        }
+        let next = (self.selected as isize + step).rem_euclid(rows as isize);
+        self.select(next as usize, cx);
+        self.scroll.reveal(self.items_of_selected());
+    }
+
+    fn items_of_selected(&self) -> Range<usize> {
+        let items = self.items();
+        let row = items
+            .iter()
+            .position(|item| matches!(item, Item::Row(index) if *index == self.selected))
+            .unwrap_or_default();
+        let under_a_heading = row > 0 && matches!(items[row - 1], Item::Heading(_));
+        if under_a_heading {
+            row - 1..row + 1
+        } else {
+            row..row + 1
+        }
+    }
+
+    fn pick(&mut self, cx: &mut Context<PaletteView>) {
+        if let Some(row) = self.selected_row() {
+            cx.emit(PaletteEvent::Picked(row.pick.clone()));
+        }
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
+        if self.field.read(cx).value().is_empty() {
+            cx.emit(PaletteEvent::Closed);
+        } else {
+            self.type_text("", window, cx);
+        }
+    }
+
+    fn fit_list(&self, window: &Window) {
+        let heights = self
+            .items()
+            .iter()
+            .map(|item| match item {
+                Item::Heading(_) => HEADING_HEIGHT,
+                Item::Row(_) => ROW_HEIGHT,
+            })
+            .collect();
+        let taken = TOP + FIELD_HEIGHT + LIST_PADDING * 2. + FOOTER_HEIGHT + BELOW_THE_CARD;
+        let free = window.viewport_size().height - taken;
+        self.scroll
+            .fit(heights, free.clamp(HEADING_HEIGHT + ROW_HEIGHT, LIST_ROOM));
+    }
+
+    fn render_field(&self, cx: &Context<PaletteView>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .h(FIELD_HEIGHT)
+            .px(px(18.))
+            .border_b_1()
+            .border_color(hsla(cx.palette().border))
+            .child(row::icon(IconName::Search, cx))
+            .child(
+                Input::new(&self.field)
+                    .appearance(false)
+                    .flex_1()
+                    .p_0()
+                    .text_role(TextRole::Search, cx),
+            )
+            .child(key_cap("esc", cx))
+    }
+
+    fn render_list(&self, window: &Window, cx: &Context<PaletteView>) -> impl IntoElement {
+        let items = self.items();
+        let shown = self.scroll.shown();
+        let scrolls = self.scroll.scrolls();
+        let lines: Vec<AnyElement> = items[shown]
+            .iter()
+            .map(|item| match item {
+                Item::Heading(label) => row::heading(label, cx),
+                Item::Row(index) => self.render_row(*index, window, cx),
+            })
+            .collect();
+        div()
+            .relative()
+            .flex_none()
+            .child(
+                div()
+                    .id("palette-list")
+                    .debug_selector(|| "palette-list".to_string())
+                    .role(Role::ListBox)
+                    .aria_label(labels::COMMAND_PALETTE)
+                    .flex()
+                    .flex_col()
+                    .p(LIST_PADDING)
+                    .when(scrolls, |list| {
+                        list.h(self.scroll.room() + LIST_PADDING * 2.).pr_4()
+                    })
+                    .children(lines)
+                    .on_scroll(cx.listener(|palette, event: &ScrollEvent, _, cx| {
+                        let distance = event.delta.pixel_delta(ROW_HEIGHT).y;
+                        if palette.scroll.scroll_by(distance) {
+                            cx.notify();
+                        }
+                        cx.stop_propagation();
+                    })),
+            )
+            .when(scrolls, |list| list.child(self.render_scroll_bar(cx)))
+    }
+
+    fn render_row(&self, index: usize, window: &Window, cx: &Context<PaletteView>) -> AnyElement {
+        let Some(row) = self.row_at(index) else {
+            return div().into_any_element();
+        };
+        row::row(row, index == self.selected, shortcut(&row.pick, window), cx)
+            .on_mouse_move(cx.listener(move |palette, _, _, cx| palette.select(index, cx)))
+            .on_click(cx.listener(move |palette, _, _, cx| {
+                palette.select(index, cx);
+                palette.pick(cx);
+            }))
+            .into_any_element()
+    }
+
+    fn render_scroll_bar(&self, cx: &Context<PaletteView>) -> impl IntoElement {
+        let palette = cx.palette();
+        let thumb = hsla(palette.faint);
+        div()
+            .id("palette-scroll-bar")
+            .debug_selector(|| "palette-scroll-bar".to_string())
+            .track_scroll(self.scroll.track())
+            .absolute()
+            .top_1()
+            .bottom_1()
+            .right_0p5()
+            .w(SCROLL_BAR_WIDTH)
+            .rounded(SCROLL_BAR_RADIUS)
+            .bg(hsla(palette.fill))
+            .child(
+                Scrollbar::vertical(&self.scroll)
+                    .id("palette-scroll-thumb")
+                    .mode(ScrollbarMode::Always)
+                    .styles(|styles| {
+                        let track = gpui::transparent_black();
+                        styles
+                            .track(|style| style.width(SCROLL_BAR_WIDTH).bg(track))
+                            .track_hover(|style| style.bg(track))
+                            .track_active(|style| style.bg(track))
+                            .thumb(|style| {
+                                style
+                                    .bg(thumb)
+                                    .width(SCROLL_BAR_WIDTH)
+                                    .inset(px(0.))
+                                    .radius(SCROLL_BAR_RADIUS)
+                            })
+                            .thumb_hover(|style| style.bg(thumb))
+                            .thumb_active(|style| style.bg(thumb))
+                    }),
+            )
+    }
+
+    fn render_footer(&self, cx: &Context<PaletteView>) -> impl IntoElement {
+        let palette = cx.palette();
+        let enter = self.selected_row().map(|row| enter_hint(&row.pick));
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_4()
+            .h(FOOTER_HEIGHT)
+            .px(px(18.))
+            .rounded_b(RADIUS - BORDER)
+            .border_t_1()
+            .border_color(hsla(palette.border))
+            .bg(hsla(palette.subtle))
+            .child(shortcut_hint(labels::MOVE_HINT, cx))
+            .children(enter.map(|hint| shortcut_hint(hint, cx)))
+    }
+}
+
+fn enter_hint(pick: &Pick) -> &'static str {
+    match pick {
+        Pick::Action(_) => labels::RUN_HINT,
+        Pick::Page(_) | Pick::Session(_) => labels::OPEN_HINT,
+    }
+}
+
+fn shortcut(pick: &Pick, window: &Window) -> Option<String> {
+    let Pick::Action(action) = pick else {
+        return None;
+    };
+    let action = (action.0.action)();
+    let workspace = KeyContext::parse(WORKSPACE_CONTEXT).ok()?;
+    let binding =
+        window.highest_precedence_binding_for_action_in_context(action.as_ref(), workspace)?;
+    binding
+        .keystrokes()
+        .first()
+        .map(|keystroke| Kbd::format(keystroke.inner()))
+}
+
+fn shadow(cx: &App) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: Hsla::black().opacity(cx.palette().dim_alpha),
+        offset: point(px(0.), px(24.)),
+        blur_radius: px(60.),
+        spread_radius: px(0.),
+        inset: false,
+    }]
+}
+
+impl Render for PaletteView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) -> impl IntoElement {
+        self.fit_list(window);
+        let palette = cx.palette();
+        div()
+            .id("command-palette")
+            .debug_selector(|| "command-palette".to_string())
+            .key_context(KEY_CONTEXT)
+            .on_action(
+                cx.listener(|palette, _: &SelectPrevious, _, cx| palette.move_selection(-1, cx)),
+            )
+            .on_action(cx.listener(|palette, _: &SelectNext, _, cx| palette.move_selection(1, cx)))
+            .on_action(cx.listener(|palette, _: &PickRow, _, cx| palette.pick(cx)))
+            .on_action(cx.listener(|palette, _: &Dismiss, window, cx| palette.dismiss(window, cx)))
+            .flex()
+            .flex_col()
+            .w(WIDTH)
+            .overflow_hidden()
+            .rounded(RADIUS)
+            .border_1()
+            .border_color(hsla(palette.border))
+            .bg(hsla(palette.raised))
+            .shadow(shadow(cx))
+            .child(self.render_field(cx))
+            .child(self.render_list(window, cx))
+            .child(self.render_footer(cx))
+    }
+}

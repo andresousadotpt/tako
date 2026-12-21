@@ -2,20 +2,25 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, Styled, Subscription, Window, div,
+    Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, PathPromptOptions, Render, Styled, Subscription, Window, div,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::input::{InputEvent, InputState};
+use gpui_kit_assets::IconName;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, ShownError};
 use tako_protocol::types::{SessionId, SessionSummary};
 use tako_protocol::{CallError, code};
 
-use crate::actions::{CloseWindow, NewSession};
+use crate::actions::{AddFolder, CloseWindow, NewSession, SetMode, StopSessionArms};
 use crate::connection::Connection;
 use crate::link_state::{BannerAction, LinkState};
 use crate::pages::Page;
+use crate::palette::overlay;
+use crate::palette::registry::{PaletteAction, When};
+use crate::palette::rows::Pick;
+use crate::palette::view::{PaletteEvent, PaletteView};
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
 use crate::trust_view::{self, SessionTrust};
@@ -28,6 +33,20 @@ pub enum Selection {
     Session(SessionId),
 }
 
+pub const PALETTE_ACTIONS: &[PaletteAction] = &[PaletteAction {
+    name: labels::NEW_SESSION,
+    keywords: &["start", "task"],
+    icon: IconName::Plus,
+    when: When::Always,
+    action: || Box::new(NewSession),
+}];
+
+struct OpenPalette {
+    view: Entity<PaletteView>,
+    had_focus: Option<FocusHandle>,
+    _events: Subscription,
+}
+
 pub struct Workspace {
     connection: Entity<Connection>,
     selection: Selection,
@@ -35,6 +54,7 @@ pub struct Workspace {
     search: Entity<InputState>,
     focus_handle: FocusHandle,
     asking: bool,
+    palette: Option<OpenPalette>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -67,6 +87,7 @@ impl Workspace {
             search,
             focus_handle,
             asking: false,
+            palette: None,
             _subscriptions: subscriptions,
         }
     }
@@ -97,6 +118,107 @@ impl Workspace {
 
     fn on_new_session(&mut self, _: &NewSession, _: &mut Window, cx: &mut Context<Workspace>) {
         self.new_session(cx);
+    }
+
+    #[cfg(test)]
+    pub fn palette(&self) -> Option<&Entity<PaletteView>> {
+        self.palette.as_ref().map(|palette| &palette.view)
+    }
+
+    pub fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        } else {
+            self.open_palette(window, cx);
+        }
+    }
+
+    fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let had_focus = window.focused(cx);
+        let session = match &self.selection {
+            Selection::Session(session) => Some(session.clone()),
+            Selection::Home | Selection::Page(_) => None,
+        };
+        let connection = self.connection.clone();
+        let session_view = self.session_view.clone();
+        let view = cx.new(|cx| PaletteView::new(connection, session_view, session, window, cx));
+        let events = cx.subscribe_in(&view, window, |workspace, _, event, window, cx| {
+            workspace.on_palette_event(event, window, cx)
+        });
+        self.palette = Some(OpenPalette {
+            view,
+            had_focus,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(palette) = self.palette.take() else {
+            return;
+        };
+        palette
+            .had_focus
+            .unwrap_or_else(|| self.focus_handle.clone())
+            .focus(window, cx);
+        cx.notify();
+    }
+
+    fn on_palette_event(
+        &mut self,
+        event: &PaletteEvent,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.close_palette(window, cx);
+        match event {
+            PaletteEvent::Closed => {}
+            PaletteEvent::Picked(Pick::Action(action)) => {
+                self.run_action((action.0.action)(), window, cx)
+            }
+            PaletteEvent::Picked(Pick::Page(page)) => {
+                self.go_to(Selection::Page(*page), window, cx)
+            }
+            PaletteEvent::Picked(Pick::Session(session)) => {
+                self.go_to(Selection::Session(session.clone()), window, cx)
+            }
+        }
+    }
+
+    fn go_to(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.focus_handle.focus(window, cx);
+        self.select(selection, cx);
+    }
+
+    fn run_action(
+        &self,
+        action: Box<dyn Action>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let workspace = self.focus_handle.clone();
+        window.defer(cx, move |window, cx| {
+            workspace.dispatch_action(action.as_ref(), window, cx)
+        });
+    }
+
+    fn on_add_folder(&mut self, _: &AddFolder, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.session_view.update(cx, |view, cx| view.add_folder(cx));
+    }
+
+    fn on_set_mode(&mut self, set: &SetMode, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.session_view
+            .update(cx, |view, cx| view.pick_mode(set.0, cx));
+    }
+
+    fn on_stop_session_arms(
+        &mut self,
+        _: &StopSessionArms,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.session_view
+            .update(cx, |view, cx| view.ask_or_stop_all(cx));
     }
 
     pub fn act_on_banner(&mut self, action: BannerAction, cx: &mut Context<Workspace>) {
@@ -263,6 +385,10 @@ impl Render for Workspace {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Workspace::close_window))
             .on_action(cx.listener(Workspace::on_new_session))
+            .on_action(cx.listener(Workspace::on_add_folder))
+            .on_action(cx.listener(Workspace::on_set_mode))
+            .on_action(cx.listener(Workspace::on_stop_session_arms))
+            .relative()
             .flex()
             .size_full()
             .bg(theme.background)
@@ -284,10 +410,15 @@ impl Render for Workspace {
                 trust.as_ref(),
                 cx,
             ))
+            .children(
+                self.palette
+                    .as_ref()
+                    .map(|palette| overlay::render(palette.view.clone(), cx)),
+            )
     }
 }
 
-fn asking_lines(
+pub fn asking_lines(
     sessions: &[SessionSummary],
     connection: &Connection,
 ) -> BTreeMap<SessionId, String> {

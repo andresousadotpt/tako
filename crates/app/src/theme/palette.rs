@@ -72,6 +72,8 @@ pub struct Palette {
     pub log_control_border: Color,
     pub log_control_text: Color,
     pub log_track: Color,
+    pub dim: Color,
+    pub dim_alpha: f32,
     pub shadow_alpha: f32,
     pub badges: [BadgeColors; BADGE_HUES],
 }
@@ -119,6 +121,8 @@ pub const LIGHT: Palette = Palette {
     log_control_border: Color(0x52525B),
     log_control_text: Color(0xF4F4F5),
     log_track: Color(0x3F3F46),
+    dim: Color(0x18181B),
+    dim_alpha: 0.25,
     shadow_alpha: 0.12,
     badges: [
         badge(0xEDE9FE, 0x6D28D9),
@@ -168,6 +172,8 @@ pub const DARK: Palette = Palette {
     log_control_border: Color(0x52525B),
     log_control_text: Color(0xF4F4F5),
     log_track: Color(0x3F3F46),
+    dim: Color(0x000000),
+    dim_alpha: 0.50,
     shadow_alpha: 0.40,
     badges: [
         badge(0x2E1065, 0xC4B5FD),

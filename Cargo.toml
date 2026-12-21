@@ -16,6 +16,7 @@ tako-crash = { path = "crates/crash" }
 tako-platform = { path = "crates/platform" }
 tako-protocol = { path = "crates/protocol" }
 tako-redact = { path = "crates/redact" }
+tako-search = { path = "crates/search" }
 tako-testkit = { path = "crates/testkit" }
 tako-trace = { path = "crates/trace" }
 takod = { path = "crates/takod" }

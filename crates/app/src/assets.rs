@@ -1,8 +1,29 @@
-use gpui::AssetSource;
-use gpui_kit_assets::Assets as ComponentIcons;
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Result, SharedString};
+use gpui_kit_assets::{Assets as ComponentIcons, icon_assets};
+
+icon_assets!(TakoIcons, [Circle, Contrast, LogOut, X, Zap]);
+
+struct AppIcons;
+
+impl AssetSource for AppIcons {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        match TakoIcons.load(path)? {
+            Some(icon) => Ok(Some(icon)),
+            None => ComponentIcons.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut icons = ComponentIcons.list(path)?;
+        icons.extend(TakoIcons.list(path)?);
+        Ok(icons)
+    }
+}
 
 pub fn source() -> impl AssetSource {
-    ComponentIcons
+    AppIcons
 }
 
 #[cfg(test)]
@@ -10,6 +31,7 @@ mod tests {
     use gpui_component::{IconName, IconNamed};
 
     use super::*;
+    use crate::palette::registry;
 
     fn icons_drawn_by_components() -> Vec<IconName> {
         vec![
@@ -35,6 +57,18 @@ mod tests {
     fn loads_the_select_chevron() {
         let svg = source().load("icons/chevron-down.svg").unwrap();
         assert!(svg.is_some_and(|bytes| bytes.starts_with(b"<svg")));
+    }
+
+    #[test]
+    fn loads_every_icon_a_palette_action_draws() {
+        let missing: Vec<_> = registry::actions()
+            .filter(|action| {
+                let path = gpui_kit_assets::IconNamed::path(action.icon);
+                !matches!(source().load(&path), Ok(Some(_)))
+            })
+            .map(|action| action.name)
+            .collect();
+        assert!(missing.is_empty(), "icons not loaded for: {missing:?}");
     }
 
     #[test]

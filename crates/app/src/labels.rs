@@ -37,6 +37,14 @@ pub const NO_RULE: &str = "Write a rule, or cancel.";
 pub const NEEDS_YOU: &str = "Needs you";
 pub const RUNNING: &str = "Running";
 pub const DONE: &str = "Done";
+pub const SESSIONS: &str = "Sessions";
+pub const ACTIONS: &str = "Actions";
+pub const PAGES: &str = "Pages";
+pub const COMMAND_PALETTE: &str = "Command palette";
+pub const PALETTE_PLACEHOLDER: &str = "Search, or type a new task…";
+pub const MOVE_HINT: &str = "↑↓ move";
+pub const OPEN_HINT: &str = "↵ open";
+pub const RUN_HINT: &str = "↵ run";
 pub const NEW_SESSION: &str = "New session";
 pub const NEW_SESSION_KEYS: &str = "⌘N";
 pub const SEARCH_SESSIONS: &str = "Search sessions";
@@ -184,6 +192,10 @@ pub fn model_button(setting: Option<&ModelSetting>, yours: bool, agents: &[Agent
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+pub fn go_to(page: &str) -> String {
+    format!("Go to {page}")
 }
 
 pub fn agent_not_ready(agent: &str) -> String {

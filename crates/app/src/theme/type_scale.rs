@@ -9,6 +9,7 @@ pub enum TextRole {
     Label,
     Body,
     Message,
+    Search,
     Button,
     Detail,
     Small,
@@ -53,6 +54,7 @@ impl TextRole {
             TextRole::Label => ui(FontWeight::SEMIBOLD, 13.0, 16.0),
             TextRole::Body => ui(FontWeight::NORMAL, 13.0, 16.0),
             TextRole::Message => ui(FontWeight::NORMAL, 14.0, 21.0),
+            TextRole::Search => ui(FontWeight::NORMAL, 16.0, 19.0),
             TextRole::Button => ui(FontWeight::SEMIBOLD, 12.0, 15.0),
             TextRole::Detail => ui(FontWeight::NORMAL, 12.0, 15.0),
             TextRole::Small => ui(FontWeight::NORMAL, 11.0, 13.0),
@@ -86,13 +88,14 @@ impl<E: Styled> TextRoleExt for E {}
 mod tests {
     use super::*;
 
-    const ALL: [TextRole; 13] = [
+    const ALL: [TextRole; 14] = [
         TextRole::Title,
         TextRole::Hero,
         TextRole::Heading,
         TextRole::Label,
         TextRole::Body,
         TextRole::Message,
+        TextRole::Search,
         TextRole::Button,
         TextRole::Detail,
         TextRole::Small,

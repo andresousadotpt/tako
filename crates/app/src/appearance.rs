@@ -1,7 +1,10 @@
 use gpui::{App, Global, WindowAppearance};
 use gpui_component::ThemeMode;
+use gpui_kit_assets::IconName;
 use serde_json::Value;
 
+use crate::actions::{UseDarkAppearance, UseLightAppearance, UseSameAppearanceAsMacOs};
+use crate::palette::registry::{PaletteAction, When};
 use crate::theme;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -13,6 +16,32 @@ pub enum Appearance {
 }
 
 pub const SETTING: &str = "appearance";
+
+const KEYWORDS: &[&str] = &["theme", "color", "mode"];
+
+pub const PALETTE_ACTIONS: &[PaletteAction] = &[
+    PaletteAction {
+        name: "Appearance: Same as macOS",
+        keywords: KEYWORDS,
+        icon: IconName::Contrast,
+        when: When::Always,
+        action: || Box::new(UseSameAppearanceAsMacOs),
+    },
+    PaletteAction {
+        name: "Appearance: Light",
+        keywords: KEYWORDS,
+        icon: IconName::Contrast,
+        when: When::Always,
+        action: || Box::new(UseLightAppearance),
+    },
+    PaletteAction {
+        name: "Appearance: Dark",
+        keywords: KEYWORDS,
+        icon: IconName::Contrast,
+        when: When::Always,
+        action: || Box::new(UseDarkAppearance),
+    },
+];
 
 impl Appearance {
     pub fn from_setting(value: &Value) -> Appearance {

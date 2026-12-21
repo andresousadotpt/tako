@@ -11,6 +11,7 @@ use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dropdown::dropdown;
 use crate::parts::error_line::error_line;
+use crate::parts::key_cap::key_cap;
 use crate::parts::model_cell::model_cell;
 use crate::parts::repo_badge::{BadgeSize, folder_chip, repo_badge};
 use crate::parts::toggle::toggle;
@@ -137,7 +138,8 @@ fn controls(cx: &App) -> Div {
                 row()
                     .child(toggle("sheet-toggle-on", true, cx))
                     .child(toggle("sheet-toggle-off", false, cx))
-                    .child(dropdown("sheet-dropdown", "Auto", cx)),
+                    .child(dropdown("sheet-dropdown", "Auto", cx))
+                    .child(key_cap("esc", cx)),
             )
             .child(model_cell("Sonnet 5.5 · low", "from the arm", cx)),
         cx,

@@ -1,3 +1,5 @@
+use gpui_component::IconName;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     ArmsAndLoops,
@@ -53,6 +55,18 @@ impl Page {
             Page::Notes => "page-notes",
             Page::Practice => "page-practice",
             Page::Repos => "page-repos",
+        }
+    }
+
+    pub fn icon(self) -> IconName {
+        match self {
+            Page::ArmsAndLoops => IconName::Network,
+            Page::Bots => IconName::Bot,
+            Page::Schedules => IconName::Calendar,
+            Page::BrainMap => IconName::Map,
+            Page::Notes => IconName::FileText,
+            Page::Practice => IconName::Star,
+            Page::Repos => IconName::Folder,
         }
     }
 

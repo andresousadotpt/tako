@@ -18,6 +18,7 @@ mod message_log;
 mod mode_picker;
 mod model_picker;
 mod pages;
+mod palette;
 mod parts;
 mod permission_prompt;
 mod repo_trust;

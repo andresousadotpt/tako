@@ -98,16 +98,17 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 
 **Surfaces**
 
-| Role            | Used for                                                         | Light     | Dark      |
-| --------------- | ---------------------------------------------------------------- | --------- | --------- |
-| `background`    | Window, thread, inputs, secondary buttons                        | `#FFFFFF` | `#18181B` |
-| `sidebar`       | Sidebar                                                          | `#F7F7F8` | `#111113` |
-| `subtle`        | Panel heads, the arms row, the terminal peek                     | `#FAFAFA` | `#1E1E22` |
-| `raised`        | Cards, menus, popovers                                           | `#FFFFFF` | `#1F1F23` |
-| `fill`          | Your message, composer chips, folder chips, a menu row you hover | `#F4F4F5` | `#27272A` |
-| `nav_highlight` | The selected sidebar row                                         | `#E9E9EC` | `#2C2C31` |
-| `border`        | Lines between panes, cards, chips                                | `#E4E4E7` | `#2E2E33` |
-| `border_strong` | Input and dropdown borders, key caps, the toggle when off        | `#D4D4D8` | `#3F3F46` |
+| Role            | Used for                                                                  | Light     | Dark      |
+| --------------- | ------------------------------------------------------------------------- | --------- | --------- |
+| `background`    | Window, thread, inputs, secondary buttons                                 | `#FFFFFF` | `#18181B` |
+| `sidebar`       | Sidebar                                                                   | `#F7F7F8` | `#111113` |
+| `subtle`        | Panel heads, the arms row, the terminal peek                              | `#FAFAFA` | `#1E1E22` |
+| `raised`        | Cards, menus, popovers                                                    | `#FFFFFF` | `#1F1F23` |
+| `fill`          | Your message, composer chips, folder chips, a menu row you hover          | `#F4F4F5` | `#27272A` |
+| `nav_highlight` | The selected sidebar row                                                  | `#E9E9EC` | `#2C2C31` |
+| `border`        | Lines between panes, cards, chips, key caps                               | `#E4E4E7` | `#2E2E33` |
+| `border_strong` | Input and dropdown borders, the toggle when off                           | `#D4D4D8` | `#3F3F46` |
+| `dim`           | Over the workspace, behind the command palette: 25% in light, 50% in dark | `#18181B` | `#000000` |
 
 **Text**
 
@@ -190,7 +191,7 @@ The rest of the terminal uses roles from above: `background` behind it, `text` f
 | `#EEEEF0`            | 28   | `border`                                      |
 | `#F0F0F2`, `#EBEBEE` | 38   | `nav_highlight`                               |
 
-**Shadows.** Cards and menus: 0 8 24, black at 12%. The composer: 0 2 6, black at 5%. The window's shadow is macOS's own. In dark, the same offsets at 40% `[AI INFERRED]`: a 12% shadow doesn't show on `#18181B`.
+**Shadows.** Cards and menus: 0 8 24, black at 12%. The composer: 0 2 6, black at 5%. The window's shadow is macOS's own. In dark, the same offsets at 40% `[AI INFERRED]`: a 12% shadow doesn't show on `#18181B`. The command palette: 0 24 60, black at 25% in light and 50% in dark.
 
 ### Contrast
 
@@ -218,6 +219,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `muted`            | `nav_highlight` | **3.99 Fail** | 5.42 Pass     |
 | `faint`            | `background`    | **2.56 Fail** | **3.67 Fail** |
 | `faint`            | `sidebar`       | **2.39 Fail** | **3.90 Fail** |
+| `faint`            | `raised`        | **2.56 Fail** | **3.40 Fail** |
 | `primary_text`     | `primary`       | 17.72 Pass    | 16.12 Pass    |
 | `on_tako_blue`     | `tako_blue`     | 8.42 Pass     | 5.88 Pass     |
 | `tako_blue_text`   | `background`    | 8.42 Pass     | 8.62 Pass     |
@@ -227,6 +229,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `tako_blue_text`   | `ice_strong`    | 6.42 Pass     | 5.49 Pass     |
 | `error`            | `background`    | 6.47 Pass     | 6.40 Pass     |
 | `error`            | `sidebar`       | 6.04 Pass     | 6.82 Pass     |
+| `error`            | `raised`        | 6.47 Pass     | 5.94 Pass     |
 | `error`            | `error_box`     | 5.91 Pass     | 6.27 Pass     |
 | `soon`             | `background`    | 5.02 Pass     | 10.61 Pass    |
 | `soon`             | `sidebar`       | 4.69 Pass     | 11.30 Pass    |
@@ -274,6 +277,7 @@ Inter for UI, JetBrains Mono for code, unless you [pick your own](#your-own-font
 | `mono`       | JetBrains Mono Regular | 12   | 16          | Code, logs                                                      |
 | `mono_small` | JetBrains Mono Regular | 11   | 13          | Paths and branches in chips                                     |
 | `badge_code` | Inter Bold             | 7    | 8           | The two letters in a 14 px repo badge. 8 in a 16 or 18 px badge |
+| `search`     | Inter Regular          | 16   | 19          | The command palette's field                                     |
 
 - **Weights shipped:** Inter Regular, SemiBold, and Bold, and JetBrains Mono Regular. The mockups use Inter Medium once and JetBrains Mono Italic once. Those fall back to the nearest weight.
 - **Line heights are set in pixels** on every role, so GPUI's 1.618 default never applies.
@@ -321,7 +325,7 @@ tako builds both `ThemeConfig`s in code, from the palette, once at start:
 pub fn init(cx: &mut App);                       // load fonts, install tako's two configs
 pub fn apply(appearance: Appearance, cx: &mut App);
 pub trait TakoTheme { fn palette(&self) -> &'static Palette; }   // impl for App
-pub enum TextRole { Title, Hero, Heading, Label, Body, Message, Button, Detail, Small, Section, Mono, MonoSmall, BadgeCode }
+pub enum TextRole { Title, Hero, Heading, Label, Body, Message, Button, Detail, Small, Section, Mono, MonoSmall, BadgeCode, Search }
 pub trait TextRoleExt: Styled { fn text_role(self, role: TextRole, cx: &App) -> Self; }
 ```
 
@@ -410,6 +414,7 @@ Each part is a function or a small view in `crates/app/src/parts/`. It reads onl
 | Context card                | `context_card.rs`      | The arm, its model cell on one line, "Context 84k / 200k", a 4 px bar, "Used in this task", and a note. Near the limit, the numbers and note turn `soon`                                                            | #130, data #50 |
 | Arm chip                    | `arm_chip.rs` (exists) | A pill: state dot or ✓, name, repo badge, file in `mono_small`, context ring. Selected: `active` border and dot                                                                                                     | #130           |
 | Error with **Ask an agent** | `error_line.rs`        | `error_box` with `error_border`, the message in `detail` `error`, and a Primary **Ask an agent** button that calls a callback                                                                                       | #130           |
+| Key cap                     | `key_cap.rs`           | The name of a key in a box, like `esc`: `small` `muted`, `border`, radius 4                                                                                                                                         | #40            |
 | Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                        | #53            |
 | Tour card, checklist        | Later                  | From parts.png                                                                                                                                                                                                      | #16            |
 

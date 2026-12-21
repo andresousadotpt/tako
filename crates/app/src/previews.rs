@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext, HeadlessAppContext, Render, px, size};
+use gpui::{AppContext, HeadlessAppContext, Render, WindowHandle, px, size};
 use gpui_component::ThemeMode;
 
 use std::rc::Rc;
@@ -440,6 +440,7 @@ struct Screen {
     prompted: Prompted,
     asks: bool,
     opens_log: bool,
+    palette: Option<&'static str>,
 }
 
 impl Screen {
@@ -451,6 +452,7 @@ impl Screen {
             prompted: Prompted::No,
             asks: false,
             opens_log: false,
+            palette: None,
         }
     }
 
@@ -467,6 +469,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         prompted,
         asks,
         opens_log,
+        palette,
     } = screen;
     let mut cx = headless_app();
     let takod = takod();
@@ -540,6 +543,9 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         .expect("can't open the log");
         cx.run_until_parked();
     }
+    if let Some(text) = palette {
+        open_palette_with(text, window, &mut cx);
+    }
     let image = cx
         .capture_screenshot(window.into())
         .expect("can't render the window");
@@ -548,6 +554,23 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         height: image.height(),
         pixels: image.into_raw(),
     }
+}
+
+fn open_palette_with(
+    text: &'static str,
+    window: WindowHandle<Workspace>,
+    cx: &mut HeadlessAppContext,
+) {
+    cx.update(|cx| {
+        window.update(cx, |workspace, window, cx| {
+            workspace.toggle_palette(window, cx);
+            if let Some(palette) = workspace.palette() {
+                palette.update(cx, |palette, cx| palette.type_text(text, window, cx));
+            }
+        })
+    })
+    .expect("can't open the palette");
+    cx.run_until_parked();
 }
 
 fn render_both(name: &str, screen: Screen) -> Picture {
@@ -670,6 +693,24 @@ fn failed_arm_screen() {
             ..Screen::session()
         },
     );
+}
+
+fn preview_palette(name: &str, text: &'static str) {
+    preview_screen(
+        name,
+        &format!("scale/{name}.png"),
+        Screen {
+            palette: Some(text),
+            ..Screen::session()
+        },
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn palette_screens() {
+    preview_palette("43-palette-empty", "");
+    preview_palette("44-palette-actions-files", "app");
 }
 
 #[test]

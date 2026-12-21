@@ -6990,6 +6990,7 @@ dependencies = [
  "tako-platform",
  "tako-protocol",
  "tako-redact",
+ "tako-search",
  "tako-testkit",
  "tako-trace",
  "takod",

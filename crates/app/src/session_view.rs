@@ -113,6 +113,7 @@ pub struct SessionView {
     model_error: Option<String>,
     stopping: BTreeSet<ArmId>,
     stopping_all: bool,
+    asking_to_stop_all: bool,
     adding_folder: bool,
     header_error: Option<String>,
     copied: Option<ArmId>,
@@ -180,6 +181,7 @@ impl SessionView {
             model_error: None,
             stopping: BTreeSet::new(),
             stopping_all: false,
+            asking_to_stop_all: false,
             adding_folder: false,
             header_error: None,
             copied: None,
@@ -209,6 +211,7 @@ impl SessionView {
         self.model_error = None;
         self.stopping.clear();
         self.stopping_all = false;
+        self.asking_to_stop_all = false;
         self.adding_folder = false;
         self.header_error = None;
         self.copied = None;
@@ -516,6 +519,37 @@ impl SessionView {
                 |(source, _)| matches!(source, ErrorSource::Arm { arm: failed } if failed == arm),
             )
             .map(|(_, error)| error)
+    }
+
+    pub fn offered_modes(&self) -> Vec<PermissionMode> {
+        self.mode_options
+            .iter()
+            .filter(|option| option.grayed_out.is_none())
+            .map(|option| option.mode)
+            .collect()
+    }
+
+    fn stop_all_state(&self, cx: &App) -> Option<StopAll> {
+        let live = self.live(cx)?;
+        Some(StopAll::of(&live.info().arms, self.stopping_all))
+    }
+
+    pub fn can_stop_all(&self, cx: &App) -> bool {
+        self.stop_all_state(cx)
+            .is_some_and(|stop_all| !stop_all.is_off())
+    }
+
+    pub fn set_asking_to_stop_all(&mut self, asking: bool, cx: &mut Context<SessionView>) {
+        self.asking_to_stop_all = asking;
+        cx.notify();
+    }
+
+    pub fn ask_or_stop_all(&mut self, cx: &mut Context<SessionView>) {
+        match self.stop_all_state(cx) {
+            Some(stop_all) if stop_all.asks => self.set_asking_to_stop_all(true, cx),
+            Some(_) => self.stop_all(cx),
+            None => {}
+        }
     }
 
     pub fn stop_all(&mut self, cx: &mut Context<SessionView>) {
@@ -1344,6 +1378,7 @@ impl SessionView {
             .children(info.map(|info| {
                 session_header::stop_all_button(
                     StopAll::of(&info.arms, self.stopping_all),
+                    self.asking_to_stop_all,
                     cx.entity().downgrade(),
                     cx,
                 )

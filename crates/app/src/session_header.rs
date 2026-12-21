@@ -7,9 +7,13 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme, Disableable, Sizable};
+use gpui_kit_assets::IconName;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::session::{ArmState, SessionArm};
 
+use crate::actions::{AddFolder, SetMode, StopSessionArms};
 use crate::labels;
+use crate::palette::registry::{PaletteAction, When};
 use crate::parts::repo_badge::folder_chip;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -19,6 +23,58 @@ pub const ADD_FOLDER_ID: &str = "add-folder";
 pub const STOP_ALL_ID: &str = "stop-all";
 pub const STOP_ALL_CONFIRM_ID: &str = "stop-all-confirm";
 pub const HEADER_ERROR_ID: &str = "header-error";
+
+pub const PALETTE_ACTIONS: &[PaletteAction] = &[
+    PaletteAction {
+        name: "Add a folder",
+        keywords: &["repo"],
+        icon: IconName::Plus,
+        when: When::SessionOpen,
+        action: || Box::new(AddFolder),
+    },
+    PaletteAction {
+        name: "Set mode: Read only",
+        keywords: &["permissions"],
+        icon: IconName::Zap,
+        when: When::ModeOffered(PermissionMode::ReadOnly),
+        action: || Box::new(SetMode(PermissionMode::ReadOnly)),
+    },
+    PaletteAction {
+        name: "Set mode: Ask",
+        keywords: &["permissions"],
+        icon: IconName::Zap,
+        when: When::ModeOffered(PermissionMode::Ask),
+        action: || Box::new(SetMode(PermissionMode::Ask)),
+    },
+    PaletteAction {
+        name: "Set mode: Accept edits",
+        keywords: &["permissions"],
+        icon: IconName::Zap,
+        when: When::ModeOffered(PermissionMode::AcceptEdits),
+        action: || Box::new(SetMode(PermissionMode::AcceptEdits)),
+    },
+    PaletteAction {
+        name: "Set mode: Auto review",
+        keywords: &["permissions"],
+        icon: IconName::Zap,
+        when: When::ModeOffered(PermissionMode::AutoReview),
+        action: || Box::new(SetMode(PermissionMode::AutoReview)),
+    },
+    PaletteAction {
+        name: "Set mode: Full access",
+        keywords: &["permissions"],
+        icon: IconName::Zap,
+        when: When::ModeOffered(PermissionMode::FullAccess),
+        action: || Box::new(SetMode(PermissionMode::FullAccess)),
+    },
+    PaletteAction {
+        name: "Stop all arms in this session",
+        keywords: &["cancel"],
+        icon: IconName::Square,
+        when: When::ArmRunning,
+        action: || Box::new(StopSessionArms),
+    },
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StopAll {
@@ -39,7 +95,7 @@ impl StopAll {
         }
     }
 
-    fn is_off(self) -> bool {
+    pub fn is_off(self) -> bool {
         self.arms == 0 || self.busy
     }
 }
@@ -85,7 +141,12 @@ pub fn add_folder_button(busy: bool, view: WeakEntity<SessionView>, cx: &App) ->
         })
 }
 
-pub fn stop_all_button(stop_all: StopAll, view: WeakEntity<SessionView>, cx: &App) -> AnyElement {
+pub fn stop_all_button(
+    stop_all: StopAll,
+    asking: bool,
+    view: WeakEntity<SessionView>,
+    cx: &App,
+) -> AnyElement {
     let palette = cx.palette();
     let button = Button::new(STOP_ALL_ID)
         .debug_selector(|| STOP_ALL_ID.to_string())
@@ -104,7 +165,14 @@ pub fn stop_all_button(stop_all: StopAll, view: WeakEntity<SessionView>, cx: &Ap
             .on_click(move |_, _, cx| stop_every_arm(&view, cx))
             .into_any_element();
     }
+    let asker = view.clone();
     Popover::new("stop-all-popover")
+        .open(asking)
+        .on_open_change(move |open, _, cx| {
+            asker
+                .update(cx, |view, cx| view.set_asking_to_stop_all(*open, cx))
+                .ok();
+        })
         .anchor(Anchor::TopRight)
         .trigger(button)
         .content(move |_, _, cx| {

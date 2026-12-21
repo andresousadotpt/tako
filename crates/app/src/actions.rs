@@ -1,6 +1,8 @@
-use gpui::{App, KeyBinding, actions};
+use gpui::{Action, App, KeyBinding, actions};
+use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
+use crate::palette::view as palette_view;
 use crate::{menus, shell};
 
 actions!(
@@ -9,6 +11,9 @@ actions!(
         Quit,
         CloseWindow,
         NewSession,
+        AddFolder,
+        StopSessionArms,
+        ToggleCommandPalette,
         StopAllAndQuit,
         InstallCli,
         UseSameAppearanceAsMacOs,
@@ -17,12 +22,19 @@ actions!(
     ]
 );
 
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = tako, no_json)]
+pub struct SetMode(pub PermissionMode);
+
 pub fn register(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-k", ToggleCommandPalette, None),
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
     ]);
+    palette_view::bind_keys(cx);
+    cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
     cx.on_action(|_: &Quit, cx| shell::quit(cx));
     cx.on_action(|_: &StopAllAndQuit, cx| shell::stop_all_and_quit(cx));
     cx.on_action(|_: &InstallCli, cx| shell::install_cli(cx));

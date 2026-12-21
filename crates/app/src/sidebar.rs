@@ -11,6 +11,7 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::{Icon, IconName, Sizable};
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 
+use crate::actions::ToggleCommandPalette;
 use crate::labels;
 use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
@@ -130,6 +131,19 @@ fn brand(cx: &App) -> impl IntoElement {
                 .text_color(hsla(cx.palette().text))
                 .child("tako"),
         )
+        .child(div().flex_1())
+        .child(open_palette(cx))
+}
+
+fn open_palette(cx: &App) -> impl IntoElement {
+    div()
+        .id("open-palette")
+        .debug_selector(|| "open-palette".to_string())
+        .flex_none()
+        .cursor_pointer()
+        .aria_label(labels::COMMAND_PALETTE)
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleCommandPalette), cx))
+        .child(icon(IconName::Search, cx).size(px(12.)))
 }
 
 fn new_session(cx: &Context<Workspace>) -> impl IntoElement {
@@ -179,21 +193,9 @@ fn nav_item(page: Page, selection: &Selection, cx: &Context<Workspace>) -> AnyEl
         .items_center()
         .gap_2()
         .h(px(30.))
-        .child(icon(page_icon(page), cx))
+        .child(icon(page.icon(), cx))
         .child(page.label())
         .into_any_element()
-}
-
-fn page_icon(page: Page) -> IconName {
-    match page {
-        Page::ArmsAndLoops => IconName::Network,
-        Page::Bots => IconName::Bot,
-        Page::Schedules => IconName::Calendar,
-        Page::BrainMap => IconName::Map,
-        Page::Notes => IconName::FileText,
-        Page::Practice => IconName::Star,
-        Page::Repos => IconName::Folder,
-    }
 }
 
 fn icon(name: IconName, cx: &App) -> Icon {

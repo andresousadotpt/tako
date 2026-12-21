@@ -21,6 +21,7 @@ tracy = ["tako-trace/tracy"]
 tako-crash.workspace = true
 tako-platform.workspace = true
 tako-protocol.workspace = true
+tako-search.workspace = true
 tako-trace.workspace = true
 agent-client-protocol-schema.workspace = true
 futures.workspace = true

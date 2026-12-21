@@ -3,6 +3,7 @@ pub mod context_card;
 pub mod context_ring;
 pub mod dropdown;
 pub mod error_line;
+pub mod key_cap;
 pub mod model_cell;
 pub mod repo_badge;
 pub mod sheet;

@@ -76,10 +76,11 @@ One view, two places to show it. The app ranks what it holds in memory. `takod` 
 | Part            | Where                                | Job                                                                                                 |
 | --------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | Search          | `crates/search` (`tako-search`), new | `rank(query, items, limit)`: match, score, and break ties. Wraps the fuzzy library. No GPUI, no I/O |
-| Palette view    | `crates/app/src/palette/view.rs`     | The search field, groups, rows, and footer, on gpui-component's `Command`                           |
+| Palette view    | `crates/app/src/palette/view.rs`     | The search field, groups, rows, and footer, on gpui-component's `Input` and `Scrollbar`             |
 | Rows            | `palette/rows.rs`                    | Turns the query and the lists into ordered groups. Pure, so unit tests cover it                     |
 | Palette actions | `palette/registry.rs`                | Joins each feature's palette actions into one list                                                  |
-| Overlay         | `workspace.rs`                       | Dims the window and shows the view for ⌘K                                                           |
+| List            | `palette/list.rs`, `palette/row.rs`  | Scrolls by whole rows, and draws one row                                                            |
+| Overlay         | `palette/overlay.rs`                 | Dims the window and shows the view for ⌘K. `Workspace` holds it                                     |
 | Panel           | `palette/panel.rs`                   | Opens the view in a `PopUp` window for ⌥ Space                                                      |
 | Shortcut        | `shortcut.rs`                        | Registers the global shortcut, and again when the setting changes                                   |
 | Repo list       | `crates/takod/src/repo_methods.rs`   | `repo.list`, from the session files                                                                 |
@@ -127,6 +128,7 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 - **Overlay.** `Workspace` draws the view over itself: 600 px wide, 150 px from the top, on a dimmed background. It doesn't use gpui-component's `Dialog`, which needs its `Root` view. Closing it gives the focus back to what had it, so a half-written prompt stays.
 - **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. It closes on Esc, on ⌥ Space, and when it loses the focus. It's a new view each time, so it always opens empty.
 - **Enter in the panel** closes it. If the row needs the main window, tako opens or shows that window, brings tako to the front, and runs the row there.
+- **A click outside the card** closes the overlay. It doesn't reach what's below.
 - **⌘K works everywhere in the app,** also in the composer. A second ⌘K closes the palette. View › **Command palette** and the magnifier next to "tako" in the sidebar open it too.
 
 ### What the palette lists
@@ -168,7 +170,7 @@ pub struct PaletteAction {
 ```
 
 - **`name`** is what the row says, with the same words as the button or menu item. **`keywords`** are other words that find it, like "theme" for Appearance.
-- **`when`** is `Always`, `SessionOpen`, or `ArmRunning`. The palette hides an action that can't run now. It reads the app's state, not a window, so it works with the window closed.
+- **`when`** is `Always`, `SessionOpen`, `ArmRunning`, or `ModeOffered`: a session is open, and one of its agents has that mode. The palette hides an action that can't run now. It reads the app's state, not a window, so it works with the window closed. While the link to `takod` is down, it hides the actions that need a session.
 - **`action`** makes a GPUI action, the kind menus and shortcuts already use. The palette sends it to the main window. A row shows the action's shortcut, read from its key binding.
 
 To add one, a feature:
@@ -213,7 +215,7 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 - **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more.
 - Each group shows at most 5 rows, and Files 10. A `/` at the start lists only loops.
 
-**With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now.
+**With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now. With no sessions, the pages come after the actions.
 
 **The selection.** Each key press selects the first row. When file rows arrive, the selected row stays selected. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session.
 
@@ -228,7 +230,7 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 | Esc         | Go back from the folder list. Else clear the text. Else close |
 | ⌘K, ⌥ Space | Close                                                         |
 
-`Command` binds ↑↓, Enter, and Esc. Tab and ⌘↵ mean other things in its text field, so the palette binds its own, in a `Palette` key context.
+These keys mean other things in a text field, so the palette binds its own for the field inside its `CommandPalette` key context.
 
 ### `takod`
 
@@ -263,10 +265,10 @@ It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `nu
 
 It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](0009-theme.md#color-roles):
 
-- **Card:** `raised`, `border`, radius 12, and the menu shadow. The selected row is `fill`, with its detail in `label`.
-- **Text:** rows in `body`, group headings in `section` `muted`, details and the footer in `detail` `muted`. The mockup's lighter gray fails contrast ([TDD 0009](0009-theme.md#contrast)).
+- **Card:** `raised`, `border`, radius 12, and its own [shadow](0009-theme.md#color-roles). The selected row is `fill`, with its detail in `label`.
+- **Text:** rows in `body`, group headings in `section` `muted`, details in `detail` `muted`, and the footer in `small` `muted`. The mockup's lighter gray fails contrast ([TDD 0009](0009-theme.md#contrast)).
 - **Chips:** the folder chip. The learning chip later is `tako_blue_text` on `ice_strong`.
-- **New in TDD 0009,** added by the step that builds them: a `dim` color role for the overlay's background, a `search` text role for the 16 px field, and a `key_cap.rs` part for the `esc` box.
+- **New in TDD 0009:** a `dim` color role for the overlay's background, a `search` text role for the 16 px field, and a `key_cap.rs` part for the `esc` box.
 
 ### Empty and error states
 
@@ -286,23 +288,22 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 
 ## Options
 
-| Option                                            | Verdict                                                                       |
-| ------------------------------------------------- | ----------------------------------------------------------------------------- |
-| **`RegisterEventHotKey`, with `global-hotkey`**   | **Chosen** by [ADR 0006](../adrs/0006-system.md). No permission               |
-| A `CGEventTap`                                    | No: it needs a permission, and it can see every key                           |
-| `takod` holds the shortcut                        | No: `takod` has no UI, and ADR 0002 gives system UI to the app                |
-| **A panel for ⌥ Space**                           | **Chosen.** It opens on top of the app you're in, as the setting says         |
-| Bring tako's main window to the front             | No: you lose your place in the other app                                      |
-| **gpui-component's `Command`, with our own rows** | **Chosen.** Keys, scrolling, and accessibility come with it                   |
-| Its own filter                                    | No: it doesn't find "sycl", and it doesn't rank                               |
-| Our own list view                                 | No: we'd build the same thing again                                           |
-| **Rank in the app, and files in `takod`**         | **Chosen.** Rows change in the same frame, and the disk stays with `takod`    |
-| Rank everything in `takod`                        | No: every key press would wait for the socket                                 |
-| Send all file paths to the app                    | No: 10 MB over the socket, and a second copy in memory                        |
-| **A registry of GPUI actions**                    | **Chosen.** Menus, shortcuts, and the palette run the same action             |
-| List every GPUI action on its own                 | No: it finds gpui-component's too, and an action has no user name or keywords |
-| **`repo.list` from the session files**            | **Chosen.** Complete, and it survives a lost cache                            |
-| `repo.list` from the `folders` table              | No: a lost cache empties it                                                   |
+| Option                                                          | Verdict                                                                                                                     |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **`RegisterEventHotKey`, with `global-hotkey`**                 | **Chosen** by [ADR 0006](../adrs/0006-system.md). No permission                                                             |
+| A `CGEventTap`                                                  | No: it needs a permission, and it can see every key                                                                         |
+| `takod` holds the shortcut                                      | No: `takod` has no UI, and ADR 0002 gives system UI to the app                                                              |
+| **A panel for ⌥ Space**                                         | **Chosen.** It opens on top of the app you're in, as the setting says                                                       |
+| Bring tako's main window to the front                           | No: you lose your place in the other app                                                                                    |
+| **Our own list, with gpui-component's `Input` and `Scrollbar`** | **Chosen.** It can draw the mockups: the `esc` key cap in the field, their row sizes, and a list that scrolls by whole rows |
+| gpui-component's `Command`, with our own rows                   | No: its row and heading sizes are fixed, and its field has no place for the key cap                                         |
+| **Rank in the app, and files in `takod`**                       | **Chosen.** Rows change in the same frame, and the disk stays with `takod`                                                  |
+| Rank everything in `takod`                                      | No: every key press would wait for the socket                                                                               |
+| Send all file paths to the app                                  | No: 10 MB over the socket, and a second copy in memory                                                                      |
+| **A registry of GPUI actions**                                  | **Chosen.** Menus, shortcuts, and the palette run the same action                                                           |
+| List every GPUI action on its own                               | No: it finds gpui-component's too, and an action has no user name or keywords                                               |
+| **`repo.list` from the session files**                          | **Chosen.** Complete, and it survives a lost cache                                                                          |
+| `repo.list` from the `folders` table                            | No: a lost cache empties it                                                                                                 |
 
 **The fuzzy library** is `frizbee` ([ADR 0021](../adrs/0021-fuzzy-search.md)). I timed five queries on each list, 11 runs each, in a release build on an Apple M4 Pro with other work running. The table shows the fastest and slowest query's median:
 

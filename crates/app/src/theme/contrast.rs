@@ -57,6 +57,7 @@ pub const TEXT_PAIRS: &[TextPair] = &[
     pair("muted on sidebar", |p| p.muted, |p| p.sidebar),
     pair("muted on subtle", |p| p.muted, |p| p.subtle),
     pair("muted on raised", |p| p.muted, |p| p.raised),
+    pair("error on raised", |p| p.error, |p| p.raised),
     pair("muted on ice", |p| p.muted, |p| p.ice),
     pair("primary_text on primary", |p| p.primary_text, |p| p.primary),
     pair(
@@ -111,6 +112,7 @@ pub const TEXT_PAIRS: &[TextPair] = &[
 pub const DISABLED_PAIRS: &[TextPair] = &[
     pair("faint on background", |p| p.faint, |p| p.background),
     pair("faint on sidebar", |p| p.faint, |p| p.sidebar),
+    pair("faint on raised", |p| p.faint, |p| p.raised),
     pair("faint on border", |p| p.faint, |p| p.border),
 ];
 
