@@ -64,6 +64,10 @@ use tako_protocol::types::{
     SessionState, SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult,
     StopReason, Stopping, Terminal, TerminalId, WaitsFor,
 };
+use tako_protocol::worktree::{
+    ChangedFile, FileStatus, GitFailedData, Watching, Worktree, WorktreeWatchParams,
+    WorktreeWatchResult,
+};
 use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method};
 
 const UPDATE_VARIABLE: &str = "UPDATE_GOLDEN";
@@ -311,6 +315,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(model_messages());
     all.extend(mcp_server_messages());
     all.extend(sign_in_messages());
+    all.extend(worktree_messages());
     all
 }
 
@@ -321,6 +326,64 @@ fn rule_change() -> PermissionRuleChangeParams {
         list: RuleList::Allow,
         rule: "run(cargo fmt *)".to_string(),
     }
+}
+
+fn changed_worktree() -> Worktree {
+    Worktree {
+        worktree: PathBuf::from(
+            "/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1",
+        ),
+        session: session(),
+        repo: RepoId("github.com/acme/api".to_string()),
+        arms: vec![arm()],
+        branch: "tako/api/claude-code-1".to_string(),
+        base: "9f2c4e1".to_string(),
+        head: "4d1b7a0".to_string(),
+        files: vec![ChangedFile {
+            path: "src/sync/client.ts".to_string(),
+            old_path: Some("src/client.ts".to_string()),
+            status: FileStatus::Renamed,
+            added: 12,
+            removed: 3,
+            uncommitted: true,
+            revision: 1_787_300_000_250,
+        }],
+        more_files: 0,
+        revision: 1_787_300_000_250,
+        watching: Watching::Events,
+    }
+}
+
+fn worktree_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "worktree-watch-request",
+            request(
+                method::WORKTREE_WATCH,
+                Some(value(WorktreeWatchParams {
+                    session: Some(session()),
+                })),
+            ),
+        ),
+        (
+            "worktree-watch-result",
+            result(WorktreeWatchResult {
+                worktrees: vec![changed_worktree()],
+            }),
+        ),
+        (
+            "worktree-changed",
+            notification(method::WORKTREE_CHANGED, changed_worktree()),
+        ),
+        (
+            "error-git-failed",
+            error(RpcError::git_failed(GitFailedData {
+                command: "git diff 9f2c4e1".to_string(),
+                exit: Some(128),
+                output: "fatal: bad object 9f2c4e1".to_string(),
+            })),
+        ),
+    ]
 }
 
 fn rule_messages() -> Vec<(&'static str, String)> {

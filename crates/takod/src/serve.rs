@@ -11,7 +11,7 @@ use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
 use crate::error::ServeError;
-use crate::{agent_methods, arm_methods, layout, mcp, start, storage};
+use crate::{agent_methods, arm_methods, layout, mcp, start, storage, worktrees};
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -44,6 +44,7 @@ pub async fn serve(
     daemon.load_sessions();
     let _storage = storage::start(&daemon, is_new_home);
     agent_methods::start(&daemon);
+    worktrees::follow::start(&daemon);
     let _mcp = mcp::server::start(&daemon).await;
     let mut connections = JoinSet::new();
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;

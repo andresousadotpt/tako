@@ -78,6 +78,8 @@ pub const MCP_SERVER_SIGN_IN: &str = "mcp_server.sign_in";
 pub const MCP_SERVER_RECONNECT: &str = "mcp_server.reconnect";
 pub const MCP_SERVER_SIGN_IN_ASKED: &str = "mcp_server.sign_in_asked";
 pub const MCP_SERVER_SIGNED_IN: &str = "mcp_server.signed_in";
+pub const WORKTREE_WATCH: &str = "worktree.watch";
+pub const WORKTREE_CHANGED: &str = "worktree.changed";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

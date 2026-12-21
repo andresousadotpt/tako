@@ -36,6 +36,7 @@ use crate::sessions::{self, Opened, Sessions};
 use crate::storage::Storage;
 use crate::tasks::{Tasks, redact_task};
 use crate::trust::Trust;
+use crate::worktrees::live::LiveWorktrees;
 
 pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -94,6 +95,7 @@ pub struct Daemon {
     mcp: Mcp,
     trust: Trust,
     git: Git,
+    worktrees: LiveWorktrees,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -111,6 +113,7 @@ impl Daemon {
             mcp: Mcp::default(),
             trust: Trust::default(),
             git: Git::new(&config.git),
+            worktrees: LiveWorktrees::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -150,6 +153,10 @@ impl Daemon {
         &self.trust
     }
 
+    pub fn worktrees(&self) -> &LiveWorktrees {
+        &self.worktrees
+    }
+
     pub async fn git(&self) -> Git {
         let your_path = self.agents.env().await.path;
         self.git.clone().with_search_path(your_path)
@@ -157,6 +164,18 @@ impl Daemon {
 
     pub fn notify_apps(&self, method: &str, params: impl Serialize) {
         self.shared().notify_apps(method, params);
+    }
+
+    pub fn notify_connections(
+        &self,
+        connections: &[ConnectionId],
+        method: &str,
+        params: impl Serialize,
+    ) {
+        let params = serde_json::to_value(params).ok();
+        self.shared()
+            .clients
+            .notify(connections, &Notification::new(method, params));
     }
 
     pub fn refuse_new_work(&self) -> Result<(), RpcError> {
@@ -225,6 +244,7 @@ impl Daemon {
             method::SESSION_CHANGED,
             session_methods::info(self, &changed),
         );
+        self.worktrees.plan_again();
         Some(changed)
     }
 
@@ -279,6 +299,7 @@ impl Daemon {
 
     pub fn turn_started(&self, arm: &ArmId) {
         self.arms.set_in_turn(arm, true);
+        self.worktrees.plan_again();
         let mut shared = self.shared();
         shared.work.arms += 1;
         shared.notify_status_changed();
@@ -287,6 +308,7 @@ impl Daemon {
 
     pub fn turn_ended(&self, arm: &ArmId) {
         self.arms.set_in_turn(arm, false);
+        self.worktrees.turn_ended(arm);
         let is_idle_drain = {
             let mut shared = self.shared();
             shared.work.arms = shared.work.arms.saturating_sub(1);
@@ -368,6 +390,7 @@ impl Daemon {
 
     pub fn forget(&self, connection: ConnectionId) {
         self.shared().clients.remove(connection);
+        self.worktrees.stop_viewing(connection);
     }
 
     pub fn deliver_reply(&self, connection: ConnectionId, response: Response) {

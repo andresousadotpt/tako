@@ -42,6 +42,7 @@ pub mod tasks;
 pub mod trust;
 mod trust_methods;
 mod watcher;
+mod worktree_methods;
 mod worktrees;
 mod yaml;
 

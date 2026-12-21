@@ -20,52 +20,53 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 
 `takod::run(config)` runs the daemon until a client calls `takod.stop_all` or `takod.quit_when_idle`. The `main` reads the tako home from `TAKO_HOME`, or uses `~/.tako`. The index cache is `~/Library/Caches/tako`, or `$TAKO_HOME/cache/` when `TAKO_HOME` is set.
 
-| Module            | Job                                                                                                                                                                                                                          |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `serve`           | Set up the home, take the lock, create the layout, bind the socket, and accept connections                                                                                                                                   |
-| `start`           | The home folder `0700`, the lock `takod.lock`, the socket `takod.sock` `0600`                                                                                                                                                |
-| `peer`            | The peer check: refuse a connection from another user ID                                                                                                                                                                     |
-| `connection`      | One connection: read lines, check the hello, answer each method                                                                                                                                                              |
-| `daemon`          | What all connections share: sessions, tasks, clients, the drain, and the stop                                                                                                                                                |
-| `clients`         | Each client that said hello. Notifications and `app.*` requests go to apps                                                                                                                                                   |
-| `sessions`        | Sessions, newest first: session IDs, the session files in `sessions/`, the folder check for `session.open`, and each session's state                                                                                         |
-| `session_methods` | Answer `session.get`, `session.add_folder`, and `session.set_model`, send `session.changed`, and find each folder's repo ID and send it to the index                                                                         |
-| `tasks`           | Each session's newest task, its file in `sessions/<session>/`, and the rules to change its plan. Its public functions are [for the loops](../docs/tdds/0014-plan-compare.md#for-the-loops)                                   |
-| `task_methods`    | Answer `task.change_plan`, `task.start`, and `task.close_compare`                                                                                                                                                            |
-| `framing`         | Read one line, with the 8 MiB limit                                                                                                                                                                                          |
-| `params`          | Read one param, and name it in the `-32602` error                                                                                                                                                                            |
-| `secrets`         | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread. `secrets::fill` fills `${keychain:…}` only in files in the tako home. `secrets::cache` keeps the store's values for redaction                       |
-| `layout`          | The folders and files of `~/.tako` that are missing. Never overwrites a file                                                                                                                                                 |
-| `atomic`          | Write a file atomically: a temp file in the same folder, synced, then renamed or linked                                                                                                                                      |
-| `yaml`            | The YAML loader: the frontmatter split, `serde-saphyr` with budgets, and errors with line and column                                                                                                                         |
-| `settings`        | The settings store: read `settings.yaml`, list the changed keys, and write one key with `yaml-edit`                                                                                                                          |
-| `watcher`         | Watch `~/.tako` and the library roots with `notify`, debounced 250 ms. Drop paths in `sessions/`, `adapters/`, and `worktrees/`. Send `settings.yaml` changes to the settings store, and every other path to the indexer     |
-| `storage`         | Start the watcher, the indexer, and the FileVault check. Answer `settings.*`, `repo.identify`, and `filevault.check`. Run the gate again on open requests when `permissions` changes                                         |
-| `index`           | The index cache, SQLite and FTS5, tantivy, and the `takod-index` thread. See [Indexes](#indexes)                                                                                                                             |
-| `index_methods`   | Answer `docs.search`, `code.search`, `index.status`, and `index.rebuild`. Send the knowledge library list to the indexer                                                                                                     |
-| `repo_methods`    | Answer `repo.list` from the session files: each repo with its folders, newest first. See [TDD 0013](../docs/tdds/0013-command-palette.md#takod)                                                                              |
-| `repo_id`         | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                           |
-| `git`             | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                       |
-| `worktrees`       | Create an arm's worktree and branch, locked, with `git worktree add --lock`                                                                                                                                                  |
-| `filevault`       | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                                                                                         |
-| `agents`          | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                      |
-| `agent_methods`   | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                      |
-| `acp`             | The ACP client: the agent process, the connection, modes, models, and the permission gate. See [Arms](#arms)                                                                                                                 |
-| `arms`            | Each running arm, its history, mode, model, and turn, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                       |
-| `arm_methods`     | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                       |
-| `ask`             | The first message for **Ask an agent**: `ask::report` fills the facts of an error, `ask::steps` finds an arm's last tool calls, and `ask::template` renders the text                                                         |
-| `ask_methods`     | Answer `error.ask`: redact the first message, keep it in a new session, and show the session in the app. See [TDD 0010](../docs/tdds/0010-ask-an-agent.md)                                                                   |
-| `attach_methods`  | Answer `arm.attach` and `arm.detach`. Unlock a connection's arms when it closes. Bring back an arm on its next prompt. See [Arms](#arms)                                                                                     |
-| `mcp`             | tako's MCP server, MCP tokens, the context text, and your MCP servers. See [tako's MCP server](#takos-mcp-server) and [Your MCP servers](#your-mcp-servers)                                                                  |
-| `mcp_methods`     | Answer `mcp_server.list`, `add`, `remove`, `copy`, `add_to_agent`, `report_sign_in`, `sign_in`, and `reconnect`. Send `mcp_server.changed` when a server, a secret, `mcp.json`, an agent's capabilities, or a sign-in change |
-| `mode_methods`    | Answer `session.set_mode`. Read `permission_mode` from `settings.yaml` for a new session, and keep the mode in its session file                                                                                              |
-| `trust`           | Repo trust: hash a session folder's config, compare it with the trust record, and watch it. See [Repo trust](#repo-trust)                                                                                                    |
-| `trust_methods`   | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`. Run the gate again on open requests when a trust state changes                          |
-| `rules`           | Permission rules: parse, merge the scopes, split shell commands, and match an action. See [Permission rules](#permission-rules)                                                                                              |
-| `bots`            | tako's sandbox for bots: the policy, the fallback, the wrap, and the watched agent files. See [Bot sandbox](#bot-sandbox)                                                                                                    |
-| `file_methods`    | Answer `file.check`: run each part's check on your files and each folder's. See [TDD 0003](../docs/tdds/0003-storage.md#tako-check)                                                                                          |
-| `rule_methods`    | Answer `permission_rule.list`, `permission_rule.add`, and `permission_rule.remove`                                                                                                                                           |
-| `model_settings`  | Find each arm's model setting: the first level that sets `model`, then the agent check. Read `model` from `settings.yaml`. `offer.rs` splits a profile's `models` into offered and grayed out                                |
+| Module             | Job                                                                                                                                                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serve`            | Set up the home, take the lock, create the layout, bind the socket, and accept connections                                                                                                                                   |
+| `start`            | The home folder `0700`, the lock `takod.lock`, the socket `takod.sock` `0600`                                                                                                                                                |
+| `peer`             | The peer check: refuse a connection from another user ID                                                                                                                                                                     |
+| `connection`       | One connection: read lines, check the hello, answer each method                                                                                                                                                              |
+| `daemon`           | What all connections share: sessions, tasks, clients, the drain, and the stop                                                                                                                                                |
+| `clients`          | Each client that said hello. Notifications and `app.*` requests go to apps                                                                                                                                                   |
+| `sessions`         | Sessions, newest first: session IDs, the session files in `sessions/`, the folder check for `session.open`, and each session's state                                                                                         |
+| `session_methods`  | Answer `session.get`, `session.add_folder`, and `session.set_model`, send `session.changed`, and find each folder's repo ID and send it to the index                                                                         |
+| `tasks`            | Each session's newest task, its file in `sessions/<session>/`, and the rules to change its plan. Its public functions are [for the loops](../docs/tdds/0014-plan-compare.md#for-the-loops)                                   |
+| `task_methods`     | Answer `task.change_plan`, `task.start`, and `task.close_compare`                                                                                                                                                            |
+| `framing`          | Read one line, with the 8 MiB limit                                                                                                                                                                                          |
+| `params`           | Read one param, and name it in the `-32602` error                                                                                                                                                                            |
+| `secrets`          | `secret.set`, `secret.check`, and `secret.delete`, on a blocking thread. `secrets::fill` fills `${keychain:…}` only in files in the tako home. `secrets::cache` keeps the store's values for redaction                       |
+| `layout`           | The folders and files of `~/.tako` that are missing. Never overwrites a file                                                                                                                                                 |
+| `atomic`           | Write a file atomically: a temp file in the same folder, synced, then renamed or linked                                                                                                                                      |
+| `yaml`             | The YAML loader: the frontmatter split, `serde-saphyr` with budgets, and errors with line and column                                                                                                                         |
+| `settings`         | The settings store: read `settings.yaml`, list the changed keys, and write one key with `yaml-edit`                                                                                                                          |
+| `watcher`          | Watch `~/.tako` and the library roots with `notify`, debounced 250 ms. Drop paths in `sessions/`, `adapters/`, and `worktrees/`. Send `settings.yaml` changes to the settings store, and every other path to the indexer     |
+| `storage`          | Start the watcher, the indexer, and the FileVault check. Answer `settings.*`, `repo.identify`, and `filevault.check`. Run the gate again on open requests when `permissions` changes                                         |
+| `index`            | The index cache, SQLite and FTS5, tantivy, and the `takod-index` thread. See [Indexes](#indexes)                                                                                                                             |
+| `index_methods`    | Answer `docs.search`, `code.search`, `index.status`, and `index.rebuild`. Send the knowledge library list to the indexer                                                                                                     |
+| `repo_methods`     | Answer `repo.list` from the session files: each repo with its folders, newest first. See [TDD 0013](../docs/tdds/0013-command-palette.md#takod)                                                                              |
+| `repo_id`          | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                           |
+| `git`              | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                       |
+| `worktrees`        | Create an arm's worktree and branch, read what changed in it, and watch it. See [Worktrees](#worktrees)                                                                                                                      |
+| `worktree_methods` | Answer `worktree.watch`, and turn git's errors into `-32025`                                                                                                                                                                 |
+| `filevault`        | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                                                                                         |
+| `agents`           | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                      |
+| `agent_methods`    | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                      |
+| `acp`              | The ACP client: the agent process, the connection, modes, models, and the permission gate. See [Arms](#arms)                                                                                                                 |
+| `arms`             | Each running arm, its history, mode, model, and turn, open permission requests, and the pause queue. See [Arms](#arms)                                                                                                       |
+| `arm_methods`      | Answer `arm.*`, `session.stop`, and `permission.*`. Bring back a session's arms when it opens again. Stop every arm when `takod` quits                                                                                       |
+| `ask`              | The first message for **Ask an agent**: `ask::report` fills the facts of an error, `ask::steps` finds an arm's last tool calls, and `ask::template` renders the text                                                         |
+| `ask_methods`      | Answer `error.ask`: redact the first message, keep it in a new session, and show the session in the app. See [TDD 0010](../docs/tdds/0010-ask-an-agent.md)                                                                   |
+| `attach_methods`   | Answer `arm.attach` and `arm.detach`. Unlock a connection's arms when it closes. Bring back an arm on its next prompt. See [Arms](#arms)                                                                                     |
+| `mcp`              | tako's MCP server, MCP tokens, the context text, and your MCP servers. See [tako's MCP server](#takos-mcp-server) and [Your MCP servers](#your-mcp-servers)                                                                  |
+| `mcp_methods`      | Answer `mcp_server.list`, `add`, `remove`, `copy`, `add_to_agent`, `report_sign_in`, `sign_in`, and `reconnect`. Send `mcp_server.changed` when a server, a secret, `mcp.json`, an agent's capabilities, or a sign-in change |
+| `mode_methods`     | Answer `session.set_mode`. Read `permission_mode` from `settings.yaml` for a new session, and keep the mode in its session file                                                                                              |
+| `trust`            | Repo trust: hash a session folder's config, compare it with the trust record, and watch it. See [Repo trust](#repo-trust)                                                                                                    |
+| `trust_methods`    | Answer `repo_trust.get` and `repo_trust.set`, send `repo_trust.asked` and `repo_trust.changed`, and apply the profile's `untrusted`. Run the gate again on open requests when a trust state changes                          |
+| `rules`            | Permission rules: parse, merge the scopes, split shell commands, and match an action. See [Permission rules](#permission-rules)                                                                                              |
+| `bots`             | tako's sandbox for bots: the policy, the fallback, the wrap, and the watched agent files. See [Bot sandbox](#bot-sandbox)                                                                                                    |
+| `file_methods`     | Answer `file.check`: run each part's check on your files and each folder's. See [TDD 0003](../docs/tdds/0003-storage.md#tako-check)                                                                                          |
+| `rule_methods`     | Answer `permission_rule.list`, `permission_rule.add`, and `permission_rule.remove`                                                                                                                                           |
+| `model_settings`   | Find each arm's model setting: the first level that sets `model`, then the agent check. Read `model` from `settings.yaml`. `offer.rs` splits a profile's `models` into offered and grayed out                                |
 
 ## Indexes
 
@@ -153,13 +154,33 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 
 Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/tdds/0011-git.md#git-module)).
 
-| File         | Job                                                                                |
-| ------------ | ---------------------------------------------------------------------------------- |
-| `git.rs`     | `Git`: `read` and `write`, with your `PATH`, and with prompts and `fsmonitor` off  |
-| `process.rs` | Run a program in its own process group, and stop the whole group at the time limit |
-| `writes.rs`  | One write at a time per repo. Worktrees of one repo share the lock                 |
+| File         | Job                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| `git.rs`     | `Git`: `read` and `write`, with your `PATH`, and with prompts and `fsmonitor` off                |
+| `process.rs` | Run a program in its own process group, and stop the whole group at the time limit               |
+| `writes.rs`  | One write at a time per repo. Worktrees of one repo share the lock                               |
+| `fields.rs`  | Split and join NUL-separated text                                                                |
+| `status.rs`  | Parse `git status`: the head, and each file that isn't committed                                 |
+| `changes.rs` | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index |
+| `ignored.rs` | Ask git whether it ignores every path in a list                                                  |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
+
+## Worktrees
+
+The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-git.md#changed-files)).
+
+| File           | Job                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `worktrees.rs` | Name, create, and lock a worktree                                                                        |
+| `reading.rs`   | Read what changed since the base: committed, not committed, and new files                                |
+| `snapshot.rs`  | Compare a reading with the last one, and give each change a higher revision                              |
+| `watch.rs`     | Watch a worktree and its git folder, and drop events for files git ignores                               |
+| `live.rs`      | Keep each worktree's last snapshot, and send `worktree.changed` to the connections that show the session |
+| `follow.rs`    | Pick which worktrees to follow, and read each one again after a hint                                     |
+
+- **Which ones:** the worktrees of arms in a turn, and of each session that a connection watches with `worktree.watch`.
+- **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, and the polling.
 
 ## Permission rules
 

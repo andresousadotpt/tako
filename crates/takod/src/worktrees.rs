@@ -1,3 +1,9 @@
+pub mod follow;
+pub mod live;
+mod reading;
+mod snapshot;
+mod watch;
+
 use std::fs::DirBuilder;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -118,6 +124,6 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let new = new_worktree(home.path(), folder.path());
         let error = create(&test_repo::git(), &new).unwrap_err();
-        assert!(matches!(error, GitError::Failed(ref output) if !output.is_empty()));
+        assert!(matches!(error, GitError::Failed { ref output, .. } if !output.is_empty()));
     }
 }

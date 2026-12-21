@@ -1,7 +1,11 @@
+pub mod changes;
+mod fields;
+pub mod ignored;
 mod process;
+pub mod status;
 mod writes;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,8 +33,21 @@ pub struct Git {
 #[derive(Debug)]
 pub enum GitError {
     Io(io::Error),
-    Failed(String),
-    TooSlow { command: String, limit: Duration },
+    Failed {
+        command: String,
+        exit: Option<i32>,
+        output: String,
+    },
+    TooSlow {
+        command: String,
+        limit: Duration,
+    },
+}
+
+#[derive(Debug, Default)]
+struct Extra<'a> {
+    env: &'a [(&'a str, &'a OsStr)],
+    input: Option<Vec<u8>>,
 }
 
 impl Git {
@@ -48,9 +65,15 @@ impl Git {
     }
 
     pub fn read(&self, folder: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+        self.read_with(folder, args, Extra::default())
+    }
+
+    fn read_with(&self, folder: &Path, args: &[&str], extra: Extra) -> Result<Vec<u8>, GitError> {
         let mut command = self.command(folder, args);
-        command.env("GIT_OPTIONAL_LOCKS", "0");
-        run(&mut command, args, LOCAL_LIMIT)
+        command
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .envs(extra.env.iter().copied());
+        run(&mut command, args, extra.input, LOCAL_LIMIT)
     }
 
     pub fn read_line(&self, folder: &Path, args: &[&str]) -> Result<String, GitError> {
@@ -64,7 +87,7 @@ impl Git {
     ) -> Result<Option<Vec<String>>, GitError> {
         match self.read_line(folder, args) {
             Ok(text) => Ok(Some(non_empty_lines(&text))),
-            Err(GitError::Failed(_)) => Ok(None),
+            Err(GitError::Failed { .. }) => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -72,7 +95,7 @@ impl Git {
     pub fn write(&self, folder: &Path, args: &[&str], limit: Duration) -> Result<(), GitError> {
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
-            retry_while_locked(|| run(&mut self.command(folder, args), args, limit)).map(drop)
+            retry_while_locked(|| run(&mut self.command(folder, args), args, None, limit)).map(drop)
         })
     }
 
@@ -97,8 +120,13 @@ impl Git {
     }
 }
 
-fn run(command: &mut Command, args: &[&str], limit: Duration) -> Result<Vec<u8>, GitError> {
-    let finished = run_within(command, limit).map_err(|error| match error {
+fn run(
+    command: &mut Command,
+    args: &[&str],
+    input: Option<Vec<u8>>,
+    limit: Duration,
+) -> Result<Vec<u8>, GitError> {
+    let finished = run_within(command, input, limit).map_err(|error| match error {
         RunError::Io(error) => GitError::Io(error),
         RunError::TooSlow => GitError::TooSlow {
             command: shown_command(args),
@@ -108,7 +136,11 @@ fn run(command: &mut Command, args: &[&str], limit: Duration) -> Result<Vec<u8>,
     if finished.status.success() {
         return Ok(finished.stdout);
     }
-    Err(GitError::Failed(failure_output(&finished)))
+    Err(GitError::Failed {
+        command: shown_command(args),
+        exit: finished.status.code(),
+        output: failure_output(&finished),
+    })
 }
 
 fn retry_while_locked<T>(run: impl Fn() -> Result<T, GitError>) -> Result<T, GitError> {
@@ -150,7 +182,7 @@ fn non_empty_lines(text: &str) -> Vec<String> {
 
 impl GitError {
     fn is_index_locked(&self) -> bool {
-        matches!(self, GitError::Failed(output) if output.contains(INDEX_LOCK))
+        matches!(self, GitError::Failed { output, .. } if output.contains(INDEX_LOCK))
     }
 }
 
@@ -158,7 +190,7 @@ impl fmt::Display for GitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GitError::Io(error) => write!(formatter, "can't run git: {error}"),
-            GitError::Failed(output) => formatter.write_str(output),
+            GitError::Failed { output, .. } => formatter.write_str(output),
             GitError::TooSlow { command, limit } => write!(
                 formatter,
                 "{command} took over {} seconds, so tako stopped it",
@@ -215,9 +247,12 @@ mod tests {
         let result = retry_while_locked(|| {
             calls.set(calls.get() + 1);
             if calls.get() < 3 {
-                Err(GitError::Failed(
-                    "fatal: Unable to create '/repo/.git/index.lock': File exists.".to_string(),
-                ))
+                Err(GitError::Failed {
+                    command: "git add".to_string(),
+                    exit: Some(128),
+                    output: "fatal: Unable to create '/repo/.git/index.lock': File exists."
+                        .to_string(),
+                })
             } else {
                 Ok(())
             }

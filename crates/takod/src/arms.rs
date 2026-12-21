@@ -257,6 +257,10 @@ impl Arms {
         Ok(agent)
     }
 
+    pub fn in_turn(&self) -> Vec<ArmId> {
+        self.select(|entry| entry.in_turn)
+    }
+
     pub fn of_session(&self, session: &SessionId) -> Vec<ArmId> {
         self.select(|entry| entry.session == *session)
     }

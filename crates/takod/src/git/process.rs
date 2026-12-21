@@ -1,6 +1,6 @@
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,15 +23,25 @@ pub enum RunError {
     TooSlow,
 }
 
-pub fn run_within(command: &mut Command, limit: Duration) -> Result<Finished, RunError> {
+pub fn run_within(
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+    limit: Duration,
+) -> Result<Finished, RunError> {
     let deadline = Instant::now() + limit;
+    let stdin = if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()
         .map_err(RunError::Io)?;
+    write_in_background(child.stdin.take(), input);
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
     let finished = finish(&mut child, &stdout, &stderr, deadline);
@@ -75,6 +85,14 @@ fn bytes_before(pipe: &Pipe, deadline: Instant) -> Result<Vec<u8>, RunError> {
         Ok(read) => read.map_err(RunError::Io),
         Err(RecvTimeoutError::Timeout) => Err(RunError::TooSlow),
         Err(RecvTimeoutError::Disconnected) => Err(RunError::Io(io::Error::other("no output"))),
+    }
+}
+
+fn write_in_background(pipe: Option<ChildStdin>, input: Option<Vec<u8>>) {
+    if let Some((mut pipe, input)) = pipe.zip(input) {
+        thread::spawn(move || {
+            let _ = pipe.write_all(&input);
+        });
     }
 }
 
@@ -123,8 +141,12 @@ mod tests {
 
     #[test]
     fn returns_the_bytes_it_printed() {
-        let finished =
-            run_within(&mut shell("printf 'a\\0b'; printf err >&2"), TEST_LIMIT).unwrap();
+        let finished = run_within(
+            &mut shell("printf 'a\\0b'; printf err >&2"),
+            None,
+            TEST_LIMIT,
+        )
+        .unwrap();
         assert!(finished.status.success());
         assert_eq!(finished.stdout, b"a\0b");
         assert_eq!(finished.stderr, b"err");
@@ -133,8 +155,15 @@ mod tests {
     #[test]
     fn reads_more_than_a_pipe_holds() {
         let script = "head -c 1000000 /dev/zero";
-        let finished = run_within(&mut shell(script), TEST_LIMIT).unwrap();
+        let finished = run_within(&mut shell(script), None, TEST_LIMIT).unwrap();
         assert_eq!(finished.stdout.len(), 1_000_000);
+    }
+
+    #[test]
+    fn writes_more_input_than_a_pipe_holds() {
+        let input = vec![b'a'; 1_000_000];
+        let finished = run_within(&mut shell("cat"), Some(input.clone()), TEST_LIMIT).unwrap();
+        assert_eq!(finished.stdout, input);
     }
 
     #[test]
@@ -143,7 +172,7 @@ mod tests {
         let pid_file = folder.path().join("pid");
         let script = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
         let started = Instant::now();
-        let result = run_within(&mut shell(&script), Duration::from_millis(500));
+        let result = run_within(&mut shell(&script), None, Duration::from_millis(500));
         assert!(matches!(result, Err(RunError::TooSlow)));
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(ends_soon(&pid_file));
@@ -168,7 +197,7 @@ mod tests {
 
     #[test]
     fn a_missing_program_fails_to_start() {
-        let result = run_within(&mut Command::new("/no/such/program"), TEST_LIMIT);
+        let result = run_within(&mut Command::new("/no/such/program"), None, TEST_LIMIT);
         assert!(matches!(result, Err(RunError::Io(_))));
     }
 }

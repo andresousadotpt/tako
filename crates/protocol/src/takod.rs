@@ -17,6 +17,7 @@ use crate::trust::RepoTrust;
 use crate::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, Status, StopAllResult,
 };
+use crate::worktree::WorktreeWatchResult;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Incoming {
@@ -73,6 +74,10 @@ pub trait Takod: Send + Sync {
         task: &TaskId,
         compare: &CompareId,
     ) -> Result<Empty, CallError>;
+    fn watch_worktrees(
+        &self,
+        session: Option<&SessionId>,
+    ) -> Result<WorktreeWatchResult, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
@@ -192,6 +197,13 @@ impl Takod for Client {
         compare: &CompareId,
     ) -> Result<Empty, CallError> {
         Client::close_compare(self, session, task, compare)
+    }
+
+    fn watch_worktrees(
+        &self,
+        session: Option<&SessionId>,
+    ) -> Result<WorktreeWatchResult, CallError> {
+        Client::watch_worktrees(self, session)
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

@@ -1,0 +1,255 @@
+use std::ffi::OsStr;
+use std::path::Path;
+
+use tako_protocol::worktree::FileStatus;
+
+use super::fields::{self, Fields};
+use super::{Extra, Git, GitError};
+
+const SUBMODULE_MODE: &str = "160000";
+const DIFF: [&str; 10] = [
+    "diff",
+    "--raw",
+    "--numstat",
+    "-z",
+    "-M",
+    "--no-abbrev",
+    "--no-relative",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--ignore-submodules=none",
+];
+const ADD_NEW: [&str; 5] = [
+    "add",
+    "--intent-to-add",
+    "--ignore-errors",
+    "--pathspec-from-file=-",
+    "--pathspec-file-nul",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub status: FileStatus,
+    pub added: u32,
+    pub removed: u32,
+    pub submodule_commit: Option<String>,
+}
+
+pub fn since(
+    git: &Git,
+    worktree: &Path,
+    base: &str,
+    untracked: &[&str],
+) -> Result<Vec<Change>, GitError> {
+    if untracked.is_empty() {
+        return read(git, worktree, base, &[]);
+    }
+    let copy = index_with(git, worktree, untracked)?;
+    read(git, worktree, base, &index_env(copy.path()))
+}
+
+fn index_env(index: &Path) -> [(&'static str, &OsStr); 1] {
+    [("GIT_INDEX_FILE", index.as_os_str())]
+}
+
+fn read(
+    git: &Git,
+    worktree: &Path,
+    base: &str,
+    env: &[(&str, &OsStr)],
+) -> Result<Vec<Change>, GitError> {
+    let mut args = DIFF.to_vec();
+    args.push(base);
+    let extra = Extra {
+        env,
+        ..Extra::default()
+    };
+    let printed = git.read_with(worktree, &args, extra)?;
+    parse(&printed).ok_or_else(|| fields::unreadable(&args))
+}
+
+fn index_with(
+    git: &Git,
+    worktree: &Path,
+    untracked: &[&str],
+) -> Result<tempfile::NamedTempFile, GitError> {
+    let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+    let index = git.read_line(worktree, &args)?;
+    let copy = tempfile::NamedTempFile::new().map_err(GitError::Io)?;
+    std::fs::copy(&index, copy.path()).map_err(GitError::Io)?;
+    let extra = Extra {
+        env: &[
+            ("GIT_INDEX_FILE", copy.path().as_os_str()),
+            ("GIT_LITERAL_PATHSPECS", OsStr::new("1")),
+        ],
+        input: Some(fields::joined(untracked.iter().copied())),
+    };
+    git.read_with(worktree, &ADD_NEW, extra)?;
+    Ok(copy)
+}
+
+fn parse(printed: &[u8]) -> Option<Vec<Change>> {
+    let mut fields = Fields::new(printed).peekable();
+    let mut changes = Vec::new();
+    while let Some(line) = fields.next_if(|field| field.starts_with(':')) {
+        changes.push(raw_change(&line, &mut fields)?);
+    }
+    while let Some(line) = fields.next() {
+        let counts = counts(&line, &mut fields)?;
+        for change in changes
+            .iter_mut()
+            .filter(|change| change.path == counts.path)
+        {
+            change.added = counts.added;
+            change.removed = counts.removed;
+        }
+    }
+    Some(changes)
+}
+
+fn raw_change(line: &str, fields: &mut impl Iterator<Item = String>) -> Option<Change> {
+    let columns: Vec<&str> = line.strip_prefix(':')?.split(' ').collect();
+    let [_, new_mode, _, new_object, status] = columns.as_slice() else {
+        return None;
+    };
+    let first = fields.next()?;
+    let (path, old_path, status) = match status.chars().next()? {
+        'R' | 'C' => (fields.next()?, Some(first), FileStatus::Renamed),
+        'A' => (first, None, FileStatus::Added),
+        'D' => (first, None, FileStatus::Deleted),
+        'U' => (first, None, FileStatus::Conflicted),
+        _ => (first, None, FileStatus::Modified),
+    };
+    Some(Change {
+        path,
+        old_path,
+        status,
+        added: 0,
+        removed: 0,
+        submodule_commit: (*new_mode == SUBMODULE_MODE).then(|| new_object.to_string()),
+    })
+}
+
+struct Counts {
+    path: String,
+    added: u32,
+    removed: u32,
+}
+
+fn counts(line: &str, fields: &mut impl Iterator<Item = String>) -> Option<Counts> {
+    let mut columns = line.splitn(3, '\t');
+    let added = columns.next()?.parse().unwrap_or(0);
+    let removed = columns.next()?.parse().unwrap_or(0);
+    let path = match columns.next()? {
+        "" => {
+            fields.next()?;
+            fields.next()?
+        }
+        path => path.to_string(),
+    };
+    Some(Counts {
+        path,
+        added,
+        removed,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_repo::{self, TestRepo};
+
+    const TEN_LINES: &str = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
+
+    fn change(path: &str, status: FileStatus, added: u32, removed: u32) -> Change {
+        Change {
+            path: path.to_string(),
+            old_path: None,
+            status,
+            added,
+            removed,
+            submodule_commit: None,
+        }
+    }
+
+    fn since_head(repo: &TestRepo, untracked: &[&str]) -> Vec<Change> {
+        since(&test_repo::git(), repo.path(), "HEAD", untracked).unwrap()
+    }
+
+    #[test]
+    fn counts_the_lines_of_each_kind_of_change() {
+        let repo = TestRepo::new();
+        repo.write("edited.txt", TEN_LINES);
+        repo.write("deleted.txt", "1\n2\n");
+        repo.write("image.bin", b"\0one");
+        repo.commit("First");
+        repo.write("edited.txt", TEN_LINES.replace("5\n", "five\nand a half\n"));
+        std::fs::remove_file(repo.path().join("deleted.txt")).unwrap();
+        repo.write("image.bin", b"\0two");
+        repo.write("two\nlines.txt", "new\n");
+        assert_eq!(
+            since_head(&repo, &["two\nlines.txt"]),
+            [
+                change("deleted.txt", FileStatus::Deleted, 0, 2),
+                change("edited.txt", FileStatus::Modified, 2, 1),
+                change("image.bin", FileStatus::Modified, 0, 0),
+                change("two\nlines.txt", FileStatus::Added, 1, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_moved_file_git_doesnt_know_yet_is_a_rename() {
+        let repo = TestRepo::new();
+        repo.write("old.txt", TEN_LINES);
+        repo.commit("First");
+        std::fs::remove_file(repo.path().join("old.txt")).unwrap();
+        repo.write("new\nname.txt", format!("{TEN_LINES}11\n"));
+        let expected = Change {
+            old_path: Some("old.txt".to_string()),
+            ..change("new\nname.txt", FileStatus::Renamed, 1, 0)
+        };
+        assert_eq!(since_head(&repo, &["new\nname.txt"]), [expected]);
+    }
+
+    #[test]
+    fn your_index_stays_as_it_is() {
+        let repo = TestRepo::with_a_commit();
+        repo.write("new.txt", "new\n");
+        let before = std::fs::read(repo.path().join(".git/index")).unwrap();
+        assert_eq!(since_head(&repo, &["new.txt"]).len(), 1);
+        let after = std::fs::read(repo.path().join(".git/index")).unwrap();
+        assert_eq!(after, before);
+        assert_eq!(repo.git(&["status", "--porcelain"]), "?? new.txt");
+    }
+
+    #[test]
+    fn a_name_with_pattern_characters_adds_only_that_file() {
+        let repo = TestRepo::with_a_commit();
+        repo.write("*.txt", "star\n");
+        repo.write("a.txt", "a\n");
+        assert_eq!(
+            since_head(&repo, &["*.txt"]),
+            [change("*.txt", FileStatus::Added, 1, 0)]
+        );
+    }
+
+    #[test]
+    fn a_submodule_keeps_its_commit() {
+        let repo = TestRepo::with_a_submodule("mod");
+        repo.write("mod/README.md", "# changed\n");
+        let changes = since_head(&repo, &[]);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].path, "mod");
+        assert!(changes[0].submodule_commit.is_some());
+    }
+
+    #[test]
+    fn output_tako_cant_read_is_an_error() {
+        assert_eq!(parse(b":100644 M\0a.txt\0"), None);
+        assert_eq!(parse(b"not a count\0"), None);
+        assert_eq!(parse(b""), Some(Vec::new()));
+    }
+}

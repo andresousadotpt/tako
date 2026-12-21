@@ -49,6 +49,31 @@ impl TestRepo {
         repo
     }
 
+    pub fn with_a_conflict_in(path: &str) -> TestRepo {
+        let repo = TestRepo::new();
+        repo.write(path, "base\n");
+        repo.commit("First");
+        repo.git(&["switch", "-q", "-c", "other"]);
+        repo.write(path, "theirs\n");
+        repo.commit("Theirs");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write(path, "ours\n");
+        repo.commit("Ours");
+        let merged = git_output(repo.path(), &["merge", "-q", "other"]);
+        assert!(!merged.status.success(), "the merge has no conflict");
+        repo
+    }
+
+    pub fn with_a_submodule(path: &str) -> TestRepo {
+        let other = TestRepo::with_a_commit();
+        let repo = TestRepo::with_a_commit();
+        let url = other.path().to_string_lossy();
+        let allow = "protocol.file.allow=always";
+        repo.git(&["-c", allow, "submodule", "--quiet", "add", &url, path]);
+        repo.commit("Add a submodule");
+        repo
+    }
+
     pub fn path(&self) -> &Path {
         self.folder.path()
     }

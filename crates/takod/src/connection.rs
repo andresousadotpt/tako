@@ -34,6 +34,7 @@ use crate::session_methods;
 use crate::storage;
 use crate::task_methods;
 use crate::trust_methods;
+use crate::worktree_methods;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -291,6 +292,10 @@ impl Connection {
             method::MCP_SERVER_RECONNECT => self.reply_later(
                 id,
                 mcp_methods::reconnect(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::WORKTREE_WATCH => self.reply_later(
+                id,
+                worktree_methods::watch(Arc::clone(&self.daemon), self.id, params.cloned()),
             ),
             other => self.reply::<Empty>(id, Err(RpcError::method_not_found(other))),
         }

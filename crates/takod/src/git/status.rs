@@ -1,0 +1,142 @@
+use std::path::Path;
+
+use super::fields::{self, Fields};
+use super::{Git, GitError};
+
+const ARGS: [&str; 6] = [
+    "status",
+    "--porcelain=v2",
+    "--branch",
+    "-z",
+    "--untracked-files=all",
+    "--ignore-submodules=none",
+];
+const HEAD_COMMIT: &str = "# branch.oid ";
+const NO_COMMIT: &str = "(initial)";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Status {
+    pub head: String,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub kind: Kind,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Tracked,
+    Conflicted,
+    Untracked,
+}
+
+pub fn read(git: &Git, worktree: &Path) -> Result<Status, GitError> {
+    let printed = git.read(worktree, &ARGS)?;
+    parse(&printed).ok_or_else(|| fields::unreadable(&ARGS))
+}
+
+fn parse(printed: &[u8]) -> Option<Status> {
+    let mut fields = Fields::new(printed);
+    let mut status = Status::default();
+    while let Some(line) = fields.next() {
+        if let Some(commit) = line.strip_prefix(HEAD_COMMIT) {
+            status.head = commit.replace(NO_COMMIT, "");
+        } else if !line.starts_with('#') {
+            status.entries.push(entry(&line, &mut fields)?);
+        }
+    }
+    Some(status)
+}
+
+fn entry(line: &str, fields: &mut Fields) -> Option<Entry> {
+    let (mark, rest) = line.split_once(' ')?;
+    let (kind, columns_before_path) = match mark {
+        "1" => (Kind::Tracked, 7),
+        "2" => (Kind::Tracked, 8),
+        "u" => (Kind::Conflicted, 9),
+        "?" => (Kind::Untracked, 0),
+        _ => return None,
+    };
+    let mut columns = rest.splitn(columns_before_path + 1, ' ');
+    let state: Vec<&str> = columns.by_ref().take(columns_before_path).collect();
+    Some(Entry {
+        path: columns.next()?.to_string(),
+        old_path: if mark == "2" { fields.next() } else { None },
+        kind,
+        state: state.join(" "),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_repo::{self, TestRepo};
+
+    fn status_of(repo: &TestRepo) -> Status {
+        read(&test_repo::git(), repo.path()).unwrap()
+    }
+
+    fn paths(status: &Status) -> Vec<(&str, Kind)> {
+        status
+            .entries
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.kind))
+            .collect()
+    }
+
+    #[test]
+    fn a_clean_worktree_has_a_head_and_no_entries() {
+        let repo = TestRepo::with_a_commit();
+        let head = repo.git(&["rev-parse", "HEAD"]);
+        assert_eq!(
+            status_of(&repo),
+            Status {
+                head,
+                entries: Vec::new()
+            }
+        );
+    }
+
+    #[test]
+    fn lists_changed_and_untracked_files_with_any_name() {
+        let repo = TestRepo::with_a_commit();
+        repo.write("README.md", "# changed\n");
+        repo.write("new folder/two\nlines \"é\".txt", "new\n");
+        assert_eq!(
+            paths(&status_of(&repo)),
+            [
+                ("README.md", Kind::Tracked),
+                ("new folder/two\nlines \"é\".txt", Kind::Untracked),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_staged_rename_has_both_names() {
+        let repo = TestRepo::with_a_commit();
+        repo.git(&["mv", "README.md", "READ ME.md"]);
+        let status = status_of(&repo);
+        assert_eq!(status.entries.len(), 1);
+        assert_eq!(status.entries[0].path, "READ ME.md");
+        assert_eq!(status.entries[0].old_path.as_deref(), Some("README.md"));
+    }
+
+    #[test]
+    fn a_file_in_a_conflict_is_conflicted() {
+        let repo = TestRepo::with_a_conflict_in("README.md");
+        assert_eq!(paths(&status_of(&repo)), [("README.md", Kind::Conflicted)]);
+    }
+
+    #[test]
+    fn a_dirty_submodule_is_one_entry() {
+        let repo = TestRepo::with_a_submodule("mod");
+        assert!(status_of(&repo).entries.is_empty());
+        repo.write("mod/README.md", "# changed\n");
+        assert_eq!(paths(&status_of(&repo)), [("mod", Kind::Tracked)]);
+    }
+}

@@ -22,6 +22,7 @@ use tako_protocol::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionSummary, Status,
     StopAllResult,
 };
+use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
     CallError, Incoming, Listener, Notification, Outcome, PROTOCOL, Request, RpcError, Takod,
     VERSION, method,
@@ -319,6 +320,16 @@ impl Takod for FakeTakod {
     ) -> Result<Empty, CallError> {
         let params = json!({"session": session, "task": task, "compare": compare});
         self.answer(method::TASK_CLOSE_COMPARE, params, || Ok(Empty {}))
+    }
+
+    fn watch_worktrees(
+        &self,
+        session: Option<&SessionId>,
+    ) -> Result<WorktreeWatchResult, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::WORKTREE_WATCH, params, || {
+            Ok(WorktreeWatchResult::default())
+        })
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

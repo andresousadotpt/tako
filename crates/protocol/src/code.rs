@@ -26,3 +26,4 @@ pub const OPTION_NOT_OFFERED: i32 = -32020;
 pub const CANT_SIGN_IN: i32 = -32021;
 pub const NO_FOLDER: i32 = -32022;
 pub const PLAN_CHANGED: i32 = -32023;
+pub const GIT_FAILED: i32 = -32025;

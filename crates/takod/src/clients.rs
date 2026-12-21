@@ -86,6 +86,15 @@ impl Clients {
         }
     }
 
+    pub fn notify(&self, connections: &[ConnectionId], notification: &Notification) {
+        for client in connections
+            .iter()
+            .filter_map(|connection| self.by_connection.get(connection))
+        {
+            send(&client.outbox, notification);
+        }
+    }
+
     pub fn ask_newest_app(
         &mut self,
         method: &str,
