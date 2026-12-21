@@ -1,26 +1,42 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, App, Context, Image, ImageFormat, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, img, px,
+    AnyElement, App, Context, Entity, FontWeight, Image, ImageFormat, InteractiveElement,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, img, px,
 };
-use gpui_component::ActiveTheme;
+use gpui_component::input::{Input, InputState};
+use gpui_component::{Icon, IconName, Sizable};
 use tako_protocol::types::{SessionId, SessionSummary};
 
 use crate::labels;
 use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
+use crate::parts::button::shortcut_hint;
+use crate::parts::repo_badge::{BadgeSize, repo_badge, repo_name};
 use crate::sessions;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 use crate::workspace::{Selection, Workspace};
 
 pub const WIDTH: f32 = 260.;
+const TRAFFIC_LIGHTS_HEIGHT: f32 = 46.;
+const ICON_SIZE: f32 = 14.;
 
 static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
     let png = include_bytes!("../../../assets/logo/png/tako-64.png");
     Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
 });
+
+pub struct SidebarData<'a> {
+    pub selection: &'a Selection,
+    pub sessions: &'a [SessionSummary],
+    pub needing_you: &'a BTreeSet<SessionId>,
+    pub search: &'a Entity<InputState>,
+    pub arms: u32,
+}
 
 pub fn session_element_id(summary: &SessionSummary) -> SharedString {
     format!("session-{}", summary.session).into()
@@ -30,14 +46,13 @@ pub fn needs_you_id(summary: &SessionSummary) -> String {
     format!("needs-you-{}", summary.session)
 }
 
-pub fn render(
-    selection: &Selection,
-    sessions: &[SessionSummary],
-    needing_you: &BTreeSet<SessionId>,
-    arms: u32,
-    cx: &Context<Workspace>,
-) -> impl IntoElement {
-    let theme = cx.theme();
+pub fn matches_search(summary: &SessionSummary, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty() || sessions::title(summary).to_lowercase().contains(&query)
+}
+
+pub fn render(data: SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
+    let palette = cx.palette();
     div()
         .id("sidebar")
         .debug_selector(|| "sidebar".to_string())
@@ -46,29 +61,89 @@ pub fn render(
         .flex_none()
         .w(px(WIDTH))
         .h_full()
-        .p_3()
-        .gap_1()
-        .bg(theme.sidebar)
-        .text_color(theme.sidebar_foreground)
+        .px_3()
+        .pb_3()
+        .bg(hsla(palette.sidebar))
+        .text_color(hsla(palette.text_soft))
         .border_r_1()
-        .border_color(theme.sidebar_border)
-        .child(header(cx))
-        .children(Page::ALL.map(|page| nav_item(page, selection, cx)))
-        .child(section_label("Sessions", cx))
-        .children(session_items(selection, sessions, needing_you, cx))
-        .child(div().flex_1())
-        .child(footer(arms, cx))
+        .border_color(hsla(palette.border))
+        .child(traffic_lights_space())
+        .child(brand(cx))
+        .child(new_session(cx))
+        .child(nav(data.selection, cx))
+        .child(search_field(data.search, cx))
+        .child(session_list(&data, cx))
+        .child(footer(data.arms, cx))
 }
 
-fn header(cx: &App) -> impl IntoElement {
+fn traffic_lights_space() -> impl IntoElement {
+    div()
+        .id("title-bar")
+        .flex_none()
+        .h(px(TRAFFIC_LIGHTS_HEIGHT))
+        .on_mouse_down(MouseButton::Left, move_window)
+}
+
+fn move_window(event: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    if event.click_count == 2 {
+        window.titlebar_double_click();
+    } else {
+        window.start_window_move();
+    }
+}
+
+fn brand(cx: &App) -> impl IntoElement {
     div()
         .flex()
+        .flex_none()
         .items_center()
         .gap_2()
+        .h(px(30.))
         .px_2()
-        .pb_3()
         .child(img(Arc::clone(&LOGO)).size(px(20.)).rounded(px(4.)))
-        .child(div().text_role(TextRole::Heading, cx).child("tako"))
+        .child(
+            div()
+                .text_role(TextRole::Heading, cx)
+                .font_weight(FontWeight::BOLD)
+                .text_color(hsla(cx.palette().text))
+                .child("tako"),
+        )
+}
+
+fn new_session(cx: &Context<Workspace>) -> impl IntoElement {
+    let palette = cx.palette();
+    let hover = hsla(palette.fill);
+    div()
+        .id("new-session")
+        .debug_selector(|| "new-session".to_string())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .mt_2()
+        .h(px(32.))
+        .px_3()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.background))
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(palette.text))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .on_click(cx.listener(|workspace, _, _, cx| workspace.new_session(cx)))
+        .child(icon(IconName::Plus, cx).text_color(hsla(palette.text)))
+        .child(div().flex_1().child(labels::NEW_SESSION))
+        .child(shortcut_hint(labels::NEW_SESSION_KEYS, cx))
+}
+
+fn nav(selection: &Selection, cx: &Context<Workspace>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .mt(px(7.))
+        .children(Page::ALL.map(|page| nav_item(page, selection, cx)))
 }
 
 fn nav_item(page: Page, selection: &Selection, cx: &Context<Workspace>) -> AnyElement {
@@ -78,101 +153,265 @@ fn nav_item(page: Page, selection: &Selection, cx: &Context<Workspace>) -> AnyEl
         .on_click(
             cx.listener(move |workspace, _, _, cx| workspace.select(Selection::Page(page), cx)),
         )
+        .flex()
+        .items_center()
+        .gap_2()
+        .h(px(30.))
+        .child(icon(page_icon(page), cx))
         .child(page.label())
         .into_any_element()
 }
 
-fn session_items(
-    selection: &Selection,
-    sessions: &[SessionSummary],
-    needing_you: &BTreeSet<SessionId>,
-    cx: &Context<Workspace>,
-) -> Vec<AnyElement> {
-    if sessions.is_empty() {
-        let empty = div()
-            .px_2()
-            .text_role(TextRole::Body, cx)
-            .text_color(cx.theme().muted_foreground)
-            .child(NO_SESSIONS_YET);
-        return vec![empty.into_any_element()];
+fn page_icon(page: Page) -> IconName {
+    match page {
+        Page::ArmsAndLoops => IconName::Network,
+        Page::Bots => IconName::Bot,
+        Page::Schedules => IconName::Calendar,
+        Page::BrainMap => IconName::Map,
+        Page::Notes => IconName::FileText,
+        Page::Practice => IconName::Star,
+        Page::Repos => IconName::Folder,
     }
-    sessions
+}
+
+fn icon(name: IconName, cx: &App) -> Icon {
+    Icon::new(name)
+        .size(px(ICON_SIZE))
+        .text_color(hsla(cx.palette().muted))
+}
+
+fn search_field(search: &Entity<InputState>, cx: &App) -> impl IntoElement {
+    let input = Input::new(search)
+        .small()
+        .prefix(icon(IconName::Search, cx).size(px(12.)))
+        .cleanable(true)
+        .text_role(TextRole::Detail, cx);
+    div()
+        .debug_selector(|| "session-search".to_string())
+        .flex_none()
+        .mt(px(14.))
+        .child(Styled::h(input, px(28.)))
+}
+
+fn session_list(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
+    let list = div()
+        .id("sidebar-sessions")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .mt(px(5.))
+        .overflow_y_scroll();
+    if data.sessions.is_empty() {
+        return list.child(empty_line(NO_SESSIONS_YET, cx));
+    }
+    let query = data.search.read(cx).value();
+    let (needs_you, running): (Vec<&SessionSummary>, Vec<&SessionSummary>) = data
+        .sessions
         .iter()
-        .map(|summary| {
-            let needs_you = needing_you.contains(&summary.session);
-            session_item(summary, selection, needs_you, cx)
-        })
-        .collect()
+        .filter(|summary| matches_search(summary, &query))
+        .partition(|summary| data.needing_you.contains(&summary.session));
+    if needs_you.is_empty() && running.is_empty() {
+        return list.child(empty_line(labels::NO_SESSION_MATCHES, cx));
+    }
+    list.children(group(
+        labels::NEEDS_YOU,
+        &needs_you,
+        true,
+        data.selection,
+        cx,
+    ))
+    .children(group(labels::RUNNING, &running, false, data.selection, cx))
+}
+
+fn group(
+    heading: &'static str,
+    sessions: &[&SessionSummary],
+    needs_you: bool,
+    selection: &Selection,
+    cx: &Context<Workspace>,
+) -> Option<impl IntoElement> {
+    if sessions.is_empty() {
+        return None;
+    }
+    let rows = sessions.iter().map(|summary| {
+        let item = session_item(summary, selection, cx);
+        if needs_you {
+            let selector = needs_you_id(summary);
+            div().debug_selector(move || selector).child(item)
+        } else {
+            div().child(item)
+        }
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .child(section_heading(heading, cx))
+            .children(rows),
+    )
 }
 
 fn session_item(
     summary: &SessionSummary,
     selection: &Selection,
-    needs_you: bool,
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let session = summary.session.clone();
     let selected = selection == &Selection::Session(session.clone());
     let id = session_element_id(summary);
     let selector = id.to_string();
+    let title_role = if selected {
+        TextRole::Label
+    } else {
+        TextRole::Body
+    };
     row(id, selected, cx)
         .debug_selector(move || selector)
         .on_click(cx.listener(move |workspace, _, _, cx| {
             workspace.select(Selection::Session(session.clone()), cx)
         }))
         .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(sessions::title(summary))
-        .children(needs_you.then(|| needs_you_mark(summary, cx)))
+        .flex_col()
+        .gap_1()
+        .py(px(7.))
+        .child(
+            div()
+                .text_role(title_role, cx)
+                .text_color(hsla(cx.palette().text))
+                .truncate()
+                .child(sessions::title(summary)),
+        )
+        .child(folder_chips(summary, cx))
         .into_any_element()
 }
 
-fn needs_you_mark(summary: &SessionSummary, cx: &Context<Workspace>) -> impl IntoElement {
-    let selector = needs_you_id(summary);
+fn folder_chips(summary: &SessionSummary, cx: &App) -> impl IntoElement {
     div()
-        .debug_selector(move || selector)
-        .flex_none()
-        .text_role(TextRole::Detail, cx)
-        .text_color(cx.theme().warning)
-        .child(labels::NEEDS_YOU)
+        .flex()
+        .gap_1()
+        .overflow_hidden()
+        .children(summary.folders.iter().map(|folder| folder_chip(folder, cx)))
 }
 
-fn row(id: SharedString, selected: bool, cx: &Context<Workspace>) -> gpui::Stateful<gpui::Div> {
-    let theme = cx.theme();
-    let hover = theme.sidebar_accent;
+fn folder_chip(folder: &Path, cx: &App) -> impl IntoElement {
+    let palette = cx.palette();
+    let folder = folder.display().to_string();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .h(px(18.))
+        .pl(px(3.))
+        .pr_1p5()
+        .rounded(px(4.))
+        .bg(hsla(palette.fill))
+        .child(repo_badge(&folder, BadgeSize::Small, cx))
+        .child(
+            div()
+                .text_role(TextRole::Small, cx)
+                .text_color(hsla(palette.label))
+                .child(repo_name(&folder).to_string()),
+        )
+}
+
+fn row(id: SharedString, selected: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let palette = cx.palette();
+    let hover = hsla(palette.nav_highlight);
     let row = div()
         .id(id)
+        .flex_none()
         .px_2()
-        .py_1()
         .rounded(px(6.))
         .text_role(TextRole::Body, cx)
         .cursor_pointer()
         .hover(move |style| style.bg(hover));
     if selected {
-        row.bg(theme.sidebar_accent)
-            .text_color(theme.sidebar_accent_foreground)
+        row.bg(hsla(palette.nav_highlight))
+            .text_color(hsla(palette.text))
     } else {
         row
     }
 }
 
-fn section_label(label: &'static str, cx: &Context<Workspace>) -> impl IntoElement {
-    div()
-        .px_2()
-        .pt_4()
-        .pb_1()
-        .text_role(TextRole::Detail, cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(label)
-}
-
-fn footer(arms: u32, cx: &Context<Workspace>) -> impl IntoElement {
+fn section_heading(label: &'static str, cx: &App) -> impl IntoElement {
     div()
         .px_2()
         .pt_2()
-        .text_role(TextRole::Detail, cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(arms_working(arms))
+        .pb_1()
+        .text_role(TextRole::Section, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(label)
+}
+
+fn empty_line(text: &'static str, cx: &App) -> impl IntoElement {
+    div()
+        .px_2()
+        .pt_2()
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(text)
+}
+
+fn footer(arms: u32, cx: &App) -> impl IntoElement {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .h(px(32.))
+        .px_2()
+        .child(
+            div()
+                .flex_none()
+                .size(px(20.))
+                .rounded_full()
+                .bg(hsla(palette.border)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .text_role(TextRole::Body, cx)
+                .text_color(hsla(palette.text))
+                .child(labels::YOU),
+        )
+        .child(
+            div()
+                .debug_selector(|| "arms-working".to_string())
+                .text_role(TextRole::Small, cx)
+                .text_color(hsla(palette.muted))
+                .child(arms_working(arms)),
+        )
+        .child(icon(IconName::Settings, cx).size(px(12.)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn summary(folders: &[&str]) -> SessionSummary {
+        SessionSummary {
+            session: SessionId("s".to_string()),
+            folders: folders.iter().map(PathBuf::from).collect(),
+        }
+    }
+
+    #[test]
+    fn an_empty_search_matches_every_session() {
+        assert!(matches_search(&summary(&["/work/api"]), ""));
+        assert!(matches_search(&summary(&["/work/api"]), "  "));
+    }
+
+    #[test]
+    fn the_search_matches_part_of_the_title_in_any_case() {
+        let session = summary(&["/work/sync-service", "/work/web"]);
+        assert!(matches_search(&session, "SYNC"));
+        assert!(matches_search(&session, "web"));
+        assert!(!matches_search(&session, "api"));
+    }
 }

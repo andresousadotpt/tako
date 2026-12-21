@@ -408,6 +408,7 @@ The parts take plain values, like a fraction for the ring or a callback for **As
 | 7    | **Side-by-side check** against screens 1 and 8, in light and dark. Then [TDD 0008's screen](0008-session-view.md#the-screen) gets the new layout                                                                                           |
 
 - **Session groups need data.** `session.list` gives only the session ID and its folders. Running and Done need each session's arm states. Step 2 groups the sessions the app has loaded, and puts the rest under Running, until `session.list` carries a state (#134).
+- **All repos** waits for a later step. Step 2 ships the search alone, which finds a session by its title, and its title holds the folder names.
 - **Nav counts** show only for pages that exist. "1 stuck" and "3 ready" come with their pages.
 
 ### Rule for UI TDDs

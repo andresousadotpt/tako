@@ -167,6 +167,40 @@ fn sessions_from_takod_show_in_the_sidebar(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_search_shows_only_sessions_whose_title_matches(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![
+        session("api", "/Users/example/repos/api"),
+        session("web", "/Users/example/repos/web"),
+    ]);
+    let harness = Harness::start_with(cx, takod, true);
+    harness.click("session-search", cx);
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), "WE");
+    cx.run_until_parked();
+    assert!(harness.is_on_screen("session-web", cx));
+    assert!(!harness.is_on_screen("session-api", cx));
+    cx.simulate_input(window.into(), "x");
+    cx.run_until_parked();
+    assert!(!harness.is_on_screen("session-web", cx));
+}
+
+#[gpui::test]
+fn new_session_goes_home(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("1", "/Users/example/repos/api")]);
+    let harness = Harness::start_with(cx, takod, true);
+    harness.click("session-1", cx);
+    harness.click("new-session", cx);
+    assert_eq!(harness.selection(cx), Selection::Home);
+    harness.click("session-1", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-n");
+    cx.run_until_parked();
+    assert_eq!(harness.selection(cx), Selection::Home);
+}
+
+#[gpui::test]
 fn a_page_in_the_sidebar_shows_its_empty_state(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     harness.click("page-notes", cx);

@@ -8,6 +8,7 @@ actions!(
     [
         Quit,
         CloseWindow,
+        NewSession,
         StopAllAndQuit,
         InstallCli,
         UseSameAppearanceAsMacOs,
@@ -20,6 +21,7 @@ pub fn register(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
     ]);
     cx.on_action(|_: &Quit, cx| shell::quit(cx));
     cx.on_action(|_: &StopAllAndQuit, cx| shell::stop_all_and_quit(cx));

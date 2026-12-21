@@ -1,7 +1,8 @@
 use gpui::{App, Menu, MenuItem, SystemMenuType};
 
 use crate::actions::{
-    CloseWindow, InstallCli, Quit, UseDarkAppearance, UseLightAppearance, UseSameAppearanceAsMacOs,
+    CloseWindow, InstallCli, NewSession, Quit, UseDarkAppearance, UseLightAppearance,
+    UseSameAppearanceAsMacOs,
 };
 use crate::appearance::{self, Appearance};
 
@@ -15,7 +16,10 @@ pub fn set(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Quit tako", Quit),
         ]),
-        Menu::new("File").items([MenuItem::action("Close Window", CloseWindow)]),
+        Menu::new("File").items([
+            MenuItem::action("New Session", NewSession),
+            MenuItem::action("Close Window", CloseWindow),
+        ]),
         Menu::new("View").items([MenuItem::submenu(
             Menu::new("Appearance").items([
                 MenuItem::action("Same as macOS", UseSameAppearanceAsMacOs)

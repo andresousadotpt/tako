@@ -251,7 +251,7 @@ A prompt shows in its arm's transcript, at the end, and stays there until `permi
 - **No `allow_once` option:** **Allow once** and **Always allow** are off, with "Claude Code offers no one-time yes here".
 - **After you answer,** the buttons are off until the reply. The prompt stays until `permission.closed`. Another error shows under the composer.
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
-- **The sidebar** marks a session with an open prompt with "Needs you", like screen 1. `permission.asked` names the session, so a prompt for a session you haven't opened still marks it. For prompts that opened before the app connected, the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
+- **The sidebar** lists a session with an open prompt under "Needs you", like screen 1. `permission.asked` names the session, so a prompt for a session you haven't opened still marks it. For prompts that opened before the app connected, the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
 ### Mode picker
 
