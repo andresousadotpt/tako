@@ -23,7 +23,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | -------------------------------- | -------------------------------- | ----------------------------------------------------------------- |
 | 0 Shared                         | Sidebar, colors, patterns        | [shared](previews/shared/README.md)                               |
 | 1 Onboarding                     | 21, 25, 26; below: 27            | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 2, 11, 12          | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12  | [ship-a-feature](previews/ship-a-feature/README.md)               |
 | 3 Fix an error                   | 22, 23, 18                       | [fix-an-error](previews/fix-an-error/README.md)                   |
 | 4 Learn a new codebase           | 4, 3                             | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
 | 5 Practice and learning sessions | 16, 17                           | [practice-and-learning](previews/practice-and-learning/README.md) |
@@ -74,6 +74,8 @@ The file has one page per journey. On each page, the screens go left to right in
 | 34  | [Settings: Tour and checklist](previews/repos-and-settings/34-tour-and-checklist.png) | Linear onboarding           | Skipped steps wait here, with no nagging                                                 |
 | 35  | [Settings: MCP servers](previews/repos-and-settings/35-mcp-servers.png)               | Zed context servers         | Add a server once. Every agent gets it over ACP. Add with an agent                       |
 | 36  | [Model picker](previews/ship-a-feature/36-model-picker.png)                           | Claude, Cursor model picker | Pick the agent, model, and effort for this session. Arms that set their own keep them    |
+| 37  | [Permission prompt](previews/ship-a-feature/37-permission-prompt.png)                 | Claude Code's prompt        | The arm and its agent ask. Allow once, Always allow, or Deny                             |
+| 38  | [Always allow](previews/ship-a-feature/38-always-allow.png)                           | Claude Code's prompt        | Edit the rule tako suggests, then save it global or in the repo                          |
 
 ## Brain map
 

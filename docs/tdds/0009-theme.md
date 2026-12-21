@@ -18,7 +18,7 @@ What the user decided on 2026-12-21, in #132:
 - **Fonts:** tako bundles Inter and JetBrains Mono as the defaults, and you can pick any font on your Mac instead. [ADR 0015](../adrs/0015-license.md) gets a line for OFL-1.1. See [Fonts](#fonts).
 - **The dark palette** is approved from the `make previews` renders. No dark mockup first.
 - **Repo badge colors** stay a hash for now. #136 lets you pick one on the Repos page later.
-- **The permission prompt** gets a mockup first (#137). Then #131 builds it.
+- **The permission prompt** gets a mockup first (#137). Then #131 builds it. Screens 37 and 38 draw it.
 - **Session groups** come from each session's state in `session.list` (#134).
 - **Ask an agent:** #135 builds what the button opens.
 
@@ -404,7 +404,7 @@ The parts take plain values, like a fraction for the ring or a callback for **As
 | 3    | **Top bar.** The session title, folder chips with their branch, **+ Folder** with a dashed border, then on the right the mode dropdown and **Stop all** as a Secondary button. "412k tokens used" comes with #50                           |
 | 4    | **Thread.** Your message as a `fill` bubble, agent text in `message`, tool calls in `detail`, and the arms row on `subtle` with the arm chips                                                                                              |
 | 5    | **Composer.** The input card, its chips (the model picker as "Sonnet 5.5 · medium ⌄", and "in: sync-service, web ⌄"), and the round send button. The new session's empty state from screen 8                                               |
-| 6    | **Permission prompt.** A card in the thread from the shared parts: the question in `label`, **Allow once** as Primary, **Always allow** and **Deny** as Secondary. Built after its mockup is drawn (#137)                                  |
+| 6    | **Permission prompt.** A card on top of the composer, like screens 37 and 38: the question in `label`, the command in `mono`, **Allow once** as Primary, **Always allow** and **Deny** as Secondary                                        |
 | 7    | **Side-by-side check** against screens 1 and 8, in light and dark. Then [TDD 0008's screen](0008-session-view.md#the-screen) gets the new layout                                                                                           |
 
 - **Session groups.** Each session in `session.list` carries its [session state](0005-agents.md#session-state), and `session.state` sends each change. The sidebar groups by it and hides an empty group (#134).

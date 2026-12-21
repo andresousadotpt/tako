@@ -248,7 +248,9 @@ A session with no arms shows screen 8's empty state instead: the logo, "What are
 
 ### Permission prompts
 
-A prompt shows in its arm's transcript, at the end, and stays there until `permission.closed`.
+A prompt shows in its arm's transcript, at the end, on top of the composer, like design screens [37](../../design/previews/ship-a-feature/37-permission-prompt.png) and [38](../../design/previews/ship-a-feature/38-always-allow.png). It stays there until `permission.closed`.
+
+- **Card:** a dot in `soon`, the title, the arm's mode on the right, the command or path in a code box, then "The Tester waits until you answer." The arm's chip and its sidebar row show the same dot.
 
 - **Title:** "claude-code-1 (Claude Code) wants to run `pnpm test sync`". The arm's name comes first, as the [design fixes](../../design/fixes.md) ask. The rest depends on the tool call's `kind`. `execute` shows `rawInput.command`, and `fetch` shows `rawInput.url`. `read`, `edit`, `delete`, and `move` show the first path in `locations`, relative to the worktree. Any other prompt shows its `title`: "claude-code-1 (Claude Code) asks: linear/create_issue". Until [display names](#open), it shows the agent's ID.
 - **Buttons:** **Allow once**, **Always allow**, and **Deny**. **Allow once** sends the agent's `allow_once` option ID, picked by `kind`. **Deny** sends `reject_once`, or `reject_always` when the agent offers no `reject_once`. The agent's own `allow_always` and `reject_always` never show ([TDD 0006](0006-gates.md#always-allow)).
