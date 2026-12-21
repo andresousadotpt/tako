@@ -286,6 +286,7 @@ fn delete(
         session: setup.arms.session.clone(),
         discard: discard.to_vec(),
         delete_anyway: delete_anyway.to_vec(),
+        end_terminals: Vec::new(),
     })
 }
 

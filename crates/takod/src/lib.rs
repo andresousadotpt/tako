@@ -47,6 +47,8 @@ mod start;
 mod storage;
 mod task_methods;
 pub mod tasks;
+pub mod terminal_methods;
+pub mod terminals;
 mod timestamp;
 pub mod trust;
 mod trust_methods;

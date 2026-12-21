@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"terminal.changed","params":{"session":"api","terminals":[{"arm":null,"exit":null,"folder":"/Users/example/repos/api","program":"node","session":"api","terminal":"1","title":"npm run dev"}]}}

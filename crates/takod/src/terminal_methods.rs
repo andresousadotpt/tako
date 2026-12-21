@@ -1,0 +1,186 @@
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+
+use serde_json::Value;
+use tako_platform::account::Account;
+use tako_protocol::terminal::{
+    CantStartShellData, GridSize, Terminal, TerminalChanged, TerminalColors, TerminalExited,
+    TerminalListResult, TerminalStart,
+};
+use tako_protocol::types::{Empty, SessionId, StopReason, TerminalId};
+use tako_protocol::{RpcError, method};
+
+use crate::daemon::Daemon;
+use crate::params::field;
+use crate::sessions::file::SessionFile;
+use crate::terminals::shell::{login_shell, reason, title_of};
+use crate::terminals::{self, Change, Command, Listener, MAX_TERMINALS, Opened};
+
+pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Terminal, RpcError> {
+    let session: SessionId = field(params.as_ref(), "session")?;
+    let size = usable_size(params.as_ref())?;
+    let TerminalStart::Shell { folder } = field(params.as_ref(), "start")?;
+    refuse_when_stopping(&daemon)?;
+    require_folder(&daemon.session_file(&session)?, &folder)?;
+    let place = daemon
+        .terminals()
+        .reserve()
+        .ok_or_else(|| RpcError::too_many_terminals(MAX_TERMINALS))?;
+    let listener = listener(&daemon, place.terminal(), session.clone());
+    let opened = start_shell(&daemon, size, folder.clone()).await?;
+    let terminal = place.take(session.clone(), folder, opened, listener);
+    if let Err(error) = still_wanted(&daemon, &session) {
+        daemon.terminals().close(&terminal.terminal);
+        daemon.terminals().end(&[terminal.terminal]).await;
+        return Err(error);
+    }
+    notify_list_changed(&daemon, &session);
+    Ok(terminal)
+}
+
+pub fn list(daemon: &Daemon, params: Option<&Value>) -> Result<TerminalListResult, RpcError> {
+    let session: SessionId = field(params, "session")?;
+    daemon.session_file(&session)?;
+    Ok(TerminalListResult {
+        terminals: daemon.terminals().list(&session),
+    })
+}
+
+pub fn resize(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let size = usable_size(params)?;
+    send(daemon, params, Command::Resize(size))
+}
+
+pub fn clear(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    send(daemon, params, Command::Clear)
+}
+
+pub fn set_colors(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let colors = TerminalColors {
+        text: field(params, "text")?,
+        background: field(params, "background")?,
+        cursor: field(params, "cursor")?,
+        colors: field(params, "colors")?,
+        dark: field(params, "dark")?,
+    };
+    daemon.terminals().set_colors(colors);
+    Ok(Empty {})
+}
+
+pub fn close(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let terminal: TerminalId = field(params, "terminal")?;
+    let session = daemon
+        .terminals()
+        .close(&terminal)
+        .ok_or_else(|| not_found(&terminal))?;
+    notify_list_changed(daemon, &session);
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move { daemon.terminals().end(&[terminal]).await });
+    Ok(Empty {})
+}
+
+pub async fn end_every_one_of(daemon: &Daemon, session: &SessionId) {
+    let terminals = daemon.terminals().close_every_one_of(session);
+    if !terminals.is_empty() {
+        notify_list_changed(daemon, session);
+        daemon.terminals().end(&terminals).await;
+    }
+}
+
+fn send(daemon: &Daemon, params: Option<&Value>, command: Command) -> Result<Empty, RpcError> {
+    let terminal: TerminalId = field(params, "terminal")?;
+    if daemon.terminals().send(&terminal, command) {
+        Ok(Empty {})
+    } else {
+        Err(not_found(&terminal))
+    }
+}
+
+fn usable_size(params: Option<&Value>) -> Result<GridSize, RpcError> {
+    let size: GridSize = field(params, "size")?;
+    if size.is_usable() {
+        Ok(size)
+    } else {
+        Err(RpcError::invalid_params("size"))
+    }
+}
+
+fn require_folder(file: &SessionFile, folder: &Path) -> Result<(), RpcError> {
+    let is_the_sessions = file.folders.iter().any(|known| known == folder)
+        || file.arms.iter().any(|arm| arm.worktree == folder);
+    if is_the_sessions && folder.is_dir() {
+        Ok(())
+    } else {
+        Err(RpcError::bad_folder(folder))
+    }
+}
+
+fn refuse_when_stopping(daemon: &Daemon) -> Result<(), RpcError> {
+    daemon.refuse_new_work()?;
+    if daemon.terminals().is_stopping() {
+        return Err(RpcError::draining(StopReason::StopAll));
+    }
+    Ok(())
+}
+
+fn still_wanted(daemon: &Daemon, session: &SessionId) -> Result<(), RpcError> {
+    refuse_when_stopping(daemon)?;
+    daemon.session_file(session).map(|_| ())
+}
+
+async fn start_shell(daemon: &Daemon, size: GridSize, folder: PathBuf) -> Result<Opened, RpcError> {
+    let account = daemon.config().account.clone();
+    let colors = daemon.terminals().colors();
+    tokio::task::spawn_blocking(move || {
+        let account = match account {
+            Some(account) => account,
+            None => Account::own().map_err(|error| cant_start(Path::new("your shell"), &error))?,
+        };
+        let program = account.shell.clone();
+        let title = title_of(&program);
+        terminals::open(size, colors, title, login_shell(account, folder))
+            .map_err(|error| cant_start(&program, &error))
+    })
+    .await
+    .map_err(|error| RpcError::internal(format!("Can't open a terminal: {error}")))?
+}
+
+fn cant_start(command: &Path, error: &io::Error) -> RpcError {
+    RpcError::cant_start_shell(CantStartShellData {
+        command: command.to_path_buf(),
+        reason: reason(error),
+    })
+}
+
+fn listener(daemon: &Arc<Daemon>, terminal: TerminalId, session: SessionId) -> Listener {
+    let daemon: Weak<Daemon> = Arc::downgrade(daemon);
+    Box::new(move |change| {
+        let Some(daemon) = daemon.upgrade() else {
+            return;
+        };
+        if daemon.terminals().session_of(&terminal).is_none() {
+            return;
+        }
+        if let Change::Ended(exit) = change {
+            let terminal = terminal.clone();
+            daemon.notify_apps(method::TERMINAL_EXITED, TerminalExited { terminal, exit });
+        }
+        notify_list_changed(&daemon, &session);
+    })
+}
+
+fn notify_list_changed(daemon: &Daemon, session: &SessionId) {
+    daemon.notify_apps(
+        method::TERMINAL_CHANGED,
+        TerminalChanged {
+            session: session.clone(),
+            terminals: daemon.terminals().list(session),
+        },
+    );
+    daemon.notify_status_changed();
+}
+
+fn not_found(terminal: &TerminalId) -> RpcError {
+    RpcError::not_found("terminal", &terminal.0)
+}

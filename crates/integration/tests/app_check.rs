@@ -42,7 +42,7 @@ fn refused() -> String {
 }
 
 fn admitted() -> String {
-    code::METHOD_NOT_FOUND.to_string()
+    code::INVALID_PARAMS.to_string()
 }
 
 fn request(id: u64, method: &str, params: Value) -> String {

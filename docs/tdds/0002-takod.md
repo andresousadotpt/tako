@@ -179,7 +179,7 @@ JSON-RPC reserves `-32768` to `-32000`. Codes `-32000` to `-32099` are for the s
 | `-32002` | Protocol mismatch | `takod.hello` with another `protocol`                     | `takod_protocol`, `takod_version`, `arms`, `bots`, `shells` |
 | `-32003` | Draining          | New work while `takod` waits to quit                      | `reason`                                                    |
 | `-32004` | Not found         | A session, terminal, or secret that doesn't exist         | `kind`, `id`                                                |
-| `-32005` | Bad folder        | A folder in `session.open` or `repo.identify` is missing  | `path`                                                      |
+| `-32005` | Bad folder        | A folder is missing, or not the session's                 | `path`                                                      |
 | `-32006` | Secret store      | The Keychain refused a `secret.*` call, or there is none  |                                                             |
 | `-32007` | Settings conflict | `settings.set` on a key you changed in the file           | `key`, `file_value`                                         |
 | `-32008` | Settings broken   | `settings.set` while `settings.yaml` doesn't parse        | `path`, `line`, `column`, `message`                         |

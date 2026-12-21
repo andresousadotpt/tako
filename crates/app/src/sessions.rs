@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use tako_protocol::types::{SessionId, SessionSummary, Terminal};
+use tako_protocol::types::{RunningTerminal, SessionId, SessionSummary};
 
 pub fn title(summary: &SessionSummary) -> String {
     let names: Vec<String> = summary
@@ -22,7 +22,7 @@ pub fn title_of(session: &SessionId, sessions: &[SessionSummary]) -> String {
         .map_or_else(|| session.to_string(), title)
 }
 
-pub fn shell_list(terminals: &[Terminal], sessions: &[SessionSummary]) -> String {
+pub fn shell_list(terminals: &[RunningTerminal], sessions: &[SessionSummary]) -> String {
     terminals
         .iter()
         .map(|terminal| {
@@ -78,12 +78,12 @@ mod tests {
     fn the_shell_list_names_each_shell_and_its_session() {
         let sessions = [summary("1", &["/Users/example/repos/api"])];
         let terminals = [
-            Terminal {
+            RunningTerminal {
                 terminal: TerminalId("t1".to_string()),
                 session: SessionId("1".to_string()),
                 title: "npm run dev".to_string(),
             },
-            Terminal {
+            RunningTerminal {
                 terminal: TerminalId("t2".to_string()),
                 session: SessionId("9".to_string()),
                 title: "cargo watch".to_string(),

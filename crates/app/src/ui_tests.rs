@@ -13,7 +13,7 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::trust::{RepoTrust, TrustItem, TrustState};
 use tako_protocol::types::{
-    MismatchData, SessionId, SessionState, SessionSummary, Status, Terminal, TerminalId,
+    MismatchData, RunningTerminal, SessionId, SessionState, SessionSummary, Status, TerminalId,
 };
 use tako_protocol::{Outcome, PROTOCOL, RpcError, code, method};
 use tako_testkit::FakeTakod;
@@ -148,7 +148,7 @@ fn mismatch(arms: u32) -> RpcError {
 fn shell_status() -> Status {
     Status {
         shells: 1,
-        terminals: vec![Terminal {
+        terminals: vec![RunningTerminal {
             terminal: TerminalId("t1".to_string()),
             session: SessionId("1".to_string()),
             title: "npm run dev".to_string(),

@@ -262,7 +262,9 @@ The questions are on [screen 73](../../design/previews/terminal/73-questions.png
 | **`takod` restarts**       | They end. The app asks first and lists them, in its own dialog ([TDD 0002](0002-takod.md#protocol-version))                                                                                                                                                                                                         |
 | **`takod` crashes**        | They end, because macOS hangs up their PTYs. The app keeps the last screen while it's open. It says "takod crashed and started again. Your 2 shells in this session ended.", with **Ask an agent** and **Close**                                                                                                    |
 
-**How `takod` ends a shell:** SIGHUP, as when a terminal window closes, because an interactive shell ignores SIGINT and SIGTERM. After 2 seconds, SIGTERM to every process still on the PTY. After 2 more, SIGKILL. A program that left the PTY on purpose, like a Docker container, goes on.
+**How `takod` ends a shell:** SIGHUP, as when a terminal window closes, because an interactive shell ignores SIGINT and SIGTERM. After 2 seconds, SIGTERM to every process of the shell's session. After 2 more, SIGKILL. The session is macOS's name for the shell and all it started. `takod` looks there and not on the PTY, because macOS takes the PTY away from the other processes when the shell ends first. A program that left the session on purpose, like a Docker container, goes on.
+
+**When a shell exits by itself,** what it left in the background goes on, as in other terminal apps. `takod` quits only after the last shell has ended.
 
 A running shell doesn't delay a `takod` restart. Only arms and bots do, as in TDD 0002.
 
@@ -351,19 +353,24 @@ tako uses **its own small binding** to the official prebuilt library.
 
 A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `program` (the one in front of the shell, or `null`), and `exit`: `null`, or a code or a signal.
 
-| Method                | Params                                                                           | Result                                                  |
-| --------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `app_check.start`     | none                                                                             | `code`                                                  |
-| `app_check.finish`    | `code`                                                                           | none                                                    |
-| `terminal.open`       | `session`, `size`, and `start`: `shell` with a `folder`, or `arm` with an arm ID | A `Terminal`                                            |
-| `terminal.list`       | `session`                                                                        | Its `Terminal`s, oldest first                           |
-| `terminal.attach`     | `terminal`, `size`                                                               | `snapshot_bytes`. Then the connection carries raw bytes |
-| `terminal.resize`     | `terminal`, `size`: `columns`, `rows`, and a cell's width and height in pixels   | none                                                    |
-| `terminal.set_colors` | `text`, `background`, `cursor`, 16 colors, and `dark`                            | none                                                    |
-| `terminal.close`      | `terminal`                                                                       | none                                                    |
-| `session.delete`      | New: `end_terminals`, the IDs you saw                                            | As in TDD 0011                                          |
+| Method                | Params                                                                                         | Result                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `app_check.start`     | none                                                                                           | `code`                                                  |
+| `app_check.finish`    | `code`                                                                                         | none                                                    |
+| `terminal.open`       | `session`, `size`, and `start`: `kind` `shell` with a `folder`, or `kind` `arm` with an arm ID | A `Terminal`                                            |
+| `terminal.list`       | `session`                                                                                      | Its `Terminal`s, oldest first                           |
+| `terminal.attach`     | `terminal`, `size`                                                                             | `snapshot_bytes`. Then the connection carries raw bytes |
+| `terminal.resize`     | `terminal`, `size`: `columns`, `rows`, and a cell's width and height in pixels                 | none                                                    |
+| `terminal.set_colors` | `text`, `background`, `cursor`, 16 colors, and `dark`                                          | none                                                    |
+| `terminal.clear`      | `terminal`                                                                                     | none                                                    |
+| `terminal.close`      | `terminal`                                                                                     | none                                                    |
+| `session.delete`      | New: `end_terminals`, the IDs you saw                                                          | As in TDD 0011                                          |
 
-**Notifications:** `terminal.changed` carries the session and its whole list. `terminal.exited` carries `terminal` and `exit`. `takod.status` keeps `shells` and `terminals` for running ones only. All of this raises `PROTOCOL`.
+- **A size** is 1 to 2,000 columns and rows. Any other gets `-32602`.
+- **`program`** is what runs in front at the moment you ask. No notification says when it changes, so the app asks for the list again before it closes a terminal. It's the name macOS has for the process, so `npm` shows as `node`.
+- **`terminal.clear`** removes the scrollback and all but the cursor's line, for ⇧⌘K. It clears `takod`'s core, so the old text doesn't come back on the next attach.
+
+**Notifications:** `terminal.changed` carries the session and its whole list. `terminal.exited` carries `terminal` and `exit`. A program that sets its title many times sends at most 10 changes a second. `takod.status` keeps `shells` and `terminals` for running ones only. All of this raises `PROTOCOL`.
 
 ### Errors
 
@@ -463,6 +470,7 @@ CI fails when the median is 16 ms or more, because its Mac is a virtual machine.
 - **Contract tests** for `TerminalCore`: recorded output of `zsh`, `vim`, `less`, and a build gives the expected rows, cursor, and modes. Cutting the output at any byte gives the same screen. A restored snapshot gives the same screen as the original, also with later output.
 - **Binding:** the size and layout of each C struct against the library's own type list (`ghostty_type_json`). A wrong sha256 stops the build.
 - **Random bytes** into the core: half a second in `cargo test`, and 60 seconds per release with `cargo test -p tako-terminal random -- --ignored`. No crash.
+- **PTY,** with real processes: the environment and folder, exit codes and signals, a resize, the program in front, and what ends after SIGHUP, SIGTERM, and SIGKILL.
 - **Unit:** the environment list, title cleaning, which links open, key encoding with ⌥, and the paste question.
 - **Socket,** with a small script as the shell:
     - Open, type, resize, exit with a code, and close.

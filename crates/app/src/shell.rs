@@ -6,7 +6,7 @@ use gpui::{
     WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
 use gpui_kit_assets::IconName;
-use tako_protocol::types::{SessionId, Terminal};
+use tako_protocol::types::{RunningTerminal, SessionId};
 
 use crate::actions::{CloseWindow, InstallCli, Quit, StopAllAndQuit};
 use crate::connection::{Connection, ConnectionEvent};
@@ -243,7 +243,7 @@ fn show_session(request: u64, session: SessionId, cx: &mut App) {
     .detach();
 }
 
-fn ask_to_restart(terminals: Vec<Terminal>, cx: &mut App) {
+fn ask_to_restart(terminals: Vec<RunningTerminal>, cx: &mut App) {
     let shells = sessions::shell_list(&terminals, connection(cx).read(cx).sessions());
     let detail = format!("These shells will end:\n{shells}");
     cx.spawn(async move |cx| {

@@ -150,7 +150,7 @@ impl Harness {
 }
 
 fn sent(discard: Value, delete_anyway: Value) -> Value {
-    json!({"session": "api", "discard": discard, "delete_anyway": delete_anyway})
+    json!({"session": "api", "discard": discard, "delete_anyway": delete_anyway, "end_terminals": []})
 }
 
 fn seen(revision: u64) -> Value {
@@ -498,10 +498,7 @@ fn the_palette_deletes_the_session_on_screen(cx: &mut TestAppContext) {
     deletes(&harness, json!([]));
     search_delete_session(&harness, cx);
     harness.press_keys("enter", cx);
-    assert_eq!(
-        harness.deletes_sent(),
-        [json!({"session": "api", "discard": [], "delete_anyway": []})]
-    );
+    assert_eq!(harness.deletes_sent(), [sent(json!([]), json!([]))]);
     assert!(!harness.is_on_screen("command-palette", cx));
     assert!(!harness.is_on_screen("session-api", cx));
     assert_eq!(harness.selection(cx), Selection::Home);

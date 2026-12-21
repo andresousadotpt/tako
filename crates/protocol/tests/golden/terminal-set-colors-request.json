@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"terminal.set_colors","params":{"background":"#1e1e1e","colors":["#000000","#101010","#202020","#303030","#404040","#505050","#606060","#707070","#808080","#909090","#a0a0a0","#b0b0b0","#c0c0c0","#d0d0d0","#e0e0e0","#f0f0f0"],"cursor":"#ffffff","dark":true,"text":"#e6e6e6"}}

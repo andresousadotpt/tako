@@ -88,6 +88,14 @@ pub const GIT_HOST_CHECK: &str = "git_host.check";
 pub const GIT_HOST_SET: &str = "git_host.set";
 pub const APP_CHECK_START: &str = "app_check.start";
 pub const APP_CHECK_FINISH: &str = "app_check.finish";
+pub const TERMINAL_OPEN: &str = "terminal.open";
+pub const TERMINAL_LIST: &str = "terminal.list";
+pub const TERMINAL_RESIZE: &str = "terminal.resize";
+pub const TERMINAL_SET_COLORS: &str = "terminal.set_colors";
+pub const TERMINAL_CLEAR: &str = "terminal.clear";
+pub const TERMINAL_CLOSE: &str = "terminal.close";
+pub const TERMINAL_CHANGED: &str = "terminal.changed";
+pub const TERMINAL_EXITED: &str = "terminal.exited";
 
 const TERMINAL_METHODS: &str = "terminal.";
 

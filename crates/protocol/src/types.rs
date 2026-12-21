@@ -45,7 +45,7 @@ impl fmt::Display for SessionId {
 pub struct TerminalId(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Terminal {
+pub struct RunningTerminal {
     pub terminal: TerminalId,
     pub session: SessionId,
     pub title: String,
@@ -57,7 +57,7 @@ pub struct Status {
     pub arms: u32,
     pub bots: u32,
     pub shells: u32,
-    pub terminals: Vec<Terminal>,
+    pub terminals: Vec<RunningTerminal>,
     pub draining: bool,
 }
 

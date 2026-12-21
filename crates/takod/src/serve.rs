@@ -50,6 +50,7 @@ pub async fn serve(
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);
     arm_methods::stop_every_arm(&daemon).await;
+    daemon.terminals().end_all().await;
     start::remove_socket(&home);
     let _ = timeout(FLUSH_TIMEOUT, connections.join_all()).await;
     Ok(reason)

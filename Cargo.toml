@@ -17,6 +17,7 @@ tako-platform = { path = "crates/platform" }
 tako-protocol = { path = "crates/protocol" }
 tako-redact = { path = "crates/redact" }
 tako-search = { path = "crates/search" }
+tako-terminal = { path = "crates/terminal" }
 tako-testkit = { path = "crates/testkit" }
 tako-trace = { path = "crates/trace" }
 takod = { path = "crates/takod" }
@@ -52,6 +53,7 @@ imara-diff = { version = "0.2.0", default-features = false }
 url = "2.5.9"
 blake3 = "1.8.9"
 core-foundation = "0.10.1"
+core-foundation-sys = "0.8.7"
 security-framework = "3.7.0"
 gpui = "=0.3.0"
 gpui-component = "=1.0.0"
@@ -64,6 +66,7 @@ objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSString"] }
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 png = "0.18.1"
+portable-pty = "0.9.0"
 tray-icon = { version = "0.28.0", default-features = false }
 rmcp = { version = "=3.16.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 hyper = { version = "1.13.1", features = ["http1", "server"] }

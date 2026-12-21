@@ -29,4 +29,7 @@ pub const PLAN_CHANGED: i32 = -32023;
 pub const UNCOMMITTED_CHANGES: i32 = -32024;
 pub const GIT_FAILED: i32 = -32025;
 pub const HOST_NOT_READY: i32 = -32026;
+pub const CANT_START_SHELL: i32 = -32030;
+pub const TERMINALS_RUNNING: i32 = -32031;
+pub const TOO_MANY_TERMINALS: i32 = -32032;
 pub const ONLY_THE_APP: i32 = -32033;

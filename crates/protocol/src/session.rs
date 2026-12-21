@@ -12,7 +12,7 @@ use crate::mode::ArmMode;
 use crate::model::{ArmModel, ModelSetting};
 use crate::storage::RepoId;
 use crate::task::Task;
-use crate::types::SessionId;
+use crate::types::{SessionId, TerminalId};
 use crate::{code, method};
 
 pub const DELETE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -94,6 +94,7 @@ pub struct SessionDeleteParams {
     pub session: SessionId,
     pub discard: Vec<ConfirmedWorktree>,
     pub delete_anyway: Vec<PathBuf>,
+    pub end_terminals: Vec<TerminalId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

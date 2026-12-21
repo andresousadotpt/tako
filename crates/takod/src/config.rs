@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tako_platform::account::Account;
 use tako_platform::secrets::{NoStore, SecretStore};
 
 use crate::agents::env::AgentEnvSetup;
@@ -36,6 +37,7 @@ pub struct Config {
     pub shipped_agents: Vec<ShippedProfile>,
     pub tako_cli: PathBuf,
     pub app_rule: AppRule,
+    pub account: Option<Account>,
 }
 
 impl Config {
@@ -58,6 +60,7 @@ impl Config {
             shipped_agents: SHIPPED.to_vec(),
             tako_cli: relay::next_to_takod(),
             app_rule: AppRule::of_this_build(),
+            account: None,
         }
     }
 

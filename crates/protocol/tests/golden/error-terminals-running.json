@@ -1,0 +1,1 @@
+{"error":{"code":-32031,"data":{"terminals":[{"arm":null,"exit":null,"folder":"/Users/example/repos/api","program":"node","session":"api","terminal":"1","title":"npm run dev"}]},"message":"This session has terminals that still run."},"id":1,"jsonrpc":"2.0"}

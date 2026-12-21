@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"session.delete","params":{"delete_anyway":["/Users/example/code/web"],"discard":[{"revision":1787300000250,"worktree":"/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1"}],"session":"api"}}
+{"id":1,"jsonrpc":"2.0","method":"session.delete","params":{"delete_anyway":["/Users/example/code/web"],"discard":[{"revision":1787300000250,"worktree":"/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1"}],"end_terminals":["1"],"session":"api"}}

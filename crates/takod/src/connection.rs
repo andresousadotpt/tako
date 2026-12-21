@@ -40,6 +40,7 @@ use crate::session_delete;
 use crate::session_methods;
 use crate::storage;
 use crate::task_methods;
+use crate::terminal_methods;
 use crate::trust_methods;
 use crate::worktree_methods;
 
@@ -249,6 +250,19 @@ impl Connection {
             method::TASK_CLOSE_COMPARE => {
                 self.reply(id, task_methods::close_compare(&self.daemon, params))
             }
+            method::TERMINAL_OPEN => self.reply_later(
+                id,
+                terminal_methods::open(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::TERMINAL_LIST => self.reply(id, terminal_methods::list(&self.daemon, params)),
+            method::TERMINAL_RESIZE => {
+                self.reply(id, terminal_methods::resize(&self.daemon, params))
+            }
+            method::TERMINAL_SET_COLORS => {
+                self.reply(id, terminal_methods::set_colors(&self.daemon, params))
+            }
+            method::TERMINAL_CLEAR => self.reply(id, terminal_methods::clear(&self.daemon, params)),
+            method::TERMINAL_CLOSE => self.reply(id, terminal_methods::close(&self.daemon, params)),
             method::ERROR_ASK => self.reply_later(
                 id,
                 ask_methods::ask(Arc::clone(&self.daemon), params.cloned()),

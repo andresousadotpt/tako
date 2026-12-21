@@ -1,0 +1,1 @@
+{"error":{"code":-32030,"data":{"command":"/bin/zsh","reason":"permission denied"},"message":"Can't start /bin/zsh: permission denied."},"id":1,"jsonrpc":"2.0"}

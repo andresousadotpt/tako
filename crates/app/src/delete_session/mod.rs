@@ -79,6 +79,7 @@ fn nothing_confirmed(session: SessionId) -> SessionDeleteParams {
         session,
         discard: Vec::new(),
         delete_anyway: Vec::new(),
+        end_terminals: Vec::new(),
     }
 }
 

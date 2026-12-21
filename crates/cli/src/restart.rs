@@ -1,7 +1,7 @@
 use std::sync::{Arc, mpsc};
 
 use tako_protocol::start::{QUIT_LIMIT, wait_until_quit};
-use tako_protocol::types::{Status, Terminal};
+use tako_protocol::types::{RunningTerminal, Status};
 use tako_protocol::{Incoming, Takod};
 
 use crate::Cli;
@@ -38,7 +38,7 @@ pub fn quit_when_idle(cli: &mut Cli, takod: &dyn Takod) -> Result<(), Failure> {
     Ok(())
 }
 
-fn confirm_end_shells(cli: &mut Cli, terminals: &[Terminal]) -> Result<(), Failure> {
+fn confirm_end_shells(cli: &mut Cli, terminals: &[RunningTerminal]) -> Result<(), Failure> {
     writeln!(cli.output, "These shells will end:")?;
     for terminal in terminals {
         writeln!(
@@ -165,7 +165,7 @@ mod tests {
         let terminals = titles
             .iter()
             .enumerate()
-            .map(|(number, title)| Terminal {
+            .map(|(number, title)| RunningTerminal {
                 terminal: TerminalId(number.to_string()),
                 session: SessionId("1".to_string()),
                 title: title.to_string(),

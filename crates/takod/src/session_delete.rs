@@ -16,6 +16,7 @@ use crate::git::{Git, GitError};
 use crate::params::field;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
+use crate::terminal_methods;
 use crate::worktree_methods::git_failed;
 use crate::worktrees::WORKTREES;
 use crate::worktrees::live::{self, Target};
@@ -30,12 +31,14 @@ pub async fn delete(
         session: field(params.as_ref(), "session")?,
         discard: field(params.as_ref(), "discard")?,
         delete_anyway: field(params.as_ref(), "delete_anyway")?,
+        end_terminals: field(params.as_ref(), "end_terminals")?,
     };
     let file = daemon.session_file(&params.session)?;
     refuse_a_name_with_a_path(&file.session)?;
     refuse_busy(&daemon, &file)?;
+    refuse_running_terminals(&daemon, &params)?;
     refuse_to_lose_work(&daemon, &file, &params).await?;
-    let taken = take_out_if_idle(&daemon, &params.session)?;
+    let taken = take_out_if_idle(&daemon, &params)?;
     match delete_everything(&daemon, &taken.file, &params).await {
         Ok(kept_branches) => {
             daemon.session_deleted(&params.session);
@@ -58,8 +61,10 @@ fn refuse_a_name_with_a_path(session: &SessionId) -> Result<(), RpcError> {
     }
 }
 
-fn take_out_if_idle(daemon: &Daemon, session: &SessionId) -> Result<TakenOut, RpcError> {
+fn take_out_if_idle(daemon: &Daemon, params: &SessionDeleteParams) -> Result<TakenOut, RpcError> {
+    let session = &params.session;
     refuse_busy(daemon, &daemon.session_file(session)?)?;
+    refuse_running_terminals(daemon, params)?;
     daemon
         .take_out_session(session)
         .ok_or_else(|| RpcError::not_found("session", &session.0))
@@ -80,6 +85,18 @@ fn refuse_busy(daemon: &Daemon, file: &SessionFile) -> Result<(), RpcError> {
         .into_iter()
         .find(|arm| at_work.contains(arm) || file.arm(arm).is_none());
     working.map_or(Ok(()), |arm| Err(arm_busy(&arm, false)))
+}
+
+fn refuse_running_terminals(daemon: &Daemon, params: &SessionDeleteParams) -> Result<(), RpcError> {
+    let running = daemon.terminals().running_in(&params.session);
+    let is_confirmed = running
+        .iter()
+        .all(|running| params.end_terminals.contains(&running.terminal));
+    if is_confirmed {
+        Ok(())
+    } else {
+        Err(RpcError::terminals_running(running))
+    }
 }
 
 async fn refuse_to_lose_work(
@@ -132,6 +149,7 @@ async fn delete_everything(
     params: &SessionDeleteParams,
 ) -> Result<Vec<KeptBranch>, RpcError> {
     arm_methods::stop_arms_of(daemon, &file.session).await;
+    terminal_methods::end_every_one_of(daemon, &file.session).await;
     refuse_to_lose_work(daemon, file, params).await?;
     let mut kept = Vec::new();
     for target in live::targets(file) {

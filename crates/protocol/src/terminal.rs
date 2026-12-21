@@ -1,6 +1,19 @@
-use std::fmt;
+use std::ops::RangeInclusive;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+
+use crate::arm::ArmId;
+use crate::client::{CallError, Client};
+use crate::error::RpcError;
+use crate::types::{Empty, SessionId, TerminalId};
+use crate::{code, method};
+
+mod color;
+
+pub use color::{NotAColor, Rgb, TerminalColors};
+
+const USABLE_CELLS: RangeInclusive<u16> = 1..=2000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppCheckCode {
@@ -15,52 +28,155 @@ pub struct GridSize {
     pub cell_height: u16,
 }
 
+impl GridSize {
+    pub fn is_usable(&self) -> bool {
+        USABLE_CELLS.contains(&self.columns) && USABLE_CELLS.contains(&self.rows)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Terminal {
+    pub terminal: TerminalId,
+    pub session: SessionId,
+    pub folder: PathBuf,
+    pub arm: Option<ArmId>,
+    pub title: String,
+    pub program: Option<String>,
+    pub exit: Option<TerminalExit>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TerminalColors {
-    pub text: Rgb,
-    pub background: Rgb,
-    pub cursor: Rgb,
-    pub colors: [Rgb; 16],
-    pub dark: bool,
+#[serde(rename_all = "snake_case")]
+pub enum TerminalExit {
+    Code(i32),
+    Signal(i32),
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct Rgb {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TerminalStart {
+    Shell { folder: PathBuf },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NotAColor;
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalOpenParams {
+    pub session: SessionId,
+    pub size: GridSize,
+    pub start: TerminalStart,
+}
 
-impl fmt::Display for NotAColor {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a color looks like #1e90ff")
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalListParams {
+    pub session: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalListResult {
+    pub terminals: Vec<Terminal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalResizeParams {
+    pub terminal: TerminalId,
+    pub size: GridSize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalParams {
+    pub terminal: TerminalId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalChanged {
+    pub session: SessionId,
+    pub terminals: Vec<Terminal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalExited {
+    pub terminal: TerminalId,
+    pub exit: TerminalExit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CantStartShellData {
+    pub command: PathBuf,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalsRunningData {
+    pub terminals: Vec<Terminal>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TooManyTerminalsData {
+    pub limit: usize,
+}
+
+impl RpcError {
+    pub fn only_the_app() -> RpcError {
+        RpcError::new(code::ONLY_THE_APP, "Only the tako app can use terminals.")
+    }
+
+    pub fn cant_start_shell(data: CantStartShellData) -> RpcError {
+        let message = format!("Can't start {}: {}.", data.command.display(), data.reason);
+        RpcError::new(code::CANT_START_SHELL, message).with_data(data)
+    }
+
+    pub fn terminals_running(terminals: Vec<Terminal>) -> RpcError {
+        let message = "This session has terminals that still run.";
+        RpcError::new(code::TERMINALS_RUNNING, message)
+            .with_data(TerminalsRunningData { terminals })
+    }
+
+    pub fn too_many_terminals(limit: usize) -> RpcError {
+        let message =
+            format!("{limit} terminals are open, the most tako can run. Close one first.");
+        RpcError::new(code::TOO_MANY_TERMINALS, message).with_data(TooManyTerminalsData { limit })
     }
 }
 
-impl std::error::Error for NotAColor {}
+impl Client {
+    pub fn open_terminal(&self, params: &TerminalOpenParams) -> Result<Terminal, CallError> {
+        self.call_as_app(method::TERMINAL_OPEN, params)
+    }
 
-impl From<Rgb> for String {
-    fn from(color: Rgb) -> String {
-        format!("#{:02x}{:02x}{:02x}", color.red, color.green, color.blue)
+    pub fn list_terminals(&self, session: &SessionId) -> Result<TerminalListResult, CallError> {
+        let params = TerminalListParams {
+            session: session.clone(),
+        };
+        self.call_as_app(method::TERMINAL_LIST, &params)
+    }
+
+    pub fn resize_terminal(
+        &self,
+        terminal: &TerminalId,
+        size: GridSize,
+    ) -> Result<Empty, CallError> {
+        let params = TerminalResizeParams {
+            terminal: terminal.clone(),
+            size,
+        };
+        self.call_as_app(method::TERMINAL_RESIZE, &params)
+    }
+
+    pub fn set_terminal_colors(&self, colors: &TerminalColors) -> Result<Empty, CallError> {
+        self.call_as_app(method::TERMINAL_SET_COLORS, colors)
+    }
+
+    pub fn clear_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
+        self.call_as_app(method::TERMINAL_CLEAR, &only(terminal))
+    }
+
+    pub fn close_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
+        self.call_as_app(method::TERMINAL_CLOSE, &only(terminal))
     }
 }
 
-impl TryFrom<String> for Rgb {
-    type Error = NotAColor;
-
-    fn try_from(text: String) -> Result<Rgb, NotAColor> {
-        let digits = text.strip_prefix('#').ok_or(NotAColor)?;
-        let is_hex = digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if !is_hex {
-            return Err(NotAColor);
-        }
-        let value = u32::from_str_radix(digits, 16).map_err(|_| NotAColor)?;
-        let [_, red, green, blue] = value.to_be_bytes();
-        Ok(Rgb { red, green, blue })
+fn only(terminal: &TerminalId) -> TerminalParams {
+    TerminalParams {
+        terminal: terminal.clone(),
     }
 }
 
@@ -69,20 +185,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_color_is_a_hex_string() {
-        let blue = Rgb {
-            red: 0x1e,
-            green: 0x90,
-            blue: 0xff,
+    fn a_size_needs_at_least_one_cell_and_has_a_limit() {
+        let size = |columns, rows| GridSize {
+            columns,
+            rows,
+            cell_width: 8,
+            cell_height: 16,
         };
-        assert_eq!(serde_json::to_string(&blue).unwrap(), "\"#1e90ff\"");
-        assert_eq!(serde_json::from_str::<Rgb>("\"#1E90FF\"").unwrap(), blue);
-    }
-
-    #[test]
-    fn anything_else_is_not_a_color() {
-        for text in ["", "1e90ff", "#1e90f", "#1e90fff", "#+e90ff", "#ééé"] {
-            assert_eq!(Rgb::try_from(text.to_string()), Err(NotAColor), "{text}");
+        assert!(size(1, 1).is_usable() && size(2000, 2000).is_usable());
+        for unusable in [size(0, 24), size(80, 0), size(2001, 24), size(80, u16::MAX)] {
+            assert!(!unusable.is_usable(), "{unusable:?}");
         }
     }
 }

@@ -1,0 +1,1 @@
+{"error":{"code":-32032,"data":{"limit":50},"message":"50 terminals are open, the most tako can run. Close one first."},"id":1,"jsonrpc":"2.0"}

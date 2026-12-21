@@ -3,6 +3,7 @@ pub mod git;
 pub mod one_agent;
 pub mod program;
 pub mod remote_mcp;
+pub mod terminals;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;

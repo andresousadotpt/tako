@@ -60,16 +60,20 @@ use tako_protocol::task::{
     StepState, Task, TaskChangePlanParams, TaskChanged, TaskCloseCompareParams, TaskId,
     TaskStartParams,
 };
-use tako_protocol::terminal::AppCheckCode;
+use tako_protocol::terminal::{
+    AppCheckCode, CantStartShellData, GridSize, Rgb, Terminal, TerminalChanged, TerminalColors,
+    TerminalExit, TerminalExited, TerminalListParams, TerminalListResult, TerminalOpenParams,
+    TerminalParams, TerminalResizeParams, TerminalStart,
+};
 use tako_protocol::trust::{
     DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
     TrustChange, TrustItem, TrustState,
 };
 use tako_protocol::types::{
-    ClientKind, Empty, HelloParams, HelloResult, MismatchData, SecretCheckResult, SecretNameParams,
-    SecretSetParams, SessionId, SessionListResult, SessionOpenParams, SessionOpenResult,
-    SessionState, SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult,
-    StopReason, Stopping, Terminal, TerminalId, WaitsFor,
+    ClientKind, Empty, HelloParams, HelloResult, MismatchData, RunningTerminal, SecretCheckResult,
+    SecretNameParams, SecretSetParams, SessionId, SessionListResult, SessionOpenParams,
+    SessionOpenResult, SessionState, SessionStateChanged, SessionSummary, ShowSessionParams,
+    Status, StopAllResult, StopReason, Stopping, TerminalId, WaitsFor,
 };
 use tako_protocol::worktree::{
     ChangedFile, FileStatus, GitFailedData, Watching, Worktree, WorktreeWatchParams,
@@ -102,7 +106,7 @@ fn status() -> Status {
         arms: 0,
         bots: 0,
         shells: 1,
-        terminals: vec![Terminal {
+        terminals: vec![RunningTerminal {
             terminal: TerminalId("1".to_string()),
             session: session(),
             title: "npm run dev".to_string(),
@@ -325,6 +329,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(worktree_messages());
     all.extend(git_host_messages());
     all.extend(app_check_messages());
+    all.extend(terminal_messages());
     all
 }
 
@@ -445,6 +450,7 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
                         revision: 1_787_300_000_250,
                     }],
                     delete_anyway: vec![PathBuf::from("/Users/example/code/web")],
+                    end_terminals: vec![terminal_id()],
                 })),
             ),
         ),
@@ -1604,6 +1610,153 @@ fn app_check_messages() -> Vec<(&'static str, String)> {
         ),
         ("app-check-finish-result", result(Empty {})),
         ("error-only-the-app", error(RpcError::only_the_app())),
+    ]
+}
+
+fn terminal_id() -> TerminalId {
+    TerminalId("1".to_string())
+}
+
+fn grid_size() -> GridSize {
+    GridSize {
+        columns: 120,
+        rows: 40,
+        cell_width: 8,
+        cell_height: 17,
+    }
+}
+
+fn terminal() -> Terminal {
+    Terminal {
+        terminal: terminal_id(),
+        session: session(),
+        folder: PathBuf::from("/Users/example/repos/api"),
+        arm: None,
+        title: "npm run dev".to_string(),
+        program: Some("node".to_string()),
+        exit: None,
+    }
+}
+
+fn ended_terminal() -> Terminal {
+    Terminal {
+        terminal: TerminalId("2".to_string()),
+        title: "zsh".to_string(),
+        program: None,
+        exit: Some(TerminalExit::Signal(9)),
+        ..terminal()
+    }
+}
+
+fn terminal_colors() -> TerminalColors {
+    let color = |red, green, blue| Rgb { red, green, blue };
+    TerminalColors {
+        text: color(0xe6, 0xe6, 0xe6),
+        background: color(0x1e, 0x1e, 0x1e),
+        cursor: color(0xff, 0xff, 0xff),
+        colors: std::array::from_fn(|index| {
+            let shade = u8::try_from(index * 16).unwrap();
+            color(shade, shade, shade)
+        }),
+        dark: true,
+    }
+}
+
+fn terminal_messages() -> Vec<(&'static str, String)> {
+    let only_the_id = || {
+        Some(value(TerminalParams {
+            terminal: terminal_id(),
+        }))
+    };
+    vec![
+        (
+            "terminal-open-request",
+            request(
+                method::TERMINAL_OPEN,
+                Some(value(TerminalOpenParams {
+                    session: session(),
+                    size: grid_size(),
+                    start: TerminalStart::Shell {
+                        folder: PathBuf::from("/Users/example/repos/api"),
+                    },
+                })),
+            ),
+        ),
+        ("terminal-open-result", result(terminal())),
+        (
+            "terminal-list-request",
+            request(
+                method::TERMINAL_LIST,
+                Some(value(TerminalListParams { session: session() })),
+            ),
+        ),
+        (
+            "terminal-list-result",
+            result(TerminalListResult {
+                terminals: vec![terminal(), ended_terminal()],
+            }),
+        ),
+        (
+            "terminal-resize-request",
+            request(
+                method::TERMINAL_RESIZE,
+                Some(value(TerminalResizeParams {
+                    terminal: terminal_id(),
+                    size: grid_size(),
+                })),
+            ),
+        ),
+        ("terminal-resize-result", result(Empty {})),
+        (
+            "terminal-set-colors-request",
+            request(method::TERMINAL_SET_COLORS, Some(value(terminal_colors()))),
+        ),
+        ("terminal-set-colors-result", result(Empty {})),
+        (
+            "terminal-clear-request",
+            request(method::TERMINAL_CLEAR, only_the_id()),
+        ),
+        ("terminal-clear-result", result(Empty {})),
+        (
+            "terminal-close-request",
+            request(method::TERMINAL_CLOSE, only_the_id()),
+        ),
+        ("terminal-close-result", result(Empty {})),
+        (
+            "terminal-changed",
+            notification(
+                method::TERMINAL_CHANGED,
+                TerminalChanged {
+                    session: session(),
+                    terminals: vec![terminal()],
+                },
+            ),
+        ),
+        (
+            "terminal-exited",
+            notification(
+                method::TERMINAL_EXITED,
+                TerminalExited {
+                    terminal: terminal_id(),
+                    exit: TerminalExit::Code(1),
+                },
+            ),
+        ),
+        (
+            "error-cant-start-shell",
+            error(RpcError::cant_start_shell(CantStartShellData {
+                command: PathBuf::from("/bin/zsh"),
+                reason: "permission denied".to_string(),
+            })),
+        ),
+        (
+            "error-terminals-running",
+            error(RpcError::terminals_running(vec![terminal()])),
+        ),
+        (
+            "error-too-many-terminals",
+            error(RpcError::too_many_terminals(50)),
+        ),
     ]
 }
 

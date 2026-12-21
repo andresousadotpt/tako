@@ -21,9 +21,9 @@ use tako_protocol::session::{
 use tako_protocol::storage::{ListedRepo, SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
-    ClientKind, Empty, HelloResult, MismatchData, SessionId, SessionOpenResult,
+    ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionOpenResult,
     SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason,
-    Stopping, Terminal,
+    Stopping,
 };
 use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
@@ -46,7 +46,7 @@ const YOUR_MODEL: &str = "model";
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConnectionEvent {
     ShowSession { request: u64, session: SessionId },
-    AskToRestart(Vec<Terminal>),
+    AskToRestart(Vec<RunningTerminal>),
 }
 
 enum Attempt {

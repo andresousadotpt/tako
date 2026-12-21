@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"terminals":[{"arm":null,"exit":null,"folder":"/Users/example/repos/api","program":"node","session":"api","terminal":"1","title":"npm run dev"},{"arm":null,"exit":{"signal":9},"folder":"/Users/example/repos/api","program":null,"session":"api","terminal":"2","title":"zsh"}]}}

@@ -15,8 +15,8 @@ use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::storage::{RepoId, RepoListResult};
 use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
-    ClientKind, MismatchData, SessionId, SessionListResult, ShowSessionParams, Status,
-    StopAllResult, StopReason, Stopping,
+    ClientKind, MismatchData, RunningTerminal, SessionId, SessionListResult, ShowSessionParams,
+    Status, StopAllResult, StopReason, Stopping,
 };
 use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION, method};
 use tokio::sync::{oneshot, watch};
@@ -37,6 +37,7 @@ use crate::sessions::state::{self, States};
 use crate::sessions::{self, Opened, Sessions, TakenOut};
 use crate::storage::Storage;
 use crate::tasks::{Tasks, redact_task};
+use crate::terminals::Terminals;
 use crate::trust::Trust;
 use crate::worktrees::live::LiveWorktrees;
 
@@ -46,7 +47,6 @@ pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 struct Work {
     arms: u32,
     bots: u32,
-    shells: u32,
 }
 
 impl Work {
@@ -67,13 +67,13 @@ struct Shared {
 }
 
 impl Shared {
-    fn status(&self) -> Status {
+    fn status(&self, terminals: Vec<RunningTerminal>) -> Status {
         Status {
             sessions: self.sessions.count(),
             arms: self.work.arms,
             bots: self.work.bots,
-            shells: self.work.shells,
-            terminals: Vec::new(),
+            shells: count(&terminals),
+            terminals,
             draining: self.draining,
         }
     }
@@ -83,9 +83,13 @@ impl Shared {
         self.clients.notify_apps(&Notification::new(method, params));
     }
 
-    fn notify_status_changed(&self) {
-        self.notify_apps(method::STATUS_CHANGED, self.status());
+    fn notify_status_changed(&self, terminals: &Terminals) {
+        self.notify_apps(method::STATUS_CHANGED, self.status(terminals.running()));
     }
+}
+
+fn count(terminals: &[RunningTerminal]) -> u32 {
+    u32::try_from(terminals.len()).unwrap_or(u32::MAX)
 }
 
 pub struct Daemon {
@@ -99,6 +103,7 @@ pub struct Daemon {
     git: Git,
     worktrees: LiveWorktrees,
     diffs: DiffCache,
+    terminals: Terminals,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -118,6 +123,7 @@ impl Daemon {
             git: Git::new(&config.git),
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
+            terminals: Terminals::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -163,6 +169,14 @@ impl Daemon {
 
     pub fn diffs(&self) -> &DiffCache {
         &self.diffs
+    }
+
+    pub fn terminals(&self) -> &Terminals {
+        &self.terminals
+    }
+
+    pub fn notify_status_changed(&self) {
+        self.shared().notify_status_changed(&self.terminals);
     }
 
     pub async fn git(&self) -> Git {
@@ -280,7 +294,7 @@ impl Daemon {
         if shared.session_to_show.as_ref() == Some(session) {
             shared.session_to_show = None;
         }
-        shared.notify_status_changed();
+        shared.notify_status_changed(&self.terminals);
         self.send_session_states(&mut shared);
     }
 
@@ -323,7 +337,7 @@ impl Daemon {
         self.worktrees.plan_again();
         let mut shared = self.shared();
         shared.work.arms += 1;
-        shared.notify_status_changed();
+        shared.notify_status_changed(&self.terminals);
         self.send_session_states(&mut shared);
     }
 
@@ -337,7 +351,7 @@ impl Daemon {
         let is_idle_drain = {
             let mut shared = self.shared();
             shared.work.arms = shared.work.arms.saturating_sub(1);
-            shared.notify_status_changed();
+            shared.notify_status_changed(&self.terminals);
             self.send_session_states(&mut shared);
             shared.draining && shared.work.is_idle()
         };
@@ -382,7 +396,8 @@ impl Daemon {
     }
 
     pub fn status(&self) -> Status {
-        self.shared().status()
+        let terminals = self.terminals.running();
+        self.shared().status(terminals)
     }
 
     pub fn mismatch_data(&self) -> MismatchData {
@@ -392,7 +407,7 @@ impl Daemon {
             takod_version: VERSION.to_string(),
             arms: work.arms,
             bots: work.bots,
-            shells: work.shells,
+            shells: count(&self.terminals.running()),
         }
     }
 
@@ -483,7 +498,7 @@ impl Daemon {
             RpcError::internal(format!("Can't write the session file: {error}"))
         })?;
         if opened.is_new {
-            shared.notify_status_changed();
+            shared.notify_status_changed(&self.terminals);
         }
         Ok(opened.session)
     }
@@ -527,7 +542,7 @@ impl Daemon {
             let mut shared = self.shared();
             if !shared.draining {
                 shared.draining = true;
-                shared.notify_status_changed();
+                shared.notify_status_changed(&self.terminals);
             }
             shared.work.is_idle()
         };
@@ -544,7 +559,7 @@ impl Daemon {
         StopAllResult {
             arms: stopped.arms,
             bots: stopped.bots,
-            shells: stopped.shells,
+            shells: count(&self.terminals.running()),
         }
     }
 
@@ -603,18 +618,14 @@ mod tests {
     #[test]
     fn stop_all_reports_what_it_stopped() {
         let daemon = daemon();
-        daemon.shared().work = Work {
-            arms: 2,
-            bots: 1,
-            shells: 3,
-        };
+        daemon.shared().work = Work { arms: 2, bots: 1 };
         let stopped = daemon.stop_all_work();
         assert_eq!(
             stopped,
             StopAllResult {
                 arms: 2,
                 bots: 1,
-                shells: 3
+                shells: 0
             }
         );
         assert_eq!(daemon.status().arms, 0);

@@ -1,8 +1,12 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use serde_json::json;
+#[cfg(target_os = "macos")]
+use tako_platform::account::Account;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::code;
@@ -32,7 +36,7 @@ fn daemon_with_a_session(home: &tempfile::TempDir) -> Arc<Daemon> {
 }
 
 async fn delete_api(daemon: &Arc<Daemon>) -> Result<SessionDeleteResult, RpcError> {
-    let params = json!({"session": "api", "discard": [], "delete_anyway": []});
+    let params = json!({"session": "api", "discard": [], "delete_anyway": [], "end_terminals": []});
     delete(Arc::clone(daemon), Some(params)).await
 }
 
@@ -98,6 +102,10 @@ struct TwoRepos {
 
 impl TwoRepos {
     fn new() -> TwoRepos {
+        TwoRepos::with(|_| {})
+    }
+
+    fn with(change: impl FnOnce(&mut Config)) -> TwoRepos {
         let home = tempfile::tempdir().unwrap();
         let (api, web) = (ignoring_repo(), ignoring_repo());
         fs::create_dir(home.path().join("sessions")).unwrap();
@@ -114,7 +122,9 @@ impl TwoRepos {
             arm_in(&home, &web, "web", "writer-2"),
         ];
         file::write(&home.path().join("sessions"), &session).unwrap();
-        let daemon = Daemon::new(Config::new(home.path().to_path_buf()));
+        let mut config = Config::new(home.path().to_path_buf());
+        change(&mut config);
+        let daemon = Daemon::new(config);
         daemon.agents().set_env(AgentEnv::default());
         daemon.load_sessions();
         TwoRepos {
@@ -148,7 +158,7 @@ impl TwoRepos {
         discard: &[ConfirmedWorktree],
         delete_anyway: &[PathBuf],
     ) -> Result<SessionDeleteResult, RpcError> {
-        let params = json!({"session": "api", "discard": discard, "delete_anyway": delete_anyway});
+        let params = json!({"session": "api", "discard": discard, "delete_anyway": delete_anyway, "end_terminals": []});
         delete(Arc::clone(&self.daemon), Some(params)).await
     }
 
@@ -336,6 +346,7 @@ async fn a_change_right_before_the_removal_stops_it() {
         session: api(),
         discard: confirm(&asked),
         delete_anyway: Vec::new(),
+        end_terminals: Vec::new(),
     };
     let session = two.daemon.session_file(&api()).unwrap();
     let removals: Vec<Removal> = live::targets(&session)
@@ -352,6 +363,56 @@ async fn a_change_right_before_the_removal_stops_it() {
     let web_removed = remove_if_confirmed(&git, &removals[1], &params).unwrap();
     assert_eq!(web_removed, None);
     assert!(two.web_worktree().is_dir());
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_file_a_shell_writes_as_it_ends_is_asked_about() {
+    let shell = tempfile::tempdir().unwrap();
+    let script = shell.path().join("test-shell");
+    let writes_at_the_end = "#!/bin/sh\ntrap 'echo mine > late.txt; exit' HUP\necho > ready\nwhile :; do sleep 0.05; done\n";
+    fs::write(&script, writes_at_the_end).unwrap();
+    set_mode(&script, 0o700);
+    let two = TwoRepos::with(|config| {
+        config.account = Some(Account {
+            name: "example".to_string(),
+            home: shell.path().to_path_buf(),
+            shell: script,
+            temp_folder: None,
+            ssh_agent: None,
+            locale: "en_US.UTF-8".to_string(),
+        });
+    });
+    let size = json!({"columns": 80, "rows": 24, "cell_width": 8, "cell_height": 16});
+    let start = json!({"kind": "shell", "folder": two.api_worktree()});
+    let open = json!({"session": "api", "size": size, "start": start});
+    let terminal = terminal_methods::open(Arc::clone(&two.daemon), Some(open))
+        .await
+        .unwrap();
+    let ready = two.api_worktree().join("ready");
+    while !ready.is_file() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    fs::remove_file(ready).unwrap();
+
+    let params = json!({
+        "session": "api",
+        "discard": [],
+        "delete_anyway": [],
+        "end_terminals": [terminal.terminal],
+    });
+    let error = delete(Arc::clone(&two.daemon), Some(params))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, code::UNCOMMITTED_CHANGES);
+    let asked: UncommittedChangesData = error.data_as().unwrap();
+    assert_eq!(asked.worktrees[0].files, ["late.txt"]);
+    assert!(two.api_worktree().join("late.txt").is_file());
+    two.assert_session_stays();
+    assert!(two.daemon.terminals().running().is_empty());
+
+    two.delete(&confirm(&asked), &[]).await.unwrap();
+    two.assert_session_is_gone();
 }
 
 #[tokio::test]
