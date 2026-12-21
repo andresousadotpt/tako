@@ -62,7 +62,7 @@ tako runs the agents you already use, over ACP, with their own login. It never s
 
 - **Agents found on this Mac**: each agent on your Mac that has a [profile](workspace.md#agent-profiles). Each row shows the version, whether you're signed in, and whether it supports ACP. ACP is the protocol tako uses to talk to agents.
     - An agent with ACP gets a model picker.
-    - A signed-out agent says how to sign in, with **Open terminal**. tako never signs in for you.
+    - A signed-out agent says how to sign in, with **Open terminal**. It opens the **Terminal** tab of your last session, with the command typed but not run. With no session, it copies the command. tako never signs in for you.
     - An agent without ACP runs in a terminal pane, with raw output only. It's off until you turn it on.
 - **Add agent**: creates a new profile in `~/.tako/agents/`.
 - **Default**: one agent, model, and effort for every arm that doesn't set its own. An arm, a loop, or a session can set its own. See [ADR 0016](../adrs/0016-model-settings.md).

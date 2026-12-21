@@ -198,6 +198,8 @@ These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. E
 | ⇧⌘F  | Text search         | ⇧⌥F     | Format                       |
 | ⇧⌘M  | Problems list       | F8, ⇧F8 | Next and previous problem    |
 
+⌘T finds symbols only while the editor has the focus. Elsewhere in a session, it's [Open in terminal](0016-terminal.md#where-terminals-live).
+
 macOS uses ⌃Space to switch the keyboard language when you have several ([Zed's docs][zed-completions]). The menu and the palette still work then.
 
 ### Read code

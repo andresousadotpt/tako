@@ -476,7 +476,7 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 
 The lock belongs to the CLI's connection. If the CLI dies, the connection closes, and `takod` unlocks the arm. While it's locked, `arm.prompt` gets `-32010`, `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
 
-The app's **Open in terminal** does the same in a tako terminal pane: `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)), and unlocks the arm on `terminal.exited`.
+The app's **Open in terminal** does the same in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)): `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)), and unlocks the arm on `terminal.exited`.
 
 ### PTY arms
 

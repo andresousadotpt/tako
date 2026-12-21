@@ -41,7 +41,8 @@ The shell in tako's terminal runs in `takod`, not in the app.
 
 - **Why:** quitting the app must never stop work. A dev server or a long build in the terminal keeps running after Cmd+Q, like an arm.
 - **How:** `takod` owns each PTY (pseudo-terminal) and its shell. Keys go from the app to `takod`, and output comes back as raw bytes on the binary channel. The app parses the bytes with libghostty-vt and draws them ([0004](0004-code-views.md)).
-- **Reopen the app:** `takod` keeps the last output of each terminal, up to its scrollback, and sends it when the app connects. You see the screen you left.
+- **Reopen the app:** `takod` keeps the state of each terminal: its screen, its modes, and its scrollback. When the app connects, `takod` sends it as a snapshot. You see the screen you left, also in a full-screen program ([TDD 0016](../tdds/0016-terminal.md#attach-and-replay)).
+- **Only the app** may open, read, or type in a terminal. `takod` checks which program calls.
 - **Speed:** a key takes one extra hop on a local Unix socket, well under 1 ms `[AI INFERRED]`. The key-to-screen target of 16 ms ([speed budget](README.md#speed-budget)) still applies, and the release check measures it.
 - **Stop:** closing a terminal pane ends its shell. **Stop all and quit** ends every shell too.
 - **Restart `takod`:** a restart, as after an update, ends every shell. Quitting the app doesn't. If shells run, the app asks you first and lists them ([TDD 0002](../tdds/0002-takod.md#protocol-version)).
@@ -87,9 +88,13 @@ tako ~/repos/api   # CLI sends session.open to takod; takod tells the app to sho
 - **Cost:** one more app in the bundle to build, sign, and notarize. System Settings › Notifications lists it as "tako".
 - **Cost:** a protocol to version, and two programs to ship and update together.
 - **Cost:** an update can wait for hours while bots run.
-- **Cost:** `takod` holds each terminal's scrollback in memory, even with the app closed.
+- **Cost:** `takod` runs libghostty-vt too, and holds each terminal's state in memory, even with the app closed: about 11 MB per busy terminal, and 1.4 MB per idle one.
 - **Limit:** launchd can't wake a sleeping Mac. A schedule due during sleep runs on wake.
 - **Limit:** macOS asks for access to Documents, Desktop, and external drives per program. When an arm touches them, the prompt names `takod`, not tako. [Onboarding](../product/onboarding.md) explains why.
+
+## Changes
+
+- **2026-12-21:** You decided that `takod` keeps each terminal's state and sends it as a snapshot, not as raw output: raw output shows the wrong screen in a full-screen program and after a resize. Only the app may use a terminal. See [Terminal shells](#terminal-shells) and [TDD 0016](../tdds/0016-terminal.md#two-ways-to-replay).
 
 ## Sources
 

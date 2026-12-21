@@ -23,4 +23,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0013](0013-command-palette.md)   | The command palette: ⌘K and ⌥ Space, the registry of palette actions, and fuzzy search in the app and in `takod`                                   | Accepted |
 | [0014](0014-plan-compare.md)      | The plan view and the compare view: the task data, its messages, and both screens                                                                  | Accepted |
 | [0015](0015-code-intelligence.md) | Code intelligence: uses, symbols, problems, text search, completion, rename, quick fixes, and safe edits to many files                             | Accepted |
-| [0016](0016-terminal.md)          | The terminal: shells in `takod`, snapshots, flow control, the libghostty-vt binding, drawing, and what a program may do                            | Review   |
+| [0016](0016-terminal.md)          | The terminal: shells in `takod`, snapshots, flow control, the libghostty-vt binding, drawing, and what a program may do                            | Accepted |

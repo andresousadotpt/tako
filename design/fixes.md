@@ -16,8 +16,8 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 
 - **Must fix, [12-editor](previews/ship-a-feature/12-editor.png).** Dictation shows words while you talk. Parakeet doesn't stream. Show recording (a waveform and the time), then "Transcribing…", then the text.
 - **Should fix, attach popover.** `tako attach` opens one arm, so let the user pick the arm. Add the state "This agent can't open in a terminal". See [0003](../docs/adrs/0003-agents.md).
-- **Must fix, attach popover.** It opens another app, like Ghostty. The docs open a tako terminal. The user decides in [TDD 0016](../docs/tdds/0016-terminal.md#open).
-- **Must fix, the Terminal tab.** No screen shows its content, and [11-diff-story](previews/ship-a-feature/11-diff-story.png) has no such tab. See the [list of missing states](../docs/tdds/0016-terminal.md#mockup-screens).
+- **Must fix, attach popover.** **Open in terminal** opens a tako terminal, not another app, so drop the "Ghostty" menu. Keep **Copy**. See [TDD 0016](../docs/tdds/0016-terminal.md#where-terminals-live).
+- **Must fix, the Terminal tab.** No screen shows its content. [11-diff-story](previews/ship-a-feature/11-diff-story.png) needs the tab too, next to **Story**. See the [list of missing states](../docs/tdds/0016-terminal.md#mockup-screens).
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
 - **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
 

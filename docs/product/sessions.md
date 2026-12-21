@@ -29,7 +29,7 @@ Every arm can move to its agent's own CLI in a terminal, with the same history a
 tako attach add-retry   # picks an arm in the session "add-retry" and opens it in your terminal
 ```
 
-In the app, **Attach** on an arm copies this command.
+In the app, **Attach** on an arm copies this command, and **Open in terminal** (⌘T) runs it in the session's **Terminal** tab.
 
 A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
 

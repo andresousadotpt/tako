@@ -158,6 +158,8 @@ In a real window at 144 Hz, 100 keys at the zsh prompt, spread over the display'
 - **One thread per terminal.** The crate's handles can't move between threads.
 - **Read only changed rows.** Both cores report them. Draw each run of cells with the same style as one piece of text.
 - **Bold needs a bold font.** tako ships only JetBrains Mono Regular.
+- **The binding is our own** and small, on the official prebuilt library. It follows each libghostty-vt release without waiting for a wrapper ([TDD 0016](../tdds/0016-terminal.md#the-binding)).
+- **`alacritty_terminal` stays the fallback** behind the same interface. tako doesn't ship it until it needs it.
 
 ## Options
 
@@ -185,13 +187,13 @@ In a real window at 144 Hz, 100 keys at the zsh prompt, spread over the display'
 
 From the [terminal spike](#terminal-spike-results):
 
-- **Which binding.** Use the `ghostty-vt` crate, or keep our own small one on the C API. The terminal TDD decides.
 - **Key to screen in tako.** Measure it with a real keyboard, a separate `takod`, and the full UI, on 60 Hz and 120 Hz displays.
 
 ## Changes
 
 - **2026-12-21:** A side effect in `story.yaml` can have a line of text for its files, as screen 11 shows. Files with only paths stay valid ([TDD 0011](../tdds/0011-git.md#the-diff-story)).
 - **2026-12-21:** You decided that at most 2 of the 4 language servers are rust-analyzer, and that a server starts only where you chose to run one. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
+- **2026-12-21:** You decided that tako uses its own binding to libghostty-vt, and doesn't build the `alacritty_terminal` fallback until it needs it. See [Notes for the terminal TDD](#notes-for-the-terminal-tdd) and [TDD 0016](../tdds/0016-terminal.md#the-binding).
 
 ## Sources
 

@@ -372,7 +372,7 @@ None. What the user decided on 2026-12-21:
 - **⌥ Space stops after Cmd+Q.** Cmd+W keeps it.
 - **Enter on New session starts the arm at once.** Once loops run (#43), it opens the plan first.
 - **It searches the files of one session:** the folders of the session on screen, or the newest session's.
-- **⌘K always opens the palette,** also in a terminal pane. The terminal needs another key to clear: [TDD 0016](0016-terminal.md#open) asks which.
+- **⌘K always opens the palette,** also in a terminal. There, ⇧⌘K clears ([TDD 0016](0016-terminal.md#drawing)).
 
 ## Sources
 

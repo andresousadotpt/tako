@@ -45,7 +45,7 @@ An editor inside tako, with LSP support, for when you want to write code yoursel
 
 ## Terminal
 
-A terminal in each session, for the commands you run yourself. It opens in the session's folder or in an arm's worktree. A dev server in it keeps running after Cmd+Q, and you find the screen you left when you open tako again. Arms can't use your terminal. See [TDD 0016](../tdds/0016-terminal.md).
+Each session has a **Terminal** tab, for the commands you run yourself. A terminal opens in the session's folder or in an arm's worktree. A dev server in it keeps running after Cmd+Q, and you find the screen you left when you open tako again. Arms can't use your terminal. See [TDD 0016](../tdds/0016-terminal.md).
 
 ## Dictation
 
