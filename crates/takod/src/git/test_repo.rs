@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use super::Git;
+use super::{Git, ignore_inherited_repo};
 use crate::config::GIT;
 
 pub struct TestRepo {
@@ -21,7 +21,13 @@ pub fn git_in(folder: &Path, args: &[&str]) -> String {
 }
 
 fn git_output(folder: &Path, args: &[&str]) -> Output {
-    Command::new(GIT)
+    git_command(folder, args).output().unwrap()
+}
+
+pub fn git_command(folder: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(GIT);
+    ignore_inherited_repo(&mut command);
+    command
         .arg("-C")
         .arg(folder)
         .args(["-c", "user.name=Example"])
@@ -30,9 +36,8 @@ fn git_output(folder: &Path, args: &[&str]) -> Output {
         .args(["-c", "init.defaultBranch=main"])
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .unwrap()
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    command
 }
 
 impl TestRepo {

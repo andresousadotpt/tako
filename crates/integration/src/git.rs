@@ -2,8 +2,12 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use takod::ignore_inherited_repo;
+
 pub fn git(folder: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    ignore_inherited_repo(&mut command);
+    let output = command
         .arg("-C")
         .arg(folder)
         .args([

@@ -1,11 +1,11 @@
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tako_integration::git::git;
 use tako_integration::{TestTakod, WAIT, next_notification_named};
 use tako_protocol::Client;
 use tako_protocol::index::{
@@ -283,31 +283,6 @@ fn an_unlinked_library_folder_leaves_the_index() {
         code_paths(&client, "getUserName").is_empty().then_some(())
     });
     assert_eq!(client.index_status().unwrap().roots.len(), 1);
-}
-
-fn git(folder: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args([
-            "-c",
-            "user.name=Example",
-            "-c",
-            "user.email=example@example.com",
-        ])
-        .args([
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "init.defaultBranch=main",
-        ])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .expect("can't run git");
-    assert!(output.status.success(), "git {args:?} failed");
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
 struct LocalRepo {

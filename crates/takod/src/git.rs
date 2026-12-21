@@ -20,6 +20,24 @@ use self::writes::RepoWrites;
 
 pub const LOCAL_LIMIT: Duration = Duration::from_secs(10);
 pub const CHECKOUT_LIMIT: Duration = Duration::from_secs(120);
+const REPO_VARIABLES: [&str; 16] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
 const INDEX_LOCK: &str = "index.lock";
 const INDEX_LOCK_WAIT: Duration = Duration::from_secs(2);
 const INDEX_LOCK_POLL: Duration = Duration::from_millis(100);
@@ -107,6 +125,7 @@ impl Git {
 
     fn command(&self, folder: &Path, args: &[&str]) -> Command {
         let mut command = Command::new(&self.program);
+        ignore_inherited_repo(&mut command);
         command
             .arg("-C")
             .arg(folder)
@@ -118,6 +137,12 @@ impl Git {
             command.env("PATH", path);
         }
         command
+    }
+}
+
+pub fn ignore_inherited_repo(command: &mut Command) {
+    for name in REPO_VARIABLES {
+        command.env_remove(name);
     }
 }
 
@@ -240,6 +265,46 @@ mod tests {
             printed,
             "0 never 0 /usr/bin:/bin -C /repo -c core.fsmonitor=false status"
         );
+    }
+
+    #[test]
+    fn an_inherited_repo_is_ignored() {
+        let inherited = TestRepo::with_a_commit();
+        let repo = TestRepo::with_a_commit();
+        let mut command = Command::new(crate::config::GIT);
+        command
+            .env("GIT_DIR", inherited.path().join(".git"))
+            .env("GIT_WORK_TREE", inherited.path());
+        ignore_inherited_repo(&mut command);
+        let output = command
+            .arg("-C")
+            .arg(repo.path())
+            .args(["rev-parse", "--absolute-git-dir"])
+            .output()
+            .unwrap();
+        let expected = repo.path().canonicalize().unwrap().join(".git");
+        assert_eq!(Path::new(&text(&output.stdout)), expected);
+    }
+
+    #[test]
+    fn every_call_drops_each_variable_git_lists_for_a_repo() {
+        let git = test_repo::git();
+        let listed = git
+            .read_line(Path::new("/"), &["rev-parse", "--local-env-vars"])
+            .unwrap();
+        let production = git.command(Path::new("/"), &["status"]);
+        let in_tests = test_repo::git_command(Path::new("/"), &["status"]);
+        for command in [&production, &in_tests] {
+            for name in listed.lines() {
+                assert!(drops(command, name), "{name} reaches git");
+            }
+        }
+    }
+
+    fn drops(command: &Command, name: &str) -> bool {
+        command
+            .get_envs()
+            .any(|(variable, value)| variable == name && value.is_none())
     }
 
     #[test]
