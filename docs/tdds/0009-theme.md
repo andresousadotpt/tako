@@ -98,17 +98,17 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 
 **Surfaces**
 
-| Role            | Used for                                                                  | Light     | Dark      |
-| --------------- | ------------------------------------------------------------------------- | --------- | --------- |
-| `background`    | Window, thread, inputs, secondary buttons                                 | `#FFFFFF` | `#18181B` |
-| `sidebar`       | Sidebar                                                                   | `#F7F7F8` | `#111113` |
-| `subtle`        | Panel heads, the arms row, the terminal peek                              | `#FAFAFA` | `#1E1E22` |
-| `raised`        | Cards, menus, popovers                                                    | `#FFFFFF` | `#1F1F23` |
-| `fill`          | Your message, composer chips, folder chips, a menu row you hover          | `#F4F4F5` | `#27272A` |
-| `nav_highlight` | The selected sidebar row                                                  | `#E9E9EC` | `#2C2C31` |
-| `border`        | Lines between panes, cards, chips, key caps                               | `#E4E4E7` | `#2E2E33` |
-| `border_strong` | Input and dropdown borders, the toggle when off                           | `#D4D4D8` | `#3F3F46` |
-| `dim`           | Over the workspace, behind the command palette: 25% in light, 50% in dark | `#18181B` | `#000000` |
+| Role            | Used for                                                                                 | Light     | Dark      |
+| --------------- | ---------------------------------------------------------------------------------------- | --------- | --------- |
+| `background`    | Window, thread, inputs, secondary buttons                                                | `#FFFFFF` | `#18181B` |
+| `sidebar`       | Sidebar                                                                                  | `#F7F7F8` | `#111113` |
+| `subtle`        | Panel heads, the arms row, the terminal peek                                             | `#FAFAFA` | `#1E1E22` |
+| `raised`        | Cards, menus, popovers                                                                   | `#FFFFFF` | `#1F1F23` |
+| `fill`          | Your message, composer chips, folder chips, a menu row you hover                         | `#F4F4F5` | `#27272A` |
+| `nav_highlight` | The selected sidebar row                                                                 | `#E9E9EC` | `#2C2C31` |
+| `border`        | Lines between panes, cards, chips, key caps                                              | `#E4E4E7` | `#2E2E33` |
+| `border_strong` | Input and dropdown borders, the toggle when off                                          | `#D4D4D8` | `#3F3F46` |
+| `dim`           | Over the workspace, behind the command palette and a question: 25% in light, 50% in dark | `#18181B` | `#000000` |
 
 **Text**
 

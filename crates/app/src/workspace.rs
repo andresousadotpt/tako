@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, Render, Styled, Subscription, Window, div,
+    ParentElement, PathPromptOptions, Pixels, Point, Render, Styled, Subscription, Window, div,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::input::{InputEvent, InputState};
@@ -15,11 +15,13 @@ use tako_protocol::{CallError, code};
 
 use crate::actions::{AddFolder, CloseWindow, NewSession, SetMode, StopSessionArms};
 use crate::connection::Connection;
+use crate::delete_session::{DeleteSession, SessionDeleted};
 use crate::link_state::{BannerAction, LinkState};
 use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::view::{PaletteEvent, PaletteView};
+use crate::session_menu::{DeletePicked, SessionMenu};
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
 use crate::trust_view::{self, SessionTrust};
@@ -50,6 +52,8 @@ pub struct Workspace {
     connection: Entity<Connection>,
     selection: Selection,
     session_view: Entity<SessionView>,
+    session_menu: Entity<SessionMenu>,
+    delete_session: Entity<DeleteSession>,
     search: Entity<InputState>,
     focus_handle: FocusHandle,
     asking: bool,
@@ -65,6 +69,8 @@ impl Workspace {
     ) -> Workspace {
         let focus_handle = cx.focus_handle();
         let session_view = cx.new(|cx| SessionView::new(connection.clone(), window, cx));
+        let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
+        let delete_session = cx.new(|_| DeleteSession::new(connection.clone()));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
         focus_handle.focus(window, cx);
         let subscriptions = vec![
@@ -72,6 +78,20 @@ impl Workspace {
             cx.subscribe(&session_view, |workspace, _, ask: &AskAnAgent, cx| {
                 workspace.ask_an_agent(ask.source.clone(), ask.shown.clone(), cx)
             }),
+            cx.subscribe_in(
+                &session_menu,
+                window,
+                |workspace, _, picked: &DeletePicked, window, cx| {
+                    workspace.delete_session(picked.0.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &delete_session,
+                window,
+                |workspace, _, deleted: &SessionDeleted, window, cx| {
+                    workspace.session_deleted(&deleted.0, window, cx)
+                },
+            ),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -83,6 +103,8 @@ impl Workspace {
             connection,
             selection: Selection::Home,
             session_view,
+            session_menu,
+            delete_session,
             search,
             focus_handle,
             asking: false,
@@ -94,6 +116,11 @@ impl Workspace {
     #[cfg(test)]
     pub fn selection(&self) -> &Selection {
         &self.selection
+    }
+
+    #[cfg(test)]
+    pub fn deleting(&self) -> &Entity<DeleteSession> {
+        &self.delete_session
     }
 
     #[cfg(test)]
@@ -109,6 +136,40 @@ impl Workspace {
         }
         self.selection = selection;
         cx.notify();
+    }
+
+    pub fn open_session_menu(
+        &mut self,
+        session: SessionId,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.session_menu
+            .update(cx, |menu, cx| menu.open(session, position, window, cx));
+    }
+
+    pub fn delete_session(
+        &mut self,
+        session: SessionId,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.delete_session
+            .update(cx, |delete, cx| delete.start(session, window, cx));
+    }
+
+    fn session_deleted(
+        &mut self,
+        session: &SessionId,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.session_view
+            .update(cx, |view, cx| view.forget(session, window, cx));
+        if self.selection == Selection::Session(session.clone()) {
+            self.new_session(cx);
+        }
     }
 
     pub fn new_session(&mut self, cx: &mut Context<Workspace>) {
@@ -133,6 +194,12 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.delete_session.read(cx).is_asking() {
+            return;
+        }
+        self.session_menu.update(cx, |menu, cx| {
+            menu.close(window, cx);
+        });
         let had_focus = window.focused(cx);
         let session = match &self.selection {
             Selection::Session(session) => Some(session.clone()),
@@ -411,6 +478,8 @@ impl Render for Workspace {
                 trust.as_ref(),
                 cx,
             ))
+            .child(self.session_menu.clone())
+            .child(self.delete_session.clone())
             .children(
                 self.palette
                     .as_ref()

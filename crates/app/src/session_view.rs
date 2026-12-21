@@ -1083,6 +1083,21 @@ impl SessionView {
             .collect()
     }
 
+    pub fn forget(
+        &mut self,
+        session: &SessionId,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        if self.session.as_ref() == Some(session) {
+            self.session = None;
+            self.loaded = None;
+        }
+        self.sync_unsent(window, cx);
+        self.unsent.remove(session);
+        cx.notify();
+    }
+
     fn sync_unsent(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         if self.composer_session == self.session {
             return;

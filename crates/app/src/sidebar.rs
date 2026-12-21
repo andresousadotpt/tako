@@ -294,6 +294,7 @@ fn session_item(
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let session = summary.session.clone();
+    let right_clicked = summary.session.clone();
     let selected = selection == &Selection::Session(session.clone());
     let id = session_element_id(summary);
     let selector = id.to_string();
@@ -307,6 +308,13 @@ fn session_item(
         .on_click(cx.listener(move |workspace, _, _, cx| {
             workspace.select(Selection::Session(session.clone()), cx)
         }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |workspace, event: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                workspace.open_session_menu(right_clicked.clone(), event.position, window, cx)
+            }),
+        )
         .flex()
         .flex_col()
         .gap_1()

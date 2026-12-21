@@ -1,0 +1,485 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
+use gpui::{Pixels, Point, VisualTestContext};
+use serde_json::{Value, json};
+use tako_protocol::session::{GoneRepo, UncommittedChangesData, UncommittedWorktree};
+use tako_protocol::storage::RepoId;
+use tako_protocol::types::{SessionId, SessionState};
+use tako_protocol::{RpcError, code, method};
+use tako_testkit::FakeTakod;
+
+use super::{API_FOLDER, Harness, WEB_FOLDER, session, type_in_composer};
+use crate::delete_session::question::Question;
+use crate::workspace::Selection;
+
+const API_WORKTREE: &str = "/Users/example/.tako/worktrees/github.com/acme/api/api/codex-1";
+
+fn info(state: &str, in_turn: bool) -> Value {
+    json!({
+        "session": "api",
+        "folders": [API_FOLDER],
+        "repos": [
+            {"repo": "github.com/acme/api", "folder": API_FOLDER},
+            {"repo": "github.com/acme/web", "folder": WEB_FOLDER},
+        ],
+        "mode": "ask",
+        "model": null,
+        "arms": [{
+            "arm": "codex-1",
+            "agent": "codex",
+            "repo": "github.com/acme/api",
+            "worktree": API_WORKTREE,
+            "branch": "tako/api/codex-1",
+            "state": state,
+            "mode": null,
+            "model": null,
+            "paused": null,
+            "in_turn": in_turn,
+        }],
+    })
+}
+
+fn start(cx: &mut TestAppContext) -> Harness {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("api", API_FOLDER), session("web", WEB_FOLDER)]);
+    takod.set_reply(method::SESSION_GET, info("running", false));
+    Harness::start_with(cx, takod, true)
+}
+
+fn changes(revision: u64, files: &[&str], ignored: &[&str]) -> UncommittedWorktree {
+    let owned = |paths: &[&str]| paths.iter().map(|path| path.to_string()).collect();
+    UncommittedWorktree {
+        worktree: PathBuf::from(API_WORKTREE),
+        repo: RepoId("github.com/acme/api".to_string()),
+        revision,
+        files: owned(files),
+        more_files: 0,
+        added: 6,
+        removed: 1,
+        ignored: owned(ignored),
+        more_ignored: 0,
+    }
+}
+
+fn gone(name: &str, folder: &str) -> GoneRepo {
+    GoneRepo {
+        repo: RepoId(format!("github.com/acme/{name}")),
+        folder: PathBuf::from(folder),
+    }
+}
+
+fn would_lose(takod: &Arc<FakeTakod>, worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) {
+    let lost = UncommittedChangesData { worktrees, gone };
+    takod.fail_with(method::SESSION_DELETE, RpcError::uncommitted_changes(lost));
+}
+
+fn deletes(harness: &Harness, kept: Value) {
+    harness
+        .takod
+        .set_reply(method::SESSION_DELETE, json!({"kept_branches": kept}));
+    harness.takod.set_sessions(vec![session("web", WEB_FOLDER)]);
+}
+
+impl Harness {
+    fn middle_of(&self, selector: &'static str, cx: &mut TestAppContext) -> Point<Pixels> {
+        VisualTestContext::from_window(self.window(cx).into(), cx)
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing on screen is named {selector}"))
+            .center()
+    }
+
+    fn right_click(&self, selector: &'static str, cx: &mut TestAppContext) {
+        let position = self.middle_of(selector, cx);
+        let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
+        window.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
+        window.simulate_mouse_up(position, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    fn second_click_of_a_double_click(&self, selector: &'static str, cx: &mut TestAppContext) {
+        let position = self.middle_of(selector, cx);
+        let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
+        window.simulate_event(MouseDownEvent {
+            position,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        window.simulate_event(MouseUpEvent {
+            position,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 2,
+        });
+        cx.run_until_parked();
+    }
+
+    fn delete_from_the_menu(&self, cx: &mut TestAppContext) {
+        self.right_click("session-api", cx);
+        self.click("delete-session", cx);
+    }
+
+    fn question(&self, cx: &mut TestAppContext) -> Option<Question> {
+        self.window(cx)
+            .read_with(cx, |workspace, cx| {
+                workspace.deleting().read(cx).question().cloned()
+            })
+            .unwrap()
+    }
+
+    fn deletes_sent(&self) -> Vec<Value> {
+        self.takod.sent(method::SESSION_DELETE)
+    }
+
+    fn escape(&self, cx: &mut TestAppContext) {
+        self.press_keys("escape", cx);
+    }
+
+    fn command_k(&self, cx: &mut TestAppContext) {
+        self.press_keys("cmd-k", cx);
+    }
+
+    fn press_keys(&self, keys: &str, cx: &mut TestAppContext) {
+        let window = self.window(cx);
+        cx.simulate_keystrokes(window.into(), keys);
+        cx.run_until_parked();
+    }
+}
+
+fn sent(discard: Value, delete_anyway: Value) -> Value {
+    json!({"session": "api", "discard": discard, "delete_anyway": delete_anyway})
+}
+
+fn seen(revision: u64) -> Value {
+    json!([{"worktree": API_WORKTREE, "revision": revision}])
+}
+
+#[gpui::test]
+fn a_right_click_opens_the_menu_and_keeps_the_selection(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.right_click("session-api", cx);
+    assert!(harness.is_on_screen("session-menu", cx));
+    assert!(harness.is_on_screen("delete-session", cx));
+    assert_eq!(harness.selection(cx), Selection::Home);
+
+    harness.escape(cx);
+    assert!(!harness.is_on_screen("session-menu", cx));
+    harness.right_click("session-api", cx);
+    harness.click("main-area", cx);
+    assert!(!harness.is_on_screen("session-menu", cx));
+    assert!(harness.deletes_sent().is_empty());
+}
+
+#[gpui::test]
+fn the_row_is_gray_while_an_arm_works_or_is_attached(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    for (state, in_turn) in [("running", true), ("attached", false)] {
+        harness
+            .takod
+            .set_reply(method::SESSION_GET, info(state, in_turn));
+        harness.right_click("session-api", cx);
+        assert!(!harness.is_on_screen("delete-session", cx), "{state}");
+        harness.click("delete-session-busy", cx);
+        assert!(harness.is_on_screen("session-menu", cx));
+        harness.escape(cx);
+    }
+    assert!(harness.deletes_sent().is_empty());
+}
+
+#[gpui::test]
+fn the_row_follows_the_arm_while_the_menu_is_open(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.right_click("session-api", cx);
+    harness
+        .takod
+        .notify_app(method::ARM_TURN_STARTED, Some(json!({"arm": "codex-1"})));
+    cx.run_until_parked();
+    assert!(harness.is_on_screen("delete-session-busy", cx));
+}
+
+#[gpui::test]
+fn a_running_session_that_isnt_loaded_yet_is_gray(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    let mut running = session("api", API_FOLDER);
+    running.state = SessionState::Running;
+    takod.set_sessions(vec![running]);
+    takod.fail_with(
+        method::SESSION_GET,
+        RpcError::new(code::INTERNAL_ERROR, "Not yet."),
+    );
+    let harness = Harness::start_with(cx, takod, true);
+    harness.right_click("session-api", cx);
+    assert!(harness.is_on_screen("delete-session-busy", cx));
+}
+
+#[gpui::test]
+fn a_session_with_nothing_to_lose_goes_with_no_question_and_no_notice(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("session-api", cx);
+    deletes(&harness, json!([]));
+    harness.delete_from_the_menu(cx);
+    assert_eq!(harness.deletes_sent(), [sent(json!([]), json!([]))]);
+    assert!(!harness.is_on_screen("delete-session-question", cx));
+    assert!(!harness.is_on_screen("kept-branch-notice", cx));
+    assert!(!harness.is_on_screen("session-api", cx));
+    assert!(harness.is_on_screen("session-web", cx));
+    assert_eq!(harness.selection(cx), Selection::Home);
+}
+
+#[gpui::test]
+fn deleting_another_session_keeps_yours_on_screen(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("session-web", cx);
+    deletes(&harness, json!([]));
+    harness.delete_from_the_menu(cx);
+    let web = Selection::Session(SessionId("web".to_string()));
+    assert_eq!(harness.selection(cx), web);
+}
+
+#[gpui::test]
+fn keep_session_and_escape_delete_nothing(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    would_lose(&harness.takod, vec![changes(7, &["a.ts"], &[])], Vec::new());
+    harness.delete_from_the_menu(cx);
+    assert!(harness.is_on_screen("delete-session-question", cx));
+    harness.click("delete-session-keep", cx);
+    assert!(!harness.is_on_screen("delete-session-question", cx));
+
+    harness.delete_from_the_menu(cx);
+    assert!(harness.is_on_screen("delete-session-question", cx));
+    harness.escape(cx);
+    assert!(!harness.is_on_screen("delete-session-question", cx));
+
+    let nothing = sent(json!([]), json!([]));
+    assert_eq!(harness.deletes_sent(), [nothing.clone(), nothing]);
+    assert!(harness.is_on_screen("session-api", cx));
+}
+
+#[gpui::test]
+fn a_change_between_the_question_and_the_confirm_asks_again(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    would_lose(&harness.takod, vec![changes(7, &["a.ts"], &[])], Vec::new());
+    harness.delete_from_the_menu(cx);
+    would_lose(
+        &harness.takod,
+        vec![changes(8, &["a.ts", "b.ts"], &[])],
+        Vec::new(),
+    );
+    harness.click("delete-session-confirm", cx);
+    let again = harness.question(cx).expect("the app didn't ask again");
+    assert_eq!(
+        again.parts[0].why,
+        "2 files aren't committed. You lose their changes."
+    );
+    assert!(harness.is_on_screen("session-api", cx));
+
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(
+        harness.deletes_sent(),
+        [
+            sent(json!([]), json!([])),
+            sent(seen(7), json!([])),
+            sent(seen(8), json!([])),
+        ]
+    );
+    assert!(!harness.is_on_screen("session-api", cx));
+}
+
+#[gpui::test]
+fn only_ignored_files_ask_too_and_confirm_the_revision(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    would_lose(&harness.takod, vec![changes(7, &[], &[".env"])], Vec::new());
+    harness.delete_from_the_menu(cx);
+    let question = harness.question(cx).expect("the app didn't ask");
+    assert_eq!(question.confirm, "Delete and lose files");
+    assert_eq!(question.parts[0].rows[0].path, ".env");
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(harness.deletes_sent()[1], sent(seen(7), json!([])));
+}
+
+fn ask_about_both(cx: &mut TestAppContext) -> Harness {
+    let harness = start(cx);
+    would_lose(
+        &harness.takod,
+        vec![changes(7, &["a.ts"], &[])],
+        vec![gone("web", WEB_FOLDER)],
+    );
+    harness.delete_from_the_menu(cx);
+    let question = harness.question(cx).expect("the app didn't ask");
+    assert_eq!(question.parts.len(), 2);
+    assert_eq!(question.confirm, "Delete anyway");
+    harness
+}
+
+#[gpui::test]
+fn one_confirm_answers_a_gone_repo_and_changes(cx: &mut TestAppContext) {
+    let harness = ask_about_both(cx);
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(
+        harness.deletes_sent()[1..],
+        [sent(seen(7), json!([WEB_FOLDER]))]
+    );
+    assert!(!harness.is_on_screen("session-api", cx));
+}
+
+#[gpui::test]
+fn keeping_the_session_answers_neither(cx: &mut TestAppContext) {
+    let harness = ask_about_both(cx);
+    harness.click("delete-session-keep", cx);
+    assert_eq!(harness.deletes_sent().len(), 1);
+    assert_eq!(harness.question(cx), None);
+    assert!(harness.is_on_screen("session-api", cx));
+}
+
+#[gpui::test]
+fn a_folder_that_comes_back_before_the_confirm_asks_about_its_files(cx: &mut TestAppContext) {
+    let harness = ask_about_both(cx);
+    let mut web = changes(3, &["b.ts"], &[]);
+    web.repo = RepoId("github.com/acme/web".to_string());
+    web.worktree = PathBuf::from("/worktrees/web");
+    let found = vec![changes(7, &["a.ts"], &[]), web];
+    would_lose(&harness.takod, found, Vec::new());
+    harness.click("delete-session-confirm", cx);
+    let again = harness.question(cx).expect("the app didn't ask again");
+    assert_eq!(again.parts.len(), 1);
+    assert_eq!(again.parts[0].rows.len(), 2);
+    assert_eq!(again.confirm, "Delete and lose changes");
+
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    let both = json!([
+        {"worktree": API_WORKTREE, "revision": 7},
+        {"worktree": "/worktrees/web", "revision": 3},
+    ]);
+    assert_eq!(harness.deletes_sent()[2], sent(both, json!([])));
+}
+
+#[gpui::test]
+fn a_file_that_changes_before_the_confirm_asks_about_both_again(cx: &mut TestAppContext) {
+    let harness = ask_about_both(cx);
+    would_lose(
+        &harness.takod,
+        vec![changes(8, &["a.ts", "b.ts"], &[])],
+        vec![gone("web", WEB_FOLDER)],
+    );
+    harness.click("delete-session-confirm", cx);
+    let again = harness.question(cx).expect("the app didn't ask again");
+    assert_eq!(again.parts.len(), 2);
+    assert!(again.parts[1].why.starts_with("2 files in the other repos"));
+    assert!(harness.is_on_screen("session-api", cx));
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(
+        harness.deletes_sent()[2],
+        sent(seen(8), json!([WEB_FOLDER]))
+    );
+}
+
+#[gpui::test]
+fn a_double_click_doesnt_answer_the_next_question(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    would_lose(
+        &harness.takod,
+        Vec::new(),
+        vec![gone("web", WEB_FOLDER), gone("infra", "/code/infra")],
+    );
+    harness.delete_from_the_menu(cx);
+    harness.click("delete-session-confirm", cx);
+    harness.second_click_of_a_double_click("delete-session-confirm", cx);
+    let second = harness.question(cx).expect("the second question is gone");
+    assert!(second.parts[0].why.starts_with("infra's folder is gone"));
+    assert_eq!(harness.deletes_sent().len(), 1);
+}
+
+#[gpui::test]
+fn the_notice_names_a_kept_branch_until_you_close_it(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("session-api", cx);
+    let kept = json!([{
+        "repo": "github.com/acme/api",
+        "branch": "tako/api/codex-1",
+        "commits": 3,
+    }]);
+    deletes(&harness, kept);
+    harness.delete_from_the_menu(cx);
+    assert_eq!(harness.selection(cx), Selection::Home);
+    assert!(harness.is_on_screen("kept-branch-notice", cx));
+    let line = harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.deleting().read(cx).kept()[0].clone()
+        })
+        .unwrap();
+    assert_eq!(line.before, "Deleted “api”. Kept the branch");
+    assert_eq!(line.branch, "tako/api/codex-1");
+    assert_eq!(line.after, "in api: 3 commits aren't merged.");
+
+    harness.click("session-web", cx);
+    assert!(harness.is_on_screen("kept-branch-notice", cx));
+    harness.click("kept-branch-close", cx);
+    assert!(!harness.is_on_screen("kept-branch-notice", cx));
+}
+
+#[gpui::test]
+fn the_palette_closes_the_menu(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.right_click("session-api", cx);
+    harness.command_k(cx);
+    assert!(!harness.is_on_screen("session-menu", cx));
+    assert!(harness.is_on_screen("palette-overlay", cx));
+}
+
+#[gpui::test]
+fn the_palette_stays_closed_behind_a_question(cx: &mut TestAppContext) {
+    let harness = ask_about_both(cx);
+    harness.command_k(cx);
+    assert!(!harness.is_on_screen("palette-overlay", cx));
+    harness.escape(cx);
+    assert_eq!(harness.question(cx), None);
+    harness.command_k(cx);
+    assert!(harness.is_on_screen("palette-overlay", cx));
+}
+
+#[gpui::test]
+fn a_delete_that_fails_keeps_the_session_and_works_again(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.takod.fail_with(
+        method::SESSION_DELETE,
+        RpcError::new(code::GIT_FAILED, "git failed."),
+    );
+    harness.delete_from_the_menu(cx);
+    assert!(harness.is_on_screen("session-api", cx));
+    assert!(!harness.is_on_screen("delete-session-question", cx));
+    deletes(&harness, json!([]));
+    harness.delete_from_the_menu(cx);
+    assert!(!harness.is_on_screen("session-api", cx));
+}
+
+#[gpui::test]
+fn a_new_session_with_the_same_name_gets_no_old_text(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("session-api", cx);
+    type_in_composer(&harness, "Old text", cx);
+    deletes(&harness, json!([]));
+    harness.delete_from_the_menu(cx);
+    harness.takod.set_sessions(vec![session("api", API_FOLDER)]);
+    cx.update(|cx| {
+        crate::shell::connection(cx).update(cx, |connection, cx| connection.refresh(cx))
+    })
+    .detach();
+    cx.run_until_parked();
+    harness.click("session-api", cx);
+    let text = harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).composer_text(cx)
+        })
+        .unwrap();
+    assert_eq!(text, "");
+}

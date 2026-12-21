@@ -68,6 +68,11 @@ impl LiveSessions {
         self.prompts.clear();
     }
 
+    pub fn forget(&mut self, session: &SessionId) {
+        self.sessions.remove(session);
+        self.prompts.remove(session);
+    }
+
     pub fn prompts(&self, session: &SessionId) -> impl Iterator<Item = &PermissionAsked> {
         self.prompts
             .get(session)

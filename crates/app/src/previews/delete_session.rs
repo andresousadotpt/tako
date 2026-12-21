@@ -1,0 +1,233 @@
+use std::env;
+
+use gpui::point;
+use tako_protocol::session::{GoneRepo, KeptBranch, UncommittedChangesData, UncommittedWorktree};
+use tako_protocol::storage::RepoId;
+
+use super::*;
+
+const RUNNING_SESSION: &str = "flaky";
+
+#[derive(Clone, Copy)]
+enum Shown {
+    Menu { session: &'static str, y: f32 },
+    AfterDelete,
+}
+
+fn repo(name: &str) -> RepoId {
+    RepoId(format!("github.com/example/{name}"))
+}
+
+fn info(session: &str, in_turn: bool) -> Value {
+    let repos: Vec<Value> = ["sync-service", "web", "api"]
+        .iter()
+        .map(|name| json!({"repo": repo(name), "folder": sample_folder(name)}))
+        .collect();
+    json!({
+        "session": session,
+        "folders": [sample_folder("sync-service"), sample_folder("web")],
+        "repos": repos,
+        "mode": "ask",
+        "model": null,
+        "arms": [sample_arm("writer", "codex", in_turn)],
+    })
+}
+
+fn takod_with(session: &str, in_turn: bool) -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.set_reply(method::SESSION_GET, info(session, in_turn));
+    takod
+}
+
+fn work(name: &str, files: &[&str], more_files: u32, lines: (u32, u32)) -> UncommittedWorktree {
+    UncommittedWorktree {
+        worktree: Path::new("/worktrees").join(name),
+        repo: repo(name),
+        revision: 1,
+        files: files.iter().map(|file| file.to_string()).collect(),
+        more_files,
+        added: lines.0,
+        removed: lines.1,
+        ignored: Vec::new(),
+        more_ignored: 0,
+    }
+}
+
+fn would_lose(worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) -> Arc<FakeTakod> {
+    let takod = takod_with(SAMPLE_SESSION, false);
+    let lost = UncommittedChangesData { worktrees, gone };
+    takod.fail_with(method::SESSION_DELETE, RpcError::uncommitted_changes(lost));
+    takod
+}
+
+fn with_changes() -> Arc<FakeTakod> {
+    would_lose(
+        vec![
+            work("api", &["routes/sync.ts"], 0, (6, 1)),
+            work("sync-service", &["src/sync/client.ts"], 4, (74, 5)),
+            work("web", &["src/components/SyncBanner.tsx"], 0, (12, 2)),
+        ],
+        Vec::new(),
+    )
+}
+
+fn with_ignored_files() -> Arc<FakeTakod> {
+    let ignored = |name: &str, first: &str, more_ignored| UncommittedWorktree {
+        ignored: vec![first.to_string()],
+        more_ignored,
+        ..work(name, &[], 0, (0, 0))
+    };
+    would_lose(
+        vec![
+            ignored("sync-service", ".env", 0),
+            ignored("web", ".env.local", 1),
+        ],
+        Vec::new(),
+    )
+}
+
+fn gone_web() -> GoneRepo {
+    let home = env::home_dir().unwrap_or_default();
+    GoneRepo {
+        repo: repo("web"),
+        folder: home.join("code/web"),
+    }
+}
+
+fn with_a_gone_folder() -> Arc<FakeTakod> {
+    would_lose(Vec::new(), vec![gone_web()])
+}
+
+fn with_a_gone_folder_and_changes() -> Arc<FakeTakod> {
+    would_lose(
+        vec![
+            work("api", &["routes/sync.ts"], 0, (6, 1)),
+            work("sync-service", &["src/sync/client.ts"], 4, (74, 5)),
+        ],
+        vec![gone_web()],
+    )
+}
+
+fn with_a_kept_branch() -> Arc<FakeTakod> {
+    let takod = takod_with(SAMPLE_SESSION, false);
+    let kept = KeptBranch {
+        repo: repo("sync-service"),
+        branch: "tako/retry".to_string(),
+        commits: 3,
+    };
+    takod.set_reply(method::SESSION_DELETE, json!({"kept_branches": [kept]}));
+    takod
+}
+
+fn render_deleting(mode: ThemeMode, takod: Arc<FakeTakod>, shown: Shown) -> Picture {
+    let mut cx = headless_app();
+    takod.set_settings_file(appearance_setting(mode));
+    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod.clone(), true));
+    cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
+    cx.run_until_parked();
+    let window = cx
+        .open_window(size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT)), |window, cx| {
+            let connection = shell::connection(cx);
+            cx.new(|cx| Workspace::new(connection, window, cx))
+        })
+        .expect("can't open the headless window");
+    cx.run_until_parked();
+    cx.update(|cx| {
+        window.update(cx, |workspace, _, cx| {
+            workspace.select(Screen::session().selection, cx)
+        })
+    })
+    .expect("can't select in the window");
+    cx.run_until_parked();
+    cx.update(|cx| {
+        window.update(cx, |workspace, window, cx| match shown {
+            Shown::Menu { session, y } => {
+                let session = SessionId(session.to_string());
+                workspace.open_session_menu(session, point(px(151.), px(y)), window, cx)
+            }
+            Shown::AfterDelete => {
+                workspace.delete_session(SessionId(SAMPLE_SESSION.to_string()), window, cx)
+            }
+        })
+    })
+    .expect("can't delete in the window");
+    cx.run_until_parked();
+    let image = cx
+        .capture_screenshot(window.into())
+        .expect("can't render the window");
+    Picture {
+        width: image.width(),
+        height: image.height(),
+        pixels: image.into_raw(),
+    }
+}
+
+fn preview_deleting(name: &str, takod: fn() -> Arc<FakeTakod>, shown: Shown) {
+    let folder = output_folder();
+    let light = render_deleting(ThemeMode::Light, takod(), shown);
+    let dark = render_deleting(ThemeMode::Dark, takod(), shown);
+    write_png(&light, &folder.join(format!("{name}-light.png")));
+    write_png(&dark, &folder.join(format!("{name}-dark.png")));
+    let mockup = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(MOCKUPS)
+        .join(format!("ship-a-feature/{name}.png"));
+    if mockup.is_file() {
+        write_png(
+            &side_by_side(&read_png(&mockup), &half_size(&light)),
+            &folder.join(format!("{name}-side-by-side.png")),
+        );
+    }
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn session_menu_screens() {
+    preview_deleting(
+        "63-session-menu",
+        || takod_with(SAMPLE_SESSION, false),
+        Shown::Menu {
+            session: SAMPLE_SESSION,
+            y: 439.,
+        },
+    );
+    preview_deleting(
+        "67-session-menu-arm-working",
+        || takod_with(RUNNING_SESSION, true),
+        Shown::Menu {
+            session: RUNNING_SESSION,
+            y: 547.,
+        },
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn delete_question_screens() {
+    preview_deleting("55-delete-session", with_changes, Shown::AfterDelete);
+    preview_deleting(
+        "64-delete-ignored-files",
+        with_ignored_files,
+        Shown::AfterDelete,
+    );
+    preview_deleting(
+        "65-delete-folder-gone",
+        with_a_gone_folder,
+        Shown::AfterDelete,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn delete_question_screen_with_a_gone_folder_and_changes() {
+    preview_deleting(
+        "85-delete-gone-and-changes",
+        with_a_gone_folder_and_changes,
+        Shown::AfterDelete,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn kept_branch_screen() {
+    preview_deleting("66-kept-branch", with_a_kept_branch, Shown::AfterDelete);
+}

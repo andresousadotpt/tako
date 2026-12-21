@@ -25,6 +25,8 @@ use crate::shell;
 use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
+mod delete_session;
+
 const MOCKUPS: &str = "../../design/previews";
 
 struct Picture {

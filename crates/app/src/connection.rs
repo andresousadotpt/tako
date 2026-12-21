@@ -15,7 +15,9 @@ use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::rule::PermissionRuleChangeParams;
-use tako_protocol::session::{SessionAddFolderResult, SessionInfo};
+use tako_protocol::session::{
+    SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
+};
 use tako_protocol::storage::{ListedRepo, SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
@@ -274,6 +276,30 @@ impl Connection {
                 refresh.await;
             }
             Ok(opened.session)
+        })
+    }
+
+    pub fn delete_session(
+        &mut self,
+        params: SessionDeleteParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionDeleteResult, CallError>> {
+        let session = params.session.clone();
+        let deleting = self.call(cx, move |takod| takod.delete_session(&params));
+        cx.spawn(async move |this, cx| {
+            let deleted = deleting.await;
+            this.update(cx, |connection, cx| {
+                if deleted.is_ok() {
+                    connection.live.forget(&session);
+                    connection
+                        .sessions
+                        .retain(|summary| summary.session != session);
+                }
+                connection.refresh(cx).detach();
+                cx.notify();
+            })
+            .ok();
+            deleted
         })
     }
 
