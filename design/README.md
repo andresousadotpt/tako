@@ -34,6 +34,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 10 Progress                      | 20                                            | [progress](previews/progress/README.md)                           |
 | 11 Scale                         | 6, 3, 9; below: 43–49                         | [scale](previews/scale/README.md)                                 |
 | 12 Terminal                      | 68–74                                         | [terminal](previews/terminal/README.md)                           |
+| 13 Editor                        | 75–79                                         | [editor](previews/editor/README.md)                               |
 
 ## Screens
 
@@ -112,6 +113,11 @@ The file has one page per journey. On each page, the screens go left to right in
 | 72  | [An agent's CLI in the Terminal tab](previews/terminal/72-agent-cli.png)                        | Zed external agents         | Waiting for approval. The composer is off while the arm is in its CLI                                     |
 | 73  | [Questions about terminals](previews/terminal/73-questions.png)                                 | Terminal.app                | Waiting for approval. tako names each program that would stop                                             |
 | 74  | [Links, input methods, and the clipboard](previews/terminal/74-links-and-clipboard.png)         | Ghostty                     | Waiting for approval. The real address shows before you click                                             |
+| 75  | [Editor, expanded](previews/editor/75-expanded.png)                                             | Zed                         | Waiting for approval. The session's top bar stays                                                         |
+| 76  | [Files with limits, and a failed save](previews/editor/76-limits-and-failed-save.png)           | VS Code                     | Waiting for approval. The status line says why. A failed save never loses your text                       |
+| 77  | [When a file changes on disk](previews/editor/77-changed-on-disk.png)                           | VS Code                     | Waiting for approval. The banner names the arm that changed the file                                      |
+| 78  | [tako's syntax theme](previews/editor/78-tako-syntax-theme.png)                                 | GitHub                      | Waiting for approval. Six colors that read well on every background                                       |
+| 79  | [Built-in syntax themes](previews/editor/79-built-in-syntax-themes.png)                         | VS Code's theme list        | Waiting for approval. The themes keep tako's background                                                   |
 
 ## Brain map
 
