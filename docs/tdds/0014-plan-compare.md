@@ -1,0 +1,489 @@
+# 0014 The plan view and the compare view
+
+**Status:** Review · 2026-12-21
+
+## Context
+
+tako shows a task's plan as small steps you approve, reorder, or skip. After the arms finish, it shows your guess next to what they did. This TDD plans both views, and the data they read from `takod`, for issue #41.
+
+The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53 builds Predict and Compare. This TDD fixes the shape they fill. It doesn't design them.
+
+| Doc                                                                  | What it decides for this build                                                                                                |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [Plans you can follow](../product/workspace.md#plans-you-can-follow) | Small steps, easiest first. Each step builds on the one before                                                                |
+| [Base loop](../loops/README.md#the-base-loop)                        | Compare shows your guess next to the result                                                                                   |
+| [Read the prompt](../loops/README.md#read-the-prompt)                | The plan shows the intent, the area, and the stakes tako found. You change them, then go                                      |
+| [Pick a loop](../loops/README.md#pick-a-loop)                        | The first loop set wins: task, session, repo, you                                                                             |
+| [Feature loop](../loops/feature.md)                                  | A guess can be a list: "Which files will this touch?"                                                                         |
+| [Confidence](../learning/model.md#confidence)                        | Guessing, fairly sure, or certain                                                                                             |
+| [ADR 0004](../adrs/0004-code-views.md#diffs-as-a-story)              | A task across repos gets one diff story, in the order of the plan                                                             |
+| [ADR 0005](../adrs/0005-storage-search.md)                           | Files in `~/.tako` are the source                                                                                             |
+| [ADR 0006](../adrs/0006-system.md)                                   | tako removes secrets from text before it saves or shows it                                                                    |
+| [ADR 0016](../adrs/0016-model-settings.md)                           | Each arm shows its model and where it came from. You can change it before arms start                                          |
+| [TDD 0001](0001-token-use.md#interfaces)                             | `task.plan`, `task.start`, and the plan preview: the arms and their models before Go                                          |
+| [TDD 0002](0002-takod.md#names)                                      | Method names, error codes, and `PROTOCOL`                                                                                     |
+| [TDD 0003](0003-storage.md#tako)                                     | What goes where in `~/.tako`                                                                                                  |
+| [TDD 0005](0005-agents.md#session-state)                             | Session files, and the session state the sidebar groups by                                                                    |
+| [TDD 0008](0008-session-view.md)                                     | The session view, its thread, and the composer                                                                                |
+| [TDD 0009](0009-theme.md#rule-for-ui-tdds)                           | The shared parts, the color roles, and the rule for UI TDDs                                                                   |
+| TDD 0011                                                             | Git, the diff engine, and diff stories. Not accepted yet. See [What this needs from TDD 0011](#what-this-needs-from-tdd-0011) |
+
+### Mockup screens
+
+| Screen                                                              | What it shows                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [10 Plan](../../design/previews/ship-a-feature/10-plan.png)         | A plan that waits. Your prompt, "Feature loop from sync-service's settings", and the plan card: numbered steps with a drag handle, a repo badge, and a size. One step says "moved up by you", and one is being added. **+ Step** and **Go**. On the right, the loop and its arms |
+| [1 Workspace](../../design/previews/ship-a-feature/1-workspace.png) | The plan while arms work: "4 steps · sync-service first, then web", "2 of 4", and a mark per step. The guess card and the blurred diff belong to #53                                                                                                                             |
+| [2 Compare](../../design/previews/ship-a-feature/2-compare.png)     | The compare card: "Close · 1 surprise", "You were fairly sure", why it matters, your guess, what the Writer did, **Got it**, and "Why a key?". In the diff, two pins: "Your guess ✓" and "✦ Surprise"                                                                            |
+
+[Screen 18](../../design/previews/fix-an-error/18-debug.png) uses the compare card for a hypothesis. #45 builds that screen. The shape here fits it.
+
+### What exists today
+
+Read in the code at commit `5fcce1d`:
+
+- **No task, plan, or loop exists.** `task.plan` and `task.start` are only names in TDD 0001. You start each arm by hand.
+- **The thread shows one arm's transcript** ([`transcript_view.rs`](../../crates/app/src/transcript_view.rs)). Its rows are the arm's entries, then a pause, a failure, and the arm chips.
+- **The app ignores ACP's `plan` update,** the agent's own to-do list. A test holds that ([`transcript.rs`](../../crates/app/src/transcript.rs)).
+- **The main area has no right pane.** Screens 1, 2, and 10 all have one, 580 px wide.
+- **`session.get` and `session.changed` give the app everything about a session** ([`session.rs`](../../crates/protocol/src/session.rs)).
+- **A session's state** comes from turns and open prompts only ([`state.rs`](../../crates/takod/src/sessions/state.rs)).
+- **GPUI 0.3.0 has drag and drop:** `on_drag`, `drag_over`, and `on_drop` on any element. Its test context can send mouse moves, so a UI test can drag.
+- **⌘↵ in the composer sends the text today:** gpui-base 1.0.0 emits `PressEnter { secondary: true }`, and the view sends on any Enter without Shift.
+
+### What others do
+
+| Tool                            | How it shows a plan                                                                                           | What we take                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [ACP][acp-plan]                 | The agent sends the whole list on each change, and the client must replace its own. Only the agent changes it | Send the whole plan on each change. But you own tako's plan, not the agent |
+| [Cursor plan mode][cursor-plan] | A Markdown plan you edit in chat or in the file. You click to build it                                        | You change it in place, or tell tako in the composer                       |
+| [Kiro specs][kiro]              | A task list with live status. It runs tasks that don't depend on each other at the same time                  | A state per step. No dependencies yet: see [Options](#options)             |
+
+## Goals
+
+- Both views match screens 10 and 2 with sample data that came from `takod`, in light and dark (#41).
+- You can add, edit, reorder, skip, and restore any step that hasn't started, with the mouse or the keyboard.
+- **Go** approves the plan you saw. If it changed since, `takod` refuses.
+- A plan and its compares survive a restart of the app and of `takod`.
+- #43, #47, and #53 fill the views through [four functions](#for-the-loops) in `takod`, with no new screen.
+- With no loop, the app looks the same as today.
+
+## Non-goals
+
+- **The loops:** how the Splitter writes steps, when a plan waits, which arms run, how a guess is judged, and what goes to the learner model. #43, #47, and #53 plan that.
+- **The guess card and the hidden diff** in screen 1 (#53).
+- **Changes to the loop, the arms, their models, or what tako found.** The loop panel shows them. #43 and #47 connect its controls.
+- **The agent's own to-do list.** The app still ignores ACP's `plan` update.
+- **The plans of older tasks.** `takod` keeps them on disk. The view shows the session's newest task.
+- **The rest of screens 2 and 10:** the session title, the "You added api" card, **Open in terminal**, **Create PR**, the other tabs, and Activity.
+
+## Design
+
+```
+ #43, #47, #53 (later)          the app
+        │ fill                     ▲ session.get, task.changed
+        ▼                          │
+ ┌────────────── takod ────────────┴──────┐    task.change_plan
+ │ tasks: change rules ── redact ── store │◄── task.start
+ └───────────────────┬────────────────────┘    task.close_compare
+                     ▼
+   ~/.tako/sessions/<session>/task-1.yaml
+```
+
+A **task** is one piece of work in a session: your prompt, its **plan**, and its compares. The plan is everything you approve with **Go**: the loop, its arms, and the **plan steps**. This page says "step" for a plan step, and "stage" for a step of a loop.
+
+### Parts
+
+| Part           | Where                                        | Job                                                                                     |
+| -------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Task types     | `crates/protocol/src/task.rs`                | `Task`, `Plan`, `Step`, `Compare`, the params, and `Compare::outcome`                   |
+| Change rules   | `crates/takod/src/tasks/change.rs`           | Apply one change to a plan, or refuse it. Pure                                          |
+| Task store     | `crates/takod/src/tasks.rs`, `tasks/file.rs` | Keep each session's newest task. Redact it, write its file, and tell the app            |
+| Methods        | `crates/takod/src/task_methods.rs`           | `task.change_plan`, `task.start`, `task.close_compare`                                  |
+| Live task      | `crates/app/src/live_sessions.rs`            | The task of each session the app opened                                                 |
+| Plan card      | `crates/app/src/plan_card.rs`                | The two looks of the plan: waiting and running                                          |
+| Loop panel     | `crates/app/src/loop_panel.rs`               | Which loop runs, and its arms with their models. In the right pane while the plan waits |
+| Compare card   | `crates/app/src/compare_card.rs`             | The outcome, the reason, the two columns, and the buttons                               |
+| Pins           | `crates/app/src/pins.rs`                     | Find the diff line each pin sits on. Pure                                               |
+| Labels         | `crates/app/src/labels.rs`                   | Every text built from the data, like "sync-service first, then web". Pure               |
+| Tag, step mark | `crates/app/src/parts/`                      | Two new [shared parts](0009-theme.md#shared-parts)                                      |
+
+The cards aren't shared parts: only the session view uses them.
+
+### Data
+
+One file per task: `~/.tako/sessions/<session>/task-<n>.yaml`. It holds the same shape the app gets.
+
+```yaml
+task: task-1
+session: retry
+prompt: Add retry with backoff to the sync client. Don't send a write twice.
+plan:
+    state: approved
+    revision: 4
+    by: { name: Splitter, arm: splitter-1 }
+    found: { intent: feature, area: src/sync/, known: false, stakes: low }
+    loop:
+        runs: feature
+        levels:
+            - { from: task, name: null }
+            - { from: session, name: null }
+            - {
+                  from: repo,
+                  name: feature,
+                  repo: github.com/example/sync-service,
+              }
+            - { from: you, name: auto }
+    arms:
+        - stage: Write
+          name: Writer
+          repos: [github.com/example/sync-service, github.com/example/web]
+          swaps: []
+          model: { agent: codex, effort: high }
+          model_from: arm
+          off: null
+    steps:
+        - step: s3
+          text: Add retry where it is safe
+          repo: github.com/example/sync-service
+          size: medium
+          state: done
+          changed: null
+        - step: s4
+          text: Show “Retrying…” in the web app
+          repo: github.com/example/web
+          size: small
+          state: running
+          changed: moved_up
+compares:
+    - compare: c1
+      state: open
+      step: s3
+      by: { name: Writer, arm: writer-1 }
+      question: Where will the retry go?
+      confidence: fairly_sure
+      guess:
+          - { text: Only in push(), right: true }
+      result:
+          - { text: push(), surprise: false }
+          - { text: a key per batch, surprise: true }
+      why: "A retry can send the same write twice. The Writer added key: batch.id, so the server saves it once."
+      follow_up: Why a key?
+      practice_due: 2026-12-23
+      pins:
+          - {
+                kind: guess,
+                repo: github.com/example/sync-service,
+                path: src/sync/client.ts,
+                side: new,
+                line: 41,
+                text: "  const res = await withRetry(() => push(batch), {",
+            }
+          - {
+                kind: surprise,
+                repo: github.com/example/sync-service,
+                path: src/sync/client.ts,
+                side: new,
+                line: 43,
+                text: "    key: batch.id,",
+            }
+```
+
+**Plan**
+
+| Field      | What                                                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`    | `writing`: an arm still writes it. `waiting`: it waits for you. `approved`: you pressed **Go**                                                           |
+| `revision` | Goes up by 1 on each change. **Go** sends the one you saw                                                                                                |
+| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                   |
+| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                   |
+| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                |
+| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` names a repo's own arm. `off` is `session`, `repo`, or `null` |
+| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                               |
+
+**Step**
+
+| Field     | What                                                                           |
+| --------- | ------------------------------------------------------------------------------ |
+| `step`    | An ID that stays the same when you reorder                                     |
+| `text`    | One line, like "Wrap push() in withRetry()"                                    |
+| `repo`    | One repo ID, or `null` for every repo: the badge says "All"                    |
+| `size`    | `small`, `medium`, `large`, or `null`. The Splitter guesses it                 |
+| `state`   | `waiting`, `running`, `done`, or `skipped`                                     |
+| `changed` | Your last change to it: `added`, `edited`, `moved_up`, `moved_down`, or `null` |
+
+**Compare**
+
+- **`guess` and `result` are lists,** so one shape holds a pick ("Only in push()"), a list of files, and a hypothesis that's half right. An empty `guess` is a gap.
+- **The outcome isn't stored.** `Compare::outcome` works it out, so the app and #53 always agree:
+
+| Outcome    | When                                               | Tag                  | The card starts |
+| ---------- | -------------------------------------------------- | -------------------- | --------------- |
+| `right`    | Every part of the guess is right, and no surprise  | "Right"              | Folded          |
+| `close`    | Some of the guess is right, or it missed something | "Close · 1 surprise" | Open            |
+| `surprise` | No part of the guess is right                      | "1 surprise"         | Open            |
+| `gap`      | No guess                                           | "Gap"                | Open            |
+
+- **The number** in the tag counts the surprises in `result`, and is at least 1 when no part of the guess is right.
+- **`pins`** mark lines in the diff. `text` is the line itself, so the app can find it again after an edit.
+- **`practice_due`** is the day the practice item comes back, or `null`.
+- **One compare per task** is the default ([Risks](../planning/risks.md#friction)). The list allows more, like one on the plan and one on the diff.
+
+### Interfaces
+
+Changes to what exists:
+
+| Change                                        | What it adds                                                                                                                                        |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.get` and `session.changed`           | `task`: the session's newest task, or `null`                                                                                                        |
+| `session.list` and `session.state`            | `waits_for`: `permission`, `plan`, `compare`, or `null`, so the sidebar can say why a session needs you. With several, the first in this order wins |
+| [Session state](0005-agents.md#session-state) | A plan that waits, or an open compare, makes a session `needs_you`                                                                                  |
+
+New messages:
+
+| Name                 | Kind         | Params                        | Result or payload                                      | Built in |
+| -------------------- | ------------ | ----------------------------- | ------------------------------------------------------ | -------- |
+| `task.changed`       | Notification |                               | `session`, `task`: the whole task                      | #41      |
+| `task.change_plan`   | Request      | `session`, `task`, `change`   | `{}`. `task.changed` follows                           | #41      |
+| `task.start`         | Request      | `session`, `task`, `revision` | `{}`. Approves the plan. #43 starts the loop from here | #41      |
+| `task.close_compare` | Request      | `session`, `task`, `compare`  | `{}`. **Got it**                                       | #41      |
+| `task.plan`          | Request      | #47 decides                   | The task, with its plan                                | #47      |
+
+`change` has a `kind`:
+
+| `kind`    | Fields                  | What it does                                                  |
+| --------- | ----------------------- | ------------------------------------------------------------- |
+| `add`     | `text`, `repo`, `after` | Adds a step after the step `after`, or first when it's `null` |
+| `edit`    | `step`, `text`, `repo`  | Changes its text and its repo                                 |
+| `move`    | `step`, `after`         | Moves it                                                      |
+| `skip`    | `step`                  | Leaves it in the plan, marked. No arm runs it                 |
+| `restore` | `step`                  | Brings back a step you skipped                                |
+
+- **You can change a step until it starts,** before **Go** and after. A step can't move above one that has started.
+- **#47 adds its own kinds** here for the intent, the area, the stakes, the loop, the arms, and the models. So every change to a plan goes one way, and `task.start` carries none.
+
+| Code     | Name           | When                                                                        | `data`                                           |
+| -------- | -------------- | --------------------------------------------------------------------------- | ------------------------------------------------ |
+| `-32004` | Not found      | The session, task, step, or compare doesn't exist                           | `kind`, `id`                                     |
+| `-32602` | Invalid params | An empty `text`, a `repo` that isn't in the session, or no step left to run | `field`                                          |
+| `-32023` | Plan changed   | New. The step has started, or `revision` is old, or the plan doesn't wait   | `reason`: `step_started`, `revision`, or `state` |
+
+`-32022` belongs to [TDD 0010](0010-ask-an-agent.md#interfaces). If another TDD takes `-32023` first, this one takes the next free code.
+
+`PROTOCOL` goes up once. All three programs ship together, so #43, #47, and #53 can still change these fields. Only the file on disk lasts: `takod` skips a task file it can't read and logs it, like a session file.
+
+#### For the loops
+
+`takod`'s task store has four functions for later issues. Each one redacts, saves, and sends `task.changed`.
+
+| Function                               | Who calls it                                                   |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `add_task(session, prompt)`            | #47, for a new prompt. It closes the last task's open compares |
+| `set_plan(session, task, plan)`        | #47 for the loop and arms, #43 for the Splitter's steps        |
+| `set_step(session, task, step, state)` | #43, as arms start and finish a step                           |
+| `add_compare(session, task, compare)`  | #53, only after your guess is in, so the result never leaks    |
+
+The runner takes the next `waiting` step from the store each time. So a step you skip or move mid-run counts at once.
+
+TDD 0011's story needs the order of the repos. `Plan::repo_order` returns it: each repo once, in the order of the steps that aren't skipped.
+
+### The plan view
+
+The task's rows come first in the thread: your prompt, the loop line, and the plan card. Then come the selected arm's transcript, the arm chips, and the compare card. With no arm yet, the thread shows only the task's rows, in place of "What are we working on?".
+
+**The loop line,** like screen 10: "**Feature loop** from sync-service's settings. /debug changes it for this task." Under it, what tako found: "Feature · `src/sync/` · new area · low stakes".
+
+**The card while the plan waits:**
+
+- **Head:** "Plan", "by the Splitter · easiest step first", and "Waiting for you" in `soon`.
+- **A step:** the drag handle, its number, the repo badge, the text, and its size. After a change of yours, it says what you did in place of the size: "moved up by you".
+- **Reorder:** drag a step by its handle. A line shows where it lands. The card keeps the dropped order until `task.changed`.
+- **Edit:** click a step. Its text becomes a field, and its badge a dropdown of the session's repos and "All". Enter saves, Esc cancels.
+- **Add:** **+ Step** opens an empty field after the step with the focus, or at the end: "New step for api. You're editing it."
+- **Skip:** hover or focus a step, and **Skip** shows on the right. A skipped step stays in its place, crossed out, with "skipped by you · **Undo**".
+- **Go** sits in the card's foot and in the top bar. With every step skipped, it's off, with "Every step is skipped. Restore one, or add a step."
+- **Keyboard:** Tab reaches each step. ⌥↑ and ⌥↓ move it, Enter edits it, ⌫ skips or restores it. ⌘↵ is **Go** when the composer is empty. With text in it, ⌘↵ sends the text, as today.
+- **The composer** says "Tell tako what to change in the plan…". It sends to the arm in `by`, with `arm.prompt`. With no such arm, or a stopped one, it's off, with "Change the plan above, then press Go."
+
+**The card after Go,** like screens 1 and 2:
+
+- **Head:** "Plan", "4 steps · sync-service first, then web" from `Plan::repo_order`, and "2 of 4": done steps, out of the steps that aren't skipped.
+- **A step:** its mark, a small repo badge, and the text. The running step is in `label`, the others in `body` and `muted`.
+- **A step that hasn't started** gets the handle and **Skip** on hover, so you can still change what comes next.
+
+**While an arm writes it,** the card shows the steps so far, and "The Splitter is writing the plan…" in place of the foot. If that arm fails or stops, it says "The Splitter stopped before the plan was done."
+
+**The loop panel** fills the right pane while the plan waits, like screen 10. It has two tables: which loop runs, with the used level marked, and the arms this loop runs, each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). **Pick another loop** and **Undo** take a callback that #43 and #47 connect. After **Go**, the pane goes back to its tabs.
+
+### The compare view
+
+- **Head,** on `ice`: the outcome's tag, "You were fairly sure", and "Space side by side". A gap says "No guess" in place of the confidence.
+- **Reason first:** "Why it matters", in `message`.
+- **Two columns:** "Your guess", with a ✓ on each part that was right, and "What the Writer did". Several files show as a list, one per line.
+- **Folded,** it's one row: the head. Space or a click opens and folds the card that has the focus. An open compare gets the focus when it arrives, unless you're typing.
+- **Never red.** A miss is a surprise, in tako blue ([Design research](../../design/research.md#what-to-avoid)).
+- **Got it** calls `task.close_compare`. The card folds, and the session stops needing you.
+- **The follow-up,** like "Why a key?", sends that text to the arm in `by` with `arm.prompt`, and selects the arm. It's off when the arm is stopped or attached.
+- **"✦ Saved for practice in 2 days"** comes from `practice_due`.
+
+**Pins** sit on the right edge of a diff line, like a review comment: "Your guess ✓" filled, "✦ Surprise" with an outline. Click a column in the card, and the diff scrolls to its first pin.
+
+To place a pin, `pins.rs` looks at the file in the diff now:
+
+1. The line at `line` still has the same `text`: put it there.
+2. If not, use the nearest line on that side with the same `text`.
+3. No such line: put it on the file's header.
+4. The file isn't in the diff: leave the pin out. The card still says it all.
+
+### What this needs from TDD 0011
+
+These are guesses until TDD 0011 is accepted. The plan view needs only the first one. Without the rest, the compare card still works, with no pins.
+
+1. **A right pane** in the session view, 580 px wide in a 1440 px window, with tabs. It can show one other view in place of its tabs.
+2. **One diff per repo for the task,** in the pane's Diff tab. It names a file by repo ID and path, relative to the repo.
+3. **Lines by side and number:** old or new, counted from 1, with the line's text in the app's memory.
+4. **A slot at the right edge of a line, and on a file's header,** for an element this TDD draws.
+5. **A way to scroll** to a file and a line.
+6. **A signal when the diff changes,** so the pins move with it.
+7. **Deleting a session** also deletes `~/.tako/sessions/<session>/`.
+
+If the pane isn't there when step 6 of the [Plan](#plan) starts, that step builds it empty, at the right of the thread.
+
+### Until the loops come
+
+Nothing in tako creates a task yet, so `task` is always `null` for a user. The session view looks as it does today: no empty plan card, no empty compare, no new page.
+
+The build works on sample data that goes the real way, through `takod`:
+
+- **Three sample task files** in `crates/testkit/fixtures/tasks/`: `plan-waiting.yaml` (screen 10), `plan-running.yaml` (screen 1), and `compare-open.yaml` (screen 2). `tako_testkit::sample_task(name)` reads one.
+- **Socket tests** put one in a temp home and start `takod` on it. `takod` has no test-only method.
+- **UI tests and `make previews`** give the same samples to `FakeTakod`.
+- **By hand:** put a session file and a sample in a `TAKO_HOME` folder, and run `takod` and the app on it. **Go** approves the plan, and nothing starts.
+
+### Look
+
+From `design/mockups.figcraft`, frames 10, 1, and 2. Sizes in px.
+
+| Part                 | Size and roles                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Plan card            | Radius 10, `raised`, `border`. Head and foot on `subtle`, padding 10 14                                                                                      |
+| Step that waits      | 36 high, padding 10 14 10 10, gap 10. Handle and number in `muted`, text in `body`, size in `small` `muted`                                                  |
+| Step you drag        | `active` border, radius 6, the card shadow. Handle, number, and note in `tako_blue_text`                                                                     |
+| Step you edit        | On `ice`, padding 10 14 12 50. The field has an `active` border                                                                                              |
+| Step after **Go**    | 16 high, 8 between. Mark 10, repo badge 14                                                                                                                   |
+| Loop panel           | Padding 28, 14 between. Tables like the plan card, rows 29 and 36. The used level on `ice` in `tako_blue_text`                                               |
+| Compare card         | Radius 12, `raised`, `border`. Head on `ice`, padding 12 16. Columns on `subtle`, padding 10 12, 8 between. Foot on `subtle`                                 |
+| Tag (new part)       | Padding 3 8, full radius. Filled: `tako_blue_text` on `ice_strong`. Outline: `tako_blue_text` on `background`, with a `tako_blue` border                     |
+| Step mark (new part) | Done: ✓ in `success`, or a `success` dot while its compare is open. Running: a `tako_blue` ring. Waiting: a `border_strong` ring. Skipped: a dash in `muted` |
+
+Three text pairs are new, and go on `contrast::TEXT_PAIRS`. All pass AA:
+
+| Text             | On       | Light | Dark  |
+| ---------------- | -------- | ----- | ----- |
+| `soon`           | `subtle` | 4.81  | 9.95  |
+| `tako_blue_text` | `subtle` | 8.06  | 8.09  |
+| `text`           | `ice`    | 16.68 | 15.00 |
+
+### Flow: change a plan and go
+
+1. #43 calls `set_plan` with the Splitter's steps and `state: waiting`. `takod` saves the file, and sends `task.changed` and `session.state` with `needs_you` and `waits_for: plan`.
+2. The sidebar moves the session to Needs you: "Plan waiting for you". The thread shows the card.
+3. You drag step 3 above step 2. The app sends `task.change_plan` with `{kind: move, step: s3, after: s1}`.
+4. `takod` checks that the step hasn't started, moves it, sets `changed: moved_up`, and raises `revision` to 2. `task.changed` brings the new plan.
+5. You press ⌘↵. The app sends `task.start` with `revision: 2`. `takod` sets `approved`. The card changes to its running look, and the right pane to its tabs.
+
+### Errors
+
+| What fails                                 | What you see                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| `-32023`, `step_started`                   | Under the card: "This step already started." The card shows the plan as it is now |
+| `-32023`, `revision` or `state`, on **Go** | "The plan changed. Look again, then press Go."                                    |
+| `-32004`, `-32602`, or any other error     | Under the card, with the message. A field you edit stays open, with your text     |
+| `takod` can't write the task file          | The change holds until `takod` restarts. `takod` logs it, as for a session file   |
+| A task file doesn't parse                  | The session shows no task. `takod` logs it, and leaves the file alone             |
+| The link to `takod` drops                  | The banner. After a reconnect, `session.get` brings the task again                |
+
+## Options
+
+| Option                                                | Verdict                                                                                                                          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **One task shape with the plan and the compares**     | **Chosen.** One message and one file. Both views always show the same moment                                                     |
+| A plan and a compare apart, each with its own methods | No: two stores and two notifications for one piece of work, that must agree                                                      |
+| **One file per task, beside the session file**        | **Chosen.** Each change writes a few KB. Old tasks stay for the thread to show later                                             |
+| Tasks inside the session file                         | No: every step change rewrites every old task                                                                                    |
+| SQLite                                                | No: SQLite is a cache ([ADR 0005](../adrs/0005-storage-search.md)). Delete it, and your plan is gone                             |
+| **One change per call, with step IDs**                | **Chosen.** `takod` applies it to the plan as it is now, so a step that starts meanwhile breaks nothing                          |
+| The app sends the whole plan back                     | No: it would overwrite a step's state that changed while you dragged                                                             |
+| Changes sent with `task.start`, as TDD 0001 says      | No: they'd live only in the app until **Go**. Quit, and they're lost. The Splitter wouldn't see them either                      |
+| **Fill the views from `takod`'s own task**            | **Chosen.** You can change the plan, and it knows repos, arms, and models                                                        |
+| Show ACP's `plan` update in the plan card             | No: it's the agent's list. You can't change it, and its entries have no repo. It would show arms' to-dos as if you approved them |
+| **No dependencies between steps**                     | **Chosen.** Steps run in order. You know why you moved one                                                                       |
+| A dependency graph, like Kiro                         | Not now: the Splitter would need to write it, and the card to draw it                                                            |
+| **Sample files that `takod` loads**                   | **Chosen.** The tests cover the file, the socket, and the view. No test code ships                                               |
+| A `task.sample` method for development                | No: a method in the shipped protocol that no user needs                                                                          |
+
+## Checks
+
+- **Speed:**
+    - `task.changed` redraws two cards, and nothing else in the thread. A plan has a handful of steps, so it needs no virtual list.
+    - A change is one small file write in `takod`. The drag itself never waits for `takod`.
+    - `takod` reads one small task file per session when it starts, since the session state needs it. It holds them in memory after that. The app's start still makes one `session.list` call, so it stays inside the 300 ms [speed budget](../adrs/README.md#speed-budget) `[AI INFERRED]`.
+- **Security and privacy:**
+    - Agents write the steps, the reason, and the pins' lines, so they can hold a secret. The store redacts every text field before it saves or sends the task.
+    - Agent text shows as plain text, never as Markdown with links.
+    - The files stay in `~/.tako`. Nothing leaves your Mac.
+- **Tests:**
+    - **Unit, change rules:** each kind, on a step in each state. A move above a started step, an empty text, a repo that isn't in the session. The revision goes up once per change.
+    - **Unit, types:** `Compare::outcome` for a pick, a list of files, a half-right guess, and no guess. `Plan::repo_order` with a skipped step and an "All" step. Each sample file reads and writes back the same.
+    - **Unit, app:** each label, and each of the four pin rules.
+    - **Golden files:** the new messages, and `session.get` with a task.
+    - **Socket:** `takod` starts on each sample. `session.get` returns the task, and `session.list` says `needs_you` with `waits_for`. Change the plan, restart `takod`, and the change is there. `task.start` with an old revision gets `-32023`. `task.close_compare` makes the session `done`. A sample token in a step comes out as `[REDACTED]`, in the message and in the file.
+    - **UI, with `FakeTakod`:** drag a step, and check the `move` call. The same with ⌥↑. Edit, add, skip, and undo. ⌘↵ sends `task.start` with the revision, but sends the text when the composer has some. An error keeps the field open. Space folds the compare card. **Got it** sends `task.close_compare`, and the follow-up sends `arm.prompt`. A session with no task looks as it did.
+    - **Visual:** see the last plan step.
+
+## Plan
+
+Each step ships on its own and leaves tako working. All of it is #41.
+
+| Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **Mockups and docs.** Draw what screens 10 and 2 don't show: a skipped step, what tako found under the loop line, a folded compare, and a gap. Update TDDs 0001, 0002, 0003, 0005, and 0008 with the new messages, files, and states. TDD 0001's "plan preview" becomes "plan view"                                                                                                                                                                                                                                                             |
+| 2    | **`takod`.** The task types, the store, the change rules, the methods, `waits_for`, and the sample files. Unit, golden, and socket tests. No screen changes                                                                                                                                                                                                                                                                                                                                                                                     |
+| 3    | **Trait, fake, and sidebar.** The new calls on `Takod` and `FakeTakod`, the task in `LiveSession`, and "Plan waiting for you" and "Compare ready" in the sidebar                                                                                                                                                                                                                                                                                                                                                                                |
+| 4    | **Shared parts.** The tag, the step mark, and the "All" badge, on the parts sheet and in TDD 0009's table. The new contrast pairs                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 5    | **Plan card.** Both looks, every change, and **Go**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 6    | **Loop panel,** in the right pane                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 7    | **Compare card**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 8    | **Pins.** Needs the diff view from TDD 0011 (#37). If that's late, this step waits, and the steps around it don't                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 9    | **Side-by-side check.** `make previews` gets `10-plan` and `2-compare`, and `1-workspace` gets its plan. Compare them with [screen 10](../../design/previews/ship-a-feature/10-plan.png), [screen 1](../../design/previews/ship-a-feature/1-workspace.png), [screen 2](../../design/previews/ship-a-feature/2-compare.png), and the drawings from step 1, in light and dark, with the [visual check](0009-theme.md#visual-check). The agent lists the differences, and the user signs off. Expected: what the [Non-goals](#non-goals) leave out |
+
+## Open
+
+Each has a recommended answer. None needs a new ADR or a change to one.
+
+1. **Does Go hold every arm, or only the ones that write?** [Risks](../planning/risks.md#friction) and #53 say arms start when you send the prompt. [Pick a loop](../loops/README.md#pick-a-loop) and #47 say you go first. The Splitter must run before there are steps to approve. _Recommended:_ the arms that only read, like the Reader and the Splitter, start at once, and **Go** holds the ones that write. #83 writes it down. The shape works either way: a plan can wait, be approved, and wait again.
+2. **Do changes to arms and models also go through `task.change_plan`?** TDD 0001 (Draft) sends them with `task.start`. _Recommended:_ yes, so there's one way to change a plan. TDD 0001 changes when you accept this.
+3. **Where do tasks live?** _Recommended:_ `~/.tako/sessions/<session>/task-<n>.yaml`, deleted with the session. The learner model keeps its own results, so they outlive it.
+4. **Can you still change steps after Go?** Screens 1 and 2 don't show it. _Recommended:_ yes, for steps that haven't started. The [explore loop](../loops/explore.md) needs it: you reorder and skip as you learn.
+5. **Does an open compare put the session under Needs you?** Screen 2 shows it there. _Recommended:_ yes, until **Got it** or the session's next task. It never sends a notification, as [Settings](../product/settings.md) says for guesses.
+6. **What does the green dot on step 3 in screen 2 mean?** The steps before it have a ✓. _Recommended:_ done, with an open compare. **Got it** turns it into a ✓.
+7. **What does Space do?** Screen 2 says "Space side by side", but already shows both columns. _Recommended:_ it folds and opens the card. A right guess starts folded, so it costs you one glance.
+
+## Sources
+
+Read on 2026-12-21.
+
+- The tako code at commit `5fcce1d`: [`crates/app/src`](../../crates/app/src), [`crates/takod/src`](../../crates/takod/src), [`crates/protocol/src`](../../crates/protocol/src), and [`crates/testkit/src`](../../crates/testkit/src)
+- The mockups: `design/mockups.figcraft` (`document.json`: frames "10 Plan", "1 Workspace", and "2 Compare", with their notes), and screens 1, 2, 10, 11, and 18 in [`design/previews/`](../../design/previews/README.md)
+- [Design research](../../design/research.md): the compare idea, and no red for a wrong guess
+- ACP agent plan: https://agentclientprotocol.com/protocol/v1/agent-plan
+- `agent-client-protocol-schema` 1.25.0, `src/v1/plan.rs` (`Plan`, `PlanEntry`): https://docs.rs/agent-client-protocol-schema/1.25.0
+- GPUI 0.3.0, `src/elements/div.rs` (`on_drag`, `drag_over`, `on_drop`) and `src/app/test_context.rs` (`simulate_mouse_move`): https://crates.io/crates/gpui/0.3.0
+- gpui-base 1.0.0, `src/input/base/state.rs` (`PressEnter`, `submit_on_enter`): https://crates.io/crates/gpui-base/1.0.0
+- Cursor plan mode. The Cursor docs URL redirects here: https://docs.grok.com/build/agents-window/agent/plan-mode
+- Kiro specs: https://kiro.dev/docs/specs/
+- Issues #37, #41, #42, #43, #46, #47, #49, #52, #53, #54, #82, #83, and #85
+
+[acp-plan]: https://agentclientprotocol.com/protocol/v1/agent-plan
+[cursor-plan]: https://docs.grok.com/build/agents-window/agent/plan-mode
+[kiro]: https://kiro.dev/docs/specs/

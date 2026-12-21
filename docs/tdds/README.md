@@ -18,3 +18,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0008](0008-session-view.md) | The session view in the app: arm chips, streamed output, permission prompts, the mode picker, model labels, pause, stop, and attach | Accepted |
 | [0009](0009-theme.md)        | tako's light and dark theme: color roles, fonts, type, the shared parts, and the restyle of the app shell and session view          | Accepted |
 | [0010](0010-ask-an-agent.md) | Ask an agent: the `error.ask` method, the first message and its redaction, and the composer that holds it                           | Accepted |
+| [0014](0014-plan-compare.md) | The plan view and the compare view: the task data, its messages, and both screens                                                   | Review   |
