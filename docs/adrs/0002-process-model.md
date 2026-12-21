@@ -29,7 +29,7 @@ Split tako into three programs:
 ### Start, quit, and stop
 
 - **Start at login:** `takod` is a daemon inside `tako.app` ([0008](0008-release.md)). tako registers it with `SMAppService` as a LaunchAgent, with `ProcessType` set to `Interactive`. With no value, launchd throttles CPU and I/O. Arms are work you asked for, so they get full speed. On Linux, a systemd user unit.
-- **Quit:** Cmd+Q closes only the app, the client. It never asks. Arms, bots, and schedules keep running in `takod`. Cmd+W only closes the window.
+- **Quit:** Cmd+Q closes only the app, the client. Arms, bots, and schedules keep running in `takod`. It asks only when the editor has unsaved text, because the app holds that text ([TDD 0012](../tdds/0012-editor.md)). Cmd+W closes the open file in the editor first, and the window only when no file is open.
 - **Menu bar item:** the app owns it, so it goes away when you quit. Its menu has **Stop all and quit**: it stops every arm and bot, then `takod`, then the app.
 - **Stop a session:** this stops all its arms. Each arm runs in its own process group. tako asks the agent to stop, then sends SIGINT, then SIGTERM, then SIGKILL.
 - **Notifications:** `tako Notifier.app`, a small helper app inside `tako.app`, posts them all, open or closed. `takod` opens it through LaunchServices, the macOS service that opens apps, and sends it each notification over the socket. Click one to open the app.

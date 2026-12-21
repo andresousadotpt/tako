@@ -10,7 +10,7 @@ It covers three builds:
 
 | Issue | What it builds                                                                            |
 | ----- | ----------------------------------------------------------------------------------------- |
-| #33   | The editor: open, edit, save, highlighting, Markdown mode, and Open in terminal           |
+| #33   | The editor: open, edit, save, highlighting, Markdown mode, and New terminal here          |
 | #34   | Language servers that start only when needed: go to definition, hover cards, and problems |
 | #35   | Ghost prediction                                                                          |
 
@@ -341,7 +341,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
                             └──────────── the next use ───────────────────┘
 ```
 
-- **One server per worktree and language.** At most 4, and at most 2 of them rust-analyzer, because of its memory. One too many stops the one of its kind unused for longest. Cache priming is off, so the first hover is slower. Later ones aren't.
+- **One server per worktree and language.** At most 4, and at most 2 of them rust-analyzer, because of its memory. One too many stops the one of its kind unused for longest. Edits count as use, so a server doesn't stop while you type. Cache priming is off, so the first hover is slower. Later ones aren't.
 - **Unused** means no message from the editor, edits included. So a server doesn't stop while you type.
 - **Only a crash counts as a crash.** A stop by tako doesn't use up the one restart. Ten minutes without a crash clears the count.
 - **`failed`** shows the server's last error line and **Try again**.
@@ -460,9 +460,9 @@ tako writes these files itself from the published colors, and credits each one i
 
 **VS Code themes don't load, for now.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. tako would have to map them, and the result is never exact. Zed's converter is GPL, so tako can't copy it. Zed's format covers the popular themes, and an agent can convert a file for you.
 
-### Open in terminal
+### New terminal here
 
-The editor's menu has **Open in terminal**. It opens the terminal pane of #32 in the file's worktree. Until #32 ships, the item isn't there.
+The editor's menu has **New terminal here**. It starts a shell in the file's worktree, in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)). Until #32 ships, the item isn't there. **Open in terminal** means something else: it opens an arm in its agent's own CLI.
 
 ### Data
 
@@ -620,7 +620,7 @@ Each step ships on its own and leaves tako working.
 | 3    | **`--measure-typing`** in `make check-speed`. #33's speed target holds from here                                                                                                                                                                                                                                                                                                                                                                                                         | #33           |
 | 4    | **Syntax themes.** The other built-in ones, your own files, and the setting. The Settings row comes with #12                                                                                                                                                                                                                                                                                                                                                                             | #33           |
 | 5    | **Changes on disk.** The check, the banner, and Compare                                                                                                                                                                                                                                                                                                                                                                                                                                  | #33           |
-| 6    | **Markdown mode,** and **Open in terminal** when #32 is there                                                                                                                                                                                                                                                                                                                                                                                                                            | #33           |
+| 6    | **Markdown mode,** and **New terminal here** when #32 is there                                                                                                                                                                                                                                                                                                                                                                                                                           | #33           |
 | 7    | **Servers in `takod`.** The list, the choices, program files, the pool, text sync, and the methods, tested with the fake server                                                                                                                                                                                                                                                                                                                                                          | #34           |
 | 8    | **Servers on screen.** The choice, the review of a program file, Cmd+click, hover, problems, and the status line. The choices on the Repos page come with that page                                                                                                                                                                                                                                                                                                                      | #34           |
 | 9    | **Sandbox spike.** Run both servers in tako's sandbox, and write down what breaks. Then you decide                                                                                                                                                                                                                                                                                                                                                                                       | A new issue   |

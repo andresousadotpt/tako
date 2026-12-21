@@ -356,12 +356,12 @@ Loops and loop stages come between the arm and the session once loop files exist
 
 A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 
-| The turn ends with                               | What `takod` does                                             |
-| ------------------------------------------------ | ------------------------------------------------------------- |
-| Error `-32003`, `data.resetsAt` set              | Pause the agent until `resetsAt`                              |
-| Error `-32003`, no `resetsAt`                    | Pause with backoff                                            |
-| Error `-32603`, `data.errorKind` is `rate_limit` | Pause with backoff                                            |
-| Any other error                                  | The arm fails. It shows the error and **Try again**. No pause |
+| The turn ends with                               | What `takod` does                                                |
+| ------------------------------------------------ | ---------------------------------------------------------------- |
+| Error `-32003`, `data.resetsAt` set              | Pause the agent until `resetsAt`                                 |
+| Error `-32003`, no `resetsAt`                    | Pause with backoff                                               |
+| Error `-32603`, `data.errorKind` is `rate_limit` | Pause with backoff                                               |
+| Any other error                                  | The turn fails. The arm shows the error and still runs. No pause |
 
 `-32003` here is ACP's Quota exceeded, not tako's own `-32003` Draining ([TDD 0002](0002-takod.md#errors)). The two codes live in two protocols.
 
@@ -659,7 +659,7 @@ Each step ships on its own and leaves tako working.
 
 ## Start again
 
-**Status:** Proposed · 2026-12-21. The rest of this TDD is Accepted. This part isn't, so don't build it yet.
+**Status:** Accepted · 2026-12-21. The [states with no mockup](#states-with-no-mockup) wait for their drawings.
 
 **Start again** brings a failed arm back in its own worktree, with its old agent session, and goes on with the turn that failed. [Screen 42](../../design/previews/fix-an-error/42-failed-arm.png) shows it next to **Ask an agent**. This part plans it for issue #144.
 
@@ -763,14 +763,16 @@ Each needs a drawing that you approve before we build it:
 4. **Mockups** for the states above. You approve them.
 5. **The button** on the error line, from screen 42, and the new states. UI tests with `FakeTakod`. Then a side-by-side check against screen 42 in light and dark, with `make previews`.
 
-If you accept this part, each step also updates the text it changes: [When the agent exits](#acp-client), the [pause queue](#pause-queue) table, [Interfaces](#interfaces), and [Errors](#errors) here, and [TDD 0008](0008-session-view.md#errors).
+Each step also updates the text it changes: [When the agent exits](#acp-client), the [pause queue](#pause-queue) table, [Interfaces](#interfaces), and [Errors](#errors) here, and [TDD 0008](0008-session-view.md#errors).
 
-### Open
+### Decided
 
-1. **Does Start again go on by itself?** Recommended: yes, it sends the turn that failed again. The other choice: it only brings the arm back and waits for your prompt.
-2. **When the old agent session is gone, does it start a new one at once?** Recommended: yes, with a line that says so. The other choice: ask first.
-3. **Does a failed arm put its session in Needs you?** Screen 42 shows that, with "Reader failed". [Session state](#session-state) doesn't. Recommended: yes, until you press **Start again** or **Stop**. It needs a new `waits_for` value, and `arm.stop` must take a failed arm.
-4. **Does a failed turn get a Try again button?** The [pause queue](#pause-queue) table says so, but no mockup shows it, and it isn't built. Recommended: no. The arm still runs, so you can write to it.
+The user decided on 2026-12-21:
+
+1. **Start again goes on by itself.** It sends the turn that failed again.
+2. **When the old agent session is gone, it starts a new one at once,** with a line that says so.
+3. **A failed arm puts its session in Needs you,** until you press **Start again** or **Stop**. Screen 42 shows it, with "Reader failed". `waits_for` gets a new value, `failed`, last in the order. `arm.stop` takes a failed arm. Step 1 builds this and updates [Session state](#session-state).
+4. **A failed turn gets no Try again button.** The arm still runs, so you can write to it.
 
 ## Sources
 

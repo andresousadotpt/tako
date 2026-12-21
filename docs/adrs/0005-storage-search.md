@@ -51,7 +51,9 @@ Arms get fast keyword search and grep first. Claude Code chose agentic grep over
 ### Embeddings
 
 - **Model: Qwen3-Embedding-0.6B.** Apache-2.0, and anyone can download it. The official repo has no ONNX files, so tako uses the `onnx-community` ONNX version. tako keeps a copy on its own GitHub release and checks its SHA-256 hash, like the dictation model ([0007](0007-dictation.md)).
-- **Speed:** fast enough to search and to keep a repo's vectors current. Too slow to embed hundreds of repos in one go. See the [spike results](#spike-results).
+- **You turn it on one repo at a time.** It's off by default. The model is fast enough to search and to keep a repo's vectors current, but too slow to embed hundreds of repos in one go. See the [spike results](#spike-results).
+- **Model file:** `int8`, a 0.6 GB download. It takes 0.7 GB of memory once loaded, against 1.9 GB for `fp32`. The cost: it finds the same nearest chunk as `fp32` for 26 of 32 test chunks.
+- **Memory:** while the model is loaded, tako may go over the 200 MB of the [speed budget](README.md#speed-budget). It loads the model only when it needs it.
 - **Each vector records its model.** If you change the model, tako embeds everything again. It never mixes vectors from two models.
 - **Your own provider's API** sends your notes and code to that provider. It's the only part of tako that does. tako warns you when you turn it on, and [Privacy and data](../product/settings.md#privacy-and-data) lists it.
 
@@ -143,8 +145,6 @@ Files and license, checked again:
 
 ## Open
 
-- **Which model file to ship.** `int8` is a quarter of the size of `fp32` and takes less than half its memory once loaded. `fp32` gives exact vectors. See the [spike results](#spike-results).
-- **How to embed a big library.** At the measured speed, 100 repos the size of tako's take about 16 hours.
 - **Check again later.** sqlite-vec's fast index and turso 1.0. Either could simplify this stack.
 
 ## Sources

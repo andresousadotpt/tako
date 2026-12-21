@@ -54,17 +54,17 @@ Targets from the first build. A change that misses one is a bug.
 
 The owner checks start, key to screen, and scrolling on a real Mac before each release ([release checks](0008-release.md#release-checks)).
 
-| What                                                                                            | Target   |
-| ----------------------------------------------------------------------------------------------- | -------- |
-| Start to a usable window                                                                        | < 300 ms |
-| Key press to screen                                                                             | < 16 ms  |
-| `tako` CLI to a session in the open app                                                         | < 100 ms |
-| Scroll a 10,000-line diff                                                                       | 120 fps  |
-| Memory of the app and `takod` together, with one idle session, without a loaded dictation model | < 200 MB |
-| Redact one 16 KB tool call output, with 20 values in the secret store                           | < 2 ms   |
-| Rank 1,000 command palette rows                                                                 | < 2 ms   |
-| Search 256,000 file paths                                                                       | < 16 ms  |
-| Compare a 10,000-line file in `takod`, lines and words                                          | < 20 ms  |
+| What                                                                                                         | Target   |
+| ------------------------------------------------------------------------------------------------------------ | -------- |
+| Start to a usable window                                                                                     | < 300 ms |
+| Key press to screen                                                                                          | < 16 ms  |
+| `tako` CLI to a session in the open app                                                                      | < 100 ms |
+| Scroll a 10,000-line diff                                                                                    | 120 fps  |
+| Memory of the app and `takod` together, with one idle session, without a loaded dictation or embedding model | < 200 MB |
+| Redact one 16 KB tool call output, with 20 values in the secret store                                        | < 2 ms   |
+| Rank 1,000 command palette rows                                                                              | < 2 ms   |
+| Search 256,000 file paths                                                                                    | < 16 ms  |
+| Compare a 10,000-line file in `takod`, lines and words                                                       | < 20 ms  |
 
 **Key press to screen** starts at the key event in GPUI and ends when the frame that shows it goes to macOS. The display adds up to one refresh: 17 ms at 60 Hz, 8 ms at 120 Hz.
 

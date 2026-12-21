@@ -40,7 +40,7 @@ The [git rule](../product/workspace.md#git): use existing git tools, don't build
 A language server can use a lot of memory, and a session can have many worktrees. So:
 
 - tako starts a server when you open a file of that language in that worktree, and only where you [chose to run one](0014-trust-sandbox.md#language-servers).
-- It stops a server after 10 minutes with no requests.
+- It stops a server after 10 minutes with no requests and no edits.
 - At most 4 servers run at once, and at most 2 of them are rust-analyzer: one used 5.1 GB on tako's own repo, or 2.6 GB with cache priming off. When one too many starts, the one of its kind used longest ago stops.
 - A server that crashes restarts once. If it crashes again, the editor works without it and shows why.
 
@@ -74,7 +74,7 @@ A side effect is a path, or a line of text (`what`) with its `paths`.
 
 ### Worktrees
 
-tako removes an arm's worktree when its branch merges, or when you delete the session. If the worktree has changes that aren't committed, tako asks first.
+tako removes an arm's worktree when its branch merges, or when you delete the session. If the worktree has changes that aren't committed, tako asks first. Files git ignores, like `.env`, count too: before a delete tako asks, and after a merge it keeps the worktree and tells you. [TDD 0011](../tdds/0011-git.md#removing-worktrees) has the details.
 
 ### File watching on Linux
 

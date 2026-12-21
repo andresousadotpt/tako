@@ -91,7 +91,7 @@ When you don't know how to build something, tako splits the work into small task
 
 ## Knowledge library
 
-Link repos and folders to tako. It indexes them, so you and your arms can search them fast. Arms search first, then answer with what they found. Search by meaning is off until you turn it on. See [Settings](settings.md#knowledge-library).
+Link repos and folders to tako. It indexes them, so you and your arms can search them fast. Arms search first, then answer with what they found. Search by meaning is off until you turn it on for a repo. See [Settings](settings.md#knowledge-library).
 
 Every arm and bot knows the library exists, whatever agent runs it. tako tells the agent at the start of each session which sources are linked, and to search them first. It never writes this into your repo. See [ADR 0010](../adrs/0010-agent-context.md).
 
