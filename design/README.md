@@ -32,7 +32,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 8 Notes                          | 19                               | [notes](previews/notes/README.md)                                 |
 | 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34 | [repos-and-settings](previews/repos-and-settings/README.md)       |
 | 10 Progress                      | 20                               | [progress](previews/progress/README.md)                           |
-| 11 Scale                         | 6, 3, 9                          | [scale](previews/scale/README.md)                                 |
+| 11 Scale                         | 6, 3, 9; below: 43–49            | [scale](previews/scale/README.md)                                 |
 
 ## Screens
 
@@ -80,6 +80,13 @@ The file has one page per journey. On each page, the screens go left to right in
 | 40  | [Ask an agent: a long log, opened](previews/fix-an-error/40-long-log-opened.png)          | GitHub Actions logs         | Waiting for approval. Option A, opened: only the log scrolls, by whole lines             |
 | 41  | [Ask an agent: a long message scrolls](previews/fix-an-error/41-long-message-scrolls.png) | A chat message              | Waiting for approval. Option B: the card scrolls and says how many lines are left        |
 | 42  | [Failed arm](previews/fix-an-error/42-failed-arm.png)                                     | An error in a chat          | Waiting for approval. **Start again** and **Ask an agent** at the end of the transcript  |
+| 43  | [Palette: empty search](previews/scale/43-palette-empty.png)                              | Raycast                     | Waiting for approval. What needs you, your newest sessions, then the actions             |
+| 44  | [Palette: actions and files](previews/scale/44-palette-actions-files.png)                 | Raycast, VS Code            | Waiting for approval. Files from every folder of the session, each with its repo         |
+| 45  | [Palette: a session can't start](previews/scale/45-palette-error.png)                     | Raycast                     | Waiting for approval. The error shows under the field, and your text stays               |
+| 46  | [Palette: files that can't be read](previews/scale/46-palette-files-error.png)            | Raycast                     | Waiting for approval. The error stays in its group, and the other groups work            |
+| 47  | [Palette: `takod` is down](previews/scale/47-palette-takod-down.png)                      | Raycast                     | Waiting for approval. Rows that need `takod` say "Waiting for takod…"                    |
+| 48  | [Palette over another app](previews/scale/48-palette-over-app.png)                        | Raycast, Spotlight          | Waiting for approval. ⌥ Space, with **Change shortcut** in the footer the first time     |
+| 49  | [Palette: another app has the shortcut](previews/scale/49-palette-shortcut-taken.png)     | Raycast                     | Waiting for approval. The footer says why ⌥ Space doesn't work                           |
 
 ## Brain map
 
