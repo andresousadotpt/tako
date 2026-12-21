@@ -34,20 +34,21 @@
     (subpath (param "P26"))
     (subpath (param "P27"))
     (subpath (param "P28"))
-    (subpath (param "P29")))
+    (subpath (param "P29"))
+    (regex (string-append "^" (param "P30"))))
 (allow file-read*
-    (subpath (param "P30"))
     (subpath (param "P31"))
-    (subpath (param "P32")))
+    (subpath (param "P32"))
+    (subpath (param "P33")))
 (allow file-read-metadata
-    (literal (param "P33"))
     (literal (param "P34"))
     (literal (param "P35"))
     (literal (param "P36"))
     (literal (param "P37"))
-    (literal (param "P38")))
-(deny network-outbound
+    (literal (param "P38"))
     (literal (param "P39")))
+(deny network-outbound
+    (literal (param "P40")))
 
 P0=/Users/a/.tako/worktrees/r1/s1/bot
 P1=/Users/a/.tako/memory/bot
@@ -79,13 +80,14 @@ P26=/Users/a/.aws
 P27=/Users/a/.config/gh
 P28=/Users/a/.gnupg
 P29=/Users/a/.tako
-P30=/Users/a/.tako/adapters/claude-agent-acp-0.118.1
-P31=/Users/a/.tako/worktrees/r1/s1/bot
-P32=/Users/a/.tako/memory/bot
-P33=/Users/a/.tako
-P34=/Users/a/.tako/adapters
-P35=/Users/a/.tako/memory
-P36=/Users/a/.tako/worktrees
-P37=/Users/a/.tako/worktrees/r1
-P38=/Users/a/.tako/worktrees/r1/s1
-P39=/Users/a/.tako/takod.sock
+P30=/dev/ttys
+P31=/Users/a/.tako/adapters/claude-agent-acp-0.118.1
+P32=/Users/a/.tako/worktrees/r1/s1/bot
+P33=/Users/a/.tako/memory/bot
+P34=/Users/a/.tako
+P35=/Users/a/.tako/adapters
+P36=/Users/a/.tako/memory
+P37=/Users/a/.tako/worktrees
+P38=/Users/a/.tako/worktrees/r1
+P39=/Users/a/.tako/worktrees/r1/s1
+P40=/Users/a/.tako/takod.sock

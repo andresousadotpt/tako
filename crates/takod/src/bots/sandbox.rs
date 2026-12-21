@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use tako_platform::sandbox::{PathRule, SandboxPolicy, device_writes};
+use tako_platform::sandbox::{PathRule, SandboxPolicy, device_writes, terminal_devices};
 use tako_protocol::home::SOCKET_FILE;
 
 use super::paths::{self, Slots, TMP_SLOT};
@@ -94,12 +94,13 @@ fn with_parents(protected: Vec<PathRule>, home: &Path) -> Vec<PathRule> {
     rules
 }
 
-fn hidden(folders: &BotFolders) -> Vec<PathBuf> {
-    let mut hidden: Vec<PathBuf> = HIDDEN
+fn hidden(folders: &BotFolders) -> Vec<PathRule> {
+    let mut hidden: Vec<PathRule> = HIDDEN
         .iter()
-        .map(|folder| folders.home.join(folder))
+        .map(|folder| PathRule::Folder(folders.home.join(folder)))
         .collect();
-    hidden.push(folders.tako_home.clone());
+    hidden.push(PathRule::Folder(folders.tako_home.clone()));
+    hidden.push(terminal_devices());
     hidden
 }
 
@@ -247,18 +248,18 @@ pub mod tests {
     }
 
     #[test]
-    fn hides_your_keys_and_tako_but_not_the_bots_own_folders() {
+    fn hides_your_keys_terminals_and_tako_but_not_the_bots_own_folders() {
         let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.hidden,
             [
-                "/Users/a/.ssh",
-                "/Users/a/.aws",
-                "/Users/a/.config/gh",
-                "/Users/a/.gnupg",
-                TAKO
+                folder("/Users/a/.ssh"),
+                folder("/Users/a/.aws"),
+                folder("/Users/a/.config/gh"),
+                folder("/Users/a/.gnupg"),
+                folder(TAKO),
+                PathRule::Prefix(PathBuf::from("/dev/ttys")),
             ]
-            .map(PathBuf::from)
         );
         assert_eq!(
             policy.readable,
@@ -333,7 +334,8 @@ pub mod tests {
         let mut writes = vec![folder(TMP)];
         writes.extend(device_writes());
         assert_eq!(policy.writes, writes);
-        assert!(policy.hidden.contains(&PathBuf::from("/Users/a/.ssh")));
+        assert!(policy.hidden.contains(&folder("/Users/a/.ssh")));
+        assert!(policy.hidden.contains(&terminal_devices()));
         assert!(policy.readable.is_empty());
         assert!(policy.protect.is_empty());
     }

@@ -285,17 +285,17 @@ A repo's config runs only after you trust it ([TDD 0006](../docs/tdds/0006-gates
 
 tako's sandbox runs a bot's agent under `sandbox-exec` ([TDD 0006](../docs/tdds/0006-gates.md#sandbox)). The bot runner doesn't exist yet, so nothing calls it so far.
 
-| File                               | Job                                                                                                        |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `platform/src/sandbox.rs`          | The `Sandbox` trait, `SandboxPolicy`, `PathRule`, and the `/dev` files every policy writes                 |
-| `platform/src/sandbox/render.rs`   | Render the Seatbelt profile. Each path is a `-D` parameter, never profile text. macOS only                 |
-| `platform/src/sandbox/seatbelt.rs` | The `Seatbelt` backend: `check`, `wrap`, and the two signs that `sandbox-exec` failed to start. macOS only |
-| `takod/src/bots/paths.rs`          | Expand a profile path: `~/`, `{tmp}`, `{worktree_dashed}`, and a `*` prefix                                |
-| `takod/src/bots/sandbox.rs`        | Build a bot's policy, and the smaller one for a `use_own` bot's stdio MCP servers. No I/O                  |
-| `takod/src/bots/fallback.rs`       | Pick tako's sandbox, the agent's own, or no start, from the profile and the sandbox state                  |
-| `takod/src/bots/wrap.rs`           | Wrap a start plan or a stdio MCP server, with the profile's `sandbox.off` or `sandbox.on`                  |
-| `takod/src/bots/watch.rs`          | Read the profile's `protect.watch` values before and after a run, and list what changed                    |
-| `takod/src/bots/scripts.rs`        | Read the scripts that the agent's settings name, through `protect.scripts`, so the policy protects them    |
+| File                               | Job                                                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `platform/src/sandbox.rs`          | The `Sandbox` trait, `SandboxPolicy`, `PathRule`, the `/dev` files every policy writes, and the terminals it hides |
+| `platform/src/sandbox/render.rs`   | Render the Seatbelt profile. Each path is a `-D` parameter, never profile text. macOS only                         |
+| `platform/src/sandbox/seatbelt.rs` | The `Seatbelt` backend: `check`, `wrap`, and the two signs that `sandbox-exec` failed to start. macOS only         |
+| `takod/src/bots/paths.rs`          | Expand a profile path: `~/`, `{tmp}`, `{worktree_dashed}`, and a `*` prefix                                        |
+| `takod/src/bots/sandbox.rs`        | Build a bot's policy, and the smaller one for a `use_own` bot's stdio MCP servers. No I/O                          |
+| `takod/src/bots/fallback.rs`       | Pick tako's sandbox, the agent's own, or no start, from the profile and the sandbox state                          |
+| `takod/src/bots/wrap.rs`           | Wrap a start plan or a stdio MCP server, with the profile's `sandbox.off` or `sandbox.on`                          |
+| `takod/src/bots/watch.rs`          | Read the profile's `protect.watch` values before and after a run, and list what changed                            |
+| `takod/src/bots/scripts.rs`        | Read the scripts that the agent's settings name, through `protect.scripts`, so the policy protects them            |
 
 - **Scripts.** A command that starts with a full path or a `~/` path, like a status line, is protected at its real path. Other commands are listed by file and pointer.
 - **`takod`'s socket.** The policy blocks a connection to it, for a bot and for a `use_own` bot's MCP servers. `Seatbelt::wrap` finds the real path, so a linked `TAKO_HOME` is blocked too.

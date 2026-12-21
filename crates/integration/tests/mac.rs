@@ -2,6 +2,7 @@
 
 use std::ffi::CStr;
 use std::fs;
+use std::io::Write;
 use std::net::TcpListener;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::symlink;
@@ -147,7 +148,7 @@ fn is_refused(output: &Output) -> bool {
 }
 
 struct Terminal {
-    _master: OwnedFd,
+    master: OwnedFd,
     _slave: OwnedFd,
     device: PathBuf,
 }
@@ -163,10 +164,15 @@ fn open_terminal() -> Terminal {
     assert_eq!(named, 0);
     let device = unsafe { CStr::from_ptr(name.as_ptr()) };
     Terminal {
-        _master: master,
+        master,
         _slave: slave,
         device: PathBuf::from(device.to_str().unwrap()),
     }
+}
+
+fn type_into(terminal: &Terminal, text: &str) {
+    let mut keys = fs::File::from(terminal.master.try_clone().unwrap());
+    keys.write_all(text.as_bytes()).unwrap();
 }
 
 fn takods_socket(mac: &FakeMac) -> (UnixListener, PathBuf) {
@@ -364,6 +370,20 @@ fn a_bot_cant_write_to_another_terminal() {
     let terminal = open_terminal();
     for policy in [mac.bot_policy(), mcp_server_policy(&mac.folders)] {
         let output = run(&policy, "echo bot > \"$1\"", &[&terminal.device]);
+        assert!(is_refused(&output), "{}", terminal.device.display());
+    }
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_read_another_terminal() {
+    let mac = FakeMac::new();
+    for policy in [mac.bot_policy(), mcp_server_policy(&mac.folders)] {
+        let terminal = open_terminal();
+        type_into(&terminal, "typed text\n");
+        let output = run(&policy, "head -n 1 \"$1\"", &[&terminal.device]);
+        let read = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(read, "", "{}", terminal.device.display());
         assert!(is_refused(&output), "{}", terminal.device.display());
     }
 }

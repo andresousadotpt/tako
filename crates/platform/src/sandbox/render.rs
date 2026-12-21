@@ -24,7 +24,7 @@ pub fn render(policy: &SandboxPolicy) -> Result<Rendered, SandboxError> {
     builder.block("allow file-write*", &policy.writes)?;
     builder.block("deny file-write*", &policy.protect)?;
     builder.block("allow file-write*", &policy.except)?;
-    builder.block("deny file-read*", &folders(&policy.hidden))?;
+    builder.block("deny file-read*", &policy.hidden)?;
     builder.block("allow file-read*", &folders(&policy.readable))?;
     builder.block("allow file-read-metadata", &files(&policy.folders))?;
     builder.block("deny network-outbound", &files(&policy.blocked_sockets))?;
@@ -103,7 +103,7 @@ mod tests {
             ],
             protect: vec![folder("/Users/a/.claude/hooks")],
             except: vec![folder("/Users/a/.claude/projects/-a")],
-            hidden: vec![PathBuf::from("/Users/a/.ssh")],
+            hidden: vec![folder("/Users/a/.ssh")],
             readable: vec![PathBuf::from("/Users/a/.tako/adapters/x")],
             folders: vec![PathBuf::from("/Users/a/.tako")],
             blocked_sockets: vec![PathBuf::from("/Users/a/.tako/takod.sock")],
@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn a_relative_path_is_refused() {
         let mut policy = policy();
-        policy.hidden = vec![PathBuf::from(".ssh")];
+        policy.hidden = vec![folder(".ssh")];
         assert!(matches!(render(&policy), Err(SandboxError::BadPath(_))));
     }
 }

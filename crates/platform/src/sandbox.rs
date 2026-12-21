@@ -38,7 +38,7 @@ pub struct SandboxPolicy {
     pub writes: Vec<PathRule>,
     pub protect: Vec<PathRule>,
     pub except: Vec<PathRule>,
-    pub hidden: Vec<PathBuf>,
+    pub hidden: Vec<PathRule>,
     pub readable: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
     pub blocked_sockets: Vec<PathBuf>,
@@ -76,6 +76,10 @@ pub fn device_writes() -> Vec<PathRule> {
         PathRule::File(PathBuf::from("/dev/tty")),
         PathRule::Prefix(PathBuf::from("/dev/fd/")),
     ]
+}
+
+pub fn terminal_devices() -> PathRule {
+    PathRule::Prefix(PathBuf::from("/dev/ttys"))
 }
 
 pub fn checked_path(path: &Path) -> Result<&str, SandboxError> {
