@@ -10,6 +10,7 @@ use gpui_component::{ActiveTheme, Disableable, Sizable};
 use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::labels;
+use crate::parts::repo_badge::folder_chip;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 
@@ -52,14 +53,7 @@ pub fn folder_badge(folder: &Path, cx: &App) -> impl IntoElement {
         |name| name.to_string_lossy().into_owned(),
     );
     let selector = folder_badge_id(&name);
-    div()
-        .debug_selector(move || selector)
-        .px_2()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .text_role(TextRole::Detail, cx)
-        .child(name)
+    folder_chip(&folder.display().to_string(), None, cx).debug_selector(move || selector)
 }
 
 pub fn add_folder_button(busy: bool, view: WeakEntity<SessionView>) -> impl IntoElement {

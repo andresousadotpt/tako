@@ -13,6 +13,7 @@ use tako_protocol::session::{ArmState, SessionArm};
 use crate::labels;
 use crate::session_view::{SessionView, Target};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 
 pub fn chip_id(arm: &SessionArm) -> String {
     format!("arm-chip-{}", arm.arm)
@@ -103,26 +104,28 @@ pub fn new_arm(selected: bool, cx: &Context<SessionView>) -> AnyElement {
 }
 
 fn chip(id: String, selected: bool, cx: &Context<SessionView>) -> gpui::Stateful<gpui::Div> {
-    let theme = cx.theme();
-    let hover = theme.secondary_hover;
-    let chip = div()
+    let palette = cx.palette();
+    let hover = hsla(palette.fill);
+    let border = if selected {
+        palette.active
+    } else {
+        palette.border
+    };
+    div()
         .id(gpui::SharedString::from(id))
         .flex()
         .items_center()
-        .gap_2()
-        .px_3()
-        .py_1()
-        .rounded(px(999.))
+        .gap_1p5()
+        .h(px(23.))
+        .px_2()
+        .rounded_full()
         .border_1()
-        .border_color(theme.border)
-        .text_role(TextRole::Body, cx)
+        .border_color(hsla(border))
+        .bg(hsla(palette.background))
+        .text_color(hsla(palette.text_soft))
+        .text_role(TextRole::Detail, cx)
         .cursor_pointer()
-        .hover(move |style| style.bg(hover));
-    if selected {
-        chip.bg(theme.secondary).border_color(theme.primary)
-    } else {
-        chip
-    }
+        .hover(move |style| style.bg(hover))
 }
 
 fn state(
@@ -174,7 +177,7 @@ fn model_label(arm: &SessionArm, model: &ArmModel, cx: &Context<SessionView>) ->
 }
 
 fn dot(color: Hsla) -> impl IntoElement {
-    div().size(px(8.)).rounded(px(4.)).bg(color)
+    div().flex_none().size(px(7.)).rounded_full().bg(color)
 }
 
 fn prompt_dot(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement {
@@ -185,16 +188,15 @@ fn prompt_dot(arm: &SessionArm, cx: &Context<SessionView>) -> impl IntoElement {
 }
 
 fn dot_color(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &Context<SessionView>) -> Hsla {
-    let theme = cx.theme();
-    if failure.is_some() {
-        return theme.danger;
-    }
-    match arm.state {
-        ArmState::Running if arm.paused.is_some() => theme.warning,
-        ArmState::Running if arm.in_turn => theme.primary,
-        ArmState::Running => theme.success,
-        ArmState::Attached | ArmState::Stopped => theme.muted_foreground,
-    }
+    let palette = cx.palette();
+    let color = match arm.state {
+        _ if failure.is_some() => palette.error,
+        ArmState::Running if arm.paused.is_some() => palette.soon,
+        ArmState::Running if arm.in_turn => palette.active,
+        ArmState::Running => palette.success,
+        ArmState::Attached | ArmState::Stopped => palette.faint,
+    };
+    hsla(color)
 }
 
 fn can_stop(arm: &SessionArm, stopping: bool) -> bool {
