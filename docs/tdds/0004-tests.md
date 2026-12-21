@@ -220,21 +220,29 @@ A broken rule fails it. A rule that no longer matches sends the prompt to you, s
 
 #### Recorded `gh` and `glab`
 
-`fake-cli` stands in for both CLIs. The test gives `takod` its path as the path to `gh` or `glab`, so `takod` runs it exactly as it runs the real one.
+`fake-cli` stands in for both CLIs. The test gives `takod` the path of a fake `gh` or `glab`, so `takod` runs it exactly as it runs the real one.
 
-- It reads the fixture folder from `FAKE_CLI_FIXTURES`. Each fixture holds the arguments it answers, and the standard output, error output, and exit code to send back.
+- **`FakeCli::new(program, "gh", &["read"])`** copies the fixtures you name to a temp folder. It adds a script there that sets `FAKE_CLI_FIXTURES` and starts `fake-cli`. `program()` gives the script's path.
+- Each fixture holds the arguments it answers, and the standard output, error output, and exit code to send back. `headers` holds the status line and headers of `api --include`.
 - An unknown command exits with code 99 and prints the arguments, so the test fails with a clear reason.
-- It logs each call with its arguments and environment, so a test can check `--json` and `GH_PROMPT_DISABLED=1` ([ADR 0009](../adrs/0009-git-hosts.md)).
+- **`calls()`** gives each call with its arguments, stdin, folder, and environment, so a test can check `--json` and `GH_PROMPT_DISABLED=1` ([ADR 0009](../adrs/0009-git-hosts.md)). The log keeps only the `GH_`, `GLAB_`, and `GIT_` variables, `NO_COLOR`, and `PATH`, and never a token.
+- `{{token}}` in a fixture becomes a sample token when the test runs.
 
 ```text
 crates/testkit/fixtures/gh/
-    pr-checks-passing.yaml      args: [pr, checks, 12, --json, ...]
-    pr-view-comments.yaml
+    checks.yaml                 args: [pr, checks, 12, --json, ...]
+    comments.yaml
 crates/testkit/fixtures/glab/
-    mr-view.yaml
+    checks.yaml                 args: [ci, get, --merge-request, 12, ...]
+    comments.yaml
 ```
 
-Each fixture comes from a real run against a sample repo, then gets cleaned by hand: sample names, sample text, no real user, no token. It records the CLI version it came from. `make record-fixtures` runs the real CLIs to refresh them.
+Both folders use the same names, so one test runs both drivers. `source` in each fixture says where it comes from. The data is sample data: no real user, and no token.
+
+- **[`gh`](../../crates/testkit/fixtures/gh/README.md):** the shapes come from real runs on a public repo, and from its source.
+- **[`glab`](../../crates/testkit/fixtures/glab/README.md):** the shapes come from its docs, its source, and the public GitLab API. No one has run `glab` for them yet.
+
+`make record-fixtures` will run the real CLIs on sample repos to refresh them. It doesn't exist yet: it needs the sample repos, and both CLIs signed in.
 
 #### Sample secrets
 
@@ -272,7 +280,7 @@ Some things only a signed build, a real agent, or a real login shows. They never
 - **`make test-mac`, `make test-agents`, and `make test-hosts`** run tests marked `#[ignore = "reason"]`, one file each in `crates/integration/tests/`. `cargo test` skips them unless asked.
 - **`make test-agents` and `make test-hosts` are also release checks** 7 and 8, so the owner runs them before each release.
 - **Real agents** run the same scripts as the fake agent where they can: one arm, a permission prompt, stop, `tako attach` and its session ID ([ADR 0003](../adrs/0003-agents.md#consequences)), and the cache check from [TDD 0001](0001-token-use.md#checks). Every step runs on two agents from different vendors ([ADR 0003 › Build first](../adrs/0003-agents.md#build-first)).
-- **Real `gh` and `glab`** run the same calls as the fixtures and compare the shape of the output. A change in shape means you re-record the fixtures.
+- **Real `gh` and `glab`** will run the same calls as the fixtures and compare the shape of the output. A change in shape means you re-record the fixtures.
 
 ### CI
 
@@ -345,7 +353,7 @@ Each step ships on its own and leaves tako working.
 5. **UI tests.** The app's client trait, `FakeTakod`, and the #5 tests.
 6. **Speed step.** The #11 checks as the last step of the macOS job. The macOS runner can open a window, so CI times a real one with `--measure-start-window`.
 7. **Fake agent.** `fake-agent`, its scripts, and `make test-agents` (M2).
-8. **Recorded git hosts.** `fake-cli`, the fixtures, `make record-fixtures`, and `make test-hosts` (M3). Pick the sample repos then: public repos that tako's owner controls, or well-known public repos. Fixtures hold no personal data.
+8. **Recorded git hosts.** `fake-cli`, the fixtures, `make record-fixtures`, and `make test-hosts` (M3). Pick the sample repos then: public repos that tako's owner controls, or well-known public repos. Fixtures hold no personal data. `fake-cli` and the fixtures are built (#38). The two `make` targets wait for the sample repos.
 9. **End-to-end test.** `TakodProgram`, one whole session on the fake agent, and `make test-e2e` as its own step in the macOS job (#91).
 
 ## Sources

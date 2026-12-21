@@ -1,0 +1,59 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "ci"
+    - "get"
+    - "--repo"
+    - "https://gitlab.com/acme/api"
+    - "--merge-request"
+    - "12"
+    - "--output"
+    - "json"
+stdout: |
+    {
+      "id": 900,
+      "status": "running",
+      "ref": "tako/retry/writer-1",
+      "sha": "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e",
+      "jobs": [
+        {
+          "id": 1,
+          "name": "build",
+          "stage": "test",
+          "status": "success",
+          "allow_failure": false,
+          "web_url": "https://gitlab.com/acme/api/-/jobs/1"
+        },
+        {
+          "id": 2,
+          "name": "lint",
+          "stage": "test",
+          "status": "failed",
+          "allow_failure": false,
+          "web_url": "https://gitlab.com/acme/api/-/jobs/2"
+        },
+        {
+          "id": 3,
+          "name": "test",
+          "stage": "test",
+          "status": "running",
+          "allow_failure": false,
+          "web_url": "https://gitlab.com/acme/api/-/jobs/3"
+        },
+        {
+          "id": 4,
+          "name": "deploy",
+          "stage": "test",
+          "status": "skipped",
+          "allow_failure": false,
+          "web_url": "https://gitlab.com/acme/api/-/jobs/4"
+        },
+        {
+          "id": 5,
+          "name": "docs",
+          "stage": "test",
+          "status": "canceled",
+          "allow_failure": false,
+          "web_url": "https://gitlab.com/acme/api/-/jobs/5"
+        }
+      ]
+    }

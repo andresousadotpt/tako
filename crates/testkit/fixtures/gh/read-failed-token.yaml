@@ -1,0 +1,10 @@
+source: gh, made up since gh never prints a token
+args:
+    - "api"
+    - "--include"
+    - "--hostname"
+    - "github.com"
+    - "repos/acme/api/pulls/12"
+exit: 1
+stderr: |
+    gh: the token {{token}} was refused

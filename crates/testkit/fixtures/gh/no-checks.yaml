@@ -1,0 +1,12 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "pr"
+    - "checks"
+    - "12"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--json"
+    - "name,bucket,link"
+exit: 1
+stderr: |
+    no checks reported on the 'tako/retry/writer-1' branch

@@ -1,0 +1,45 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "pr"
+    - "view"
+    - "12"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--json"
+    - "comments,reviews"
+stdout: |
+    {
+      "comments": [
+        {
+          "id": "IC_1",
+          "author": {
+            "login": "kim"
+          },
+          "authorAssociation": "MEMBER",
+          "body": "Does it stop after three?",
+          "createdAt": "2026-12-21T09:10:00Z",
+          "isMinimized": false,
+          "url": "https://github.com/acme/api/pull/12#issuecomment-501"
+        }
+      ],
+      "reviews": [
+        {
+          "id": "PRR_1",
+          "author": {
+            "login": "kim"
+          },
+          "body": "",
+          "submittedAt": "2026-12-21T09:20:00Z",
+          "state": "COMMENTED"
+        },
+        {
+          "id": "PRR_2",
+          "author": {
+            "login": "lee"
+          },
+          "body": "Good to merge.",
+          "submittedAt": "2026-12-21T09:40:00Z",
+          "state": "APPROVED"
+        }
+      ]
+    }

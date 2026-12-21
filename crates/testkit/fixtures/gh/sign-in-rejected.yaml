@@ -1,0 +1,27 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "auth"
+    - "status"
+    - "--json"
+    - "hosts"
+    - "--active"
+    - "--hostname"
+    - "github.com"
+    - "--no-refresh"
+stdout: |
+    {
+      "hosts": {
+        "github.com": [
+          {
+            "state": "error",
+            "active": true,
+            "host": "github.com",
+            "login": "",
+            "tokenSource": "GH_TOKEN",
+            "scopes": "repo, workflow",
+            "gitProtocol": "ssh",
+            "error": "non-200 OK status code: 401 Unauthorized body: \"{\\\"message\\\": \\\"Bad credentials\\\"}\""
+          }
+        ]
+      }
+    }

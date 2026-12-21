@@ -1,0 +1,15 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "api"
+    - "--include"
+    - "--hostname"
+    - "github.com"
+    - "repos/acme/api/pulls/12"
+    - "--header"
+    - "If-None-Match: \"5b1f0c2e\""
+exit: 1
+headers:
+    - "HTTP/2.0 304 Not Modified"
+    - "Etag: \"5b1f0c2e\""
+stderr: |
+    gh: HTTP 304

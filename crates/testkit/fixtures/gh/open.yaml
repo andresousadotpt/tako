@@ -1,0 +1,16 @@
+source: gh 2.108.0, from its source, with sample data
+args:
+    - "pr"
+    - "create"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--head"
+    - "tako/retry/writer-1"
+    - "--base"
+    - "main"
+    - "--title"
+    - "Retry failed uploads"
+    - "--body-file"
+    - "-"
+stdout: |
+    https://github.com/acme/api/pull/12

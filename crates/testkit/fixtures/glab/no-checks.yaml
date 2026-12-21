@@ -1,0 +1,13 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "ci"
+    - "get"
+    - "--repo"
+    - "https://gitlab.com/acme/api"
+    - "--merge-request"
+    - "12"
+    - "--output"
+    - "json"
+exit: 1
+stderr: |
+    no pipeline found for merge request !12

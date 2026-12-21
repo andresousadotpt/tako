@@ -19,6 +19,7 @@ mod file_methods;
 mod filevault;
 mod framing;
 mod git;
+pub mod git_hosts;
 mod index;
 mod index_methods;
 mod layout;

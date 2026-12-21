@@ -1,0 +1,12 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "mr"
+    - "update"
+    - "12"
+    - "--repo"
+    - "https://gitlab.com/acme/api"
+    - "--description-file"
+    - "-"
+    - "--yes"
+stdout: |
+    https://gitlab.com/acme/api/-/merge_requests/12

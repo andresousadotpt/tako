@@ -1,0 +1,11 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "auth"
+    - "status"
+    - "--hostname"
+    - "gitlab.com"
+    - "--output"
+    - "json"
+exit: 1
+stderr: |
+    X gitlab.com has not been authenticated with glab. Run `glab auth login --hostname gitlab.com` to authenticate.

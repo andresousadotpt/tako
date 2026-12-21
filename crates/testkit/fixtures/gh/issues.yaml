@@ -1,0 +1,38 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "issue"
+    - "list"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--state"
+    - "open"
+    - "--limit"
+    - "20"
+    - "--json"
+    - "number,title,body,state,author,labels,url"
+    - "--search"
+    - "upload"
+stdout: |
+    [
+      {
+        "author": {
+          "id": "U_1",
+          "is_bot": false,
+          "login": "kim",
+          "name": "Kim Example"
+        },
+        "body": "It gives up after one try.",
+        "labels": [
+          {
+            "id": "LA_1",
+            "name": "bug",
+            "description": "",
+            "color": "d73a4a"
+          }
+        ],
+        "number": 31,
+        "state": "OPEN",
+        "title": "Uploads fail on slow networks",
+        "url": "https://github.com/acme/api/issues/31"
+      }
+    ]

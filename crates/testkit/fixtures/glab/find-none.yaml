@@ -1,0 +1,14 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "mr"
+    - "list"
+    - "--repo"
+    - "https://gitlab.com/acme/api"
+    - "--source-branch"
+    - "tako/retry/writer-1"
+    - "--per-page"
+    - "100"
+    - "--output"
+    - "json"
+stdout: |
+    []

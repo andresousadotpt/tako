@@ -2,19 +2,19 @@
 
 tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), six libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
 
-| Folder                      | Crate              | What it is                                                                                                                                                                                                            |
-| --------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                                                                                                                |
-| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                                                                         |
-| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                                                                                                        |
-| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                                                                           |
-| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md)) and the bot sandbox                                                                                            |
-| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                                                                       |
-| [search/](search)           | `tako-search`      | Fuzzy search for the command palette: `rank` finds and orders names and file paths, on `frizbee` ([ADR 0021](../docs/adrs/0021-fuzzy-search.md))                                                                      |
-| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                                                             |
-| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                                                  |
-| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, sample tokens, [sample tasks](testkit/fixtures/tasks/README.md), a program run with a time limit, and a small HTTP `post` |
-| [integration/](integration) | `tako-integration` | The socket tests, the end-to-end test, and the `fake-agent` and `tako-cli` programs. Socket tests run `takod` in the test process on a temp home. The end-to-end test runs the `takod` program                        |
+| Folder                      | Crate              | What it is                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                                                                                                                                               |
+| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                                                                                                        |
+| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                                                                                                                                       |
+| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                                                                                                          |
+| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md)) and the bot sandbox                                                                                                                           |
+| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                                                                                                      |
+| [search/](search)           | `tako-search`      | Fuzzy search for the command palette: `rank` finds and orders names and file paths, on `frizbee` ([ADR 0021](../docs/adrs/0021-fuzzy-search.md))                                                                                                     |
+| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                                                                                            |
+| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                                                                                 |
+| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, `FakeCli` for `gh` and `glab`, sample tokens, [sample tasks](testkit/fixtures/tasks/README.md), a program run with a time limit, and a small HTTP `post` |
+| [integration/](integration) | `tako-integration` | The socket tests, the end-to-end test, and the `fake-agent`, `fake-cli`, and `tako-cli` programs. Socket tests run `takod` in the test process on a temp home. The end-to-end test runs the `takod` program                                          |
 
 ## takod
 
@@ -47,6 +47,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `repo_methods`     | Answer `repo.list` from the session files: each repo with its folders, newest first. See [TDD 0013](../docs/tdds/0013-command-palette.md#takod)                                                                              |
 | `repo_id`          | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                           |
 | `git`              | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                       |
+| `git_hosts`        | The `GitHost` trait, its drivers for `gh` and `glab`. See [Git hosts](#git-hosts)                                                                                                                                            |
 | `worktrees`        | Create an arm's worktree and branch, read what changed in it, and watch it. See [Worktrees](#worktrees)                                                                                                                      |
 | `worktree_methods` | Answer `worktree.watch`, and turn git's errors into `-32025`                                                                                                                                                                 |
 | `diff`             | The diff engine: two texts in, a patch and the changed words out, with `imara-diff`. See [Worktrees](#worktrees)                                                                                                             |
@@ -169,6 +170,22 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 | `objects.rs` | Read a file as it was in a commit, and check whether a file has a git filter                                      |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
+
+## Git hosts
+
+`takod` reads and opens pull requests through the `git_hosts` module ([TDD 0011](../docs/tdds/0011-git.md#git-host-layer)). Nothing calls it yet.
+
+| File           | Job                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `git_hosts.rs` | The `GitHost` trait and its types                                                                        |
+| `cli.rs`       | `HostCli`: run a CLI with a time limit, outside any repo, with prompts off. Redact its errors            |
+| `github.rs`    | The `gh` driver                                                                                          |
+| `gitlab.rs`    | The `glab` driver                                                                                        |
+| `response.rs`  | Split what `api --include` prints into the status, the ETag, and the body                                |
+| `text.rs`      | `HostText`: a text to show, redacted, and the exact one to send back. A debug print shows only the first |
+
+- **No token.** The CLIs keep the logins. `takod` never asks for a token, and never stores one.
+- **Tests.** [integration/tests/git_hosts.rs](integration/tests/git_hosts.rs) runs the same tests on both drivers, with [recorded output](../docs/tdds/0004-tests.md#recorded-gh-and-glab).
 
 ## Worktrees
 

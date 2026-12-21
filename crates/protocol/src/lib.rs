@@ -7,6 +7,7 @@ pub mod code;
 pub mod diff;
 pub mod error;
 pub mod frame;
+pub mod git_host;
 pub mod home;
 pub mod index;
 pub mod mcp_server;

@@ -1,0 +1,22 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "api"
+    - "--paginate"
+    - "--hostname"
+    - "github.com"
+    - "repos/acme/api/pulls/12/comments?per_page=100"
+stdout: |
+    [
+      {
+        "id": 502,
+        "user": {
+          "login": "kim"
+        },
+        "body": "Name this constant.",
+        "path": "src/upload.ts",
+        "line": 42,
+        "side": "RIGHT",
+        "created_at": "2026-12-21T09:20:00Z",
+        "html_url": "https://github.com/acme/api/pull/12#discussion_r502"
+      }
+    ]

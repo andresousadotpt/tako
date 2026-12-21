@@ -1,0 +1,11 @@
+source: gh 2.108.0, from its source, with sample data
+args:
+    - "pr"
+    - "edit"
+    - "12"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--body-file"
+    - "-"
+stdout: |
+    https://github.com/acme/api/pull/12

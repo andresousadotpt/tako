@@ -1,0 +1,26 @@
+source: gh 2.108.0, from its source, with sample data
+args:
+    - "auth"
+    - "status"
+    - "--json"
+    - "hosts"
+    - "--active"
+    - "--hostname"
+    - "github.com"
+    - "--no-refresh"
+stdout: |
+    {
+      "hosts": {
+        "github.com": [
+          {
+            "state": "success",
+            "active": true,
+            "host": "github.com",
+            "login": "sam",
+            "tokenSource": "keyring",
+            "scopes": "repo, workflow",
+            "gitProtocol": "ssh"
+          }
+        ]
+      }
+    }

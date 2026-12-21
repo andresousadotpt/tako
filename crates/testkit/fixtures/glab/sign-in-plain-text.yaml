@@ -1,0 +1,21 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "auth"
+    - "status"
+    - "--hostname"
+    - "gitlab.com"
+    - "--output"
+    - "json"
+stdout: |
+    {
+      "hosts": [
+        {
+          "host": "gitlab.com",
+          "state": "success",
+          "user": "sam",
+          "token_source": "config_file",
+          "api_protocol": "https",
+          "git_protocol": "ssh"
+        }
+      ]
+    }

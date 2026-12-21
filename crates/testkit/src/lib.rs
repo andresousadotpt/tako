@@ -1,4 +1,5 @@
 pub mod fake_agent;
+pub mod fake_cli;
 mod fake_takod;
 pub mod http;
 mod memory_secret_store;

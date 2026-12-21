@@ -1,0 +1,10 @@
+source: glab, made up since glab never prints a token
+args:
+    - "api"
+    - "--include"
+    - "--hostname"
+    - "gitlab.com"
+    - "projects/acme%2Fapi/merge_requests/12"
+exit: 1
+stderr: |
+    glab: the token {{token}} was refused

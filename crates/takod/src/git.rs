@@ -2,7 +2,7 @@ pub mod changes;
 mod fields;
 pub mod ignored;
 pub mod objects;
-mod process;
+pub mod process;
 pub mod status;
 mod writes;
 

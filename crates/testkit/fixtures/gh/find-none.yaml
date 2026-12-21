@@ -1,0 +1,16 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "pr"
+    - "list"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--head"
+    - "tako/retry/writer-1"
+    - "--state"
+    - "open"
+    - "--limit"
+    - "100"
+    - "--json"
+    - "number,url,title,body,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner"
+stdout: |
+    []

@@ -1,0 +1,15 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "api"
+    - "--include"
+    - "--hostname"
+    - "gitlab.com"
+    - "projects/acme%2Fapi/merge_requests/12"
+    - "--header"
+    - "If-None-Match: W/\"5b1f0c2e\""
+exit: 1
+headers:
+    - "HTTP/2.0 304 Not Modified"
+    - "Etag: W/\"5b1f0c2e\""
+stderr: |
+    glab: HTTP 304

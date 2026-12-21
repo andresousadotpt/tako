@@ -1,0 +1,44 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "api"
+    - "--include"
+    - "--hostname"
+    - "github.com"
+    - "repos/acme/api/pulls/12"
+headers:
+    - "HTTP/2.0 200 OK"
+    - "Content-Type: application/json; charset=utf-8"
+    - "Etag: \"5b1f0c2e\""
+    - "X-Ratelimit-Remaining: 4998"
+stdout: |
+    {
+      "url": "https://api.github.com/repos/acme/api/pulls/12",
+      "id": 1012,
+      "html_url": "https://github.com/acme/api/pull/12",
+      "number": 12,
+      "state": "open",
+      "locked": false,
+      "title": "Retry failed uploads",
+      "user": {
+        "login": "sam",
+        "id": 101
+      },
+      "body": "Tries three times.",
+      "merged_at": null,
+      "draft": false,
+      "head": {
+        "label": "acme:tako/retry/writer-1",
+        "ref": "tako/retry/writer-1",
+        "sha": "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e"
+      },
+      "base": {
+        "label": "acme:main",
+        "ref": "main",
+        "sha": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
+      },
+      "merged": false,
+      "comments": 2,
+      "a_field_from_next_year": {
+        "on": true
+      }
+    }

@@ -1,0 +1,71 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "pr"
+    - "list"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--head"
+    - "tako/retry/writer-1"
+    - "--state"
+    - "open"
+    - "--limit"
+    - "100"
+    - "--json"
+    - "number,url,title,body,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner"
+stdout: |
+    [
+      {
+        "baseRefName": "main",
+        "body": "Tries three times.",
+        "headRefName": "tako/retry/writer-1",
+        "headRefOid": "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e",
+        "headRepository": {
+          "id": "R_14",
+          "name": "api"
+        },
+        "headRepositoryOwner": {
+          "id": "U_14",
+          "login": "mallory"
+        },
+        "isDraft": false,
+        "number": 14,
+        "title": "Retry failed uploads",
+        "url": "https://github.com/acme/api/pull/14"
+      },
+      {
+        "baseRefName": "main",
+        "body": "Tries three times.",
+        "headRefName": "tako/retry/writer-1",
+        "headRefOid": "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e",
+        "headRepository": {
+          "id": "R_13",
+          "name": "api"
+        },
+        "headRepositoryOwner": {
+          "id": "U_13",
+          "login": "sam"
+        },
+        "isDraft": false,
+        "number": 13,
+        "title": "Retry failed uploads",
+        "url": "https://github.com/acme/api/pull/13"
+      },
+      {
+        "baseRefName": "main",
+        "body": "Tries three times.",
+        "headRefName": "tako/retry/writer-1",
+        "headRefOid": "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e",
+        "headRepository": {
+          "id": "R_12",
+          "name": "api"
+        },
+        "headRepositoryOwner": {
+          "id": "U_12",
+          "login": "acme"
+        },
+        "isDraft": false,
+        "number": 12,
+        "title": "Retry failed uploads",
+        "url": "https://github.com/acme/api/pull/12"
+      }
+    ]

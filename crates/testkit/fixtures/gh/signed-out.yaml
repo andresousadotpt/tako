@@ -1,0 +1,16 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "auth"
+    - "status"
+    - "--json"
+    - "hosts"
+    - "--active"
+    - "--hostname"
+    - "github.com"
+    - "--no-refresh"
+stdout: |
+    {
+      "hosts": {}
+    }
+stderr: |
+    You are not logged into any GitHub hosts. To log in, run: gh auth login

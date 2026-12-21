@@ -1,0 +1,15 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "api"
+    - "--include"
+    - "--hostname"
+    - "gitlab.com"
+    - "projects/acme%2Fapi/merge_requests/12"
+exit: 1
+headers:
+    - "HTTP/2.0 404 Not Found"
+    - "Content-Type: application/json"
+stdout: |
+    {"message":"404 Not found"}
+stderr: |
+    glab: 404 Not found (HTTP 404)
