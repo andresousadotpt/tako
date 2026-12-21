@@ -262,10 +262,7 @@ fn sample_takod() -> Arc<FakeTakod> {
 fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
     let mut cx = headless_app();
     let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(sample_takod(), true));
-    cx.update(|cx| {
-        shell::set_up(connector, Rc::new(|_| {}), cx);
-        theme::apply(mode, cx);
-    });
+    cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
         .open_window(size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT)), |window, cx| {
@@ -276,6 +273,7 @@ fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
     cx.run_until_parked();
     cx.update(|cx| window.update(cx, |workspace, _, cx| workspace.select(selection, cx)))
         .expect("can't select in the window");
+    cx.update(|cx| theme::apply(mode, cx));
     cx.run_until_parked();
     let image = cx
         .capture_screenshot(window.into())
