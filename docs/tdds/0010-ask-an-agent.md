@@ -1,0 +1,353 @@
+# 0010 Ask an agent: open a session with the error written
+
+**Status:** Review · 2026-12-21
+
+## Context
+
+Every error in tako has an **Ask an agent** button. It opens a new session whose first message holds everything an agent needs to debug the error. You read it, add what you know, and send it ([Workspace](../product/workspace.md#ask-an-agent)). This TDD plans that flow for issue #135.
+
+[TDD 0009](0009-theme.md#shared-parts) built the button: `parts/error_line.rs` draws the error and calls an `on_ask` callback. Today only the parts sheet uses it, and the callback does nothing.
+
+It follows these docs:
+
+| Doc                                               | What it decides for this build                                                                                   |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [Workspace](../product/workspace.md#ask-an-agent) | What the first message holds. The session opens in the error's folder, with the debug loop. tako removes secrets |
+| [ADR 0006](../adrs/0006-system.md)                | One redaction function, `tako-redact`. Only `takod` reads the Keychain                                           |
+| [TDD 0002](0002-takod.md#protocol-version)        | Method names, error codes, and `PROTOCOL`, which bumps when a method or its params change                        |
+| [TDD 0005](0005-agents.md#sessions)               | `session.open`, session files, session IDs. An arm edits a folder's repo                                         |
+| [TDD 0008](0008-session-view.md)                  | The session view, its empty state, and the composer. Errors show under the composer                              |
+| [TDD 0009](0009-theme.md#rule-for-ui-tdds)        | The shared parts, the color roles, and the rule for UI TDDs                                                      |
+| [Debug loop](../loops/debug.md)                   | The loop the session should run                                                                                  |
+
+### Mockup screens
+
+| Screen                                                                        | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [22 Schedule fails](../../design/previews/fix-an-error/22-schedule-fails.png) | The Schedules page. "Weekly stale branches" has a failed run with its log in a dark code box. Under it, the error line: "Failed on Mon 14 Dec at 09:00: infra: remote rejected (auth), exit 1" and a black **Ask an agent** button                                                                                                                                                                                                                                                                                                                                                                     |
+| [23 Ask an agent](../../design/previews/fix-an-error/23-ask-an-agent.png)     | The new session. Header: "Ask an agent: Weekly stale branches failed", the `infra` folder badge on `main`, **+ Folder**. The logo, the title "Ask an agent", and "tako wrote the first message from the failed run. Read it, add what you know, then send. Nothing is sent yet." A green note: "✓ 1 token removed before you see it". The composer holds the message: a bold first line, one line per fact, and a dark "Log (last lines)" box with `GIT_TOKEN=[removed by tako]`. Under it, the placeholder "Add what you know here…", then the model button, **Loop: Debug**, **in: infra**, and send |
+| [Shared parts](../../design/previews/shared/parts.png)                        | "Error with Ask an agent (every error)": the message in red on `error_box`, and a Primary **Ask an agent** button on the right                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+### What exists today
+
+Read in the code at commit `9e1ee88`:
+
+- **`session.open` needs at least one folder,** each an absolute folder that exists ([`sessions.rs`](../../crates/takod/src/sessions.rs) `check_folders`). `takod` sends `app.show_session` and waits for the app to show the session before it replies.
+- **An arm needs a repo.** `arm.start` with no `repo` takes the first folder's repo. A session whose folders have no repo gets `-32602` on `arm.start` ([`arm_methods.rs`](../../crates/takod/src/arm_methods.rs) `chosen_repo`).
+- **Sessions have no title.** The app shows a session's folder names ([`sessions.rs`](../../crates/app/src/sessions.rs) `title`).
+- **The composer is one `TextareaState`** for every session ([`session_view.rs`](../../crates/app/src/session_view.rs)). `show` doesn't clear it, so text you typed stays when you pick another session (#139). It grows from 1 to 8 lines.
+- **`set_value` sends no event.** gpui-base 1.0.0's `InputState::set_value` turns events off while it replaces the text, and resets the selection to `0..0` for a multi-line input. Only the Enter key sends `PressEnter`, which the composer treats as send.
+- **`tako_redact::redact(text, known_values)`** returns the text with each secret as `[REDACTED]`. It doesn't say how many it found. `takod` calls it for `arm.update` and permission prompts, and `tako-crash` for crash reports. `crates/README.md` already lists Ask an agent as a user.
+- **`arm.failed` isn't redacted.** `takod` sends the agent's `message` and the last stderr lines as they are ([`runner.rs`](../../crates/takod/src/arms/runner.rs) `notify_failed`), #138.
+- **`takod` knows the versions:** its own (`tako_protocol::VERSION`), each agent's from `agent.list`'s status check, and macOS's from `tako_platform::system::os_version`.
+- **Loops don't exist in code.** #43 runs loops from YAML, and #45 ships the debug loop. `ModelSource::Loop` exists, but nothing sets a loop.
+
+### Errors in the app today
+
+| Error                                                                     | Where it shows                                              | Button in this build  |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------- |
+| `arm.failed`: an arm that failed to start, crashed, or couldn't come back | The end of the arm's transcript (`transcript_view::failed`) | **Yes**               |
+| A call that failed, like `arm.start`'s `-32009` Agent not ready           | One line under the composer or the header                   | No. See [Open](#open) |
+| The link to `takod`: "takod stopped", "tako can't run in the background"  | The banner                                                  | No: it needs `takod`  |
+| `file.failed`: a file in `~/.tako` that doesn't parse                     | Nowhere: the app doesn't handle it yet                      | No: no screen yet     |
+
+Errors that get the button later, each with the screen that shows it:
+
+| Error                          | Issue                                                          |
+| ------------------------------ | -------------------------------------------------------------- |
+| A failed schedule, screen 22   | #67                                                            |
+| A bot that crashed or stuck    | #62, #66                                                       |
+| A failed push                  | #39                                                            |
+| A file that fails `tako check` | #12, Settings, for `file.failed`                               |
+| An index that stopped          | None yet. `index.status` has `stopped`, but no screen shows it |
+
+## Goals
+
+- **Ask an agent** on a failed arm opens a new session in the arm's repo folder. Its composer holds the first message. Nothing is sent until you press send.
+- The message holds what the [Workspace](../product/workspace.md#ask-an-agent) doc lists, from what tako knows about the error. A fact tako doesn't have is left out, not left blank.
+- No secret reaches the message: `takod` redacts it with the gitleaks rules and every Keychain value. The session shows how many it removed.
+- One app action and one `takod` method serve every error. A new kind of error adds a source, not a new flow.
+- The first message stays until the session's first arm starts, also after you quit the app or restart `takod`.
+
+## Non-goals
+
+- **The debug loop.** Loops don't exist yet. The session opens with no loop. When #45 ships the debug loop, `error.ask` sets it.
+- **A session title.** The header shows the folder, not "Ask an agent: …". See [Open](#open).
+- **The rich message view** from screen 23, with a bold first line and a dark log box. The composer shows plain text. See [Open](#open).
+- **Keep your edits to the message** when you pick another session. The view puts the message back as tako wrote it.
+- **The button on errors with no screen yet.** Each later screen adds its source.
+- **Ask an agent from the CLI.** `tako check` prints its errors. A CLI command can call `error.ask` later.
+
+## Design
+
+```
+ error line ──on_ask──► Workspace::ask_an_agent(source, shown error)
+                                 │
+                         error.ask ▼
+ takod: ask module ── fill the report from the source ── redact ── render
+                                 │
+          open the session, keep the first message in it, app.show_session
+                                 │
+ app: select the session ── session.get ── composer.set_value(first message)
+```
+
+`takod` builds the first message, because it has the facts and the Keychain. The app sends only what it showed and where the error came from.
+
+### Parts
+
+| Part            | Where                               | Job                                                                                                          |
+| --------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Protocol types  | `crates/protocol/src/ask.rs`        | `ErrorAskParams`, `ErrorSource`, `ShownError`, `ErrorAskResult`, `FirstMessage`. `Client::ask_about_error`   |
+| Redaction count | `crates/redact/src/lib.rs`          | `redact_counted` returns the text and how many secrets it removed. `redact` calls it and keeps its signature |
+| Error report    | `crates/takod/src/ask/report.rs`    | The `ErrorReport`: each fact as an optional field. Filled per source from what `takod` holds                 |
+| Template        | `crates/takod/src/ask/template.rs`  | Render an `ErrorReport` to text. Pure: no I/O, no clock                                                      |
+| Method          | `crates/takod/src/ask_methods.rs`   | `error.ask`: find the folder, fill, render, redact, open the session, keep the first message                 |
+| Session file    | `crates/takod/src/sessions/file.rs` | A `first_message` field. `session.get` returns it. The first `arm.start` in the session clears it            |
+| App action      | `crates/app/src/workspace.rs`       | `ask_an_agent(source, shown)`: call `error.ask`, ask for a folder on `-32022`, show an error if it fails     |
+| Failure row     | `crates/app/src/transcript_view.rs` | The arm's failure uses the `error_line` part, with **Ask an agent**                                          |
+| Session view    | `crates/app/src/session_view.rs`    | Fill the composer from `first_message`. The empty state says "Ask an agent" and shows the removed count      |
+| Trait and fake  | `tako-protocol`, `tako-testkit`     | `Takod::ask_about_error`, and `FakeTakod` with it                                                            |
+
+### Data
+
+The session file gets one field. It goes away when the first arm starts.
+
+```yaml
+session: sync-service
+mode: accept_edits
+folders: [~/code/sync-service]
+first_message:
+    text: "The arm claude-code-1 failed. Find the cause and fix it.\n\n…"
+    removed: 1
+arms: []
+```
+
+`takod` keeps the text already redacted, so the file holds no secret.
+
+### Interfaces
+
+**`error.ask`,** a new request from the app to `takod`:
+
+| Field    | Type          | What                                                                 |
+| -------- | ------------- | -------------------------------------------------------------------- |
+| `source` | `ErrorSource` | Where the error came from. Tagged by `kind`                          |
+| `shown`  | `ShownError`  | What the app showed: `message`, `output`, and `at`                   |
+| `folder` | path or none  | A folder you picked, when the source has none. See [Folder](#folder) |
+
+`ErrorSource` in this build:
+
+| `kind` | Fields | What `takod` adds                                                                                            |
+| ------ | ------ | ------------------------------------------------------------------------------------------------------------ |
+| `arm`  | `arm`  | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls in its history |
+| `file` | `path` | The file, its folder, and the line and column from `file.failed`                                             |
+
+Later builds add `schedule`, `bot`, `push`, and `index`.
+
+`ShownError`:
+
+- `message`: the error line's text, like "The agent quit."
+- `output`: the output under it, like the arm's last stderr lines. Can be empty.
+- `at`: when the app got the error, as RFC 3339 with your UTC offset, from `jiff`. `takod` prints it in that offset, so it needs no time zone of its own.
+
+**The result:** `session`, `shown` (as in `session.open`), and `removed`, the number of secrets redaction took out.
+
+**Errors:**
+
+| Code     | Name       | When                                                                | `data`       |
+| -------- | ---------- | ------------------------------------------------------------------- | ------------ |
+| `-32004` | Not found  | The source's arm, session, or file doesn't exist anymore            | `kind`, `id` |
+| `-32005` | Bad folder | The `folder` you picked is missing                                  | `path`       |
+| `-32022` | No folder  | New. The source has no folder with a repo, and no `folder` was sent | `kind`       |
+
+**`session.get`** gets `first_message`: `{ text, removed }` or `null`.
+
+**`PROTOCOL` bumps once,** for the new method, the new field, and the new code. The snapshot test from [TDD 0002](0002-takod.md#protocol-version) enforces it. The CLI and app already handle a mismatch with the restart flow.
+
+**The app action:** `Workspace::ask_an_agent(source: ErrorSource, shown: ShownError, cx)`. Every error line calls it from its `on_ask`. It's the one way into the flow.
+
+### Folder
+
+The session opens where the error happened. `error.ask` needs a folder with a repo, since an arm can't start without one.
+
+| Source               | Folder                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| `arm`                | The session folder of the arm's repo. Not the worktree: tako deletes it when the arm stops |
+| `file` in a repo     | The repo's root: the folder that holds `.tako/`                                            |
+| `file` in `~/.tako`  | None: `-32022`                                                                             |
+| Later: schedule, bot | The repo folder of a repo schedule or bot. None for a global one                           |
+
+**With no folder,** the app opens the folder picker, like **+ Folder** does, and calls `error.ask` again with `folder`. A canceled pick opens nothing. Once an arm can run in a folder with no repo, global errors could open in `~/.tako` instead. See [Open](#open).
+
+### The first message
+
+`takod` renders the report, then redacts the whole text once. A line with no value is left out. The output keeps its last 40 lines and at most 8 KB, so the message fits the composer and the agent's first turn.
+
+```
+{headline} Find the cause and fix it.
+
+What failed: {what}, on {at}
+Command: {command}, exit code {exit} after {duration}
+Error: {message}
+Folder: {folder} · repo {repo} · branch {branch}
+Files: {files}
+Steps before: {steps}
+Versions: tako {tako} · {agent} {agent version} · macOS {macos}
+
+Output (last {n} lines):
+```
+
+The output follows in a `text` code block. Paths start with `~` in place of your home folder, with the same rule as crash reports (`tako-crash`'s `scrub`). Times print as "Mon 14 Dec 2026 at 09:00", in the offset `at` carries.
+
+**Example: a failed schedule** (a later source), with sample data. `SYNC_API_TOKEN` held a value from the Keychain:
+
+````text
+The schedule "Nightly sync tests" failed. Find the cause and fix it.
+
+What failed: the schedule "Nightly sync tests", on Mon 14 Dec 2026 at 09:00
+Command: pnpm test sync, exit code 1 after 38s
+Error: FAIL src/retry.test.ts > retries after a timeout
+Folder: ~/code/sync-service · repo github.com/acme/sync-service · branch main
+Files: src/retry.ts, src/retry.test.ts
+Steps before: the runs on Sun 13 Dec and Sat 12 Dec passed. src/retry.ts changed since.
+Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
+
+Output (last 8 lines):
+```text
+$ pnpm test sync
+> sync-service@1.4.0 test
+SYNC_API_TOKEN=[REDACTED]
+ ✓ src/queue.test.ts (12 tests)
+ ✗ src/retry.test.ts > retries after a timeout
+   AssertionError: expected 3 calls, got 1
+ Tests  1 failed | 41 passed
+exit 1
+```
+````
+
+**Example: a failed arm** (this build). There's no command or exit code for an arm, so those lines are left out:
+
+````text
+The arm claude-code-1 failed. Find the cause and fix it.
+
+What failed: the arm claude-code-1 in the session sync-service, on Mon 21 Dec 2026 at 10:42
+Error: The agent quit.
+Folder: ~/code/sync-service · repo github.com/acme/sync-service · branch tako/sync-service/claude-code-1
+Steps before: Read src/retry.ts · Edit src/retry.ts · Run pnpm test sync
+Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
+
+Output (last 2 lines):
+```text
+node: --experimental-vm-modules is not allowed in NODE_OPTIONS
+exit 9
+```
+````
+
+The agent name is the profile's ID, like `claude-code`, until profiles get display names ([TDD 0008 › Open](0008-session-view.md#open)).
+
+### The composer
+
+1. `error.ask` opens the session and keeps the first message in it. `takod` sends `app.show_session`, as for `tako <folder>`.
+2. The app selects the session. The view calls `session.get`, as for any session.
+3. When `first_message` is there and the session has no arms, the view calls `set_value` on the composer with the text, and focuses it. `set_value` sends no event, so nothing is sent.
+4. You edit the text. Enter sends it as usual: `arm.start` with the text as the prompt.
+5. `takod` clears `first_message` when the session's first `arm.start` succeeds, and writes the session file.
+
+The composer grows to 16 lines while it holds the first message, then scrolls. The usual limit is 8.
+
+The empty state changes while the session has a first message, like screen 23:
+
+- The title says "Ask an agent", and the line under it: "tako wrote the first message from the error. Read it, add what you know, then send. Nothing is sent yet."
+- When `removed` is 1 or more, a note in `success` on `success_box`: "✓ 1 secret removed before you see it", or "✓ 3 secrets removed …". It's not a shared part: only this view uses it.
+
+### Flow: ask about a failed arm
+
+1. `claude-code-1` in `sync-service` crashes. `arm.failed` arrives. The transcript ends with the error line: "The agent quit." and the stderr lines, with **Ask an agent**.
+2. You click it. The app calls `error.ask` with `{kind: arm, arm: claude-code-1}`, the message and stderr it showed, and the time it got them.
+3. `takod` finds the arm's session and repo folder, `~/code/sync-service`. It reads the arm's history for its last 3 tool calls, and the versions.
+4. It renders the message, redacts it, and opens a session in `~/code/sync-service`. The new session ID is `sync-service-2`. Its file holds `first_message`.
+5. `app.show_session` selects it. The view loads it and fills the composer.
+6. You add "It started after I upgraded Node" and press Enter. `arm.start` starts the arm, and `takod` clears `first_message`.
+
+### Errors
+
+| What fails                                 | What you see                                                                                 |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `error.ask` gets `-32004`                  | Under the error line: "This error is gone. tako can't write the message for it."             |
+| `error.ask` gets `-32022`                  | The folder picker opens. Cancel, and nothing happens                                         |
+| `error.ask` gets `-32005` or another error | Under the error line, with the message                                                       |
+| The link to `takod` is down                | The banner. The button does nothing until it's back                                          |
+| The secret store fails                     | The gitleaks rules still run. Keychain values can pass. `takod` logs it, as for `arm.update` |
+
+## Options
+
+| Option                                                         | Verdict                                                                                                                                  |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **`takod` builds and redacts the message**                     | **Chosen.** It holds the Keychain values, the arm history, the session, and the versions. Schedules, bots, and pushes run in `takod` too |
+| The app builds it, `takod` redacts it                          | No: the app lacks the history and the versions. Two places would know the template's facts                                               |
+| The app builds and redacts it with the gitleaks rules only     | No: Keychain values would pass. [ADR 0006](../adrs/0006-system.md) says redaction uses them                                              |
+| The app gets the Keychain values from `takod`                  | No: secrets would leave `takod`, the one Keychain owner                                                                                  |
+| **A new method, `error.ask`**                                  | **Chosen.** Its own params and errors. The folder comes from the source, and `takod` checks it                                           |
+| A `draft` field on `session.open`                              | No: the app would build the text. `session.open` would carry two jobs, and the CLI would get a field it never uses                       |
+| An `ask` field on `session.open` that makes `folders` optional | No: one method with two shapes of params, and two sets of checks                                                                         |
+| **`takod` keeps the first message in the session file**        | **Chosen.** No race with `app.show_session`, which arrives before the reply. It survives a quit. A later notification can open it too    |
+| The app keeps it in memory, by session ID                      | No: `app.show_session` selects the session before the reply brings the text. A quit loses it                                             |
+| **The source's repo folder, then the folder picker**           | **Chosen.** An arm needs a repo, and you choose when tako can't                                                                          |
+| `~/.tako` for an error with no folder                          | No for now: it has no repo, so `arm.start` fails. Good once an arm can run with no repo                                                  |
+| Your last session's folder                                     | No: a guess. The agent would debug in the wrong repo                                                                                     |
+| **`set_value` on the composer**                                | **Chosen.** No event, no send. Your edits stay plain text                                                                                |
+| A read-only card above an empty composer, like screen 23       | Later: needs a new part and a way to send both. See [Open](#open)                                                                        |
+| **`[REDACTED]`, as everywhere else**                           | **Chosen.** One redaction function, one marker. The agent sees the same text as in `arm.update`                                          |
+| "[removed by tako]", like screen 23                            | No: a second marker for the same thing                                                                                                   |
+| **No loop until #45**                                          | **Chosen.** Nothing sets a loop yet                                                                                                      |
+| Start the message with `/debug`                                | No: Claude Code and Codex read a leading `/` as their own command `[AI INFERRED]`                                                        |
+
+## Checks
+
+- **Speed:**
+    - `error.ask` reads what `takod` holds in memory: the session, the arm's history, the cached agent status. macOS's version is one small file read. Redaction of 8 KB takes well under the 0.24 ms the [speed budget](../adrs/README.md#speed-budget) measured for 16 KB. So the button to the open session stays inside the 100 ms of `tako <folder>` `[AI INFERRED]`.
+    - `error.ask` runs no git and starts no agent, like `session.open`.
+- **Security and privacy:**
+    - `takod` redacts the whole message once, after it renders it. So every part is covered: the app's text, the history, the output, and the paths.
+    - Paths use `~`, so your user name doesn't show when you paste the message somewhere.
+    - The session file keeps only redacted text.
+    - Nothing leaves your Mac until you send the message to the agent, which you start.
+    - `arm.failed` itself still reaches the app unredacted. That's a gap in [TDD 0008's redaction](0008-session-view.md#redaction), filed as #138.
+- **Tests:**
+    - **Unit, redact:** `redact_counted` counts each secret once, two secrets next to each other as two, a Keychain value and a gitleaks match in one place as one, and a text with none as 0. `redact` returns the same text as before.
+    - **Unit, template:** each source renders the examples above, from a fixed report. A missing fact leaves its line out. The output keeps its last 40 lines and 8 KB. A path in your home starts with `~`. `at` prints in its own offset.
+    - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder.
+    - **Socket:** with the fake agent and `MemorySecretStore`. An arm fails with a sample token and a store value in its stderr. `error.ask` with that arm returns a session and `removed: 2`. `session.get` holds `first_message` with both as `[REDACTED]`, and the session has no arms. The session file holds no secret. `arm.start` clears `first_message`. A gone arm gives `-32004`. A file source in the tako home gives `-32022`, and again with `folder` opens the session. A restart of `takod` keeps `first_message`.
+    - **UI, with `FakeTakod`:** push `arm.failed`, and the transcript shows the error line. Click **Ask an agent**: the app sends `error.ask` with the arm and the shown text. Answer with a session, send `app.show_session`, and reply to `session.get` with a `first_message`. The composer holds the text, the empty state says "Ask an agent" and "✓ 1 secret removed before you see it", and no `arm.start` was sent. Press Enter, and `arm.start` gets the text. Answer `-32022`: the folder picker opens, and the second `error.ask` has `folder`. A canceled pick sends nothing.
+    - **Visual:** see the last plan step.
+    - **Real Mac:** make an arm fail with a token in its stderr. **Ask an agent** opens a session with the token removed. Edit and send it.
+
+## Plan
+
+Each step ships on its own and leaves tako working.
+
+| Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Issue |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1    | **Redaction count.** `redact_counted` in `tako-redact`, with unit tests. Callers don't change                                                                                                                                                                                                                                                                                                                                                                                                                                                           | #135  |
+| 2    | **`takod`.** The `ask` module, `error.ask` for `arm` and `file`, `first_message` in the session file and `session.get`, cleared by `arm.start`. `-32022`. `PROTOCOL` bumps. Unit and socket tests. Nothing calls it yet                                                                                                                                                                                                                                                                                                                                 | #135  |
+| 3    | **Trait and fake.** `Takod::ask_about_error` on `Client` and `FakeTakod`. `Workspace::ask_an_agent`, with the folder picker on `-32022`                                                                                                                                                                                                                                                                                                                                                                                                                 | #135  |
+| 4    | **The button and the composer.** The arm's failure row uses `error_line`. The view fills the composer from `first_message`, with the "Ask an agent" empty state and the removed note. UI tests. #135's "done when" holds now                                                                                                                                                                                                                                                                                                                            | #135  |
+| 5    | **Side-by-side check.** `make previews` gets an `ask-an-agent` screen with sample data from screen 23, and the parts sheet's error line. Compare them with [screen 23](../../design/previews/fix-an-error/23-ask-an-agent.png) and [parts.png](../../design/previews/shared/parts.png), in light and dark, with the [visual check](0009-theme.md#visual-check). The agent lists the differences, and the user signs off. Expected: no title, no rich message view, no **Loop: Debug** or **in:** chip, and `[REDACTED]` in place of "[removed by tako]" | #135  |
+
+## Open
+
+- **Inline call errors.** Should the line under the composer or header, like `-32009` Agent not ready, get **Ask an agent** too? Recommended: no. The button goes on failures of work that ran: an arm, a file, a schedule, a bot, a push, an index. A call error already says what to do.
+- **A session title.** Screen 23 titles the session "Ask an agent: Weekly stale branches failed". Sessions have no title today. Recommended: add titles in their own issue, for every session, and set one from `error.ask` then.
+- **The rich message view.** Screen 23 shows the first line in bold and the output in a dark box, with "Add what you know here…" under it. Recommended: plain text in the composer now. A Markdown view of the message needs a new part, and two inputs to send as one.
+- **Global errors.** Once an arm can run in a folder with no repo, should a global error open in `~/.tako`, with no folder picker? Recommended: yes. The agent can read tako's files and logs there.
+- **The redaction marker.** Screen 23 says "[removed by tako]". Recommended: keep `[REDACTED]` and change the mockup.
+- **Output length.** Recommended: the last 40 lines, at most 8 KB. Enough for a stack trace, small enough for the first turn.
+
+## Sources
+
+Read on 2026-12-21.
+
+- The tako code at commit `9e1ee88`: [`crates/app/src`](../../crates/app/src), [`crates/takod/src`](../../crates/takod/src), [`crates/protocol/src`](../../crates/protocol/src), [`crates/redact/src`](../../crates/redact/src), and [`crates/README.md`](../../crates/README.md)
+- The mockups: [screen 22](../../design/previews/fix-an-error/22-schedule-fails.png), [screen 23](../../design/previews/fix-an-error/23-ask-an-agent.png), and [parts.png](../../design/previews/shared/parts.png)
+- gpui-base 1.0.0, `src/input/base/state.rs` (`set_value`, `PressEnter`): https://crates.io/crates/gpui-base/1.0.0
+- gpui-component 1.0.0, `src/input/textarea.rs`: https://crates.io/crates/gpui-component/1.0.0
+- Issues #12, #39, #43, #45, #62, #66, #67, #135, #138, and #139

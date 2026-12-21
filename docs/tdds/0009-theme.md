@@ -385,7 +385,7 @@ Each part is a function or a small view in `crates/app/src/parts/`. It reads onl
 | Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                        | #53            |
 | Tour card, checklist        | Later                  | From parts.png                                                                                                                                                                                                      | #16            |
 
-The parts take plain values, like a fraction for the ring or a callback for **Ask an agent**. They don't call `takod`. #50 feeds the ring and the card. The flow behind **Ask an agent** (a new session with its first message, see [Workspace](../product/workspace.md#ask-an-agent)) is #135.
+The parts take plain values, like a fraction for the ring or a callback for **Ask an agent**. They don't call `takod`. #50 feeds the ring and the card. The flow behind **Ask an agent** (a new session with its first message, see [Workspace](../product/workspace.md#ask-an-agent)) is #135, planned in [TDD 0010](0010-ask-an-agent.md).
 
 #### Repo badge rule
 
