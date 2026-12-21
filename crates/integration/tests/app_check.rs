@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(all(target_os = "macos", debug_assertions))]
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};

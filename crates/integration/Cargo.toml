@@ -14,6 +14,8 @@ tako-protocol.workspace = true
 serde.workspace = true
 agent-client-protocol = { workspace = true, features = ["stdio"] }
 futures.workspace = true
+libc.workspace = true
+tako-terminal.workspace = true
 tako-testkit.workspace = true
 tako-trace.workspace = true
 takod.workspace = true
@@ -23,7 +25,6 @@ tokio.workspace = true
 
 [dev-dependencies]
 agent-client-protocol = { workspace = true, features = ["process"] }
-libc.workspace = true
 tako-crash.workspace = true
 tako-redact.workspace = true
 sha2.workspace = true

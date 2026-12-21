@@ -547,26 +547,37 @@ Stack trace:
 
 - **Unsafe code.** Only the `ghostty` module has any.
 - **Build with no network.** Set `TAKO_GHOSTTY_FOLDER` to a folder with `ghostty-vt-1.1.0.xcframework.zip`. The sha256 is checked there too.
-- **Tests.** [terminal/tests/contract.rs](terminal/tests/contract.rs) checks the core against the output of `zsh`, `vim`, `less`, and a build, recorded in `terminal/tests/output/`. A unit test compares each C struct with the library's own type list.
+- **Tests.** [terminal/tests/contract.rs](terminal/tests/contract.rs) checks the core against the output of `zsh`, `vim`, `less`, and a build, recorded in `terminal/tests/output/`. A unit test compares each C struct with the library's own type list. A new library version fails a test until you change `SNAPSHOT_VERSION` in `protocol/src/terminal.rs`. That makes the golden test ask for a new `PROTOCOL`.
 - **Speed.** [terminal/examples/core-speed.rs](terminal/examples/core-speed.rs) prints the times and the snapshot size for a log of 10,000 lines.
 
 ## Terminals
 
 A terminal is a login shell on a PTY, outside every sandbox ([TDD 0016](../docs/tdds/0016-terminal.md)). It goes on when the app quits.
 
-| File                            | Job                                                                                               |
-| ------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `platform/src/pty.rs`           | The PTY: start a login shell, resize, the program in front, wait for the exit, and send signals   |
-| `platform/src/account.rs`       | Your macOS account: name, home, shell, temp folder, SSH agent, and locale                         |
-| `takod/src/terminals.rs`        | Every terminal: the limit, the list per session, the running ones for `takod.status`, and closing |
-| `takod/src/terminals/shell.rs`  | The shell's environment: a fixed list, never a copy of `takod`'s                                  |
-| `takod/src/terminals/owner.rs`  | The threads of one terminal. One reads the PTY, one owns the core                                 |
-| `takod/src/terminals/inbox.rs`  | What waits for the owner: commands first, then at most 2 chunks of output                         |
-| `takod/src/terminals/ending.rs` | End a shell: SIGHUP, then SIGTERM, then SIGKILL, 2 seconds apart                                  |
-| `takod/src/terminal_methods.rs` | The `terminal.*` methods and notifications                                                        |
+| File                               | Job                                                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `platform/src/pty.rs`              | The PTY: start a login shell, resize, the program in front, wait for the exit, and send signals     |
+| `platform/src/account.rs`          | Your macOS account: name, home, shell, temp folder, SSH agent, and locale                           |
+| `takod/src/terminals.rs`           | Every terminal: the limit, the list per session, the running ones for `takod.status`, and closing   |
+| `takod/src/terminals/shell.rs`     | The shell's environment: a fixed list, never a copy of `takod`'s                                    |
+| `takod/src/terminals/start.rs`     | Open one terminal and start its threads: one reads the PTY, one owns the core, one writes the input |
+| `takod/src/terminals/owner.rs`     | The owner thread: feed the core and the channel, attach, resize, clear, and answer programs         |
+| `takod/src/terminals/channel.rs`   | The binary channel: send output, read keys, and check that they come from the app                   |
+| `takod/src/terminals/queue.rs`     | A queue of bytes with a limit, for output to the app and input to the shell                         |
+| `takod/src/terminals/inbox.rs`     | What waits for the owner: commands first, then at most 2 chunks of output                           |
+| `takod/src/terminals/ending.rs`    | End a shell: SIGHUP, then SIGTERM, then SIGKILL, 2 seconds apart                                    |
+| `takod/src/terminal_methods.rs`    | The `terminal.*` methods and notifications                                                          |
+| `protocol/src/terminal/channel.rs` | The app's end of the binary channel: the socket, and the bytes already read                         |
 
 - **No text in a log.** Never log a title, a command, or output.
-- **Tests.** [integration/tests/terminals.rs](integration/tests/terminals.rs) opens terminals over the socket with a small script as the shell and a temp home. `TerminalSetup` in [integration/src/terminals.rs](integration/src/terminals.rs) sets them up. The test program plays the app.
+- **Tests.** [integration/tests/terminals.rs](integration/tests/terminals.rs) opens terminals over the socket with a small script as the shell and a temp home. `TerminalSetup` in [integration/src/terminals.rs](integration/src/terminals.rs) sets them up. The test program plays the app. [integration/tests/terminal_channel.rs](integration/tests/terminal_channel.rs) attaches to them.
+- **Memory and speed.** [integration/examples/terminal-cost.rs](integration/examples/terminal-cost.rs) prints the memory of a terminal, the time to attach, and what an app that stops reading costs. A release build has no app check for development, so turn on debug assertions for two crates:
+
+```sh
+cargo run --release -p tako-integration --example terminal-cost \
+    --config 'profile.release.package.takod.debug-assertions=true' \
+    --config 'profile.release.package.tako-integration.debug-assertions=true'
+```
 
 ## Fake agent
 

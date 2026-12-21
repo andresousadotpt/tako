@@ -4,16 +4,24 @@ use std::time::Instant;
 
 use tako_protocol::terminal::{GridSize, TerminalColors, TerminalExit};
 
+use super::channel::Connected;
+use super::queue::CHUNK_BYTES;
+
 const MAX_CHUNKS: usize = 2;
 
-#[derive(Debug)]
+pub struct Attach {
+    pub request: u64,
+    pub size: GridSize,
+    pub connected: Connected,
+}
+
 pub enum Command {
+    Attach(Attach),
     Resize(GridSize),
     SetColors(TerminalColors),
     Clear,
 }
 
-#[derive(Debug)]
 pub enum Event {
     Command(Command),
     Output(Vec<u8>),
@@ -42,17 +50,22 @@ impl Inbox {
         self.changed.notify_all();
     }
 
-    pub fn add_output(&self, chunk: Vec<u8>) -> bool {
+    pub fn add_output(&self, output: &[u8]) -> bool {
         let mut state = self
             .changed
             .wait_while(self.state(), |state| {
-                !state.closed && state.chunks.len() >= MAX_CHUNKS
+                !state.closed && !has_room(state, output.len())
             })
             .unwrap_or_else(PoisonError::into_inner);
         if state.closed {
             return false;
         }
-        state.chunks.push_back(chunk);
+        match state.chunks.back_mut() {
+            Some(last) if last.len() + output.len() <= CHUNK_BYTES => {
+                last.extend_from_slice(output);
+            }
+            _ => state.chunks.push_back(output.to_vec()),
+        }
         self.changed.notify_all();
         true
     }
@@ -67,10 +80,15 @@ impl Inbox {
         self.changed.notify_all();
     }
 
-    pub fn next(&self, until: Option<Instant>) -> Event {
+    pub fn wake(&self) {
+        drop(self.state());
+        self.changed.notify_all();
+    }
+
+    pub fn next(&self, until: Option<Instant>, takes_output: impl Fn() -> bool) -> Event {
         let mut state = self.state();
         loop {
-            if let Some(event) = take_event(&mut state) {
+            if let Some(event) = take_event(&mut state, &takes_output) {
                 self.changed.notify_all();
                 return event;
             }
@@ -96,12 +114,23 @@ impl Inbox {
     }
 }
 
-fn take_event(state: &mut State) -> Option<Event> {
+fn has_room(state: &State, bytes: usize) -> bool {
+    state.chunks.len() < MAX_CHUNKS
+        || state
+            .chunks
+            .back()
+            .is_some_and(|last| last.len() + bytes <= CHUNK_BYTES)
+}
+
+fn take_event(state: &mut State, takes_output: &impl Fn() -> bool) -> Option<Event> {
     if state.closed {
         return Some(Event::Closed);
     }
     if let Some(command) = state.commands.pop_front() {
         return Some(Event::Command(command));
+    }
+    if !state.chunks.is_empty() && !takes_output() {
+        return None;
     }
     if let Some(chunk) = state.chunks.pop_front() {
         return Some(Event::Output(chunk));
@@ -120,17 +149,20 @@ mod tests {
     #[test]
     fn a_command_comes_before_output_and_the_end_comes_last() {
         let inbox = Inbox::default();
-        inbox.add_output(b"a".to_vec());
+        inbox.add_output(b"a");
         inbox.end(TerminalExit::Code(0));
         inbox.send(Command::Clear);
-        assert!(matches!(inbox.next(None), Event::Command(Command::Clear)));
-        assert!(matches!(inbox.next(None), Event::Output(chunk) if chunk == b"a"));
         assert!(matches!(
-            inbox.next(None),
+            inbox.next(None, || true),
+            Event::Command(Command::Clear)
+        ));
+        assert!(matches!(inbox.next(None, || true), Event::Output(chunk) if chunk == b"a"));
+        assert!(matches!(
+            inbox.next(None, || true),
             Event::Ended(TerminalExit::Code(0))
         ));
         let soon = Instant::now() + Duration::from_millis(1);
-        assert!(matches!(inbox.next(Some(soon)), Event::TimeIsUp));
+        assert!(matches!(inbox.next(Some(soon), || true), Event::TimeIsUp));
     }
 
     #[test]
@@ -138,14 +170,35 @@ mod tests {
         let inbox = Arc::new(Inbox::default());
         let reader = {
             let inbox = Arc::clone(&inbox);
-            thread::spawn(move || (0..100).take_while(|_| inbox.add_output(vec![0])).count())
+            thread::spawn(move || {
+                (0..100)
+                    .take_while(|_| inbox.add_output(&[0; CHUNK_BYTES]))
+                    .count()
+            })
         };
         thread::sleep(Duration::from_millis(50));
         assert_eq!(inbox.state().chunks.len(), MAX_CHUNKS);
-        assert!(matches!(inbox.next(None), Event::Output(_)));
+        assert!(matches!(inbox.next(None, || true), Event::Output(_)));
         thread::sleep(Duration::from_millis(50));
         inbox.close();
         assert_eq!(reader.join().unwrap(), MAX_CHUNKS + 1);
-        assert!(matches!(inbox.next(None), Event::Closed));
+        assert!(matches!(inbox.next(None, || true), Event::Closed));
+    }
+
+    #[test]
+    fn output_stays_in_the_inbox_until_the_owner_takes_it() {
+        let inbox = Inbox::default();
+        inbox.add_output(b"one ");
+        inbox.add_output(b"two");
+        inbox.end(TerminalExit::Code(0));
+        let soon = Instant::now() + Duration::from_millis(1);
+        assert!(matches!(inbox.next(Some(soon), || false), Event::TimeIsUp));
+        inbox.send(Command::Clear);
+        assert!(matches!(
+            inbox.next(None, || false),
+            Event::Command(Command::Clear)
+        ));
+        assert!(matches!(inbox.next(None, || true), Event::Output(chunk) if chunk == b"one two"));
+        assert!(matches!(inbox.next(None, || false), Event::Ended(_)));
     }
 }

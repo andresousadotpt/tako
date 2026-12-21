@@ -169,6 +169,7 @@ So the app proves itself once per connection, with a code:
 1. The app sends `app_check.start`. `takod` reads the token and checks that the program is the app. It sends back a random code that works once.
 2. The app sends the code back in `app_check.finish`. The token must be the same as in step 1.
 3. `takod` reads the token again after it reads each `terminal.*` request, and before it acts. The whole token must still be the same.
+4. On the binary channel, `takod` does the same each time it reads keys. Another token closes the channel, and those keys never reach the shell.
 
 Everything else gets `-32033`:
 
@@ -181,7 +182,7 @@ Everything else gets `-32033`:
 | Use a copy of the app's own connection                  | The token names the program with the copy                           |
 | Any case where macOS gives no token                     | No token, no terminal                                               |
 
-One case is left. If a program had a copy of the app's checked connection, and the app sent something right after it, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that.
+One case is left. If a program had a copy of the app's checked connection, and the app used it right after, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that.
 
 **Which program is the app** depends on the build:
 
@@ -215,6 +216,7 @@ Each terminal has three threads in `takod`:
 
 - **The channel's queue holds 16 chunks, 1 MB at most.** When it's full, `takod` stops reading the PTY, and the program waits. The spike used this limit: Ctrl+C stopped a 64 MB log in 14 ms.
 - **After 2 seconds full,** `takod` closes the channel and reads on. A stuck app never stops your dev server. The app attaches again and gets a new snapshot.
+- **Your keys wait too,** in a queue of 256 KB, when a program doesn't read its input.
 - **With no app attached,** `takod` always reads on. The core drops the oldest lines.
 - **Other messages never wait.** Output has its own connection and its own threads, never the outbox of the main connection.
 
@@ -222,16 +224,28 @@ Each terminal has three threads in `takod`:
 
 **Scrollback:** 10,000 lines or 32 MB per terminal, whichever comes first. libghostty-vt drops lines in blocks, so you get a few hundred fewer. After 5 seconds with no output, `takod` compresses it: 11 MB becomes 1.4 MB, in about 3 ms. The 51st terminal gets `-32032`.
 
+**Measured** with a release build on a Mac with an Apple chip, over the socket, while other builds ran:
+
+| Measure                                     | Empty terminal | Log of 10,000 lines |
+| ------------------------------------------- | -------------- | ------------------- |
+| Memory in `takod`                           | 0.2 MB         | 6.8 MB              |
+| Memory after 5 seconds with no output       | 0.2 MB         | 0.7 MB              |
+| From `terminal.attach` to a restored screen | 0.2 ms         | 0.5 ms              |
+| From `terminal.attach` to all of it         | 0.2 ms         | 1.6 ms              |
+
+With an app that stopped reading a 256 MB log, `takod` used 10 MB more at most. `takod.status` took 0.04 ms, and 11 ms at most.
+
 ### Attach and replay
 
-1. The app opens a connection and sends `takod.hello`, then `terminal.attach` with the terminal and its size.
+1. The app opens a connection, sends `takod.hello`, and passes [the app check](#the-app-check). Then it sends `terminal.attach` with the terminal and its size.
 2. The owner thread resizes the PTY and its core, then writes the snapshot. No output can fall between the snapshot and the live bytes.
 3. `takod` sends the result with `snapshot_bytes`, then that many bytes, then live output.
 4. The app restores the screen and draws it. Then it restores the scrollback, newest lines first.
 
 - **One channel per terminal.** A new attach closes the old channel.
-- **A sequence that's cut in half** is part of the snapshot, up to 64 KB. If it's longer, `takod` waits for its end, for 100 ms at most, then drops it from the snapshot.
+- **A sequence that's cut in half** is part of the snapshot, up to 64 KB. If it's longer, `takod` waits for its end, for 100 ms at most, then ends it. The rest of that sequence shows as text.
 - **An ended shell** still gives its snapshot. Then `takod` closes the channel.
+- **A terminal that closes during the attach** gives no result. The connection closes.
 - **A new library version raises [`PROTOCOL`](0002-takod.md#protocol-version).** A test holds that. So the app never reads a snapshot from another version.
 
 **Only `takod`'s core answers programs.** A program can ask for the cursor's place, the colors, or the size. `takod` answers in the order of the output, also with the app closed. The app tells `takod` its colors with `terminal.set_colors` when it connects and when the theme changes. The app's core stays silent.
@@ -475,11 +489,12 @@ CI fails when the median is 16 ms or more, because its Mac is a virtual machine.
 - **Socket,** with a small script as the shell:
     - Open, type, resize, exit with a code, and close.
     - Bytes read with the attach result reach the terminal.
+    - Attach again after a clear: the old text stays away.
     - Attach, print, close the connection, print more, attach again: the screen is right.
     - A client that stops reading: memory stays under the limit, `takod.status` answers in under 50 ms, and the script goes on after 2 seconds.
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell, and 51 terminals.
-    - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check).
+    - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). A program with a copy of the channel can't type.
 - **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, and composed text.
 
 ## Plan

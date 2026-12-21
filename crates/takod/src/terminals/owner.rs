@@ -1,19 +1,21 @@
-use std::io::{self, Read};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tako_platform::pty::{LoginShell, Pty};
-use tako_protocol::terminal::{GridSize, TerminalColors, TerminalExit};
-use tako_terminal::{CANCEL_SEQUENCE, GhosttyCore, Request, TerminalCore};
+use tako_platform::pty::Pty;
+use tako_protocol::frame::encode_line;
+use tako_protocol::terminal::{GridSize, TerminalAttachResult, TerminalExit};
+use tako_protocol::{Response, RpcError};
+use tako_terminal::{CANCEL_SEQUENCE, GhosttyCore, Request, SnapshotError, TerminalCore};
 
-use super::inbox::{Command, Event, Inbox};
+use super::channel::Channel;
+use super::inbox::{Attach, Command, Event, Inbox};
+use super::queue::ByteQueue;
+use super::start::{Handle, Shown, lock};
 
-const CHUNK_BYTES: usize = 64 * 1024;
 const COMPRESS_AFTER: Duration = Duration::from_secs(5);
 const TITLE_PAUSE: Duration = Duration::from_millis(100);
 const SEQUENCE_WAIT: Duration = Duration::from_millis(100);
+const STALL_LIMIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -23,210 +25,204 @@ pub enum Change {
 
 pub type Listener = Box<dyn Fn(Change) + Send>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shown {
-    pub title: String,
-    pub exit: Option<TerminalExit>,
-}
-
-pub struct Handle {
-    pub pty: Arc<Pty>,
-    pub inbox: Arc<Inbox>,
-    shown: Arc<Mutex<Shown>>,
-}
-
-impl Handle {
-    pub fn shown(&self) -> Shown {
-        lock(&self.shown).clone()
-    }
-}
-
-pub struct Opened {
-    pub handle: Handle,
-    pub start: Sender<Listener>,
-}
-
-pub fn open(
-    size: GridSize,
-    colors: Option<TerminalColors>,
-    title: String,
-    shell: LoginShell,
-) -> io::Result<Opened> {
-    let (result_sender, result) = mpsc::channel();
-    let (start, started) = mpsc::channel();
-    thread::Builder::new()
-        .name("terminal-owner".to_string())
-        .spawn(move || own(size, colors, title, &shell, &result_sender, &started))?;
-    let handle = result
-        .recv()
-        .map_err(|_| io::Error::other("the terminal's thread stopped"))??;
-    Ok(Opened { handle, start })
-}
-
-fn own(
-    size: GridSize,
-    colors: Option<TerminalColors>,
-    title: String,
-    shell: &LoginShell,
-    result: &Sender<io::Result<Handle>>,
-    started: &Receiver<Listener>,
-) {
-    let (core, handle) = match prepare(size, colors, title, shell) {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            let _ = result.send(Err(error));
-            return;
-        }
-    };
-    let owner = Owner {
-        core,
-        pty: Arc::clone(&handle.pty),
-        inbox: Arc::clone(&handle.inbox),
-        shown: Arc::clone(&handle.shown),
-        listener: Box::new(|_| {}),
-        title_due: None,
-        clear_by: None,
-        compress_at: None,
-    };
-    let _ = result.send(Ok(handle));
-    if let Ok(listener) = started.recv() {
-        Owner { listener, ..owner }.run();
-    }
-}
-
-fn prepare(
-    size: GridSize,
-    colors: Option<TerminalColors>,
-    title: String,
-    shell: &LoginShell,
-) -> io::Result<(GhosttyCore, Handle)> {
-    let mut core = GhosttyCore::new(size).map_err(io::Error::other)?;
-    if let Some(colors) = colors {
-        core.set_colors(&colors);
-    }
-    let pty = Arc::new(Pty::open(size, shell)?);
-    let inbox = Arc::new(Inbox::default());
-    if let Err(error) = start_reader(&pty, &inbox) {
-        pty.kill();
-        return Err(error);
-    }
-    let shown = Arc::new(Mutex::new(Shown { title, exit: None }));
-    Ok((core, Handle { pty, inbox, shown }))
-}
-
-fn start_reader(pty: &Arc<Pty>, inbox: &Arc<Inbox>) -> io::Result<()> {
-    let output = pty.file()?;
-    let pty = Arc::clone(pty);
-    let inbox = Arc::clone(inbox);
-    thread::Builder::new()
-        .name("terminal-reader".to_string())
-        .spawn(move || {
-            read_all(output, &inbox);
-            let exit = pty.wait_for_exit().unwrap_or(TerminalExit::Code(-1));
-            inbox.end(exit);
-        })?;
-    Ok(())
-}
-
-fn read_all(mut output: impl Read, inbox: &Inbox) {
-    let mut buffer = vec![0; CHUNK_BYTES];
-    loop {
-        match output.read(&mut buffer) {
-            Ok(length) if length > 0 => {
-                if !inbox.add_output(buffer[..length].to_vec()) {
-                    return;
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Ok(_) | Err(_) => return,
-        }
-    }
-}
-
-struct Owner {
+pub struct Owner {
     core: GhosttyCore,
     pty: Arc<Pty>,
     inbox: Arc<Inbox>,
+    input: Arc<ByteQueue>,
     shown: Arc<Mutex<Shown>>,
-    listener: Listener,
+    channel: Option<Channel>,
+    attach: Option<Attach>,
+    has_ended: bool,
     title_due: Option<Instant>,
-    clear_by: Option<Instant>,
+    sequence_due: Option<Instant>,
+    wants_clear: bool,
+    stalled_until: Option<Instant>,
     compress_at: Option<Instant>,
 }
 
 impl Owner {
-    fn run(mut self) {
+    pub fn new(core: GhosttyCore, handle: &Handle, input: Arc<ByteQueue>) -> Owner {
+        Owner {
+            core,
+            pty: Arc::clone(&handle.pty),
+            inbox: Arc::clone(&handle.inbox),
+            input,
+            shown: Arc::clone(&handle.shown),
+            channel: None,
+            attach: None,
+            has_ended: false,
+            title_due: None,
+            sequence_due: None,
+            wants_clear: false,
+            stalled_until: None,
+            compress_at: None,
+        }
+    }
+
+    pub fn run(mut self, listener: &Listener) {
         loop {
-            match self.inbox.next(self.next_deadline()) {
+            self.note_stall();
+            let event = self
+                .inbox
+                .next(self.next_deadline(), || !self.is_channel_full());
+            match event {
                 Event::Command(command) => self.obey(command),
                 Event::Output(chunk) => self.feed(&chunk),
-                Event::Ended(exit) => self.ended(exit),
+                Event::Ended(exit) => self.ended(exit, listener),
                 Event::TimeIsUp => {}
                 Event::Closed => return,
             }
-            self.do_what_is_due(Instant::now());
+            self.do_what_is_due(Instant::now(), listener);
+        }
+    }
+
+    fn is_channel_full(&self) -> bool {
+        self.channel.as_ref().is_some_and(Channel::is_full)
+    }
+
+    fn note_stall(&mut self) {
+        if self.is_channel_full() {
+            self.stalled_until
+                .get_or_insert_with(|| Instant::now() + STALL_LIMIT);
+        } else {
+            self.stalled_until = None;
         }
     }
 
     fn next_deadline(&self) -> Option<Instant> {
-        [self.title_due, self.clear_by, self.compress_at]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.title_due,
+            self.sequence_due,
+            self.stalled_until,
+            self.compress_at,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
-    fn do_what_is_due(&mut self, now: Instant) {
-        if self.title_due.is_some_and(|due| due <= now) {
+    fn do_what_is_due(&mut self, now: Instant, listener: &Listener) {
+        let is_due = |time: Option<Instant>| time.is_some_and(|time| time <= now);
+        if is_due(self.title_due) {
             self.title_due = None;
-            (self.listener)(Change::Title);
+            listener(Change::Title);
         }
-        if self.clear_by.is_some_and(|by| by <= now) {
+        if is_due(self.sequence_due) {
+            self.sequence_due = None;
             self.feed(CANCEL_SEQUENCE);
-            self.clear_by = None;
         }
-        if self.compress_at.is_some_and(|at| at <= now) {
+        if is_due(self.stalled_until) && self.is_channel_full() {
+            tracing::info!("closed a terminal channel that stopped reading");
+            self.channel = None;
+        }
+        if is_due(self.compress_at) {
             self.compress_at = None;
             self.core.compress();
         }
     }
 
     fn obey(&mut self, command: Command) {
-        let requests = match command {
-            Command::Resize(size) => {
-                if let Err(error) = self.pty.resize(size) {
-                    tracing::debug!(%error, "can't resize a terminal");
-                }
-                self.core.resize(size)
+        match command {
+            Command::Resize(size) => self.resize(size),
+            Command::SetColors(colors) => {
+                let requests = self.core.set_colors(&colors);
+                self.answer(requests);
             }
-            Command::SetColors(colors) => self.core.set_colors(&colors),
             Command::Clear => {
-                self.clear_by = Some(Instant::now() + SEQUENCE_WAIT);
-                self.try_to_clear();
-                Vec::new()
+                self.wants_clear = true;
+                self.do_between_sequences();
             }
-        };
-        self.answer(requests);
+            Command::Attach(attach) => {
+                self.channel = None;
+                self.resize(attach.size);
+                self.attach = Some(attach);
+                self.do_between_sequences();
+            }
+        }
         self.compress_at = Some(Instant::now() + COMPRESS_AFTER);
+    }
+
+    fn resize(&mut self, size: GridSize) {
+        if let Err(error) = self.pty.resize(size) {
+            tracing::debug!(%error, "can't resize a terminal");
+        }
+        let requests = self.core.resize(size);
+        self.answer(requests);
     }
 
     fn feed(&mut self, output: &[u8]) {
+        self.stalled_until = None;
+        self.send(output);
         let requests = self.core.feed(output);
         self.answer(requests);
-        self.try_to_clear();
+        self.do_between_sequences();
         self.compress_at = Some(Instant::now() + COMPRESS_AFTER);
     }
 
-    fn try_to_clear(&mut self) {
-        if self.clear_by.is_some() && self.core.clear().is_some() {
-            self.clear_by = None;
+    fn send(&self, output: &[u8]) {
+        if let Some(channel) = &self.channel {
+            channel.send(output);
         }
+    }
+
+    fn do_between_sequences(&mut self) {
+        if self.wants_clear
+            && let Some(clearing) = self.core.clear()
+        {
+            self.wants_clear = false;
+            self.send(&clearing);
+        }
+        if let Some(attach) = self.attach.take() {
+            self.attach = self.try_to_attach(attach);
+        }
+        if self.wants_clear || self.attach.is_some() {
+            self.sequence_due
+                .get_or_insert_with(|| Instant::now() + SEQUENCE_WAIT);
+        } else {
+            self.sequence_due = None;
+        }
+    }
+
+    fn try_to_attach(&mut self, attach: Attach) -> Option<Attach> {
+        let first = match self.core.snapshot() {
+            Ok(snapshot) => {
+                let snapshot_bytes = snapshot.len() as u64;
+                let result = TerminalAttachResult { snapshot_bytes };
+                let result = serde_json::to_value(result).unwrap_or_default();
+                let mut first = line(&Response::success(attach.request, result));
+                first.extend_from_slice(&snapshot);
+                Ok(first)
+            }
+            Err(SnapshotError::UnfinishedSequence) => return Some(attach),
+            Err(error @ SnapshotError::Failed) => {
+                tracing::warn!(%error, "can't attach a terminal");
+                let error = RpcError::internal(format!("Can't show the terminal: {error}."));
+                Err(line(&Response::failure(Some(attach.request), error)))
+            }
+        };
+        let is_over = self.has_ended || first.is_err();
+        let (Ok(first) | Err(first)) = first;
+        match Channel::open(attach.connected, &first, &self.input, &self.inbox) {
+            Ok(channel) => {
+                if is_over {
+                    channel.finish();
+                }
+                self.channel = Some(channel);
+            }
+            Err(error) => tracing::warn!(%error, "can't open a terminal channel"),
+        }
+        None
     }
 
     fn answer(&mut self, requests: Vec<Request>) {
         for request in requests {
             match request {
+                Request::Answer(answer) => {
+                    self.input.add_if_room(&answer);
+                }
                 Request::Title(title) => self.set_title(title),
-                Request::Answer(_) | Request::CopyToClipboard(_) => {}
+                Request::CopyToClipboard(_) => {}
             }
         }
     }
@@ -241,12 +237,23 @@ impl Owner {
             .get_or_insert_with(|| Instant::now() + TITLE_PAUSE);
     }
 
-    fn ended(&mut self, exit: TerminalExit) {
+    fn ended(&mut self, exit: TerminalExit, listener: &Listener) {
+        self.has_ended = true;
         lock(&self.shown).exit = Some(exit);
-        (self.listener)(Change::Ended(exit));
+        if let Some(channel) = &self.channel {
+            channel.finish();
+        }
+        self.input.close();
+        listener(Change::Ended(exit));
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.input.close();
+    }
+}
+
+fn line(response: &Response) -> Vec<u8> {
+    encode_line(response).unwrap_or_default()
 }

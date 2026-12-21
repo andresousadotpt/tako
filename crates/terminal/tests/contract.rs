@@ -14,5 +14,7 @@ mod select;
 mod snapshot;
 #[path = "contract/support.rs"]
 mod support;
+#[path = "contract/version.rs"]
+mod version;
 #[path = "contract/view.rs"]
 mod view;

@@ -40,7 +40,7 @@ use crate::session_delete;
 use crate::session_methods;
 use crate::storage;
 use crate::task_methods;
-use crate::terminal_methods;
+use crate::terminal_methods::{self, AttachRequest};
 use crate::trust_methods;
 use crate::worktree_methods;
 
@@ -58,6 +58,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
     let (read_half, write_half) = stream.into_split();
     let (outbox, lines) = mpsc::unbounded_channel();
     let writer = tokio::spawn(write_lines(write_half, lines));
+    let mut reader = BufReader::new(read_half);
     let mut connection = Connection {
         id: daemon.next_connection_id(),
         daemon: Arc::clone(&daemon),
@@ -65,11 +66,19 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
         phase: Phase::AwaitingHello,
         gate: AppGate::new(daemon.config().app_rule.clone()),
     };
-    connection.run(BufReader::new(read_half)).await;
+    let attach = connection.run(&mut reader).await;
     attach_methods::release(&daemon, connection.id);
     daemon.forget(connection.id);
     drop(connection);
-    let _ = writer.await;
+    let Ok(mut writer) = writer.await else {
+        return;
+    };
+    match attach {
+        Some(attach) => terminal_methods::hand_over(&daemon, attach, reader, writer),
+        None => {
+            let _ = writer.shutdown().await;
+        }
+    }
 }
 
 fn is_allowed(daemon: &Daemon, stream: &UnixStream) -> bool {
@@ -90,13 +99,16 @@ fn is_allowed(daemon: &Daemon, stream: &UnixStream) -> bool {
     }
 }
 
-async fn write_lines(mut writer: OwnedWriteHalf, mut lines: mpsc::UnboundedReceiver<Vec<u8>>) {
+async fn write_lines(
+    mut writer: OwnedWriteHalf,
+    mut lines: mpsc::UnboundedReceiver<Vec<u8>>,
+) -> OwnedWriteHalf {
     while let Some(line) = lines.recv().await {
         if writer.write_all(&line).await.is_err() {
-            return;
+            break;
         }
     }
-    let _ = writer.shutdown().await;
+    writer
 }
 
 async fn stopped(stop: &mut watch::Receiver<Option<StopReason>>) {
@@ -112,33 +124,42 @@ struct Connection {
 }
 
 impl Connection {
-    async fn run(&mut self, mut reader: BufReader<OwnedReadHalf>) {
+    async fn run(&mut self, reader: &mut BufReader<OwnedReadHalf>) -> Option<AttachRequest> {
         let mut stop = self.daemon.subscribe_stop();
         let hello_deadline = Instant::now() + self.daemon.config().hello_timeout;
         loop {
             let frame = tokio::select! {
-                frame = read_frame(&mut reader, MAX_LINE_BYTES) => frame,
-                () = stopped(&mut stop) => return,
+                frame = read_frame(reader, MAX_LINE_BYTES) => frame,
+                () = stopped(&mut stop) => return None,
                 () = sleep_until(hello_deadline), if self.phase == Phase::AwaitingHello => {
                     tracing::info!("closed a connection that sent no hello");
-                    return;
+                    return None;
                 }
             };
             match frame {
-                Ok(Frame::Line(line)) => self.handle_line(&line, &reader).await,
-                Ok(Frame::Closed) | Err(FrameError::Io(_)) => return,
+                Ok(Frame::Line(line)) => {
+                    let attach = self.handle_line(&line, reader).await;
+                    if attach.is_some() {
+                        return attach;
+                    }
+                }
+                Ok(Frame::Closed) | Err(FrameError::Io(_)) => return None,
                 Err(FrameError::TooLong) => {
                     let error = RpcError::invalid_request(format!(
                         "A line is over {MAX_LINE_BYTES} bytes."
                     ));
                     clients::send(&self.outbox, &Response::failure(None, error));
-                    return;
+                    return None;
                 }
             }
         }
     }
 
-    async fn handle_line(&mut self, line: &[u8], reader: &BufReader<OwnedReadHalf>) {
+    async fn handle_line(
+        &mut self,
+        line: &[u8],
+        reader: &BufReader<OwnedReadHalf>,
+    ) -> Option<AttachRequest> {
         let sent_before = self.gate.note_line(line.len() + 1);
         match Message::parse(line) {
             Ok(Message::Request(request)) => match request.method.as_str() {
@@ -146,7 +167,7 @@ impl Connection {
                     self.check_app(request, reader).await;
                 }
                 method if method::is_only_for_the_app(method) => {
-                    self.handle_app_request(request, sent_before, reader);
+                    return self.handle_app_request(request, sent_before, reader);
                 }
                 _ => self.handle_request(request),
             },
@@ -154,6 +175,7 @@ impl Connection {
             Ok(Message::Notification(_)) => {}
             Err(error) => clients::send(&self.outbox, &Response::failure(None, error)),
         }
+        None
     }
 
     async fn check_app(&mut self, request: Request, reader: &BufReader<OwnedReadHalf>) {
@@ -180,14 +202,28 @@ impl Connection {
         request: Request,
         sent_before: SentBefore,
         reader: &BufReader<OwnedReadHalf>,
-    ) {
+    ) -> Option<AttachRequest> {
         let read_half: &UnixStream = reader.get_ref().as_ref();
         let admitted = self
             .check_phase(&request.method)
             .and_then(|()| self.gate.admit(read_half.as_fd(), sent_before));
-        match admitted {
-            Ok(_) => self.handle_request(request),
-            Err(error) => self.reply::<Empty>(request.id, Err(error)),
+        let id = request.id;
+        let attach = match admitted {
+            Ok(app) if request.method == method::TERMINAL_ATTACH => {
+                terminal_methods::attach(&self.daemon, id, app, request.params.as_ref())
+            }
+            Ok(_) => {
+                self.handle_request(request);
+                return None;
+            }
+            Err(error) => Err(error),
+        };
+        match attach {
+            Ok(attach) => Some(attach),
+            Err(error) => {
+                self.reply::<Empty>(id, Err(error));
+                None
+            }
         }
     }
 

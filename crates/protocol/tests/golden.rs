@@ -61,9 +61,10 @@ use tako_protocol::task::{
     TaskStartParams,
 };
 use tako_protocol::terminal::{
-    AppCheckCode, CantStartShellData, GridSize, Rgb, Terminal, TerminalChanged, TerminalColors,
-    TerminalExit, TerminalExited, TerminalListParams, TerminalListResult, TerminalOpenParams,
-    TerminalParams, TerminalResizeParams, TerminalStart,
+    AppCheckCode, CantStartShellData, GridSize, Rgb, SNAPSHOT_VERSION, Terminal,
+    TerminalAttachParams, TerminalAttachResult, TerminalChanged, TerminalColors, TerminalExit,
+    TerminalExited, TerminalListParams, TerminalListResult, TerminalOpenParams, TerminalParams,
+    TerminalResizeParams, TerminalStart,
 };
 use tako_protocol::trust::{
     DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
@@ -1697,6 +1698,22 @@ fn terminal_messages() -> Vec<(&'static str, String)> {
             }),
         ),
         (
+            "terminal-attach-request",
+            request(
+                method::TERMINAL_ATTACH,
+                Some(value(TerminalAttachParams {
+                    terminal: terminal_id(),
+                    size: grid_size(),
+                })),
+            ),
+        ),
+        (
+            "terminal-attach-result",
+            result(TerminalAttachResult {
+                snapshot_bytes: 1_015_000,
+            }),
+        ),
+        (
             "terminal-resize-request",
             request(
                 method::TERMINAL_RESIZE,
@@ -1971,7 +1988,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 fn snapshot_text() -> String {
-    let mut all = Vec::new();
+    let mut all = SNAPSHOT_VERSION.as_bytes().to_vec();
     for (name, message) in messages() {
         all.extend_from_slice(name.as_bytes());
         all.extend_from_slice(golden_text(&message).as_bytes());

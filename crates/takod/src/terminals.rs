@@ -1,7 +1,10 @@
+mod channel;
 mod ending;
 mod inbox;
 mod owner;
+mod queue;
 pub mod shell;
+mod start;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -13,9 +16,11 @@ use tako_protocol::types::{RunningTerminal, SessionId, TerminalId};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-pub use inbox::Command;
-use owner::Handle;
-pub use owner::{Change, Listener, Opened, open};
+pub use channel::Connected;
+pub use inbox::{Attach, Command};
+pub use owner::{Change, Listener};
+use start::Handle;
+pub use start::{Opened, open};
 
 pub const MAX_TERMINALS: usize = 50;
 

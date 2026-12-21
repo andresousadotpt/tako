@@ -9,10 +9,13 @@ use crate::error::RpcError;
 use crate::types::{Empty, SessionId, TerminalId};
 use crate::{code, method};
 
+mod channel;
 mod color;
 
+pub use channel::{TerminalChannel, TerminalOutput};
 pub use color::{NotAColor, Rgb, TerminalColors};
 
+pub const SNAPSHOT_VERSION: &str = "libghostty-vt 1.1.0";
 const USABLE_CELLS: RangeInclusive<u16> = 1..=2000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +76,17 @@ pub struct TerminalListParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalListResult {
     pub terminals: Vec<Terminal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalAttachParams {
+    pub terminal: TerminalId,
+    pub size: GridSize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalAttachResult {
+    pub snapshot_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

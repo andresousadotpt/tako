@@ -15,7 +15,7 @@ use tako_protocol::{CallError, Client, PROTOCOL, method};
 const LONGEST_LIFE: Duration = Duration::from_secs(20);
 const TERMINAL_REQUEST: &str = "terminal.list";
 const CHILD_SCRIPT: &str =
-    r#"printf '{"jsonrpc":"2.0","id":9,"method":"terminal.list"}\n'; read line"#;
+    r#"printf '{"jsonrpc":"2.0","id":9,"method":"terminal.attach"}\n'; read line"#;
 
 const COUNT_SOCKETS: &str = r#"count=0; for file in /dev/fd/*; do [ -S "$file" ] && count=$((count + 1)); done; echo $count"#;
 

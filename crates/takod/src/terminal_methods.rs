@@ -4,18 +4,21 @@ use std::sync::{Arc, Weak};
 
 use serde_json::Value;
 use tako_platform::account::Account;
+use tako_platform::caller::AuditToken;
 use tako_protocol::terminal::{
     CantStartShellData, GridSize, Terminal, TerminalChanged, TerminalColors, TerminalExited,
     TerminalListResult, TerminalStart,
 };
 use tako_protocol::types::{Empty, SessionId, StopReason, TerminalId};
 use tako_protocol::{RpcError, method};
+use tokio::io::BufReader;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::sessions::file::SessionFile;
 use crate::terminals::shell::{login_shell, reason, title_of};
-use crate::terminals::{self, Change, Command, Listener, MAX_TERMINALS, Opened};
+use crate::terminals::{self, Attach, Change, Command, Connected, Listener, MAX_TERMINALS, Opened};
 
 pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Terminal, RpcError> {
     let session: SessionId = field(params.as_ref(), "session")?;
@@ -44,6 +47,70 @@ pub fn list(daemon: &Daemon, params: Option<&Value>) -> Result<TerminalListResul
     daemon.session_file(&session)?;
     Ok(TerminalListResult {
         terminals: daemon.terminals().list(&session),
+    })
+}
+
+pub struct AttachRequest {
+    request: u64,
+    app: AuditToken,
+    terminal: TerminalId,
+    size: GridSize,
+}
+
+pub fn attach(
+    daemon: &Daemon,
+    request: u64,
+    app: AuditToken,
+    params: Option<&Value>,
+) -> Result<AttachRequest, RpcError> {
+    let terminal: TerminalId = field(params, "terminal")?;
+    let size = usable_size(params)?;
+    if daemon.terminals().session_of(&terminal).is_none() {
+        return Err(not_found(&terminal));
+    }
+    Ok(AttachRequest {
+        request,
+        app,
+        terminal,
+        size,
+    })
+}
+
+pub fn hand_over(
+    daemon: &Daemon,
+    attach: AttachRequest,
+    reader: BufReader<OwnedReadHalf>,
+    writer: OwnedWriteHalf,
+) {
+    match blocking_socket(reader, writer, attach.app) {
+        Ok(connected) => {
+            let command = Command::Attach(Attach {
+                request: attach.request,
+                size: attach.size,
+                connected,
+            });
+            daemon.terminals().send(&attach.terminal, command);
+        }
+        Err(error) => tracing::warn!(%error, "can't hand a connection to a terminal"),
+    }
+}
+
+fn blocking_socket(
+    reader: BufReader<OwnedReadHalf>,
+    writer: OwnedWriteHalf,
+    app: AuditToken,
+) -> io::Result<Connected> {
+    let read_ahead = reader.buffer().to_vec();
+    let socket = reader
+        .into_inner()
+        .reunite(writer)
+        .map_err(io::Error::other)?
+        .into_std()?;
+    socket.set_nonblocking(false)?;
+    Ok(Connected {
+        socket,
+        read_ahead,
+        app,
     })
 }
 

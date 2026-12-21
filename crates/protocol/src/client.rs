@@ -19,11 +19,13 @@ use crate::frame::{self, Frame, MAX_LINE_BYTES};
 use crate::message::{Message, Notification, Outcome, Request, Response};
 use crate::method;
 use crate::takod::{Incoming, Listener};
-use crate::terminal::AppCheckCode;
+use crate::terminal::{
+    AppCheckCode, GridSize, TerminalAttachParams, TerminalAttachResult, TerminalChannel,
+};
 use crate::types::{
     ClientKind, Empty, HelloParams, HelloResult, SecretCheckResult, SecretNameParams,
     SecretSetParams, SessionListResult, SessionOpenParams, SessionOpenResult, Status,
-    StopAllResult,
+    StopAllResult, TerminalId,
 };
 use crate::{PROTOCOL, VERSION};
 
@@ -31,6 +33,17 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 type Pending = Arc<Mutex<Option<HashMap<u64, Sender<Outcome>>>>>;
 type Shared<T> = Arc<Mutex<Receiver<T>>>;
+type HandOver = Arc<Mutex<Option<HandOverAfter>>>;
+
+struct HandOverAfter {
+    reply: u64,
+    socket: Sender<HandedOver>,
+}
+
+struct HandedOver {
+    socket: UnixStream,
+    read_ahead: Vec<u8>,
+}
 
 #[derive(Debug)]
 pub enum CallError {
@@ -66,6 +79,8 @@ pub struct Client {
     notifications: Shared<Notification>,
     requests: Shared<Request>,
     is_checked_app: Mutex<bool>,
+    hand_over: HandOver,
+    is_handed_over: Mutex<bool>,
 }
 
 impl Client {
@@ -75,8 +90,10 @@ impl Client {
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (notification_sender, notifications) = mpsc::channel();
         let (request_sender, requests) = mpsc::channel();
+        let hand_over = HandOver::default();
         let inbox = Inbox {
             pending: Arc::clone(&pending),
+            hand_over: Arc::clone(&hand_over),
             notifications: notification_sender,
             requests: request_sender,
         };
@@ -88,6 +105,8 @@ impl Client {
             notifications: Arc::new(Mutex::new(notifications)),
             requests: Arc::new(Mutex::new(requests)),
             is_checked_app: Mutex::new(false),
+            hand_over,
+            is_handed_over: Mutex::new(false),
         })
     }
 
@@ -129,7 +148,21 @@ impl Client {
         method: &str,
         params: Option<Value>,
     ) -> Result<R, CallError> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.next_id();
+        self.call_numbered(id, limit, method, params)
+    }
+
+    fn next_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn call_numbered<R: DeserializeOwned>(
+        &self,
+        id: u64,
+        limit: Duration,
+        method: &str,
+        params: Option<Value>,
+    ) -> Result<R, CallError> {
         let reply = self.expect_reply(id)?;
         if let Err(error) = self.send(&Request::new(id, method, params)) {
             self.forget_reply(id);
@@ -169,6 +202,38 @@ impl Client {
     ) -> Result<R, CallError> {
         self.pass_app_check()?;
         self.call_with(method, params)
+    }
+
+    pub fn attach_terminal(
+        self,
+        terminal: &TerminalId,
+        size: GridSize,
+    ) -> Result<TerminalChannel, CallError> {
+        self.pass_app_check()?;
+        let id = self.next_id();
+        let (sender, handed_over) = mpsc::channel();
+        *lock(&self.hand_over) = Some(HandOverAfter {
+            reply: id,
+            socket: sender,
+        });
+        let params = TerminalAttachParams {
+            terminal: terminal.clone(),
+            size,
+        };
+        let result: TerminalAttachResult = self.call_numbered(
+            id,
+            CALL_TIMEOUT,
+            method::TERMINAL_ATTACH,
+            Some(to_params(&params)?),
+        )?;
+        let HandedOver { socket, read_ahead } =
+            handed_over.recv().map_err(|_| CallError::Closed)?;
+        *lock(&self.is_handed_over) = true;
+        Ok(TerminalChannel::new(
+            result.snapshot_bytes,
+            read_ahead,
+            socket,
+        ))
     }
 
     fn pass_app_check(&self) -> Result<(), CallError> {
@@ -290,8 +355,9 @@ impl Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        let writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = writer.shutdown(Shutdown::Both);
+        if !*lock(&self.is_handed_over) {
+            let _ = lock(&self.writer).shutdown(Shutdown::Both);
+        }
     }
 }
 
@@ -317,6 +383,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 struct Inbox {
+    hand_over: HandOver,
     pending: Pending,
     notifications: Sender<Notification>,
     requests: Sender<Request>,
@@ -326,14 +393,36 @@ impl Inbox {
     fn read_from(self, stream: UnixStream) {
         let mut reader = BufReader::new(stream);
         while let Ok(Frame::Line(line)) = frame::read_frame(&mut reader, MAX_LINE_BYTES) {
-            if let Ok(message) = Message::parse(&line) {
-                self.hand_over(message);
+            let Ok(message) = Message::parse(&line) else {
+                continue;
+            };
+            let hand_over = self.hand_over_after(&message);
+            self.pass_on(message);
+            if let Some(receiver) = hand_over {
+                let read_ahead = reader.buffer().to_vec();
+                let socket = reader.into_inner();
+                let _ = receiver.send(HandedOver { socket, read_ahead });
+                break;
             }
         }
         lock(&self.pending).take();
     }
 
-    fn hand_over(&self, message: Message) {
+    fn hand_over_after(&self, message: &Message) -> Option<Sender<HandedOver>> {
+        let Message::Response(Response {
+            id,
+            outcome: Outcome::Success(_),
+            ..
+        }) = message
+        else {
+            return None;
+        };
+        lock(&self.hand_over)
+            .take_if(|wanted| *id == Some(wanted.reply))
+            .map(|wanted| wanted.socket)
+    }
+
+    fn pass_on(&self, message: Message) {
         match message {
             Message::Response(response) => self.deliver(response),
             Message::Notification(notification) => {

@@ -1,3 +1,5 @@
+mod attached;
+
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,6 +13,8 @@ use tako_protocol::{CallError, Client};
 use takod::app_check::AppRule;
 
 use crate::{TestTakod, WAIT};
+
+pub use attached::Attached;
 
 const POLL: Duration = Duration::from_millis(10);
 
@@ -76,6 +80,22 @@ impl TerminalSetup {
             .expect("can't open a terminal")
     }
 
+    pub fn new_app(&self) -> Client {
+        self.takod.connect_as(ClientKind::App)
+    }
+
+    pub fn attach(&self, terminal: &Terminal) -> Attached {
+        self.attach_with(terminal, SIZE)
+    }
+
+    pub fn attach_with(&self, terminal: &Terminal, size: GridSize) -> Attached {
+        let channel = self
+            .new_app()
+            .attach_terminal(&terminal.terminal, size)
+            .expect("can't attach to the terminal");
+        Attached::restore(channel)
+    }
+
     pub fn terminals(&self) -> Vec<Terminal> {
         self.app
             .list_terminals(&self.session)
@@ -106,6 +126,16 @@ pub fn wait_until(what: &str, is_done: impl Fn() -> bool) {
         assert!(started.elapsed() < WAIT, "{what} didn't happen in time");
         thread::sleep(POLL);
     }
+}
+
+#[cfg(target_os = "macos")]
+pub fn footprint() -> u64 {
+    let process = std::process::id() as libc::c_int;
+    let mut usage: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let code =
+        unsafe { libc::proc_pid_rusage(process, libc::RUSAGE_INFO_V2, (&raw mut usage).cast()) };
+    assert_eq!(code, 0, "can't read the memory use");
+    usage.ri_phys_footprint
 }
 
 fn new_folder(parent: &Path, name: &str) -> PathBuf {
