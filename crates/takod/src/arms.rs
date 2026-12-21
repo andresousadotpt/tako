@@ -150,11 +150,16 @@ impl Arms {
             .unwrap_or_default()
     }
 
-    pub fn remove(&self, arm: &ArmId) {
+    pub fn remove(&self, arm: &ArmId) -> bool {
         let mut registry = self.registry();
-        if let Some(entry) = registry.arms.remove(arm) {
-            registry.ended.insert(arm.clone(), entry.last_work());
-        }
+        let Some(entry) = registry.arms.remove(arm) else {
+            return false;
+        };
+        registry.ended.insert(arm.clone(), entry.last_work());
+        registry
+            .pauses
+            .get_mut(&entry.agent)
+            .is_some_and(|queue| queue.forget(arm))
     }
 
     pub fn last_work(&self, arm: &ArmId) -> Option<LastWork> {
@@ -360,13 +365,6 @@ impl Arms {
             .is_some_and(|queue| queue.went_on(arm))
     }
 
-    fn forget(&self, agent: &str, arm: &ArmId) -> bool {
-        self.registry()
-            .pauses
-            .get_mut(agent)
-            .is_some_and(|queue| queue.forget(arm))
-    }
-
     fn drain_one(&self, agent: &str) -> bool {
         let mut registry = self.registry();
         let next = registry
@@ -504,14 +502,6 @@ pub fn went_on(daemon: &Arc<Daemon>, agent: &str, arm: &ArmId) {
     }
 }
 
-pub fn forget(daemon: &Arc<Daemon>, agent: &str, arm: &ArmId) {
-    let went_on = daemon.arms().forget(agent, arm);
-    save_queues(daemon, agent);
-    if went_on {
-        drain(daemon, agent);
-    }
-}
-
 fn drain(daemon: &Arc<Daemon>, agent: &str) {
     let daemon = Arc::clone(daemon);
     let agent = agent.to_string();
@@ -572,6 +562,53 @@ mod tests {
         assert!(!arms.is_running(&arm));
         assert_eq!(arms.last_work(&arm), Some(expected));
         assert_eq!(arms.last_work(&ArmId("codex-9".to_string())), None);
+    }
+
+    fn waiting(arm: &ArmId, prompt: &str) -> Waiting {
+        Waiting {
+            arm: arm.clone(),
+            prompt: prompt.to_string(),
+        }
+    }
+
+    #[test]
+    fn an_arm_that_ends_while_it_waits_for_a_limit_doesnt_block_the_others() {
+        let arms = Arms::default();
+        let (ended, _ended_commands) = arms.add(&api(), &api_repo(), "codex");
+        let (other, mut commands) = arms.add(&api(), &api_repo(), "codex");
+        let first = waiting(&ended, "Fix the bug");
+        arms.pause("codex", &over_at_once(), first, Vec::new());
+        arms.submit(&other, "Add a test".to_string(), None).unwrap();
+        arms.remove(&ended);
+        arms.release_due("codex");
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::Prompt(prompt)) if prompt == "Add a test"
+        ));
+    }
+
+    #[test]
+    fn an_arm_that_ends_in_the_first_turn_after_a_limit_lets_the_others_go_on() {
+        let arms = Arms::default();
+        let (ended, _ended_commands) = arms.add(&api(), &api_repo(), "codex");
+        let (other, mut commands) = arms.add(&api(), &api_repo(), "codex");
+        let first = waiting(&ended, "Fix the bug");
+        arms.pause("codex", &over_at_once(), first, Vec::new());
+        arms.submit(&other, "Add a test".to_string(), None).unwrap();
+        arms.release_due("codex");
+        arms.remove(&ended);
+        assert!(arms.drain_one("codex"));
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::Prompt(prompt)) if prompt == "Add a test"
+        ));
+    }
+
+    fn over_at_once() -> RateLimit {
+        RateLimit::ResetsAt {
+            at: OffsetDateTime::UNIX_EPOCH,
+            text: "1970-01-01T00:00:00Z".to_string(),
+        }
     }
 
     fn ask(arms: &Arms, arm: &ArmId) -> PermissionAsked {

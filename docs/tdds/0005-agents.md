@@ -370,8 +370,8 @@ A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 - **Backoff:** 1 minute, then double, up to 30 minutes `[AI INFERRED]`.
 - **While paused:** arms in a turn keep running. A prompt to any arm of that agent waits in the queue, in order. Its arm isn't in a turn until `takod` sends the prompt to the agent and sends `arm.turn_started`. A new arm on that agent starts its process and agent session, then waits before its first prompt.
 - **The failed turn** goes back to the front of the queue, and ends with `arm.turn_ended` and the stop reason `queued`. So the arm isn't in a turn while it waits. It may or may not be in the agent's history. When the turn sent no update, tako sends the same prompt again. When it sent one, tako sends "Go on". The first real limit checks this.
-- **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. A turn starts with no error when it sends its first update, or ends with no rate limit. If it fails again with a rate limit, the agent pauses again.
-- **A stopped arm** leaves the queue. If its prompt was the first one sent, the rest go on.
+- **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. A turn starts with no error when it sends its first update, or ends with no rate limit. Another error, or your cancel, also counts: the rest go on. If it fails again with a rate limit, the agent pauses again.
+- **An arm that ends** leaves the queue: you stop it, it crashes, or it fails to start. If its prompt was the first one sent, the rest go on.
 - **On screen:** `arm.paused` for each arm, with `until` and the agent's name: "Paused: Claude Code limit. Resumes at 14:00". `arm.resumed` when it goes on.
 - **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` sends it when you open the session again.
 

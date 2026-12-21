@@ -199,9 +199,14 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     }
 }
 
-fn fail_start(daemon: &Daemon, spec: &ArmSpec, failure: Failure, process: Option<&AgentProcess>) {
+fn fail_start(
+    daemon: &Arc<Daemon>,
+    spec: &ArmSpec,
+    failure: Failure,
+    process: Option<&AgentProcess>,
+) {
     notify_failed(daemon, &spec.arm, failure, process);
-    forget_arm(daemon, &spec.arm);
+    end_arm(daemon, spec);
     temp::remove(&spec.temp);
 }
 
@@ -223,9 +228,15 @@ fn with_deny(plan: &StartPlan, delivery: Delivery) -> Result<StartPlan, String> 
     Ok(plan)
 }
 
-fn forget_arm(daemon: &Daemon, arm: &ArmId) {
+fn end_arm(daemon: &Arc<Daemon>, spec: &ArmSpec) {
+    if forget_arm(daemon, &spec.arm) {
+        super::drain(daemon, &spec.agent);
+    }
+}
+
+fn forget_arm(daemon: &Daemon, arm: &ArmId) -> bool {
     daemon.mcp().tokens().end_arm(arm);
-    daemon.arms().remove(arm);
+    daemon.arms().remove(arm)
 }
 
 async fn set_up(
@@ -409,6 +420,9 @@ impl Runner {
                     }
                     Some(Command::Cancel) => {
                         self.cancel();
+                        if self.turn.is_none() {
+                            self.went_on();
+                        }
                         Flow::Go
                     }
                     Some(Command::RecheckPermissions) => {
@@ -639,7 +653,7 @@ impl Runner {
         if let Some(turn) = self.turn.as_mut() {
             turn.sent_update = true;
         }
-        super::went_on(&self.daemon, &self.spec.agent, &self.spec.arm);
+        self.went_on();
         for ready in self.batch.add(update) {
             self.emit(ready);
         }
@@ -720,7 +734,7 @@ impl Runner {
         };
         match ended {
             Ok(response) => {
-                super::went_on(&self.daemon, &self.spec.agent, &self.spec.arm);
+                self.went_on();
                 self.notify_turn_ended(&response);
                 Flow::Go
             }
@@ -765,6 +779,7 @@ impl Runner {
         let Some(limit) = pause::rate_limit(i32::from(error.code), error.data.as_ref()) else {
             let failure = agent_failure(error);
             notify_failed(&self.daemon, &self.spec.arm, failure, Some(&self.process));
+            self.went_on();
             return;
         };
         let retry = if turn.sent_update {
@@ -783,6 +798,10 @@ impl Runner {
             .collect();
         self.notify_stop_reason(QUEUED.to_string());
         super::rate_limited(&self.daemon, &self.spec.agent, &limit, failed, later);
+    }
+
+    fn went_on(&self) {
+        super::went_on(&self.daemon, &self.spec.agent, &self.spec.arm);
     }
 
     fn waiting_prompt(&self, prompt: String) -> Waiting {
@@ -824,10 +843,11 @@ impl Runner {
         }
         self.flush();
         self.end_process().await;
-        if kind != StopKind::Quit {
-            super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
+        if kind == StopKind::Quit {
+            forget_arm(&self.daemon, &self.spec.arm);
+        } else {
+            end_arm(&self.daemon, &self.spec);
         }
-        forget_arm(&self.daemon, &self.spec.arm);
         if kind == StopKind::Arm {
             workplace::forget_agent_session(&self.daemon, &self.spec.arm);
         }
@@ -874,8 +894,7 @@ impl Runner {
             message: format!("{} stopped.", self.spec.shown_name),
         };
         notify_failed(&self.daemon, &self.spec.arm, failure, Some(&self.process));
-        super::forget(&self.daemon, &self.spec.agent, &self.spec.arm);
-        forget_arm(&self.daemon, &self.spec.arm);
+        end_arm(&self.daemon, &self.spec);
         workplace::forget_agent_session(&self.daemon, &self.spec.arm);
         temp::remove(&self.spec.temp);
     }
