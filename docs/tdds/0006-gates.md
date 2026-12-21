@@ -90,6 +90,8 @@ Facts this design starts from, read on 2026-12-19:
 | --------------- | ---------------------------- | -------------------------------------------------------------------------------- |
 | Rules           | `rules` in `takod`           | Parse rules, merge scopes, match an action. No I/O                               |
 | Shell splitter  | `rules::shell`               | Split a command into simple commands, strip wrappers, say when it can't          |
+| Git options     | `rules::git`                 | Drop git's own options before the command, for deny and ask rules                |
+| Nested text     | `rules::nested`              | Read quotes and `$(…)` in a line the splitter gave up on                         |
 | Request reader  | `acp::request`               | Turn a permission request into actions: commands, paths, a host, an MCP tool     |
 | Gate            | `acp::permission`            | TDD 0005's `PermissionGate`, now with rules. Picks the agent's option ID         |
 | Rule writer     | `rules::write`               | Add or remove a rule in `settings.yaml`, `.tako/permissions.yaml`, or a bot file |
@@ -164,7 +166,13 @@ Only `~/.tako/settings.yaml` can drop a shipped rule. tako ignores `drop` in any
 The splitter gives up on `$(…)`, backticks, `<(…)`, `(…)`, `{ …; }`, here-documents, `eval`, `xargs`, `find -exec`, a second level of `sh -c`, and quotes that don't close. Then:
 
 - **No allow rule can match.** The command isn't covered, so you're asked, or a bot refuses.
-- **Deny and ask rules still look.** tako matches them against every run of words in the whole command line. A deny rule `git push *` refuses `echo $(git push origin main)`.
+- **Deny and ask rules still look.** tako matches them against every run of words in the whole command line. A deny rule `git push *` refuses `echo $(git push origin main)`. A quoted text or a `$(…)` can also count as one word, and tako looks inside it too, up to 8 levels deep.
+
+**Git's own options.** Git takes options before its command, like `git -C . push`. A deny or ask rule for a git command matches past all of them, with or without a value. So `run(git push *)` also refuses `git -c key=value push` and `git --no-pager push`. An allow rule doesn't match past them: `git -c` can run any program, so `run(git status *)` doesn't allow `git -c core.fsmonitor=<script> status`.
+
+These options take the next word as their value: `-C`, `-c`, `--git-dir`, `--work-tree`, `--namespace`, `--config-env`, `--attr-source`, and git's internal `--shallow-file` and `--super-prefix`. Every other option is one word. An unknown option counts as one word too, since git refuses it.
+
+**What a deny rule can't catch.** It reads the command's text, so it misses a push inside a script, a git alias, or behind a program tako doesn't know, like `env git push`.
 
 | Command                            | `run(npm test *)` allows it? | `run(git push *)` denies it? |
 | ---------------------------------- | ---------------------------- | ---------------------------- |
@@ -173,6 +181,8 @@ The splitter gives up on `$(…)`, backticks, `<(…)`, `(…)`, `{ …; }`, her
 | `npm test && git push origin main` | No: `git push` part          | Yes                          |
 | `bash -lc 'npm test'`              | Yes                          | No                           |
 | `echo "$(git push -f)"`            | No: gave up                  | Yes                          |
+| `git -C . push`                    | No                           | Yes                          |
+| `git -C . stash push`              | No                           | No                           |
 
 ### Requests
 
@@ -298,6 +308,17 @@ TDD 0005's [start plan](0005-agents.md#start-plan) already places the result. Th
 2. Expand each path to absolute paths. A relative pattern becomes one rule per root. `.env` becomes `<root>/**/.env`. `~` becomes your home.
 3. Fill each rule type's template. A type with no template is left out.
 4. Hand the list to the start plan, which passes it as `meta`, `args`, `env`, or `file`.
+
+**Git's own options in the hand-off.** What each shipped agent does with `run(git push *)`:
+
+| Agent       | What it catches on its own                                                                                                                                                                                                 | What it can't                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Claude Code | `Bash(git push *)` catches only a command that begins with `git push`. tako adds `Bash(git -* push)` and `Bash(git -* push *)`, since a `*` in its rules matches any text. They catch every option git takes before `push` | `/usr/bin/git push` and `bash -c 'git push'`. The gate catches both, when Claude Code asks |
+| Codex       | Nothing: its profile has no `deny`                                                                                                                                                                                         | Every push it doesn't ask about. The gate catches the others                               |
+
+- **The profile says if it works.** [`run_any`](../adrs/0003-agents.md#deny) holds the text that matches anything inside the agent's `run` rules. Without it, tako adds no such rules.
+- **The added rules refuse a little too much.** They also match a git command that starts with an option and has the word later, like `git -C . stash push` or `git -C . commit -m "a push button"`. The agent can run it from the folder, with no option before the command. Refusing too much is the safe side for a deny rule.
+- **Not run yet.** The added rules follow Claude Code's docs. No one has tried `git -C . push` with the real agent.
 
 **Warnings on the mode picker.** `deny::missing_types(profile, rules)` lists the rule types that won't reach the agent: all of them with no `deny`, or the types with no template. `arm.mode` carries the warning in `deny_warning`. Auto review and Full access show "Deny rules for `fetch` don't reach Gemini CLI" or "No deny rules reach Codex in this mode".
 
@@ -659,7 +680,7 @@ New error codes, after TDD 0005's:
     - **What leaves your Mac:** nothing new.
     - **Known gaps:** host rules in tako's sandbox hold only for the agent's web tool, until the proxy. Servers from Codex's own config run outside any sandbox. Agent files a profile doesn't list in `protect` or `watch` stay writable, and so do scripts a command reaches only through another program, like `bash ~/x.sh`. A script inside an `except` folder stays writable too.
 - **Tests,** at the levels in [TDD 0004](0004-tests.md#levels):
-    - **Unit, rules:** table tests for every rule type, bad rules, and the path bases. Scope merge: a repo allow can't lift a global deny. Every row of the [shell table](#shell-commands), plus wrappers, quotes, and each construct the splitter gives up on.
+    - **Unit, rules:** table tests for every rule type, bad rules, and the path bases. Scope merge: a repo allow can't lift a global deny. Every row of the [shell table](#shell-commands), plus wrappers, quotes, each of git's options, and each construct the splitter gives up on.
     - **Unit, requests:** JSON fixtures of real requests from both shipped adapters, read through their `requests`. A request with no match is unknown.
     - **Unit, gate:** each mode, for a session and a bot. Option IDs by `kind`, with and without `reject_once`. A bot never gets `Ask`. A refusal names its rule.
     - **Unit, trust:** hashes, the digest, each state, a symlink out of the repo, a symlink to a folder in the repo, a link loop, the 10,000 limit, a FIFO, a file over 1 MiB, the diff. Each profile's `repo_config` files, named by agent, and a change in one.
@@ -702,6 +723,8 @@ Read on 2026-12-19.
 - ACP schema 1.25.0, `RequestPermissionRequest`, `ToolCallUpdate`, `ToolKind`, `PermissionOptionKind`: https://docs.rs/agent-client-protocol-schema/1.25.0
 - claude-agent-acp v0.118.1, `src/permissions/presentation.ts` and `src/tool-calls/renderer.ts`: what a permission request holds: https://github.com/agentclientprotocol/claude-agent-acp/tree/v0.118.1
 - codex-acp v2.16.1, `src/tool-calls/reporters/CommandReporter.ts`, `McpToolReporter.ts`, and `src/app-server/v2/CommandExecutionRequestApprovalParams.ts`: https://github.com/agentclientprotocol/codex-acp/tree/v2.16.1
+- Git 2.52.0, `handle_options` in `git.c`: https://github.com/git/git/blob/v2.52.0/git.c
+- Claude Code permissions: wildcards, what a Bash rule doesn't match, read on 2026-12-21: https://code.claude.com/docs/en/permissions#bash-rule-limits
 - Claude Code permissions: compound commands, wrappers, deny then ask then allow, what Manual mode asks about: https://code.claude.com/docs/en/permissions
 - Claude Code Bash sandboxing: what runs outside the sandbox: https://code.claude.com/docs/en/sandboxing
 - Claude Code sandboxing reference: the network proxy, git data written inside the sandbox: https://code.claude.com/docs/en/sandbox-reference

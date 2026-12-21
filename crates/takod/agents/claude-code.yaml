@@ -37,6 +37,7 @@ deny:
     pass:
         meta: claudeCode.options.disallowedTools
     run: "Bash({cmd})"
+    run_any: "*"
     edit: "Edit(/{path})"
     read: "Read(/{path})"
     fetch: "WebFetch(domain:{host})"

@@ -87,7 +87,7 @@ Each agent's rule syntax:
 | OpenCode           | `shell:{cmd}`   | `edit:{path}`           | `read:{path}`   | `webfetch:https://{host}/*` | `{srv}_{tool}`        |
 | GitHub Copilot CLI | `shell({cmd})`  | `write({path})`         | `read({path})`  | `url({host})`               | `{srv}({tool})`       |
 
-`{path}` is absolute. Claude Code reads a leading `/` as the project folder, so an absolute path needs `//`. That's why the template adds one `/`.
+`{path}` is absolute. Claude Code reads a leading `/` as the project folder, so an absolute path needs `//`. That's why the template adds one `/`. Claude Code's `run_any` is `*` ([0003](0003-agents.md#deny)).
 
 ### Sandbox
 

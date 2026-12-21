@@ -161,6 +161,7 @@ fn rules_answer_in_every_mode_where_the_agent_asks() {
             ask("npm", "npm test -- --watch=false", "allow_once"),
             ask("push", "git push origin main", "reject_once"),
             ask("both", "npm test && git push", "reject_once"),
+            ask("in-a-folder", "git -C . push", "reject_once"),
         ];
         let settings = format!("permission_mode: {}\n{NPM_TEST_ALLOWED}", mode_name(mode));
         let arms = start(

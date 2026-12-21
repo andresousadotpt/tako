@@ -64,6 +64,7 @@ deny:
     pass:
         meta: claudeCode.options.disallowedTools
     run: "Bash({cmd})"
+    run_any: "*"
     edit: "Edit(/{path})"
     read: "Read(/{path})"
     fetch: "WebFetch(domain:{host})"
@@ -242,6 +243,7 @@ With no `requests`, `edit` and `read` rules still match, from ACP's own fields. 
 tako passes its deny rules to the agent at the start, in every mode ([0013](0013-permission-modes.md#how-tako-applies-rules)). In Auto review and Full access, the agent doesn't ask. In the other modes, it still skips some requests, like Claude Code's reads in its working folders.
 
 - `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule. `{path}` is absolute.
+- `run_any` is the text that matches anything inside the agent's `run` rules, like `*`. With it, tako adds rules that also match git's own options before a command, like `git -C . push` ([TDD 0006](../tdds/0006-gates.md#deny-hand-off)). Optional.
 - `pass` says how the rules reach the agent:
 
     | `pass` | What tako does                                                           |

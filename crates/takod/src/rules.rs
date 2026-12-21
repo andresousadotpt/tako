@@ -1,6 +1,8 @@
 pub mod action;
 pub mod check;
+pub mod git;
 pub mod load;
+pub mod nested;
 pub mod paths;
 pub mod repo;
 pub mod rule;

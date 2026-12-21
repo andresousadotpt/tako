@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use tako_protocol::agent::PermissionMode;
 
 use super::profile::{Deny, DenyPass, Escape};
+use crate::rules::git;
 use crate::rules::paths::PathBases;
 use crate::rules::rule::{HostPattern, Pattern, Rule, RuleType, SUBDOMAINS};
 
@@ -113,15 +114,22 @@ fn fill_rule(deny: &Deny, rule: &Rule, bases: &PathBases) -> Vec<String> {
     let Some(template) = template(deny, rule.rule_type()) else {
         return Vec::new();
     };
-    slot_values(rule, bases)
+    slot_values(deny, rule, bases)
         .into_iter()
         .filter_map(|values| fill(template, &values, deny.escape))
         .collect()
 }
 
-fn slot_values(rule: &Rule, bases: &PathBases) -> Vec<Vec<(&'static str, String)>> {
+fn slot_values(deny: &Deny, rule: &Rule, bases: &PathBases) -> Vec<Vec<(&'static str, String)>> {
     match &rule.pattern {
-        Pattern::Run(_) => vec![vec![("{cmd}", rule.body.clone())]],
+        Pattern::Run(_) => std::iter::once(rule.body.clone())
+            .chain(
+                deny.run_any
+                    .iter()
+                    .flat_map(|any| git::rules_past_options(&rule.body, any)),
+            )
+            .map(|command| vec![("{cmd}", command)])
+            .collect(),
         Pattern::Edit(pattern) | Pattern::Read(pattern) => bases
             .expand(pattern)
             .into_iter()
@@ -193,6 +201,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agents::profile;
+    use crate::agents::shipped::SHIPPED;
     use crate::rules::rule::parse;
 
     fn claude_code() -> Deny {
@@ -201,6 +211,7 @@ mod tests {
             join: None,
             escape: None,
             run: Some("Bash({cmd})".to_string()),
+            run_any: None,
             edit: Some("Edit(/{path})".to_string()),
             read: Some("Read(/{path})".to_string()),
             fetch: Some("WebFetch(domain:{host})".to_string()),
@@ -243,6 +254,68 @@ mod tests {
                 "WebFetch(domain:*.example.com)",
                 "mcp__linear__*",
             ]}}})
+        );
+    }
+
+    #[test]
+    fn git_rules_also_match_past_gits_options_where_the_agent_takes_any_text() {
+        let run_rules = |run_any: Option<&str>| {
+            let deny = Deny {
+                run_any: run_any.map(str::to_string),
+                ..claude_code()
+            };
+            let list = rules(&[
+                "run(git push *)",
+                "run(git reset --hard)",
+                "run(git -C web push *)",
+                "run(git *)",
+                "run(gh *)",
+            ]);
+            let delivery = deliver(&deny, &list, &bases(), Path::new("/tmp/arm"));
+            delivery.meta["claudeCode"]["options"]["disallowedTools"].clone()
+        };
+        assert_eq!(
+            run_rules(Some("*")),
+            json!([
+                "Bash(git push *)",
+                "Bash(git -* push)",
+                "Bash(git -* push *)",
+                "Bash(git reset --hard)",
+                "Bash(git -* reset --hard)",
+                "Bash(git -C web push *)",
+                "Bash(git *)",
+                "Bash(gh *)",
+            ])
+        );
+        assert_eq!(
+            run_rules(None),
+            json!([
+                "Bash(git push *)",
+                "Bash(git reset --hard)",
+                "Bash(git -C web push *)",
+                "Bash(git *)",
+                "Bash(gh *)",
+            ])
+        );
+    }
+
+    #[test]
+    fn claude_codes_profile_catches_a_push_past_gits_options() {
+        let shipped = SHIPPED[0].profile;
+        let profile = profile::parse(Path::new(shipped.name), shipped.text).unwrap();
+        let delivery = deliver(
+            &profile.deny.unwrap(),
+            &rules(&["run(git push *)"]),
+            &bases(),
+            Path::new("/tmp/arm"),
+        );
+        assert_eq!(
+            delivery.meta["claudeCode"]["options"]["disallowedTools"],
+            json!([
+                "Bash(git push *)",
+                "Bash(git -* push)",
+                "Bash(git -* push *)"
+            ])
         );
     }
 

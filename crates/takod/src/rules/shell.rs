@@ -8,7 +8,7 @@ const SHELLS: [&str; 3] = ["bash", "zsh", "sh"];
 const GIVE_UP_PROGRAMS: [&str; 2] = ["eval", "xargs"];
 const FIND_RUNS: [&str; 4] = ["-exec", "-execdir", "-ok", "-okdir"];
 const NULL_DEVICE: &str = "/dev/null";
-const LOOSE_BREAKS: &str = "$()`'\"{}<>;|&\\";
+pub const LOOSE_BREAKS: &str = "$()`'\"{}<>;|&\\";
 
 pub type Command = Vec<String>;
 
@@ -68,6 +68,10 @@ pub fn loose_words(line: &str) -> Vec<String> {
         .split_whitespace()
         .map(str::to_string)
         .collect()
+}
+
+pub fn program_name(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
 }
 
 fn split_at_depth(line: &str, depth: u8) -> Result<Vec<Command>, GaveUp> {

@@ -8,7 +8,8 @@ use super::action::Action;
 use super::paths::PathBases;
 use super::rule::{CommandPattern, HostPattern, Pattern, Rule, RuleType, ToolPattern};
 use super::scope::Merged;
-use super::shell::{self, Split};
+use super::shell::{self, Split, program_name};
+use super::{git, nested};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
@@ -260,16 +261,16 @@ impl Compiled {
     fn matching_command(&self, line: &str, reach: Reach) -> Option<String> {
         match shell::split(line) {
             Split::Commands(commands) => commands.iter().find_map(|command| {
+                let forms = forms(command);
                 first_match(&self.run, |pattern| {
-                    pattern.matches(command) || pattern.matches(&with_program_name(command))
+                    forms.iter().any(|form| pattern.matches(form))
                 })
             }),
             Split::GaveUp if reach == Reach::Anywhere => {
-                let words: Vec<String> = shell::loose_words(line)
-                    .iter()
-                    .map(|word| program_name(word))
-                    .collect();
-                first_match(&self.run, |pattern| pattern.appears_in(&words))
+                let forms = loose_forms(line);
+                first_match(&self.run, |pattern| {
+                    forms.iter().any(|form| pattern.appears_in(form))
+                })
             }
             Split::GaveUp => None,
         }
@@ -286,13 +287,38 @@ fn first_match<T>(rules: &[(T, String)], matches: impl Fn(&T) -> bool) -> Option
 fn with_program_name(command: &[String]) -> Vec<String> {
     let mut named = command.to_vec();
     if let Some(program) = named.first_mut() {
-        *program = program_name(program);
+        *program = program_name(program).to_string();
     }
     named
 }
 
-fn program_name(word: &str) -> String {
-    word.rsplit('/').next().unwrap_or(word).to_string()
+fn forms(command: &[String]) -> [Vec<String>; 4] {
+    let named = with_program_name(command);
+    [
+        command.to_vec(),
+        git::without_global_options(command),
+        git::without_global_options(&named),
+        named,
+    ]
+}
+
+fn loose_forms(line: &str) -> Vec<Vec<String>> {
+    let words = shell::loose_words(line);
+    let mut forms = vec![program_names(&words)];
+    let layers = nested::layers(line).into_iter();
+    forms.extend(
+        std::iter::once(words)
+            .chain(layers.map(|layer| shell::loose_words(&layer)))
+            .map(|words| program_names(&git::without_global_options(&words))),
+    );
+    forms
+}
+
+fn program_names(words: &[String]) -> Vec<String> {
+    words
+        .iter()
+        .map(|word| program_name(word).to_string())
+        .collect()
 }
 
 #[cfg(test)]
@@ -388,6 +414,119 @@ mod tests {
             rules.verdict(&run("/usr/bin/git push"), false),
             Verdict::Deny("run(git push *)".to_string())
         );
+    }
+
+    #[test]
+    fn a_git_rule_matches_past_gits_own_options() {
+        let rules = set_of(json!({"allow": ["run(git *)"]}));
+        let pushes = [
+            "git -C . push",
+            "git -C 'my repo' push origin main",
+            "git -c key=value push",
+            "git -c a=b -C . --no-pager push --force",
+            "git --git-dir=.git push",
+            "git --git-dir .git push",
+            "git --work-tree=. push",
+            "git --work-tree . push",
+            "git --namespace=n push",
+            "git --namespace n push",
+            "git --config-env=a=B push",
+            "git --config-env a=B push",
+            "git --attr-source=HEAD push",
+            "git --attr-source HEAD push",
+            "git --exec-path=/x push",
+            "git --no-pager push",
+            "git -P push",
+            "git -p push",
+            "git --paginate push",
+            "git --bare push",
+            "git --no-replace-objects push",
+            "git --no-lazy-fetch push",
+            "git --no-optional-locks push",
+            "git --no-advice push",
+            "git --literal-pathspecs push",
+            "/usr/bin/git -C . push",
+            "npm test && git -C . push",
+            "bash -lc 'git -C . push'",
+        ];
+        for line in pushes {
+            assert_eq!(
+                rules.verdict(&run(line), false),
+                Verdict::Deny("run(git push *)".to_string()),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_git_rule_matches_past_options_where_the_splitter_gives_up() {
+        let rules = npm_test();
+        let pushes = [
+            "echo \"$(git -C . push)\"",
+            "git -C \"$(git rev-parse --show-toplevel)\" push",
+            "git -C $(git rev-parse --show-toplevel) push origin main",
+            "git -C \"my repo\" push > push.log",
+            "git -C my\\ repo push > push.log",
+            "git --git-dir=/repos/api/.git push > push.log",
+            "(cd web; /usr/bin/git -C \"my repo\" push)",
+            "echo \"$(git -C \"my repo\" push)\"",
+        ];
+        for line in pushes {
+            assert_eq!(
+                rules.verdict(&run(line), false),
+                Verdict::Deny("run(git push *)".to_string()),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_git_command_that_names_push_isnt_a_push() {
+        let rules = set_of(json!({"allow": ["run(git *)"]}));
+        let others = [
+            "git -C push status",
+            "git -c push.default=current status",
+            "git --git-dir push status",
+            "git -C . log push",
+            "git -C . stash push",
+            "git -C . commit -m 'push it'",
+            "git -C",
+            "git --version",
+        ];
+        for line in others {
+            assert_eq!(rules.verdict(&run(line), false), Verdict::Allow, "{line}");
+        }
+        let gave_up = "git -C \"$(git rev-parse --show-toplevel)\" stash push";
+        assert_eq!(rules.verdict(&run(gave_up), false), Verdict::NotCovered);
+    }
+
+    #[test]
+    fn an_ask_rule_matches_past_gits_options_and_an_allow_rule_doesnt() {
+        let rules = set_of(json!({
+            "allow": ["run(git status *)", "run(git -C web diff *)"],
+            "ask": ["run(git reset --hard)"],
+        }));
+        assert_eq!(
+            rules.verdict(&run("git -C . reset --hard"), false),
+            Verdict::Ask(Some("run(git reset --hard)".to_string()))
+        );
+        assert_eq!(
+            rules.verdict(&run("git -C . reset --hard HEAD"), false),
+            Verdict::NotCovered
+        );
+        assert_eq!(rules.verdict(&run("git status"), false), Verdict::Allow);
+        assert_eq!(
+            rules.verdict(&run("git -C web diff --stat"), false),
+            Verdict::Allow
+        );
+        for line in ["git -c core.fsmonitor=x status", "git -C . status"] {
+            assert_eq!(
+                rules.verdict(&run(line), false),
+                Verdict::NotCovered,
+                "{line}"
+            );
+        }
+        assert!(!rules.allows_command(&["git", "-C", ".", "status"].map(String::from)));
     }
 
     #[test]

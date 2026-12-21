@@ -115,6 +115,7 @@ pub struct Deny {
     pub join: Option<String>,
     pub escape: Option<Escape>,
     pub run: Option<String>,
+    pub run_any: Option<String>,
     pub edit: Option<String>,
     pub read: Option<String>,
     pub fetch: Option<String>,
