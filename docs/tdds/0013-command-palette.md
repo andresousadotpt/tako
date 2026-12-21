@@ -1,0 +1,395 @@
+# 0013 Command palette: every tako action in one search box
+
+**Status:** Review · 2026-12-21
+
+## Context
+
+The [command palette](../../GLOSSARY.md) is one search box for everything in tako. ⌘K opens it in the app. ⌥ Space opens it on top of any app. This TDD plans it for [#40](https://github.com/andresousadotpt/tako/issues/40).
+
+It follows these docs:
+
+| Doc                                                              | What it decides for this build                                                                    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [Settings › General](../product/settings.md#general)             | **Open from any app** is ⌥ Space by default, and you can change it                                |
+| [Onboarding › Permissions](../product/onboarding.md#permissions) | The shortcut is a normal one, so it needs no macOS permission                                     |
+| [Pick a loop](../loops/README.md#pick-a-loop)                    | You can name a loop in the palette, like `/debug`                                                 |
+| [ADR 0002](../adrs/0002-process-model.md)                        | Cmd+W closes the window and the app keeps running. Cmd+Q quits the app, and `takod` keeps running |
+| [ADR 0006](../adrs/0006-system.md)                               | `global-hotkey` registers the shortcut, in the app                                                |
+| [Speed budget](../adrs/README.md#speed-budget)                   | Key press to screen takes < 16 ms                                                                 |
+| [TDD 0002](0002-takod.md#protocol-version)                       | Method names, error codes, and `PROTOCOL`                                                         |
+| [TDD 0003](0003-storage.md)                                      | Repo IDs, `settings.yaml`, and what the cache holds                                               |
+| [TDD 0008](0008-session-view.md)                                 | The session view and its composer                                                                 |
+| [TDD 0009](0009-theme.md#rule-for-ui-tdds)                       | The shared parts, the color roles, and the rule for UI TDDs                                       |
+
+### Mockup screens
+
+| Screen                                                                | What it shows                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [6 Command palette](../../design/previews/scale/6-palette.png)        | A card over the dimmed workspace. You typed "login sometimes fails on the first try". The first row starts a new session with that text, with chips for the folder, the loop, and the learning. Under it: the same task as urgent, and related sessions, tours, and questions. A footer lists the keys |
+| [28 General](../../design/previews/repos-and-settings/28-general.png) | The setting "Open tako from any app", with a `⌥ Space` dropdown                                                                                                                                                                                                                                        |
+
+Screen 6 shows one state. It has no mockup for an empty search, a list of actions and files, or an error. Step 1 of the [Plan](#plan) draws them.
+
+### What exists today
+
+- **Actions.** `crates/app/src/actions.rs` has 8 GPUI actions and three shortcuts: ⌘Q, ⌘W, and ⌘N. ⌘K is free. Other actions, like setting a session's mode, are plain click handlers.
+- **Sessions.** The app holds every session in memory, newest first, from `session.list`.
+- **Repos.** No method lists them. The cache's `folders` table isn't a full list: only `repo.identify` writes to it, not `session.open`. Session files do hold each session's folders and repo IDs.
+- **Files.** `takod` lists only the files of the knowledge library. Nothing lists a session's files, and there's no editor to open one yet ([#33](https://github.com/andresousadotpt/tako/issues/33)).
+- **The list.** gpui-component 1.0.0 has a `Command` view: a search field, groups, a virtual list, ↑↓, Enter, and Esc. Its own filter finds only exact parts of a word and doesn't rank. You can turn that filter off and pass your own rows.
+- **The window.** GPUI's `WindowKind::PopUp` is a macOS panel that floats over every space and full-screen app. It takes keys without bringing tako to the front.
+
+## Goals
+
+- ⌘K and ⌥ Space open the palette, and Enter runs the selected row.
+- ⌥ Space works with tako's window closed, and asks for no permission.
+- A feature adds an action to the palette with one entry next to its code.
+- The app ranks 1,000 rows, 128 repos included, in < 2 ms.
+- `takod` searches 256,000 file paths, 128 repos of 2,000 files, in < 16 ms.
+- Typing never waits for `takod`.
+
+## Non-goals
+
+- **Search inside files and notes.** The palette finds names. `code.search` and `docs.search` keep their own screens.
+- **Files of every repo at once.** It searches the folders of one session. See [Open](#open).
+- **Learn from what you pick.** Ranking uses the text, the session state, and how recent a row is. tako stores no history of your searches.
+- **Your own shortcut per action.** Only **Open from any app** can change.
+- **Linux.** `global-hotkey` 0.11.0 works on X11 but not on Wayland. That needs its own design.
+
+## Design
+
+```
+ ⌘K ──────────────► overlay in the main window ─┐
+                                                ├─► Palette view ──► Enter ──► main window runs it
+ ⌥ Space ─► macOS ─► panel over the other app ──┘       │
+                                                        │ each key press
+                          ┌─────────────────────────────┴──────────────┐
+                          ▼ in the app, same frame                     ▼ in takod, arrives later
+             actions, pages, sessions, repos                    file.find: file paths
+                          └──────────────── tako-search ───────────────┘
+```
+
+One view, two places to show it. The app ranks what it holds in memory. `takod` ranks file paths. Both use the same matcher.
+
+### Parts
+
+| Part            | Where                                | Job                                                                                                 |
+| --------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Search          | `crates/search` (`tako-search`), new | `rank(query, items, limit)`: match, score, and break ties. Wraps the fuzzy library. No GPUI, no I/O |
+| Palette view    | `crates/app/src/palette/view.rs`     | The search field, groups, rows, and footer, on gpui-component's `Command`                           |
+| Rows            | `palette/rows.rs`                    | Turns the query and the lists into ordered groups. Pure, so unit tests cover it                     |
+| Palette actions | `palette/registry.rs`                | Joins each feature's palette actions into one list                                                  |
+| Overlay         | `workspace.rs`                       | Dims the window and shows the view for ⌘K                                                           |
+| Panel           | `palette/panel.rs`                   | Opens the view in a `PopUp` window for ⌥ Space                                                      |
+| Shortcut        | `shortcut.rs`                        | Registers the global shortcut, and again when the setting changes                                   |
+| Repo list       | `crates/takod/src/repo_methods.rs`   | `repo.list`, from the session files                                                                 |
+| File finder     | `crates/takod/src/files/`            | `file.find`, and the file lists in memory                                                           |
+| Trait and fake  | `tako-protocol`, `tako-testkit`      | `Takod::open_session`, `list_repos`, and `find_files`, and `FakeTakod` with them                    |
+
+### The global shortcut
+
+**How it registers.** `shortcut.rs` makes one `GlobalHotKeyManager` on the main thread when the app starts, and registers ⌥ Space. The crate calls macOS's `RegisterEventHotKey`. Its event handler sends to a channel, and a GPUI task reads it, like `tray.rs` does for menu clicks. Only key down counts.
+
+**Permission.** None. The crate reads the keyboard through an event tap for media keys alone, and only that would need one `[AI INFERRED]`. With `RegisterEventHotKey`, macOS tells tako about this one shortcut and no other key.
+
+**The setting.** `open_from_any_app` in `settings.yaml`:
+
+```yaml
+open_from_any_app: alt-space
+```
+
+It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`, tako drops the old shortcut and registers the new one. A value tako can't read counts as the default, and goes to the log. Settings › General gets the row in [#12](https://github.com/andresousadotpt/tako/issues/12).
+
+**What ⌥ Space does:**
+
+| Where you are                    | What happens                                                                                                         |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| In another app                   | The panel opens on the screen you're typing in. The other app stays in front                                         |
+| In tako                          | The overlay opens, like ⌘K                                                                                           |
+| tako runs with its window closed | The panel opens. The main window opens only when the row you pick needs it                                           |
+| tako's palette is open           | It closes                                                                                                            |
+| tako isn't running, after Cmd+Q  | Nothing in tako. macOS drops the shortcut when the app quits, so the key goes to the app in front. See [Open](#open) |
+
+**When another app holds ⌥ Space.** This is common: it's the default in Raycast, and in ChatGPT's Mac app.
+
+- `global-hotkey` asks for the shortcut as **exclusive**: no other app gets the key while tako holds it.
+- If macOS refuses, tako gets `AlreadyRegistered`. ⌘K still works. The palette's footer says "Another app uses ⌥ Space. **Change shortcut**". The link opens Settings › General, or `settings.yaml` until #12. tako tries again on each start and each change of the setting.
+- If macOS accepts, tako may take the key from the other app with no warning. Apple's header says two different things here: one part says any earlier registration gives an error, another says only an exclusive one does. Step 6 tests it with a real app that holds ⌥ Space.
+
+**Shortcuts with only ⌥.** macOS 15.0 refused them with error -9868. An Apple engineer said macOS 15.2 allows them again, and a report to Apple says only sandboxed apps were hit. tako isn't an App Sandbox app ([ADR 0008](../adrs/0008-release.md)), so ⌥ Space should work on every macOS tako supports `[AI INFERRED]`. Any other error shows "macOS refused ⌥ Space. **Change shortcut**".
+
+**What you lose.** ⌥ Space types a non-breaking space in most apps. While tako holds it, it doesn't `[AI INFERRED]`.
+
+**One tako at a time.** Measure runs and tests never register it. With two copies of tako running, the second gets `AlreadyRegistered`.
+
+### Overlay and panel
+
+- **Overlay.** `Workspace` draws the view over itself: 600 px wide, 150 px from the top, on a dimmed background. It doesn't use gpui-component's `Dialog`, which needs its `Root` view. Closing it gives the focus back to what had it, so a half-written prompt stays.
+- **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. It closes on Esc, on ⌥ Space, and when it loses the focus. It's a new view each time, so it always opens empty.
+- **Enter in the panel** closes it. If the row needs the main window, tako opens or shows that window, brings tako to the front, and runs the row there.
+- **⌘K works everywhere in the app,** also in the composer. A second ⌘K closes the palette. View › **Command palette** and the magnifier next to "tako" in the sidebar open it too.
+
+### What the palette lists
+
+| Group              | Rows                                             | Where it comes from                 | Enter                                                                 | Needs    |
+| ------------------ | ------------------------------------------------ | ----------------------------------- | --------------------------------------------------------------------- | -------- |
+| New session        | Your text as a new task                          | What you typed                      | Opens a session in the chip's folder and starts an arm with your text | -        |
+| Actions            | Each [palette action](#add-an-action)            | The app's code                      | Runs it                                                               | -        |
+| Pages              | The sidebar's pages, like "Go to Notes"          | `Page::ALL`                         | Opens the page                                                        | -        |
+| Sessions           | Title, state, and repo badges                    | `session.list`, in the app's memory | Opens the session                                                     | -        |
+| Repos              | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory    | Opens an empty session in that folder                                 | -        |
+| Files              | Path and repo badge                              | `file.find` in `takod`              | Opens the file in the editor                                          | #33      |
+| Loops              | `/debug`, with one line about it                 | The loop files                      | Puts the loop on the New session row                                  | #43, #45 |
+| Same task, urgent  | Your text, with the urgent loop                  | What you typed                      | Starts it in the urgent loop                                          | #45      |
+| Notes              | Title                                            | `docs.search` in `takod`            | Opens the note                                                        | #59      |
+| Code areas         | "Take a 5-minute tour of api/auth"               | The brain map                       | Starts the tour                                                       | #60      |
+| Ask the Researcher | Your text as a question                          | What you typed                      | Starts the research loop                                              | #46      |
+| Settings           | Each section                                     | The Settings window                 | Opens the section                                                     | #12      |
+| tako's tour        | "Start the tour again"                           | The onboarding tour                 | Starts it                                                             | #16      |
+
+"-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
+
+The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit.
+
+### Add an action
+
+A **palette action** is one entry a feature adds:
+
+```rust
+pub struct PaletteAction {
+    pub name: &'static str,
+    pub keywords: &'static [&'static str],
+    pub icon: IconName,
+    pub when: When,
+    pub action: fn() -> Box<dyn Action>,
+}
+```
+
+- **`name`** is what the row says, with the same words as the button or menu item. **`keywords`** are other words that find it, like "theme" for Appearance.
+- **`when`** is `Always`, `SessionOpen`, or `ArmRunning`. The palette hides an action that can't run now. It reads the app's state, not a window, so it works with the window closed.
+- **`action`** makes a GPUI action, the kind menus and shortcuts already use. The palette sends it to the main window. A row shows the action's shortcut, read from its key binding.
+
+To add one, a feature:
+
+1. Adds the action to `actions!` and handles it with `on_action`.
+2. Adds a `PaletteAction` to the `PALETTE_ACTIONS` list in its own file.
+3. Adds that list to `palette/registry.rs`, if the file is new.
+
+**A test keeps it complete.** It reads every action in the `tako` namespace from `cx.all_action_names()`. Each one must be in the registry or on a short list of actions left out, like "open the palette". So a new action fails the test until someone decides.
+
+### Start a session from the palette
+
+1. You type "login sometimes fails on the first try". The New session row shows your text and a folder chip, like `AP in api`.
+2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens the folder picker.
+3. **Tab** changes the chip. The list shows your repo folders, and the field filters them. Enter picks one, and Esc goes back with your text kept.
+4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first.
+5. If the arm can't start, the session opens with your text in the composer and the error under it.
+
+Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the learning chip, "which you never read", and "Learn: Balanced" (#53). Tab then goes from the loop to the folder to the learning, so the footer's "Tab change loop" is true.
+
+### Search and rank
+
+**Where each search runs:**
+
+| Runs in                   | Searches                        | Why                                                                                             |
+| ------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| The app, on the UI thread | Actions, pages, sessions, repos | They're in memory. Ranking takes far less than one frame, so the rows change with the key press |
+| `takod`                   | File paths                      | It owns the disk. The list can be large, and a walk can take a second                           |
+
+**Matching.** Fuzzy: the letters must appear in order, so "sycl" finds "sync client". Every word in the query must match. Case doesn't count. An action also matches on its keywords, and a repo on its repo ID.
+
+**The order in a group:**
+
+1. The fuzzy score, with a bonus for an exact name, then for a match at the start of the name.
+2. Sessions: needs you, then running, then done.
+3. The newest first. Actions keep the registry's order.
+
+**The order of the groups:**
+
+- The group with the best row comes first. Files stay last, since they arrive later and mustn't push rows down.
+- **New session goes last** when the query is one word, or when some row has every word you typed. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
+- **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more.
+- Each group shows at most 5 rows, and Files 10. A `/` at the start lists only loops.
+
+**With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now.
+
+**The selection.** Each key press selects the first row. When file rows arrive, the selected row stays selected. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session.
+
+### Keys
+
+| Key         | What it does                                                  |
+| ----------- | ------------------------------------------------------------- |
+| ↑ ↓         | Move. It goes around at the ends                              |
+| Enter       | Run the row                                                   |
+| ⌘↵          | Start the text as an urgent task (#45)                        |
+| Tab         | Change the New session row's chips                            |
+| Esc         | Go back from the folder list. Else clear the text. Else close |
+| ⌘K, ⌥ Space | Close                                                         |
+
+`Command` binds ↑↓, Enter, and Esc. Tab and ⌘↵ mean other things in its text field, so the palette binds its own, in a `Palette` key context.
+
+### `takod`
+
+**`repo.list`,** a new request with no params:
+
+| Field             | Type    | What                                                   |
+| ----------------- | ------- | ------------------------------------------------------ |
+| `repos`           | list    | Newest first, by the newest session that uses the repo |
+| `repos[].repo`    | repo ID | Like `github.com/acme/api`                             |
+| `repos[].folders` | paths   | Each folder a session opened for it, newest first      |
+
+It reads the session files `takod` already holds, not the `folders` table. So it lists what the Repos page promises: a repo shows up when a session opens it. The Repos page can use it too. The app calls it on connect, and when a session opens or gets a folder.
+
+**`file.find`,** a new request:
+
+| Field     | Type       | What                    |
+| --------- | ---------- | ----------------------- |
+| `session` | session ID | Whose folders to search |
+| `query`   | text       | What you typed          |
+| `limit`   | number     | Default 10, at most 50  |
+
+It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `null`, best first. It also returns `failed`, the folders it couldn't read. An unknown session gives `-32004`.
+
+- **The list.** `takod` walks each folder with the `ignore` crate, like the knowledge library, and keeps the paths in memory. So `.gitignore` counts, and hidden files like `.env` stay out.
+- **The first call** waits for the walk. A call more than 10 seconds after the last walk answers from the old list and starts a new walk. No file watcher.
+- **Memory.** 256,000 paths took 10.8 MB in the benchmark. `takod` drops a list 5 minutes after its last use, so it's gone when tako is idle.
+- **One call at a time.** The app sends the newest query when the last answer arrives, and drops an answer to an old query.
+
+**`PROTOCOL` bumps once** for each step that adds a method. The snapshot test enforces it.
+
+### Look
+
+It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](0009-theme.md#color-roles):
+
+- **Card:** `raised`, `border`, radius 12, and the menu shadow. The selected row is `fill`, with its detail in `label`.
+- **Text:** rows in `body`, group headings in `section` `muted`, details and the footer in `detail` `muted`. The mockup's lighter gray fails contrast ([TDD 0009](0009-theme.md#contrast)).
+- **Chips:** the folder chip. The learning chip later is `tako_blue_text` on `ice_strong`.
+- **New in TDD 0009,** added by the step that builds them: a `dim` color role for the overlay's background, a `search` text role for the 16 px field, and a `key_cap.rs` part for the `esc` box.
+
+### Empty and error states
+
+| When                           | What you see                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Nothing matches                | Only the New session row, with your text                                                          |
+| No sessions and no repos yet   | The actions and pages. New session says "Pick a folder"                                           |
+| The first file walk still runs | "Finding files…" in the Files group. The other groups work                                        |
+| `file.find` fails              | "tako can't search files: " and the error, in the Files group                                     |
+| A folder can't be read         | "tako can't read ~/code/web", under the files of the other folders                                |
+| A file you pick is gone        | The palette stays open and says "This file is gone"                                               |
+| The link to `takod` is down    | The rows tako has in memory. New session, repos, and files say "Waiting for takod…" and can't run |
+| `session.open` fails           | The palette stays open, with your text and the error under the field                              |
+| The shortcut isn't registered  | One line in the footer, with **Change shortcut**                                                  |
+
+An error in the palette is a line in `error` text. **Ask an agent** isn't on it, since these are call errors ([TDD 0010](0010-ask-an-agent.md#open)).
+
+## Options
+
+| Option                                            | Verdict                                                                       |
+| ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **`RegisterEventHotKey`, with `global-hotkey`**   | **Chosen** by [ADR 0006](../adrs/0006-system.md). No permission               |
+| A `CGEventTap`                                    | No: it needs a permission, and it can see every key                           |
+| `takod` holds the shortcut                        | No: `takod` has no UI, and ADR 0002 gives system UI to the app                |
+| **A panel for ⌥ Space**                           | **Chosen.** It opens on top of the app you're in, as the setting says         |
+| Bring tako's main window to the front             | No: you lose your place in the other app                                      |
+| **gpui-component's `Command`, with our own rows** | **Chosen.** Keys, scrolling, and accessibility come with it                   |
+| Its own filter                                    | No: it doesn't find "sycl", and it doesn't rank                               |
+| Our own list view                                 | No: we'd build the same thing again                                           |
+| **Rank in the app, and files in `takod`**         | **Chosen.** Rows change in the same frame, and the disk stays with `takod`    |
+| Rank everything in `takod`                        | No: every key press would wait for the socket                                 |
+| Send all file paths to the app                    | No: 10 MB over the socket, and a second copy in memory                        |
+| **A registry of GPUI actions**                    | **Chosen.** Menus, shortcuts, and the palette run the same action             |
+| List every GPUI action on its own                 | No: it finds gpui-component's too, and an action has no user name or keywords |
+| **`repo.list` from the session files**            | **Chosen.** Complete, and it survives a lost cache                            |
+| `repo.list` from the `folders` table              | No: opening a session doesn't write to it, and a lost cache empties it        |
+
+**The fuzzy library.** It's a new dependency, so it's in [Open](#open). I timed five queries on each list, 11 runs each, in a release build on an Apple M4 Pro with other work running. The table shows the fastest and slowest query's median:
+
+| Rows             | `frizbee` 0.13.0, 1 thread | `frizbee`, 4 threads | `nucleo-matcher` 0.3.1 |
+| ---------------- | -------------------------- | -------------------- | ---------------------- |
+| 1,000 in the app | 0.005 to 0.013 ms          | -                    | 0.016 to 0.021 ms      |
+| 20,000 paths     | 0.20 to 0.99 ms            | 0.22 to 0.57 ms      | 0.35 to 1.31 ms        |
+| 256,000 paths    | 4.2 to 11.5 ms             | 1.8 to 4.4 ms        | 6.5 to 29.3 ms         |
+
+| Option                 | Verdict                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **`frizbee` 0.13.0**   | **Recommended.** MIT, released 2026-08-13, and the fastest. Its only dependency is `serde`. It uses `unsafe` code for SIMD |
+| `nucleo-matcher` 0.3.1 | No: MPL-2.0, which needs a new exception in [ADR 0015](../adrs/0015-license.md). Last release 2024-02-20. Helix uses it    |
+| `fuzzy-matcher` 0.3.7  | No: MIT, but no release since 2020-10-04                                                                                   |
+| Our own matcher        | No for now: enough for 1,000 rows, but a fast one for 256,000 paths is real work                                           |
+
+## Checks
+
+- **Speed:** the [speed budget](../adrs/README.md#speed-budget) gives 16 ms from key press to screen. The palette may use 2 ms of it, so the rest is left for layout and drawing.
+
+    | Measure                                                                    | Target   | How                          |
+    | -------------------------------------------------------------------------- | -------- | ---------------------------- |
+    | Rank 1,000 rows in the app: 128 repos, 700 sessions, 172 actions and pages | < 2 ms   | `make check-speed`           |
+    | Search 256,000 file paths in `takod`                                       | < 16 ms  | `make check-speed`           |
+    | Key press to new rows on screen                                            | < 16 ms  | By hand, before each release |
+    | ⌥ Space to a panel you can type in                                         | < 100 ms | By hand, before each release |
+    - `crates/search/examples/palette-speed.rs` makes the two sample lists, runs `rank` 10 times on each, and prints the times. `scripts/check-speed.sh` checks the medians, like it does for redaction. It opens no window.
+    - It measures ranking, not the socket or the walk. A walk of 68,000 files took 0.5 to 1.1 seconds on a busy M4 Pro, so the first file search in a large folder shows "Finding files…".
+    - CI's runner is slower. If it misses the 16 ms, it gets its own limit, like start has.
+
+- **Security and privacy:**
+    - tako gets one shortcut from macOS, and no other key you press.
+    - The palette reads names and paths, never file contents. tako doesn't log or store what you type.
+    - Your text goes to an agent only when you press Enter on a row that starts one.
+    - `file.find` takes a session, not a path, so it only reads folders you opened.
+- **Tests:**
+    - **Unit, search:** the order for exact, start, and fuzzy matches. Ties. Several words. No match. Text that isn't ASCII.
+    - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
+    - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
+    - **Socket:** `repo.list` with two folders of one repo, and with the cache deleted. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
+    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Every `tako` action is in the registry or left out by name.
+    - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
+
+## Plan
+
+Each step ships on its own and leaves tako working. All are #40.
+
+| Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **Mockups.** Draw the missing states next to screen 6: an empty search, actions and files, an error, and the panel over another app                                                                                                                                                                                                                                                                                                                                              |
+| 2    | **Search.** The `tako-search` crate, `palette-speed`, and its two rows in `make check-speed`. Nothing uses it yet                                                                                                                                                                                                                                                                                                                                                                |
+| 3    | **⌘K.** The registry, the overlay, and the palette view, with actions, pages, and sessions. The test for left-out actions. The new role and parts in TDD 0009                                                                                                                                                                                                                                                                                                                    |
+| 4    | **Repos.** `repo.list`, and the Repos group                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 5    | **New session.** The New session row, its folder chip, and Related                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 6    | **⌥ Space.** First, the test with another app that holds the shortcut. Then `shortcut.rs`, the setting, and the panel. `settings.md` gets the key's name                                                                                                                                                                                                                                                                                                                         |
+| 7    | **Files.** `file.find` and the Files group. It waits for the editor (#33). Step 8 doesn't wait for it                                                                                                                                                                                                                                                                                                                                                                            |
+| 8    | **Side-by-side check.** `make previews` gets a `palette` screen with screen 6's text and sample data, and one per state from step 1. Compare them with [screen 6](../../design/previews/scale/6-palette.png) and the new mockups, in light and dark, with the [visual check](0009-theme.md#visual-check). The agent lists the differences, and the user signs off. Expected in M3: no loop or learning chip, no urgent row, no tour, no Researcher row, and no "Learn: Balanced" |
+
+## Open
+
+Each has a recommended answer.
+
+1. **Which fuzzy library?** Recommended: `frizbee` 0.13.0, pinned, inside `tako-search` only. It needs an ADR, or a row in [ADR 0005](../adrs/0005-storage-search.md), before step 2.
+2. **Do the two `make check-speed` measures join the [speed budget](../adrs/README.md#speed-budget)?** Recommended: yes, both rows, in step 2.
+3. **What if ⌥ Space takes the key from another app with no warning?** Recommended: keep ⌥ Space as the default. The first time tako registers it, the palette's footer says "⌥ Space now opens tako. **Change shortcut**". The other choice is to start with it off, and offer it in the first-run notice (#15).
+4. **Should ⌥ Space work after Cmd+Q?** Recommended: no. Quit means tako's app is gone, as ADR 0002 says. Cmd+W keeps the shortcut. The other choice, a helper that always runs, changes ADR 0002.
+5. **Does Enter on New session start the arm at once?** Recommended: yes, as screen 6's "↵ start" says, and like Enter in the composer. Once loops run (#43), it opens the plan first. The other choice is to open the session with the text in the composer.
+6. **Which files does it search?** Recommended: the folders of the session on screen, or the newest session's. Files of all 128 repos would mean walking every repo and keeping about 11 MB of paths. The target already covers that size, so we can change it later.
+7. **Does ⌘K always open the palette, also in a terminal pane?** Recommended: yes. Many terminals use ⌘K to clear, so the terminal (#32) needs another key for that.
+
+## Sources
+
+Read on 2026-12-21.
+
+- `global-hotkey` 0.11.0, `src/platform_impl/macos/mod.rs`, `src/hotkey.rs`, and the README: https://crates.io/crates/global-hotkey/0.11.0
+- Apple's `CarbonEvents.h` in the macOS SDK that ships with Xcode: `RegisterEventHotKey` and `kEventHotKeyExclusive`
+- Apple Developer Forums, ⌥-only shortcuts in macOS 15, with Apple's answers: https://developer.apple.com/forums/thread/763878
+- FB15168205, ⌥-only shortcuts fail in sandboxed apps, fixed in 15.2: https://github.com/feedback-assistant/reports/issues/552
+- Apple's `NSWindow.h` and `NSScreen.h` in the same SDK: `NSWindowStyleMaskNonactivatingPanel` and `mainScreen`
+- Raycast's manual, ⌥ Space as the default on macOS: https://manual.raycast.com/settings
+- OpenAI on ⌥ Space in ChatGPT's Mac app: https://x.com/OpenAI/status/1820914089612439622
+- GPUI 0.3.0, `src/window.rs` and `src/app.rs`: https://crates.io/crates/gpui/0.3.0
+- gpui_platform_macos 0.3.0, `src/window.rs` (`WindowKind::PopUp`): https://crates.io/crates/gpui_platform_macos/0.3.0
+- gpui-component 1.0.0, `src/command/`: https://crates.io/crates/gpui-component/1.0.0
+- gpui-base 1.0.0, `src/input/base/state.rs` (the text field's keys): https://crates.io/crates/gpui-base/1.0.0
+- `frizbee` 0.13.0: https://crates.io/crates/frizbee/0.13.0
+- `nucleo-matcher` 0.3.1: https://crates.io/crates/nucleo-matcher/0.3.1
+- `fuzzy-matcher` 0.3.7: https://crates.io/crates/fuzzy-matcher/0.3.7
+- `ignore` 0.4.35: https://crates.io/crates/ignore/0.4.35
+- The tako code at commit `5fcce1d`: [`crates/app/src`](../../crates/app/src), [`crates/takod/src`](../../crates/takod/src), [`crates/protocol/src`](../../crates/protocol/src), and [`scripts/check-speed.sh`](../../scripts/check-speed.sh)
+- The mockups: [screen 6](../../design/previews/scale/6-palette.png), [screen 9](../../design/previews/scale/9-repos.png), and [screen 28](../../design/previews/repos-and-settings/28-general.png)
+- Issues #12, #15, #16, #32, #33, #40, #43, #45, #46, #53, #59, and #60
