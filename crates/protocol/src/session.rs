@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -6,12 +7,15 @@ use crate::agent::PermissionMode;
 use crate::arm::ArmId;
 use crate::ask::FirstMessage;
 use crate::client::{CallError, Client};
-use crate::method;
+use crate::error::RpcError;
 use crate::mode::ArmMode;
 use crate::model::{ArmModel, ModelSetting};
 use crate::storage::RepoId;
 use crate::task::Task;
 use crate::types::SessionId;
+use crate::{code, method};
+
+pub const DELETE_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionGetParams {
@@ -75,7 +79,63 @@ pub struct SessionAddFolderResult {
     pub repo: Option<RepoId>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionDeleteParams {
+    pub session: SessionId,
+    pub discard: Vec<ConfirmedWorktree>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmedWorktree {
+    pub worktree: PathBuf,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionDeleteResult {
+    pub kept_branches: Vec<KeptBranch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptBranch {
+    pub repo: RepoId,
+    pub branch: String,
+    pub commits: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UncommittedChangesData {
+    pub worktrees: Vec<UncommittedWorktree>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UncommittedWorktree {
+    pub worktree: PathBuf,
+    pub revision: u64,
+    pub files: Vec<String>,
+    pub more_files: u32,
+}
+
+impl RpcError {
+    pub fn uncommitted_changes(data: UncommittedChangesData) -> RpcError {
+        let message = "This session has changes that aren't committed.";
+        RpcError::new(code::UNCOMMITTED_CHANGES, message).with_data(data)
+    }
+}
+
 impl Client {
+    pub fn delete_session(
+        &self,
+        session: &SessionId,
+        discard: &[ConfirmedWorktree],
+    ) -> Result<SessionDeleteResult, CallError> {
+        let params = SessionDeleteParams {
+            session: session.clone(),
+            discard: discard.to_vec(),
+        };
+        self.call_with_within(DELETE_TIMEOUT, method::SESSION_DELETE, &params)
+    }
+
     pub fn get_session(&self, session: &SessionId) -> Result<SessionInfo, CallError> {
         let params = SessionGetParams {
             session: session.clone(),

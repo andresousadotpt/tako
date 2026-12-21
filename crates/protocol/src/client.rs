@@ -35,7 +35,7 @@ type Shared<T> = Arc<Mutex<Receiver<T>>>;
 pub enum CallError {
     Rpc(RpcError),
     Closed,
-    TimedOut,
+    TimedOut(Duration),
     Io(io::Error),
     Json(serde_json::Error),
 }
@@ -45,10 +45,10 @@ impl fmt::Display for CallError {
         match self {
             CallError::Rpc(error) => write!(formatter, "{}", error.message),
             CallError::Closed => formatter.write_str("takod closed the connection"),
-            CallError::TimedOut => write!(
+            CallError::TimedOut(limit) => write!(
                 formatter,
                 "takod didn't answer in {} seconds",
-                CALL_TIMEOUT.as_secs()
+                limit.as_secs()
             ),
             CallError::Io(error) => write!(formatter, "{error}"),
             CallError::Json(error) => write!(formatter, "takod sent a bad message: {error}"),
@@ -117,18 +117,25 @@ impl Client {
         method: &str,
         params: Option<Value>,
     ) -> Result<R, CallError> {
+        self.call_within(CALL_TIMEOUT, method, params)
+    }
+
+    fn call_within<R: DeserializeOwned>(
+        &self,
+        limit: Duration,
+        method: &str,
+        params: Option<Value>,
+    ) -> Result<R, CallError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let reply = self.expect_reply(id)?;
         if let Err(error) = self.send(&Request::new(id, method, params)) {
             self.forget_reply(id);
             return Err(error);
         }
-        let outcome = reply
-            .recv_timeout(CALL_TIMEOUT)
-            .map_err(|error| match error {
-                RecvTimeoutError::Timeout => CallError::TimedOut,
-                RecvTimeoutError::Disconnected => CallError::Closed,
-            })?;
+        let outcome = reply.recv_timeout(limit).map_err(|error| match error {
+            RecvTimeoutError::Timeout => CallError::TimedOut(limit),
+            RecvTimeoutError::Disconnected => CallError::Closed,
+        })?;
         match outcome {
             Outcome::Success(result) => serde_json::from_value(result).map_err(CallError::Json),
             Outcome::Failure(error) => Err(CallError::Rpc(error)),
@@ -141,6 +148,15 @@ impl Client {
         params: &impl Serialize,
     ) -> Result<R, CallError> {
         self.call(method, Some(to_params(params)?))
+    }
+
+    pub fn call_with_within<R: DeserializeOwned>(
+        &self,
+        limit: Duration,
+        method: &str,
+        params: &impl Serialize,
+    ) -> Result<R, CallError> {
+        self.call_within(limit, method, Some(to_params(params)?))
     }
 
     pub fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {

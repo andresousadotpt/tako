@@ -40,8 +40,9 @@ use tako_protocol::rule::{
     RuleError, RuleList, RuleScope,
 };
 use tako_protocol::session::{
-    ArmPause, ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm,
-    SessionGetParams, SessionInfo, SessionRepo,
+    ArmPause, ArmState, ConfirmedWorktree, KeptBranch, SessionAddFolderParams,
+    SessionAddFolderResult, SessionArm, SessionDeleteParams, SessionDeleteResult, SessionGetParams,
+    SessionInfo, SessionRepo, UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::{
     FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, ListedRepo,
@@ -375,6 +376,40 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
         (
             "worktree-changed",
             notification(method::WORKTREE_CHANGED, changed_worktree()),
+        ),
+        (
+            "session-delete-request",
+            request(
+                method::SESSION_DELETE,
+                Some(value(SessionDeleteParams {
+                    session: session(),
+                    discard: vec![ConfirmedWorktree {
+                        worktree: changed_worktree().worktree,
+                        revision: 1_787_300_000_250,
+                    }],
+                })),
+            ),
+        ),
+        (
+            "session-delete-result",
+            result(SessionDeleteResult {
+                kept_branches: vec![KeptBranch {
+                    repo: changed_worktree().repo,
+                    branch: changed_worktree().branch,
+                    commits: 3,
+                }],
+            }),
+        ),
+        (
+            "error-uncommitted-changes",
+            error(RpcError::uncommitted_changes(UncommittedChangesData {
+                worktrees: vec![UncommittedWorktree {
+                    worktree: changed_worktree().worktree,
+                    revision: 1_787_300_000_250,
+                    files: vec!["src/sync/client.ts".to_string()],
+                    more_files: 0,
+                }],
+            })),
         ),
         (
             "diff-get-request",

@@ -2,6 +2,7 @@ pub mod file_diff;
 pub mod follow;
 pub mod live;
 mod reading;
+pub mod remove;
 mod snapshot;
 mod watch;
 

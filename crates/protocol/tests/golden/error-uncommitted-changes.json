@@ -1,0 +1,1 @@
+{"error":{"code":-32024,"data":{"worktrees":[{"files":["src/sync/client.ts"],"more_files":0,"revision":1787300000250,"worktree":"/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1"}]},"message":"This session has changes that aren't committed."},"id":1,"jsonrpc":"2.0"}

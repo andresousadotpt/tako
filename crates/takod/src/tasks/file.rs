@@ -9,6 +9,7 @@ use tako_protocol::types::SessionId;
 use crate::atomic;
 use crate::layout::FOLDER_MODE;
 use crate::sessions::file::EXTENSION;
+use crate::sessions::ok_if_missing;
 use crate::yaml;
 
 const PREFIX: &str = "task-";
@@ -46,6 +47,10 @@ pub fn read(sessions: &Path, session: &SessionId, number: u32) -> Option<Task> {
         return None;
     }
     Some(task)
+}
+
+pub fn remove_folder(sessions: &Path, session: &SessionId) -> io::Result<()> {
+    ok_if_missing(fs::remove_dir_all(folder(sessions, session)))
 }
 
 fn try_write(sessions: &Path, task: &Task, number: u32) -> io::Result<()> {

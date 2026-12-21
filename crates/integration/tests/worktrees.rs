@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use tako_integration::TestTakod;
@@ -8,6 +9,7 @@ use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
 use tako_integration::git::{git, repo_with_readme};
 use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
 use tako_protocol::diff::{FileDiff, NoText};
+use tako_protocol::session::{ConfirmedWorktree, UncommittedChangesData, UncommittedWorktree};
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::worktree::{ChangedFile, FileStatus, Watching, Worktree};
 use tako_protocol::{Client, code, method};
@@ -15,6 +17,7 @@ use tako_testkit::TempHome;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const ONE_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - write: { path: notes.txt, text: \"one\" }\n    - end_turn\n";
+const LONG_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - wait_for_cancel\n";
 const A_SECOND: Duration = Duration::from_secs(1);
 const LONGER_THAN_A_CHANGE_TAKES: Duration = Duration::from_millis(1500);
 
@@ -23,10 +26,16 @@ struct Setup {
     arm: ArmId,
     worktree: PathBuf,
     viewer: Client,
-    _repo: tempfile::TempDir,
+    repo: tempfile::TempDir,
 }
 
 fn setup() -> Setup {
+    let setup = setup_with(ONE_TURN);
+    let _: ArmTurnEnded = setup.arms.next_of(method::ARM_TURN_ENDED, &setup.arm);
+    setup
+}
+
+fn setup_with(script: &str) -> Setup {
     let repo = repo_with_readme("# api\n");
     fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
     git(repo.path(), &["add", ".gitignore"]);
@@ -34,7 +43,7 @@ fn setup() -> Setup {
     let home = Arc::new(TempHome::new());
     let agent = FakeAgent {
         name: "fake",
-        script: ONE_TURN,
+        script,
         extra: "",
     };
     write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
@@ -42,13 +51,12 @@ fn setup() -> Setup {
     let arms = Arms::open(takod, &[repo.path()]);
     let arm = arms.start("fake", "Write notes");
     let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
-    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
     Setup {
         viewer: arms.takod.connect_as(ClientKind::Test),
         arms,
         arm,
         worktree: started.worktree,
-        _repo: repo,
+        repo,
     }
 }
 
@@ -250,6 +258,93 @@ fn diff_get_reads_only_changed_files_of_a_worktree() {
     not_found(Path::new("/etc"), "hosts");
     not_found(&setup.worktree, "../../secret.txt");
     not_found(&setup.worktree, "README.md");
+}
+
+fn branches(setup: &Setup) -> String {
+    let format = "--format=%(refname:short)";
+    git(
+        setup.repo.path(),
+        &["for-each-ref", format, "refs/heads/tako"],
+    )
+}
+
+fn sessions_folder(setup: &Setup) -> usize {
+    let folder = setup.arms.takod.home().join("sessions");
+    fs::read_dir(folder).unwrap().count()
+}
+
+fn asked_about(setup: &Setup, discard: &[ConfirmedWorktree]) -> UncommittedWorktree {
+    let deleted = setup.viewer.delete_session(&setup.arms.session, discard);
+    let error = rpc_error(deleted);
+    assert_eq!(error.code, code::UNCOMMITTED_CHANGES);
+    let data: UncommittedChangesData = error.data_as().unwrap();
+    let [worktree] = data.worktrees.try_into().unwrap();
+    worktree
+}
+
+fn confirmed(asked: &UncommittedWorktree) -> [ConfirmedWorktree; 1] {
+    [ConfirmedWorktree {
+        worktree: asked.worktree.clone(),
+        revision: asked.revision,
+    }]
+}
+
+#[test]
+fn deleting_a_session_asks_until_you_confirm_what_is_there_now() {
+    let setup = setup();
+    let first = asked_about(&setup, &[]);
+    assert_eq!(first.worktree, setup.worktree);
+    assert_eq!(first.files, ["notes.txt"]);
+    setup.write("notes.txt", "changed since\n");
+    let second = asked_about(&setup, &confirmed(&first));
+    assert!(second.revision > first.revision);
+    assert!(setup.worktree.join("notes.txt").is_file());
+    assert_eq!(setup.viewer.list_sessions().unwrap().sessions.len(), 1);
+
+    let deleted = setup
+        .viewer
+        .delete_session(&setup.arms.session, &confirmed(&second))
+        .unwrap();
+    assert!(deleted.kept_branches.is_empty());
+    assert!(!setup.worktree.exists());
+    assert_eq!(branches(&setup), "");
+    assert_eq!(sessions_folder(&setup), 0);
+    assert!(setup.viewer.list_sessions().unwrap().sessions.is_empty());
+}
+
+#[test]
+fn deleting_a_session_keeps_a_branch_that_isnt_merged() {
+    let setup = setup();
+    git(&setup.worktree, &["add", "--all"]);
+    git(&setup.worktree, &["commit", "--quiet", "-m", "Notes"]);
+    let deleted = setup
+        .viewer
+        .delete_session(&setup.arms.session, &[])
+        .unwrap();
+    let [kept] = deleted.kept_branches.try_into().unwrap();
+    assert_eq!(kept.commits, 1);
+    assert_eq!(branches(&setup).trim(), kept.branch);
+    assert!(!setup.worktree.exists());
+}
+
+#[test]
+fn a_session_with_an_arm_in_a_turn_isnt_deleted() {
+    let setup = setup_with(LONG_TURN);
+    let is_in_turn = || {
+        let session = setup.viewer.get_session(&setup.arms.session).unwrap();
+        session.arms[0].in_turn
+    };
+    let started = Instant::now();
+    while !is_in_turn() {
+        assert!(
+            started.elapsed() < tako_integration::WAIT,
+            "no turn in time"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    let error = rpc_error(setup.viewer.delete_session(&setup.arms.session, &[]));
+    assert_eq!(error.code, code::ARM_BUSY);
+    assert!(setup.worktree.is_dir());
 }
 
 #[test]

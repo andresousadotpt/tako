@@ -3,6 +3,7 @@ pub mod name;
 pub mod state;
 
 use std::cmp::Reverse;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -22,6 +23,12 @@ pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
 pub struct Opened {
     pub session: SessionId,
     pub is_new: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenOut {
+    pub file: SessionFile,
+    position: usize,
 }
 
 #[derive(Debug, Default)]
@@ -137,6 +144,26 @@ impl Sessions {
         Some(file.clone())
     }
 
+    pub fn take_out(&mut self, session: &SessionId) -> Option<TakenOut> {
+        let position = self
+            .newest_first
+            .iter()
+            .position(|file| file.session == *session)?;
+        Some(TakenOut {
+            file: self.newest_first.remove(position),
+            position,
+        })
+    }
+
+    pub fn put_back(&mut self, taken: TakenOut) {
+        let position = taken.position.min(self.newest_first.len());
+        self.newest_first.insert(position, taken.file);
+    }
+
+    pub fn delete_file(&self, session: &SessionId) -> io::Result<()> {
+        ok_if_missing(fs::remove_file(file::path(&self.folder, session)))
+    }
+
     fn position_of(&self, folders: &[PathBuf]) -> Option<usize> {
         self.newest_first
             .iter()
@@ -179,6 +206,13 @@ impl Sessions {
     }
 }
 
+pub fn ok_if_missing(deleted: io::Result<()>) -> io::Result<()> {
+    match deleted {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        deleted => deleted,
+    }
+}
+
 pub fn check_folders(folders: &[PathBuf]) -> Result<(), RpcError> {
     if folders.is_empty() || folders.iter().any(|folder| !folder.is_absolute()) {
         return Err(RpcError::invalid_params("folders"));
@@ -191,8 +225,6 @@ pub fn check_folders(folders: &[PathBuf]) -> Result<(), RpcError> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use tako_protocol::code;
     use tako_protocol::types::BadFolderData;
 

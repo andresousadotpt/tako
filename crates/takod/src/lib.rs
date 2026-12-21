@@ -34,6 +34,7 @@ mod rule_methods;
 mod rules;
 pub mod secrets;
 mod serve;
+mod session_delete;
 mod session_methods;
 mod sessions;
 mod settings;

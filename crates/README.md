@@ -30,6 +30,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `clients`          | Each client that said hello. Notifications and `app.*` requests go to apps                                                                                                                                                   |
 | `sessions`         | Sessions, newest first: session IDs, the session files in `sessions/`, the folder check for `session.open`, and each session's state                                                                                         |
 | `session_methods`  | Answer `session.get`, `session.add_folder`, and `session.set_model`, send `session.changed`, and find each folder's repo ID and send it to the index                                                                         |
+| `session_delete`   | Answer `session.delete`: refuse a busy arm, ask about changes that aren't committed, then remove the worktrees, the branches, the tasks, and the session file                                                                |
 | `tasks`            | Each session's newest task, its file in `sessions/<session>/`, and the rules to change its plan. Its public functions are [for the loops](../docs/tdds/0014-plan-compare.md#for-the-loops)                                   |
 | `task_methods`     | Answer `task.change_plan`, `task.start`, and `task.close_compare`                                                                                                                                                            |
 | `framing`          | Read one line, with the 8 MiB limit                                                                                                                                                                                          |
@@ -182,9 +183,10 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 | `live.rs`      | Keep each worktree's last snapshot, and send `worktree.changed` to the connections that show the session |
 | `follow.rs`    | Pick which worktrees to follow, and read each one again after a hint                                     |
 | `file_diff.rs` | Read both texts of a changed file for the `diff` module, or say why there's no text                      |
+| `remove.rs`    | Remove a worktree and its merged branch, and list the branches it keeps                                  |
 
 - **Which ones:** the worktrees of arms in a turn, and of each session that a connection watches with `worktree.watch`.
-- **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, the polling, and `diff.get`. [app/tests/diff_patch.rs](app/tests/diff_patch.rs) checks that the app's diff view reads each patch.
+- **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, the polling, `diff.get`, and `session.delete`. [app/tests/diff_patch.rs](app/tests/diff_patch.rs) checks that the app's diff view reads each patch.
 - **Speed.** `make check-speed` runs [takod/examples/diff-speed.rs](takod/examples/diff-speed.rs): the median time to compare a 10,000-line file.
 
 ## Permission rules

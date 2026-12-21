@@ -33,7 +33,7 @@ use crate::secrets::cache::CachedStore;
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
-use crate::sessions::{self, Opened, Sessions};
+use crate::sessions::{self, Opened, Sessions, TakenOut};
 use crate::storage::Storage;
 use crate::tasks::{Tasks, redact_task};
 use crate::trust::Trust;
@@ -257,6 +257,33 @@ impl Daemon {
         );
         self.worktrees.plan_again();
         Some(changed)
+    }
+
+    pub fn take_out_session(&self, session: &SessionId) -> Option<TakenOut> {
+        let taken = self.shared().sessions.take_out(session);
+        self.worktrees.plan_again();
+        taken
+    }
+
+    pub fn put_back_session(&self, taken: TakenOut) {
+        self.shared().sessions.put_back(taken);
+        self.worktrees.plan_again();
+    }
+
+    pub fn delete_session_files(&self, session: &SessionId) -> io::Result<()> {
+        let mut shared = self.shared();
+        shared.tasks.remove(session)?;
+        shared.sessions.delete_file(session)
+    }
+
+    pub fn session_deleted(&self, session: &SessionId) {
+        self.worktrees.stop_every_view_of(session);
+        let mut shared = self.shared();
+        if shared.session_to_show.as_ref() == Some(session) {
+            shared.session_to_show = None;
+        }
+        shared.notify_status_changed();
+        self.send_session_states(&mut shared);
     }
 
     pub fn session_of(&self, arm: &ArmId) -> Option<SessionId> {

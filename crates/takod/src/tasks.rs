@@ -3,6 +3,7 @@ mod file;
 mod redaction;
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
@@ -56,6 +57,12 @@ impl Tasks {
         self.newest
             .iter()
             .filter_map(|(session, newest)| Some((session, waits_for(newest.task.as_ref()?)?)))
+    }
+
+    pub(crate) fn remove(&mut self, session: &SessionId) -> io::Result<()> {
+        file::remove_folder(&self.folder, session)?;
+        self.newest.remove(session);
+        Ok(())
     }
 
     fn add(&mut self, session: &SessionId, prompt: &str, known_values: &[String]) -> TaskId {

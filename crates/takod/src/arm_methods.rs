@@ -12,6 +12,7 @@ use tako_protocol::permission::{
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::Empty;
+use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, method};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -69,6 +70,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     )?;
     let plan = plan(&daemon, &params.agent).await?;
     let plan = trust_methods::fit_plan(&daemon, &file.folders, &params.agent, plan);
+    daemon.session_file(&params.session)?;
     let (arm, commands) = daemon
         .arms()
         .add(&params.session, &target.repo, &params.agent);
@@ -204,6 +206,9 @@ pub async fn restore_arm(
         Ok(plan) => trust_methods::fit_plan(daemon, &file.folders, &record.agent, plan),
         Err(error) => return notify_not_restored(daemon, &record.arm, error),
     };
+    if daemon.session_file(&file.session).is_err() {
+        return;
+    }
     let Some(commands) =
         daemon
             .arms()
@@ -338,9 +343,14 @@ pub async fn stop_session(
         session: field(params.as_ref(), "session")?,
     };
     daemon.session_folders(&params.session)?;
-    let arms = daemon.arms().of_session(&params.session);
-    stop_all_of(&daemon, &arms, StopKind::Arm).await;
+    let arms = stop_arms_of(&daemon, &params.session).await;
     Ok(SessionStopResult { arms })
+}
+
+pub async fn stop_arms_of(daemon: &Daemon, session: &SessionId) -> Vec<ArmId> {
+    let arms = daemon.arms().of_session(session);
+    stop_all_of(daemon, &arms, StopKind::Arm).await;
+    arms
 }
 
 pub async fn stop_every_arm(daemon: &Daemon) {

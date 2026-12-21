@@ -31,6 +31,7 @@ use crate::params::field;
 use crate::peer;
 use crate::rule_methods;
 use crate::secrets::SecretCall;
+use crate::session_delete;
 use crate::session_methods;
 use crate::storage;
 use crate::task_methods;
@@ -293,6 +294,10 @@ impl Connection {
             method::MCP_SERVER_RECONNECT => self.reply_later(
                 id,
                 mcp_methods::reconnect(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SESSION_DELETE => self.reply_later(
+                id,
+                session_delete::delete(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::DIFF_GET => self.reply_later(
                 id,

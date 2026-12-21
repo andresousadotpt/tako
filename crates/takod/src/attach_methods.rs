@@ -45,6 +45,7 @@ pub async fn attach(
     let env = daemon.agents().env().await;
     let command = attach_command(&daemon, &record.agent, &env)?;
     let trusted = trusts_the_repo(&daemon, &file, &record.repo).await;
+    arm_record(&daemon, &arm)?;
     daemon.arms().lock_for_attach(&arm, connection)?;
     match close_agent_session(&daemon, &record).await {
         Ok(agent_session) => {

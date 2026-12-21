@@ -11,7 +11,7 @@ use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
 use crate::rule::PermissionRuleChangeParams;
-use crate::session::{SessionAddFolderResult, SessionInfo};
+use crate::session::{ConfirmedWorktree, SessionAddFolderResult, SessionDeleteResult, SessionInfo};
 use crate::storage::{RepoListResult, SettingsGetResult, SettingsSetParams};
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::trust::RepoTrust;
@@ -75,6 +75,11 @@ pub trait Takod: Send + Sync {
         task: &TaskId,
         compare: &CompareId,
     ) -> Result<Empty, CallError>;
+    fn delete_session(
+        &self,
+        session: &SessionId,
+        discard: &[ConfirmedWorktree],
+    ) -> Result<SessionDeleteResult, CallError>;
     fn watch_worktrees(
         &self,
         session: Option<&SessionId>,
@@ -199,6 +204,14 @@ impl Takod for Client {
         compare: &CompareId,
     ) -> Result<Empty, CallError> {
         Client::close_compare(self, session, task, compare)
+    }
+
+    fn delete_session(
+        &self,
+        session: &SessionId,
+        discard: &[ConfirmedWorktree],
+    ) -> Result<SessionDeleteResult, CallError> {
+        Client::delete_session(self, session, discard)
     }
 
     fn watch_worktrees(
