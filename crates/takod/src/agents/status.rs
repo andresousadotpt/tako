@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(agent.shown_name, "Acme Agent");
         assert_eq!(
             agent.reason.as_deref(),
-            Some("Acme Agent needs Node. Install it, then press Refresh.")
+            Some("Acme Agent needs Node. Install it, then try again.")
         );
         assert_eq!(agent.version.as_deref(), Some("1.2.3"));
         assert_eq!(agent.modes, [PermissionMode::Ask]);

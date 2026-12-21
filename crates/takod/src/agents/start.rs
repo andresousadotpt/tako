@@ -84,7 +84,7 @@ pub fn find_command(command: &CommandStart, env: &AgentEnv) -> Result<PathBuf, N
 pub fn needs_node(shown_name: &str) -> NotReady {
     NotReady {
         state: AgentState::NeedsNode,
-        reason: format!("{shown_name} needs Node. Install it, then press Refresh."),
+        reason: format!("{shown_name} needs Node. Install it, then try again."),
     }
 }
 
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(error.state, AgentState::NeedsNode);
         assert_eq!(
             error.reason,
-            "claude-code needs Node. Install it, then press Refresh."
+            "claude-code needs Node. Install it, then try again."
         );
     }
 
