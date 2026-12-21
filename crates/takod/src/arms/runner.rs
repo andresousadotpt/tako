@@ -383,11 +383,12 @@ fn agent_failure(error: &Error) -> Failure {
 }
 
 fn notify_failed(daemon: &Daemon, arm: &ArmId, failure: Failure, stderr: String) {
+    let known_values = daemon.secret_values();
     let failed = ArmFailed {
         arm: arm.clone(),
         code: failure.code,
-        message: failure.message,
-        stderr,
+        message: tako_redact::redact(&failure.message, &known_values),
+        stderr: tako_redact::redact(&stderr, &known_values),
     };
     daemon.notify_apps(method::ARM_FAILED, failed);
 }

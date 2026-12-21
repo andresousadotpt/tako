@@ -269,7 +269,7 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 
 ## Redaction
 
-`tako_redact::redact(text, known_values)` returns the text with each secret replaced by `[REDACTED]`. It is the one redaction function for crash reports, `arm.update`, permission prompts, Ask an agent, and bot episodes. `known_values` holds every value in the secret store: `tako_platform::secrets::values(store)`.
+`tako_redact::redact(text, known_values)` returns the text with each secret replaced by `[REDACTED]`. It is the one redaction function for crash reports, `arm.update`, `arm.failed`, permission prompts, Ask an agent, and bot episodes. `known_values` holds every value in the secret store: `tako_platform::secrets::values(store)`.
 
 1. **Keywords.** An `aho-corasick` search finds each rule's keywords. Text with none skips the regexes.
 2. **Regexes.** A `RegexSet` finds the rules that match.
@@ -280,6 +280,7 @@ The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for th
 
 - **`arm.update`.** `takod` redacts each update before the arm's history keeps it and the app gets it, so `arm.history` returns the same text. It redacts every text but the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. See [TDD 0008](../docs/tdds/0008-session-view.md#redaction).
 - **Permission prompts.** The tool call in `permission.asked` and `permission.list` gets the same redaction. The gate still reads the request as the agent sent it.
+- **`arm.failed`.** `notify_failed` in `arms/runner.rs` redacts the `message` and the last stderr lines.
 - **Store values in `takod`.** `secrets::cache` reads the values once, and again after `takod` sets or deletes a secret. A store error gives no values, and the next update tries again.
 - **Speed.** `make check-speed` runs [redact/examples/speed.rs](redact/examples/speed.rs): the median time to redact one 16 KB tool call output with 20 values in the secret store.
 

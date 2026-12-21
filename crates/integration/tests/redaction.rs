@@ -6,7 +6,7 @@ use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, arm_of, params, write_agents};
 use tako_integration::git::repo_with_readme;
 use tako_platform::secrets::SecretStore;
-use tako_protocol::arm::{ArmId, ArmTurnEnded, ArmUpdate};
+use tako_protocol::arm::{ArmFailed, ArmId, ArmTurnEnded, ArmUpdate};
 use tako_protocol::method;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_redact::REDACTED;
@@ -17,6 +17,12 @@ const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 fn leaky_script(token: &str, value: &str) -> String {
     format!(
         "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - text: \"Using {token}\"\n    - send: {{ sessionUpdate: tool_call, toolCallId: run-1, title: \"curl -H {token}\", kind: execute, rawInput: {{ command: \"curl -u {value}\" }} }}\n    - ask_permission:\n          tool_call: {{ toolCallId: run-1, title: \"curl -u {value}\", kind: execute, rawInput: {{ token: \"{token}\" }} }}\n          expect: allow_once\n    - end_turn\n"
+    )
+}
+
+fn leaky_failure_script(token: &str, value: &str) -> String {
+    format!(
+        "steps:\n    - expect: initialize\n    - expect:\n          method: session/new\n          params: {{ cwd: \"{token} {value}\" }}\n"
     )
 }
 
@@ -48,7 +54,10 @@ fn next_update(arms: &Arms, arm: &ArmId, kind: &str) -> Value {
 }
 
 fn assert_redacted(shown: &Value, token: &str, value: &str) {
-    let text = shown.to_string();
+    assert_text_redacted(&shown.to_string(), token, value);
+}
+
+fn assert_text_redacted(text: &str, token: &str, value: &str) {
     assert!(!text.contains(token), "the token showed in {text}");
     assert!(!text.contains(value), "the stored value showed in {text}");
     assert!(text.contains(REDACTED), "nothing was redacted in {text}");
@@ -93,5 +102,18 @@ fn a_secret_reaches_the_app_redacted() {
     assert!(history.contains(&tool_call), "{history:?}");
     for update in &history {
         assert_redacted(update, &token, &value);
+    }
+}
+
+#[test]
+fn a_secret_in_a_failure_reaches_the_app_redacted() {
+    let token = sample::github_token();
+    let value = sample::password();
+    let (arms, _repo) = start_with_secret(&leaky_failure_script(&token, &value), &value);
+    let arm = arms.start("fake", "Fix the bug");
+    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+    for text in [&failed.message, &failed.stderr] {
+        assert!(text.contains("Step 2 expects session/new"), "{failed:?}");
+        assert_text_redacted(text, &token, &value);
     }
 }

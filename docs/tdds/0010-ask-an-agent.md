@@ -37,8 +37,8 @@ Read in the code at commit `9e1ee88`:
 - **Sessions have no title.** The app shows a session's folder names ([`sessions.rs`](../../crates/app/src/sessions.rs) `title`).
 - **The composer is one `TextareaState`** for every session ([`session_view.rs`](../../crates/app/src/session_view.rs)). `show` doesn't clear it, so text you typed stays when you pick another session (#139). It grows from 1 to 8 lines.
 - **`set_value` sends no event.** gpui-base 1.0.0's `InputState::set_value` turns events off while it replaces the text, and resets the selection to `0..0` for a multi-line input. Only the Enter key sends `PressEnter`, which the composer treats as send.
-- **`tako_redact::redact(text, known_values)`** returns the text with each secret as `[REDACTED]`. It doesn't say how many it found. `takod` calls it for `arm.update` and permission prompts, and `tako-crash` for crash reports. `crates/README.md` already lists Ask an agent as a user.
-- **`arm.failed` isn't redacted.** `takod` sends the agent's `message` and the last stderr lines as they are ([`runner.rs`](../../crates/takod/src/arms/runner.rs) `notify_failed`), #138.
+- **`tako_redact::redact(text, known_values)`** returns the text with each secret as `[REDACTED]`. It doesn't say how many it found. `takod` calls it for `arm.update`, `arm.failed`, and permission prompts, and `tako-crash` for crash reports. `crates/README.md` already lists Ask an agent as a user.
+- **`arm.failed` is redacted.** `takod` redacts the agent's `message` and the last stderr lines before it sends them ([`runner.rs`](../../crates/takod/src/arms/runner.rs) `notify_failed`).
 - **`takod` knows the versions:** its own (`tako_protocol::VERSION`), each agent's from `agent.list`'s status check, and macOS's from `tako_platform::system::os_version`.
 - **Loops don't exist in code.** #43 runs loops from YAML, and #45 ships the debug loop. `ModelSource::Loop` exists, but nothing sets a loop.
 
@@ -320,7 +320,7 @@ The empty state changes while the session has a first message, like screen 23:
     - Paths use `~`, so your user name doesn't show when you paste the message somewhere.
     - The session file keeps only redacted text.
     - Nothing leaves your Mac until you send the message to the agent, which you start.
-    - `arm.failed` itself still reaches the app unredacted. That's a gap in [TDD 0008's redaction](0008-session-view.md#redaction), filed as #138.
+    - The app already gets `arm.failed` redacted ([TDD 0008](0008-session-view.md#redaction)).
 - **Tests:**
     - **Unit, redact:** `redact_counted` counts each secret once, two secrets next to each other as two, a Keychain value and a gitleaks match in one place as one, and a text with none as 0. `redact` returns the same text as before.
     - **Unit, template:** each source renders the examples above, from a fixed report. A missing fact leaves its line out. The output keeps its last 40 lines and 8 KB. A path in your home starts with `~`. `at` prints in its own offset.
