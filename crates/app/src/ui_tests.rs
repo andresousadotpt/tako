@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
@@ -13,11 +13,12 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::trust::{RepoTrust, TrustItem, TrustState};
 use tako_protocol::types::{MismatchData, SessionId, SessionSummary, Status, Terminal, TerminalId};
-use tako_protocol::{Outcome, PROTOCOL, RpcError, Takod, code, method};
+use tako_protocol::{Outcome, PROTOCOL, RpcError, code, method};
 use tako_testkit::FakeTakod;
 
 use crate::actions::{InstallCli, UseDarkAppearance, UseLightAppearance};
-use crate::connector::{Connector, StartError};
+use crate::connector::Connector;
+use crate::fake_connector::FakeConnector;
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
@@ -29,27 +30,6 @@ use crate::workspace::{Selection, Workspace};
 
 mod attach;
 mod stop_and_folders;
-
-struct FakeConnector {
-    takod: Arc<FakeTakod>,
-    reachable: AtomicBool,
-    starts: AtomicU32,
-}
-
-impl Connector for FakeConnector {
-    fn connect(&self) -> Result<Arc<dyn Takod>, String> {
-        if self.reachable.load(Ordering::SeqCst) {
-            Ok(self.takod.clone())
-        } else {
-            Err("Connection refused".to_string())
-        }
-    }
-
-    fn start_takod(&self) -> Result<(), StartError> {
-        self.starts.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-}
 
 struct Harness {
     takod: Arc<FakeTakod>,
@@ -63,11 +43,7 @@ impl Harness {
     }
 
     fn start_with(cx: &mut TestAppContext, takod: Arc<FakeTakod>, reachable: bool) -> Harness {
-        let connector = Arc::new(FakeConnector {
-            takod: Arc::clone(&takod),
-            reachable: AtomicBool::new(reachable),
-            starts: AtomicU32::new(0),
-        });
+        let connector = Arc::new(FakeConnector::new(Arc::clone(&takod), reachable));
         let quits = Rc::new(Cell::new(0));
         let quit_count = Rc::clone(&quits);
         let shell_connector: Arc<dyn Connector> = connector.clone();

@@ -5,8 +5,20 @@ use std::path::{Path, PathBuf};
 use gpui::{AppContext, HeadlessAppContext, Render, px, size};
 use gpui_component::ThemeMode;
 
+use std::rc::Rc;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use tako_protocol::method;
+use tako_protocol::types::{SessionId, SessionSummary};
+use tako_testkit::FakeTakod;
+
+use crate::connector::Connector;
+use crate::fake_connector::FakeConnector;
 use crate::parts::sheet::{self, PartsSheet};
+use crate::shell;
 use crate::theme;
+use crate::workspace::{Selection, Workspace};
 
 const MOCKUPS: &str = "../../design/previews";
 
@@ -23,10 +35,10 @@ fn output_folder() -> PathBuf {
 }
 
 fn headless_app() -> HeadlessAppContext {
-    let text_system = std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let text_system = Arc::new(gpui_platform_apple::AppleTextSystem::new());
     HeadlessAppContext::with_platform(
         text_system,
-        std::sync::Arc::new(crate::assets::source()),
+        Arc::new(crate::assets::source()),
         gpui_platform::current_headless_renderer,
     )
 }
@@ -93,6 +105,32 @@ fn write_png(picture: &Picture, path: &Path) {
     println!("wrote {}", path.display());
 }
 
+fn half_size(picture: &Picture) -> Picture {
+    let width = picture.width / 2;
+    let height = picture.height / 2;
+    let source_row = (picture.width * 4) as usize;
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height as usize {
+        for column in 0..width as usize {
+            for channel in 0..4 {
+                let at = |dy: usize, dx: usize| {
+                    u32::from(
+                        picture.pixels
+                            [(row * 2 + dy) * source_row + (column * 2 + dx) * 4 + channel],
+                    )
+                };
+                let sum = at(0, 0) + at(0, 1) + at(1, 0) + at(1, 1);
+                pixels.push((sum / 4) as u8);
+            }
+        }
+    }
+    Picture {
+        width,
+        height,
+        pixels,
+    }
+}
+
 fn side_by_side(left: &Picture, right: &Picture) -> Picture {
     const GAP: u32 = 24;
     let width = left.width + GAP + right.width;
@@ -131,8 +169,158 @@ fn preview<V: Render + 'static>(
             .join(mockup),
     );
     write_png(
-        &side_by_side(&mockup, &light),
+        &side_by_side(&mockup, &half_size(&light)),
         &folder.join(format!("{name}-side-by-side.png")),
+    );
+}
+
+const SCREEN_WIDTH: f32 = 1440.0;
+const SCREEN_HEIGHT: f32 = 900.0;
+const SAMPLE_HOME: &str = "/Users/example/work";
+const SAMPLE_SESSION: &str = "retry";
+
+fn sample_folder(name: &str) -> PathBuf {
+    Path::new(SAMPLE_HOME).join(name)
+}
+
+fn sample_summary(id: &str, folders: &[&str]) -> SessionSummary {
+    SessionSummary {
+        session: SessionId(id.to_string()),
+        folders: folders.iter().map(|name| sample_folder(name)).collect(),
+    }
+}
+
+fn sample_arm(arm: &str, agent: &str, in_turn: bool) -> Value {
+    json!({
+        "arm": arm,
+        "agent": agent,
+        "repo": "github.com/example/sync-service",
+        "worktree": format!("{SAMPLE_HOME}/.tako/worktrees/sync-service/{arm}"),
+        "branch": format!("tako/retry/{arm}"),
+        "state": "running",
+        "mode": null,
+        "model": {
+            "arm": arm,
+            "agent": agent,
+            "model": "Sonnet 5.5",
+            "effort": "low",
+            "from": "arm",
+            "reason": null,
+            "grayed_out": [],
+        },
+        "paused": null,
+        "in_turn": in_turn,
+    })
+}
+
+fn sample_takod() -> Arc<FakeTakod> {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![
+        sample_summary(SAMPLE_SESSION, &["sync-service", "web"]),
+        sample_summary("flaky", &["web"]),
+        sample_summary("cache", &["api", "sync-service"]),
+        sample_summary("users", &["api"]),
+    ]);
+    takod.set_reply(
+        method::SESSION_GET,
+        json!({
+            "session": SAMPLE_SESSION,
+            "folders": [sample_folder("sync-service"), sample_folder("web")],
+            "repos": [],
+            "mode": "ask",
+            "model": null,
+            "arms": [
+                sample_arm("reader", "claude-code", false),
+                sample_arm("writer", "codex", true),
+                sample_arm("tester", "claude-code", false),
+            ],
+        }),
+    );
+    takod.set_reply(
+        method::ARM_HISTORY,
+        json!({"updates": [
+            {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": "Add retry with backoff to the sync client. Don't send a write twice."},
+            },
+            {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call-1",
+                "title": "Read lib/net.ts",
+                "kind": "read",
+                "status": "completed",
+            },
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "The Reader looked in both repos. It found a helper in sync-service you can reuse: `withRetry()` in lib/net.ts. The Writer adds it there first."},
+            },
+        ]}),
+    );
+    takod
+}
+
+fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
+    let mut cx = headless_app();
+    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(sample_takod(), true));
+    cx.update(|cx| {
+        shell::set_up(connector, Rc::new(|_| {}), cx);
+        theme::apply(mode, cx);
+    });
+    cx.run_until_parked();
+    let window = cx
+        .open_window(size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT)), |window, cx| {
+            let connection = shell::connection(cx);
+            cx.new(|cx| Workspace::new(connection, window, cx))
+        })
+        .expect("can't open the headless window");
+    cx.run_until_parked();
+    cx.update(|cx| window.update(cx, |workspace, _, cx| workspace.select(selection, cx)))
+        .expect("can't select in the window");
+    cx.run_until_parked();
+    let image = cx
+        .capture_screenshot(window.into())
+        .expect("can't render the window");
+    Picture {
+        width: image.width(),
+        height: image.height(),
+        pixels: image.into_raw(),
+    }
+}
+
+fn preview_screen(name: &str, mockup: &str, selection: Selection) {
+    let folder = output_folder();
+    let light = render_workspace(ThemeMode::Light, selection.clone());
+    let dark = render_workspace(ThemeMode::Dark, selection);
+    write_png(&light, &folder.join(format!("{name}-light.png")));
+    write_png(&dark, &folder.join(format!("{name}-dark.png")));
+    let mockup = read_png(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(MOCKUPS)
+            .join(mockup),
+    );
+    write_png(
+        &side_by_side(&mockup, &half_size(&light)),
+        &folder.join(format!("{name}-side-by-side.png")),
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn workspace_screen() {
+    preview_screen(
+        "1-workspace",
+        "ship-a-feature/1-workspace.png",
+        Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn new_session_screen() {
+    preview_screen(
+        "8-new-session",
+        "ship-a-feature/8-new-session.png",
+        Selection::Home,
     );
 }
 

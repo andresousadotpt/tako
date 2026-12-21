@@ -30,6 +30,8 @@ mod tray;
 mod trust_view;
 mod workspace;
 
+#[cfg(test)]
+mod fake_connector;
 #[cfg(all(test, target_os = "macos"))]
 mod previews;
 #[cfg(test)]
