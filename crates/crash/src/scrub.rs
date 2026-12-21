@@ -3,13 +3,16 @@ use std::path::Path;
 const HOME_MARK: &str = "~";
 
 pub fn scrub(text: &str, known_values: &[String], user_home: Option<&Path>) -> String {
-    let redacted = tako_redact::redact(text, known_values);
+    hide_home(&tako_redact::redact(text, known_values), user_home)
+}
+
+pub fn hide_home(text: &str, user_home: Option<&Path>) -> String {
     match user_home
         .and_then(Path::to_str)
         .filter(|home| home.len() > 1)
     {
-        Some(home) => replace_home(&redacted, home),
-        None => redacted,
+        Some(home) => replace_home(text, home),
+        None => text.to_string(),
     }
 }
 

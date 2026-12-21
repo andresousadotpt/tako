@@ -384,6 +384,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **Repo ID per folder,** from [TDD 0003](0003-storage.md#repo-id). Two folders with one repo ID are one repo in the session: the second folder is only a place you work. `takod` runs `git` for them after `session.open` replies, and again at each `arm.start`. `session.changed` sends the new list.
 - **Add a folder** while the session runs: `session.add_folder`. New arms get it. A running arm gets it in `additionalDirectories` the next time its agent session loads, since ACP only takes the list at the start.
 - **Context text:** each arm's `context`, the text sent as tako's server instructions and the `systemPrompt`. `session/load` and `session/resume` send it again ([TDD 0007](0007-mcp.md#context-text)).
+- **First message:** `first_message`, only in a session **Ask an agent** opened. The first `arm.start` clears it ([TDD 0010](0010-ask-an-agent.md#data)).
 - **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` can come back after a restart.
 - **Arm IDs** go on past the arms in the session files, so a new arm never gets an old arm's branch.
 
@@ -492,7 +493,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `agent.list`         | Request      | none                                                     | `agents`: each with `name`, `source`, `state`, `reason`, `version`, `modes`, `attach`      |
 | `agent.fetch`        | Request      | `agent`                                                  | `{}` at once. Progress in `agent.changed`                                                  |
 | `agent.changed`      | Notification |                                                          | One agent, in the `agent.list` shape                                                       |
-| `session.get`        | Request      | `session`                                                | Folders, repos, mode, model, and arms. See below                                           |
+| `session.get`        | Request      | `session`                                                | Folders, repos, mode, model, arms, and the first message. See below                        |
 | `session.add_folder` | Request      | `session`, `folder`                                      | `repo`: its repo ID, or `null`                                                             |
 | `session.set_mode`   | Request      | `session`, `mode`                                        | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                      |
 | `session.set_model`  | Request      | `session`, `model`: a [model setting](#models) or `null` | `{}`. Arms that start after it use it. `session.changed` follows                           |

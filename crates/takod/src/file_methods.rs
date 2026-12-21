@@ -16,12 +16,15 @@ pub fn check(daemon: &Daemon, params: Option<&Value>) -> Result<FileCheckResult,
     if let Some(folder) = folders.iter().find(|folder| !is_folder(folder)) {
         return Err(RpcError::bad_folder(folder));
     }
-    let home = &daemon.config().home;
+    Ok(check_folders(&daemon.config().home, &folders))
+}
+
+pub fn check_folders(home: &Path, folders: &[PathBuf]) -> FileCheckResult {
     let mut found = FileCheckResult::default();
     agents::load::check(home, &mut found);
-    rules::check::check(home, &folders, &mut found);
-    mcp::problems::check(home, &folders, &mut found);
-    Ok(found)
+    rules::check::check(home, folders, &mut found);
+    mcp::problems::check(home, folders, &mut found);
+    found
 }
 
 pub fn error_at(file: &Path, needle: &str, message: String) -> FileError {

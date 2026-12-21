@@ -16,6 +16,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::agent_methods;
 use crate::arm_methods;
+use crate::ask_methods;
 use crate::attach_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
@@ -184,6 +185,10 @@ impl Connection {
             method::AGENT_FETCH => self.reply_later(
                 id,
                 agent_methods::fetch(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::ERROR_ASK => self.reply_later(
+                id,
+                ask_methods::ask(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::ARM_START => self.reply_later(
                 id,

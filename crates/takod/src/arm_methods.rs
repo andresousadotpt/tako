@@ -69,7 +69,9 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     )?;
     let plan = plan(&daemon, &params.agent).await?;
     let plan = trust_methods::fit_plan(&daemon, &file.folders, &params.agent, plan);
-    let (arm, commands) = daemon.arms().add(&params.session, &params.agent);
+    let (arm, commands) = daemon
+        .arms()
+        .add(&params.session, &target.repo, &params.agent);
     let workplace = match target.joins {
         Some(worktree) => Workplace::Join(worktree),
         None => Workplace::Create(NewWorktree::for_arm(
@@ -87,6 +89,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     };
     let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan, model);
     arms::submit_yours(&daemon, &arm, params.prompt)?;
+    daemon.forget_first_message(&params.session);
     tokio::spawn(runner::run(Arc::clone(&daemon), spec, commands));
     Ok(ArmStartResult { arm })
 }
@@ -201,9 +204,10 @@ pub async fn restore_arm(
         Ok(plan) => trust_methods::fit_plan(daemon, &file.folders, &record.agent, plan),
         Err(error) => return notify_not_restored(daemon, &record.arm, error),
     };
-    let Some(commands) = daemon
-        .arms()
-        .add_restored(&file.session, &record.agent, &record.arm)
+    let Some(commands) =
+        daemon
+            .arms()
+            .add_restored(&file.session, &record.repo, &record.agent, &record.arm)
     else {
         return;
     };

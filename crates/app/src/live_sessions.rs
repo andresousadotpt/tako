@@ -447,6 +447,7 @@ mod tests {
             mode: PermissionMode::Ask,
             model: None,
             arms,
+            first_message: None,
         }
     }
 

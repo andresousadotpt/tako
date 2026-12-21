@@ -11,6 +11,7 @@ use tako_protocol::arm::{
     ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, SessionStopParams,
     SessionStopResult,
 };
+use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, NoAttachData};
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
@@ -281,6 +282,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(attach_messages());
     all.extend(permission_messages());
     all.extend(session_messages());
+    all.extend(ask_messages());
     all.extend(mode_messages());
     all.extend(trust_messages());
     all.extend(rule_messages());
@@ -894,7 +896,58 @@ fn session_info() -> SessionInfo {
             }),
             in_turn: true,
         }],
+        first_message: Some(FirstMessage {
+            text: "**The arm codex-1 failed.** Find the cause and fix it.".to_string(),
+            removed: 1,
+        }),
     }
+}
+
+fn error_ask(source: ErrorSource, folder: Option<PathBuf>) -> String {
+    let params = ErrorAskParams {
+        source,
+        shown: ShownError {
+            message: "claude-code stopped.".to_string(),
+            output: "exit 9".to_string(),
+            at: "2026-12-21T10:42:00+01:00".to_string(),
+        },
+        folder,
+    };
+    request(method::ERROR_ASK, Some(value(params)))
+}
+
+fn settings_source() -> ErrorSource {
+    ErrorSource::File {
+        path: PathBuf::from("/Users/example/.tako/settings.yaml"),
+    }
+}
+
+fn ask_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "error-ask-arm-request",
+            error_ask(ErrorSource::Arm { arm: arm() }, None),
+        ),
+        (
+            "error-ask-file-request",
+            error_ask(
+                settings_source(),
+                Some(PathBuf::from("/Users/example/repos/api")),
+            ),
+        ),
+        (
+            "error-ask-result",
+            result(ErrorAskResult {
+                session: SessionId("api-2".to_string()),
+                shown: true,
+                removed: 1,
+            }),
+        ),
+        (
+            "error-no-folder",
+            error(RpcError::no_folder(&settings_source())),
+        ),
+    ]
 }
 
 fn session_messages() -> Vec<(&'static str, String)> {

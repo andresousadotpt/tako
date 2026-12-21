@@ -53,6 +53,7 @@ pub struct Agents {
     registry: Mutex<Registry>,
     hashes: Mutex<HashCache>,
     env: watch::Sender<Option<AgentEnv>>,
+    versions: Mutex<BTreeMap<String, String>>,
     listed_models: Mutex<BTreeMap<String, Vec<String>>>,
     listed_efforts: Mutex<BTreeMap<String, BTreeMap<String, Vec<String>>>>,
 }
@@ -65,6 +66,7 @@ impl Agents {
             registry: Mutex::new(Registry::default()),
             hashes: Mutex::new(HashCache::default()),
             env: watch::Sender::new(None),
+            versions: Mutex::new(BTreeMap::new()),
             listed_models: Mutex::new(BTreeMap::new()),
             listed_efforts: Mutex::new(BTreeMap::new()),
         }
@@ -258,7 +260,24 @@ impl Agents {
         agent.models = offer.models;
         agent.grayed_out_models = offer.grayed_out;
         agent.efforts = self.efforts(&snapshot.name, &snapshot.loaded);
+        self.remember_version(&agent);
         agent
+    }
+
+    pub fn last_version(&self, name: &str) -> Option<String> {
+        self.versions().get(name).cloned()
+    }
+
+    fn remember_version(&self, agent: &Agent) {
+        let mut versions = self.versions();
+        match &agent.version {
+            Some(version) => versions.insert(agent.name.clone(), version.clone()),
+            None => versions.remove(&agent.name),
+        };
+    }
+
+    fn versions(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+        self.versions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn efforts(&self, name: &str, loaded: &Loaded) -> Vec<ModelEfforts> {

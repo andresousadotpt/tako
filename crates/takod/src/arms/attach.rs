@@ -63,6 +63,7 @@ pub fn arm_busy(arm: &ArmId, attached: bool) -> RpcError {
 #[cfg(test)]
 mod tests {
     use tako_protocol::code;
+    use tako_protocol::storage::RepoId;
     use tako_protocol::types::SessionId;
 
     use super::*;
@@ -99,7 +100,11 @@ mod tests {
     #[test]
     fn a_prompt_to_an_attached_arm_is_refused() {
         let arms = Arms::default();
-        let (arm, _commands) = arms.add(&SessionId("api".to_string()), "fake");
+        let (arm, _commands) = arms.add(
+            &SessionId("api".to_string()),
+            &RepoId("github.com/acme/api".to_string()),
+            "fake",
+        );
         arms.lock_for_attach(&arm, 1).unwrap();
         let error = arms.submit(&arm, "Hi".to_string(), None).unwrap_err();
         assert_eq!(error.code, code::ARM_BUSY);

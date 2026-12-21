@@ -33,6 +33,7 @@ pub const SESSION_STATE: &str = "session.state";
 pub const SESSION_STOP: &str = "session.stop";
 pub const SESSION_SET_MODE: &str = "session.set_mode";
 pub const SESSION_SET_MODEL: &str = "session.set_model";
+pub const ERROR_ASK: &str = "error.ask";
 pub const ARM_START: &str = "arm.start";
 pub const ARM_PROMPT: &str = "arm.prompt";
 pub const ARM_CANCEL: &str = "arm.cancel";

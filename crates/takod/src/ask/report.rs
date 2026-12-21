@@ -1,0 +1,364 @@
+use std::path::{Path, PathBuf};
+
+use tako_platform::system;
+use tako_protocol::arm::ArmId;
+use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::storage::FileError;
+use tako_protocol::{RpcError, VERSION};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use super::template::ErrorReport;
+use crate::attach_methods::arm_record;
+use crate::daemon::Daemon;
+use crate::file_methods;
+
+const REPO_CONFIG_FOLDERS: [&str; 2] = [".tako", ".agents"];
+const GIT_ENTRY: &str = ".git";
+
+pub fn fill(
+    daemon: &Daemon,
+    source: &ErrorSource,
+    shown: &ShownError,
+) -> Result<ErrorReport, RpcError> {
+    let at = OffsetDateTime::parse(&shown.at, &Rfc3339)
+        .map_err(|_| RpcError::invalid_params("shown"))?;
+    let empty = ErrorReport {
+        headline: String::new(),
+        what: String::new(),
+        at,
+        command: None,
+        exit_code: None,
+        duration: None,
+        message: shown.message.clone(),
+        folder: None,
+        repo: None,
+        branch: None,
+        files: Vec::new(),
+        steps: Vec::new(),
+        versions: Vec::new(),
+        output: shown.output.clone(),
+    };
+    match source {
+        ErrorSource::Arm { arm } => arm_report(daemon, arm, empty),
+        ErrorSource::File { path } => file_report(daemon, path, empty),
+    }
+}
+
+fn arm_report(daemon: &Daemon, arm: &ArmId, empty: ErrorReport) -> Result<ErrorReport, RpcError> {
+    let work = daemon.arms().last_work(arm);
+    let (file, agent, repo, record) = match (arm_record(daemon, arm), &work) {
+        (Ok((file, record)), _) => (
+            file,
+            record.agent.clone(),
+            record.repo.clone(),
+            Some(record),
+        ),
+        (Err(_), Some(work)) => (
+            daemon.session_file(&work.session)?,
+            work.agent.clone(),
+            work.repo.clone(),
+            None,
+        ),
+        (Err(not_found), None) => return Err(not_found),
+    };
+    let steps = work.map(|work| work.steps).unwrap_or_default();
+    let steps = match &record {
+        Some(record) => steps
+            .iter()
+            .map(|step| inside_worktree(step, &record.worktree))
+            .collect(),
+        None => steps,
+    };
+    Ok(ErrorReport {
+        headline: format!("The arm {arm} failed."),
+        what: format!("the arm {arm} in the session {}", file.session),
+        folder: file
+            .folder_of(&repo)
+            .filter(|folder| folder.is_dir())
+            .map(Path::to_path_buf),
+        repo: Some(repo),
+        branch: record.map(|record| record.branch),
+        steps,
+        versions: versions(agent_version(daemon, &agent)),
+        ..empty
+    })
+}
+
+fn inside_worktree(step: &str, worktree: &Path) -> String {
+    step.replace(&format!("{}/", worktree.display()), "")
+}
+
+fn file_report(daemon: &Daemon, path: &Path, empty: ErrorReport) -> Result<ErrorReport, RpcError> {
+    if !path.is_absolute() {
+        return Err(RpcError::invalid_params("source"));
+    }
+    if !path.is_file() {
+        return Err(RpcError::not_found("file", &path.display().to_string()));
+    }
+    let folder = repo_root(path, &daemon.config().home);
+    let error = file_error(daemon, path, folder.as_deref());
+    let name = folder
+        .as_deref()
+        .and_then(|folder| path.strip_prefix(folder).ok())
+        .unwrap_or(path)
+        .display()
+        .to_string();
+    Ok(ErrorReport {
+        headline: format!("The file {name} has an error."),
+        what: format!("the file {name}"),
+        folder,
+        files: vec![with_place(&name, error.as_ref())],
+        versions: versions(None),
+        ..empty
+    })
+}
+
+fn repo_root(path: &Path, tako_home: &Path) -> Option<PathBuf> {
+    if path.starts_with(tako_home) {
+        return None;
+    }
+    let config_folder = path.ancestors().find(|folder| {
+        folder
+            .file_name()
+            .is_some_and(|name| REPO_CONFIG_FOLDERS.iter().any(|known| name == *known))
+    })?;
+    let root = config_folder.parent()?;
+    root.ancestors()
+        .any(|folder| folder.join(GIT_ENTRY).exists())
+        .then(|| root.to_path_buf())
+}
+
+fn file_error(daemon: &Daemon, path: &Path, folder: Option<&Path>) -> Option<FileError> {
+    let folders: Vec<PathBuf> = folder.map(Path::to_path_buf).into_iter().collect();
+    let settings = daemon.settings().error;
+    let checked = file_methods::check_folders(&daemon.config().home, &folders).errors;
+    settings
+        .into_iter()
+        .chain(checked)
+        .find(|error| error.path == path)
+}
+
+fn with_place(name: &str, error: Option<&FileError>) -> String {
+    let line = error.and_then(|error| error.line);
+    let column = error.and_then(|error| error.column);
+    match (line, column) {
+        (Some(line), Some(column)) => format!("{name}, line {line}, column {column}"),
+        (Some(line), None) => format!("{name}, line {line}"),
+        _ => name.to_string(),
+    }
+}
+
+fn agent_version(daemon: &Daemon, agent: &str) -> Option<String> {
+    daemon
+        .agents()
+        .last_version(agent)
+        .map(|version| format!("{agent} {version}"))
+}
+
+fn versions(agent: Option<String>) -> Vec<String> {
+    [
+        Some(format!("tako {VERSION}")),
+        agent,
+        system::os_version().map(|version| format!("macOS {version}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use serde_json::json;
+    use tako_protocol::code;
+    use tako_protocol::storage::RepoId;
+    use tako_protocol::types::SessionId;
+
+    use super::*;
+    use crate::config::Config;
+    use crate::sessions::file::ArmRecord;
+
+    struct Setup {
+        daemon: Daemon,
+        folders: tempfile::TempDir,
+    }
+
+    impl Setup {
+        fn new() -> Setup {
+            let folders = tempfile::tempdir().unwrap();
+            let home = folders.path().join(".tako");
+            fs::create_dir_all(home.join("sessions")).unwrap();
+            fs::create_dir_all(folders.path().join("api/.git")).unwrap();
+            Setup {
+                daemon: Daemon::new(Config::new(home)),
+                folders,
+            }
+        }
+
+        fn repo_folder(&self) -> PathBuf {
+            self.folders.path().join("api")
+        }
+
+        fn open_session(&self) -> SessionId {
+            let session = self
+                .daemon
+                .open_session(vec![self.repo_folder()], None)
+                .unwrap();
+            self.daemon
+                .add_repos(&session, &[(self.repo_folder(), Some(repo()))]);
+            session
+        }
+
+        fn write(&self, path: &str, text: &str) -> PathBuf {
+            let path = self.folders.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+            path
+        }
+
+        fn fill(&self, source: &ErrorSource) -> Result<ErrorReport, RpcError> {
+            fill(&self.daemon, source, &shown())
+        }
+    }
+
+    fn repo() -> RepoId {
+        RepoId("github.com/acme/api".to_string())
+    }
+
+    fn shown() -> ShownError {
+        ShownError {
+            message: "fake stopped.".to_string(),
+            output: "exit 9".to_string(),
+            at: "2026-12-21T10:42:00+01:00".to_string(),
+        }
+    }
+
+    fn record(arm: &ArmId) -> ArmRecord {
+        ArmRecord {
+            arm: arm.clone(),
+            agent: "fake".to_string(),
+            agent_session: None,
+            repo: repo(),
+            worktree: PathBuf::from("/worktrees/fake-1"),
+            branch: format!("tako/api/{arm}"),
+            base: "9f2c1e0".to_string(),
+            context: None,
+            queue: Vec::new(),
+            model: None,
+        }
+    }
+
+    #[test]
+    fn an_arm_fills_its_folder_branch_and_last_steps() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        let (arm, _commands) = setup.daemon.arms().add(&session, &repo(), "fake");
+        setup
+            .daemon
+            .change_session(&session, |file| file.arms.push(record(&arm)));
+        for (id, title) in [
+            ("1", "Read README.md"),
+            ("2", "Read /worktrees/fake-1/src/a.rs"),
+            ("3", "Edit src/a.rs"),
+            ("4", "Run cargo test"),
+        ] {
+            let update = json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": title});
+            setup.daemon.arms().record(&arm, &update);
+        }
+        setup.daemon.arms().remove(&arm);
+        let report = setup.fill(&ErrorSource::Arm { arm }).unwrap();
+        assert_eq!(report.headline, "The arm fake-1 failed.");
+        assert_eq!(report.what, "the arm fake-1 in the session api");
+        assert_eq!(report.folder, Some(setup.repo_folder()));
+        assert_eq!(report.repo, Some(repo()));
+        assert_eq!(report.branch.as_deref(), Some("tako/api/fake-1"));
+        assert_eq!(
+            report.steps,
+            ["Read src/a.rs", "Edit src/a.rs", "Run cargo test"]
+        );
+        assert_eq!(report.message, "fake stopped.");
+        assert_eq!(report.output, "exit 9");
+        assert_eq!(report.versions[0], format!("tako {VERSION}"));
+    }
+
+    #[test]
+    fn an_arm_that_failed_before_its_worktree_has_no_branch() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        let (arm, _commands) = setup.daemon.arms().add(&session, &repo(), "fake");
+        setup.daemon.arms().remove(&arm);
+        let report = setup.fill(&ErrorSource::Arm { arm }).unwrap();
+        assert_eq!(report.folder, Some(setup.repo_folder()));
+        assert_eq!(report.branch, None);
+    }
+
+    #[test]
+    fn an_arm_nobody_knows_is_not_found() {
+        let setup = Setup::new();
+        let arm = ArmId("fake-9".to_string());
+        let error = setup.fill(&ErrorSource::Arm { arm }).unwrap_err();
+        assert_eq!(error.code, code::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_file_in_a_repo_gives_the_repo_root_and_its_place() {
+        let setup = Setup::new();
+        let path = setup.write(
+            "api/.tako/permissions.yaml",
+            "allow:\n    - run(npm test *)\n    - exec(ls)\n",
+        );
+        let report = setup.fill(&ErrorSource::File { path }).unwrap();
+        assert_eq!(report.folder, Some(setup.repo_folder()));
+        assert_eq!(
+            report.headline,
+            "The file .tako/permissions.yaml has an error."
+        );
+        assert_eq!(report.files, [".tako/permissions.yaml, line 3, column 7"]);
+    }
+
+    #[test]
+    fn a_file_in_a_folder_with_no_repo_gives_no_folder() {
+        let setup = Setup::new();
+        let path = setup.write("notes/.tako/permissions.yaml", "allow: [\n");
+        let report = setup.fill(&ErrorSource::File { path }).unwrap();
+        assert_eq!(report.folder, None);
+    }
+
+    #[test]
+    fn a_file_in_the_tako_home_gives_no_folder() {
+        let setup = Setup::new();
+        let path = setup.write(".tako/settings.yaml", "notify: [\n");
+        setup.daemon.reload_settings();
+        let report = setup
+            .fill(&ErrorSource::File { path: path.clone() })
+            .unwrap();
+        assert_eq!(report.folder, None);
+        let file = &report.files[0];
+        assert!(file.starts_with(&path.display().to_string()), "{file}");
+        assert!(file.contains(", line "), "{file}");
+    }
+
+    #[test]
+    fn a_missing_file_is_not_found() {
+        let setup = Setup::new();
+        let path = setup.folders.path().join("api/.tako/gone.yaml");
+        let error = setup.fill(&ErrorSource::File { path }).unwrap_err();
+        assert_eq!(error.code, code::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_time_that_isnt_rfc_3339_is_refused() {
+        let setup = Setup::new();
+        let shown = ShownError {
+            at: "yesterday".to_string(),
+            ..shown()
+        };
+        let source = ErrorSource::Arm {
+            arm: ArmId("fake-1".to_string()),
+        };
+        let error = fill(&setup.daemon, &source, &shown).unwrap_err();
+        assert_eq!(error.code, code::INVALID_PARAMS);
+    }
+}

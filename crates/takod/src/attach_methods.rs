@@ -96,7 +96,7 @@ pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
     arm_methods::restore_arm(daemon, &file, &record, &identified).await;
 }
 
-fn arm_record(daemon: &Daemon, arm: &ArmId) -> Result<(SessionFile, ArmRecord), RpcError> {
+pub fn arm_record(daemon: &Daemon, arm: &ArmId) -> Result<(SessionFile, ArmRecord), RpcError> {
     let not_found = || RpcError::not_found("arm", &arm.0);
     let session = daemon.session_of(arm).ok_or_else(not_found)?;
     let file = daemon.session_file(&session)?;

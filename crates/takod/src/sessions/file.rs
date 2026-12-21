@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionRepo;
 use tako_protocol::storage::RepoId;
@@ -27,6 +28,8 @@ pub struct SessionFile {
     pub model: Option<ModelSetting>,
     #[serde(default)]
     pub repos: Vec<SessionRepo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_message: Option<FirstMessage>,
     #[serde(default)]
     pub arms: Vec<ArmRecord>,
 }
@@ -57,6 +60,7 @@ impl SessionFile {
             folders,
             model: None,
             repos: Vec::new(),
+            first_message: None,
             arms: Vec::new(),
         }
     }
@@ -188,6 +192,11 @@ mod tests {
             name: Some("sonnet".to_string()),
             effort: None,
         });
+        file.first_message = Some(FirstMessage {
+            text: "**The arm codex-1 failed.** Fix it.\n\nLog (last 1 line):\n```text\nexit 9\n```"
+                .to_string(),
+            removed: 1,
+        });
         file
     }
 
@@ -218,6 +227,7 @@ mod tests {
         assert_eq!(file.arms[0].model, None);
         assert_eq!(file.model, None);
         assert!(file.repos.is_empty());
+        assert_eq!(file.first_message, None);
     }
 
     #[test]

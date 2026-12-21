@@ -33,6 +33,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
             .iter()
             .map(|record| arm_info(daemon, record))
             .collect(),
+        first_message: file.first_message.clone(),
     }
 }
 

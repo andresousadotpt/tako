@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::PermissionMode;
 use crate::arm::ArmId;
+use crate::ask::FirstMessage;
 use crate::client::{CallError, Client};
 use crate::method;
 use crate::mode::ArmMode;
@@ -24,6 +25,7 @@ pub struct SessionInfo {
     pub mode: PermissionMode,
     pub model: Option<ModelSetting>,
     pub arms: Vec<SessionArm>,
+    pub first_message: Option<FirstMessage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

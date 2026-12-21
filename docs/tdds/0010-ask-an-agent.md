@@ -101,6 +101,8 @@ Errors that get the button later, each with the screen that shows it:
 | Redaction count | `crates/redact/src/lib.rs`          | `redact_counted` returns the text and how many secrets it removed. `redact` calls it and keeps its signature |
 | Error report    | `crates/takod/src/ask/report.rs`    | The `ErrorReport`: each fact as an optional field. Filled per source from what `takod` holds                 |
 | Template        | `crates/takod/src/ask/template.rs`  | Render an `ErrorReport` to text. Pure: no I/O, no clock                                                      |
+| Last steps      | `crates/takod/src/ask/steps.rs`     | The titles of the last 3 tool calls in an arm's history                                                      |
+| Last work       | `crates/takod/src/arms.rs`          | Keep each ended arm's session, repo, agent, and last steps, since its history goes when it fails             |
 | Method          | `crates/takod/src/ask_methods.rs`   | `error.ask`: find the folder, fill, render, redact, open the session, keep the first message                 |
 | Session file    | `crates/takod/src/sessions/file.rs` | A `first_message` field. `session.get` returns it. The first `arm.start` in the session clears it            |
 | App action      | `crates/app/src/workspace.rs`       | `ask_an_agent(source, shown)`: call `error.ask`, ask for a folder on `-32022`, show an error if it fails     |
@@ -124,6 +126,8 @@ arms: []
 
 `takod` keeps the text already redacted, so the file holds no secret.
 
+`session.open` with the same folders reuses the newest session, but never one that still has a `first_message`. So `tako <folder>` doesn't open an error you haven't sent yet.
+
 ### Interfaces
 
 **`error.ask`,** a new request from the app to `takod`:
@@ -136,20 +140,24 @@ arms: []
 
 `ErrorSource` in this build:
 
-| `kind` | Fields | What `takod` adds                                                                                            |
-| ------ | ------ | ------------------------------------------------------------------------------------------------------------ |
-| `arm`  | `arm`  | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls in its history |
-| `file` | `path` | The file, its folder, and the line and column from `file.failed`                                             |
+| `kind` | Fields | What `takod` adds                                                                                     |
+| ------ | ------ | ----------------------------------------------------------------------------------------------------- |
+| `arm`  | `arm`  | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made |
+| `file` | `path` | The file, its folder, and the line and column from `file.failed`                                      |
 
 Later builds add `schedule`, `bot`, `push`, and `index`.
+
+- **The arm** can be running, stopped, or gone from memory. An arm that failed before it got a worktree isn't in the session file, so its message has no branch. After `takod` restarts, the last tool calls are gone, and their line is left out.
+- **The agent's version** is the last one the status check of `agent.list` found. The app calls `agent.list` each time it shows a session. `error.ask` never starts the agent to ask.
+- **The file's line and column** come from the same checks as `tako check`, run again on that file.
 
 `ShownError`:
 
 - `message`: the error line's text, like "The agent quit."
 - `output`: the output under it, like the arm's last stderr lines. Can be empty.
-- `at`: when the app got the error, as RFC 3339 with your UTC offset, from `jiff`. `takod` prints it in that offset, so it needs no time zone of its own.
+- `at`: when the app got the error, as RFC 3339 with your UTC offset, from `jiff`. `takod` prints it in that offset, so it needs no time zone of its own. Any other format gets `-32602`.
 
-**The result:** `session`, `shown` (as in `session.open`), and `removed`, the number of secrets redaction took out.
+**The result:** `session`, `shown` (as in `session.open`), and `removed`: how many `[REDACTED]` the message holds. That counts the secrets `takod` removed before too, in the arm's history or its stderr.
 
 **Errors:**
 
@@ -169,18 +177,20 @@ Later builds add `schedule`, `bot`, `push`, and `index`.
 
 The session opens where the error happened. `error.ask` needs a folder with a repo, since an arm can't start without one.
 
-| Source               | Folder                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------ |
-| `arm`                | The session folder of the arm's repo. Not the worktree: tako deletes it when the arm stops |
-| `file` in a repo     | The repo's root: the folder that holds `.tako/`                                            |
-| `file` in `~/.tako`  | None: `-32022`                                                                             |
-| Later: schedule, bot | The repo folder of a repo schedule or bot. None for a global one                           |
+| Source               | Folder                                                                                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `arm`                | The session folder of the arm's repo. Not the worktree: it belongs to the failed arm, and tako removes it when its branch merges or you delete the session |
+| `file` in a repo     | The repo's root: the folder that holds `.tako/` or `.agents/`                                                                                              |
+| `file` in `~/.tako`  | None: `-32022`                                                                                                                                             |
+| Later: schedule, bot | The repo folder of a repo schedule or bot. None for a global one                                                                                           |
+
+A folder that isn't on your disk anymore counts as none.
 
 **With no folder,** the app opens the folder picker, like **+ Folder** does, and calls `error.ask` again with `folder`. A canceled pick opens nothing. Once an arm can run in a folder with no repo, global errors could open in `~/.tako` instead. See [Open](#open).
 
 ### The first message
 
-`takod` renders the report, then redacts the whole text once. A line with no value is left out. The output keeps its last 40 lines and at most 8 KB, so the message fits the composer and the agent's first turn.
+`takod` renders the report, then redacts the whole text. A line with no value is left out. The output keeps its last 40 lines and at most 8 KB, so the message fits the agent's first turn. `takod` redacts the output before it cuts it: half a token or half a private key wouldn't match a rule. An output with a code block in it gets a longer fence.
 
 ```
 **{headline}** Find the cause and fix it.
@@ -272,7 +282,7 @@ The empty state changes while the session has a first message, like screen 23:
 
 1. `claude-code-1` in `sync-service` crashes. `arm.failed` arrives. The transcript ends with the error line: "The agent quit." and the stderr lines, with **Ask an agent**.
 2. You click it. The app calls `error.ask` with `{kind: arm, arm: claude-code-1}`, the message and stderr it showed, and the time it got them.
-3. `takod` finds the arm's session and repo folder, `~/code/sync-service`. It reads the arm's history for its last 3 tool calls, and the versions.
+3. `takod` finds the arm's session and repo folder, `~/code/sync-service`. It reads the arm's last 3 tool calls, and the versions.
 4. It renders the message, redacts it, and opens a session in `~/code/sync-service`. The new session ID is `sync-service-2`. Its file holds `first_message`.
 5. `app.show_session` selects it. The view loads it and fills the composer.
 6. You add "It started after I upgraded Node" and press Enter. `arm.start` starts the arm, and `takod` clears `first_message`.
@@ -313,18 +323,18 @@ The empty state changes while the session has a first message, like screen 23:
 ## Checks
 
 - **Speed:**
-    - `error.ask` reads what `takod` holds in memory: the session, the arm's history, the cached agent status. macOS's version is one small file read. Redaction of 8 KB takes well under the 0.24 ms the [speed budget](../adrs/README.md#speed-budget) measured for 16 KB. So the button to the open session stays inside the 100 ms of `tako <folder>` `[AI INFERRED]`.
+    - `error.ask` reads what `takod` holds in memory: the session, the arm's last tool calls, the agent's last known version. macOS's version is one small file read. Redaction of 8 KB takes well under the 0.24 ms the [speed budget](../adrs/README.md#speed-budget) measured for 16 KB. So the button to the open session stays inside the 100 ms of `tako <folder>` `[AI INFERRED]`.
     - `error.ask` runs no git and starts no agent, like `session.open`.
 - **Security and privacy:**
-    - `takod` redacts the whole message once, after it renders it. So every part is covered: the app's text, the history, the output, and the paths.
+    - `takod` redacts the whole message after it renders it. So every part is covered: the app's text, the history, the output, and the paths. It redacts the full output once more before that, so the cut can't split a secret.
     - Paths use `~`, so your user name doesn't show when you paste the message somewhere.
     - The session file keeps only redacted text.
     - Nothing leaves your Mac until you send the message to the agent, which you start.
     - The app already gets `arm.failed` redacted ([TDD 0008](0008-session-view.md#redaction)).
 - **Tests:**
     - **Unit, redact:** `redact_counted` counts each secret once, two secrets next to each other as two, a Keychain value and a gitleaks match in one place as one, and a text with none as 0. `redact` returns the same text as before.
-    - **Unit, template:** each source renders the examples above, from a fixed report. A missing fact leaves its line out. The output keeps its last 40 lines and 8 KB. A path in your home starts with `~`. `at` prints in its own offset.
-    - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder.
+    - **Unit, template:** each source renders the examples above, from a fixed report. A missing fact leaves its line out. The output keeps its last 40 lines and 8 KB. A secret the cut would split is gone. A `[REDACTED]` that was there before counts in `removed`. A path in your home starts with `~`. `at` prints in its own offset.
+    - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder. An arm that failed before its worktree gives no branch.
     - **Socket:** with the fake agent and `MemorySecretStore`. An arm fails with a sample token and a store value in its stderr. `error.ask` with that arm returns a session and `removed: 2`. `session.get` holds `first_message` with both as `[REDACTED]`, and the session has no arms. The session file holds no secret. `arm.start` clears `first_message`. A gone arm gives `-32004`. A file source in the tako home gives `-32022`, and again with `folder` opens the session. A restart of `takod` keeps `first_message`.
     - **UI, with `FakeTakod`:** push `arm.failed`, and the transcript shows the error line. Click **Ask an agent**: the app sends `error.ask` with the arm and the shown text. Answer with a session, send `app.show_session`, and reply to `session.get` with a `first_message`. The message card shows the text, the empty state says "Ask an agent" and "✓ 1 secret removed before you see it", and no `arm.start` was sent. Type a note and press Enter: `arm.start` gets the message, a blank line, and the note. With no note, it gets the message alone. Answer `-32022`: the folder picker opens, and the second `error.ask` has `folder`. A canceled pick sends nothing.
     - **Visual:** see the last plan step.

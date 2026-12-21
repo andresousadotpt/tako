@@ -24,6 +24,7 @@ use tako_protocol::mode::{ArmMode, ArmModeOutcome};
 use tako_protocol::model::ArmModel;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::session::ArmPause;
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
 use tokio::sync::{Mutex as TurnLock, mpsc, oneshot};
@@ -32,6 +33,7 @@ use tokio::time::{Instant, sleep, sleep_until};
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{AlwaysAllow, Permissions, Reply};
 use self::redaction::redact_shown;
+use crate::ask::steps;
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::sessions::state::{self, States};
@@ -57,6 +59,7 @@ pub type Commands = mpsc::UnboundedReceiver<Command>;
 
 struct ArmEntry {
     session: SessionId,
+    repo: RepoId,
     agent: String,
     commands: mpsc::UnboundedSender<Command>,
     history: Vec<Value>,
@@ -73,9 +76,18 @@ pub struct LiveState {
     pub in_turn: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastWork {
+    pub session: SessionId,
+    pub repo: RepoId,
+    pub agent: String,
+    pub steps: Vec<String>,
+}
+
 #[derive(Default)]
 struct Registry {
     arms: BTreeMap<ArmId, ArmEntry>,
+    ended: BTreeMap<ArmId, LastWork>,
     permissions: Permissions,
     pauses: BTreeMap<String, PauseQueue>,
     turn_locks: BTreeMap<PathBuf, Arc<TurnLock<()>>>,
@@ -89,20 +101,26 @@ pub struct Arms {
 }
 
 impl Arms {
-    pub fn add(&self, session: &SessionId, agent: &str) -> (ArmId, Commands) {
+    pub fn add(&self, session: &SessionId, repo: &RepoId, agent: &str) -> (ArmId, Commands) {
         let mut registry = self.registry();
         registry.last_arm += 1;
         let arm = ArmId(format!("{agent}-{}", registry.last_arm));
-        let received = registry.insert(&arm, session, agent);
+        let received = registry.insert(&arm, session, repo, agent);
         (arm, received)
     }
 
-    pub fn add_restored(&self, session: &SessionId, agent: &str, arm: &ArmId) -> Option<Commands> {
+    pub fn add_restored(
+        &self,
+        session: &SessionId,
+        repo: &RepoId,
+        agent: &str,
+        arm: &ArmId,
+    ) -> Option<Commands> {
         let mut registry = self.registry();
         if registry.arms.contains_key(arm) {
             return None;
         }
-        Some(registry.insert(arm, session, agent))
+        Some(registry.insert(arm, session, repo, agent))
     }
 
     pub fn number_after<'a>(&self, arms: impl Iterator<Item = &'a ArmId>) {
@@ -133,7 +151,16 @@ impl Arms {
     }
 
     pub fn remove(&self, arm: &ArmId) {
-        self.registry().arms.remove(arm);
+        let mut registry = self.registry();
+        if let Some(entry) = registry.arms.remove(arm) {
+            registry.ended.insert(arm.clone(), entry.last_work());
+        }
+    }
+
+    pub fn last_work(&self, arm: &ArmId) -> Option<LastWork> {
+        let registry = self.registry();
+        let running = registry.arms.get(arm).map(ArmEntry::last_work);
+        running.or_else(|| registry.ended.get(arm).cloned())
     }
 
     pub fn record(&self, arm: &ArmId, update: &Value) {
@@ -356,11 +383,23 @@ impl Arms {
     }
 }
 
+impl ArmEntry {
+    fn last_work(&self) -> LastWork {
+        LastWork {
+            session: self.session.clone(),
+            repo: self.repo.clone(),
+            agent: self.agent.clone(),
+            steps: steps::last(&self.history),
+        }
+    }
+}
+
 impl Registry {
-    fn insert(&mut self, arm: &ArmId, session: &SessionId, agent: &str) -> Commands {
+    fn insert(&mut self, arm: &ArmId, session: &SessionId, repo: &RepoId, agent: &str) -> Commands {
         let (commands, received) = mpsc::unbounded_channel();
         let entry = ArmEntry {
             session: session.clone(),
+            repo: repo.clone(),
             agent: agent.to_string(),
             commands,
             history: Vec::new(),
@@ -368,6 +407,7 @@ impl Registry {
             model: None,
             in_turn: false,
         };
+        self.ended.remove(arm);
         self.arms.insert(arm.clone(), entry);
         received
     }
@@ -499,12 +539,35 @@ mod tests {
             ArmId("codex-2".to_string()),
         ];
         arms.number_after(saved.iter());
-        let (arm, _commands) = arms.add(&SessionId("api".to_string()), "codex");
+        let (arm, _commands) = arms.add(&api(), &api_repo(), "codex");
         assert_eq!(arm.0, "codex-5");
     }
 
     fn api() -> SessionId {
         SessionId("api".to_string())
+    }
+
+    fn api_repo() -> RepoId {
+        RepoId("github.com/acme/api".to_string())
+    }
+
+    #[test]
+    fn an_ended_arm_keeps_its_last_work() {
+        let arms = Arms::default();
+        let (arm, _commands) = arms.add(&api(), &api_repo(), "codex");
+        let update = json!({"sessionUpdate": "tool_call", "toolCallId": "1", "title": "Read a.ts"});
+        arms.record(&arm, &update);
+        let expected = LastWork {
+            session: api(),
+            repo: api_repo(),
+            agent: "codex".to_string(),
+            steps: vec!["Read a.ts".to_string()],
+        };
+        assert_eq!(arms.last_work(&arm), Some(expected.clone()));
+        arms.remove(&arm);
+        assert!(!arms.is_running(&arm));
+        assert_eq!(arms.last_work(&arm), Some(expected));
+        assert_eq!(arms.last_work(&ArmId("codex-9".to_string())), None);
     }
 
     fn ask(arms: &Arms, arm: &ArmId) -> PermissionAsked {
@@ -523,7 +586,7 @@ mod tests {
     #[test]
     fn a_session_moves_through_running_needs_you_and_done() {
         let arms = Arms::default();
-        let (arm, _commands) = arms.add(&api(), "codex");
+        let (arm, _commands) = arms.add(&api(), &api_repo(), "codex");
         assert_eq!(
             state::of(&arms.session_states(), &api()),
             SessionState::Done

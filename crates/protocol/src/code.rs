@@ -24,3 +24,4 @@ pub const MCP_FILE_BROKEN: i32 = -32018;
 pub const MODEL_NOT_OFFERED: i32 = -32019;
 pub const OPTION_NOT_OFFERED: i32 = -32020;
 pub const CANT_SIGN_IN: i32 = -32021;
+pub const NO_FOLDER: i32 = -32022;

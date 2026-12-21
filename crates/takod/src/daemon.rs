@@ -1,3 +1,4 @@
+use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -6,6 +7,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::storage::RepoId;
@@ -27,7 +29,7 @@ use crate::secrets::cache::CachedStore;
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
-use crate::sessions::{self, Sessions};
+use crate::sessions::{self, Opened, Sessions};
 use crate::storage::Storage;
 use crate::trust::Trust;
 
@@ -330,21 +332,44 @@ impl Daemon {
         folders: Vec<PathBuf>,
         model: Option<ModelSetting>,
     ) -> Result<SessionId, RpcError> {
-        let session = self.open_session_file(folders)?;
+        let session = self.open_session_file(folders, Sessions::open)?;
         if let Some(model) = model {
             self.change_session(&session, |file| file.model = Some(model));
         }
         Ok(session)
     }
 
-    fn open_session_file(&self, folders: Vec<PathBuf>) -> Result<SessionId, RpcError> {
+    pub fn open_session_to_ask(
+        &self,
+        folder: PathBuf,
+        first_message: FirstMessage,
+    ) -> Result<SessionId, RpcError> {
+        self.open_session_file(vec![folder], |sessions, folders, mode| {
+            sessions.open_with_first_message(folders, mode, first_message)
+        })
+    }
+
+    pub fn forget_first_message(&self, session: &SessionId) {
+        let has_one = self
+            .session_file(session)
+            .is_ok_and(|file| file.first_message.is_some());
+        if has_one {
+            self.change_session(session, |file| file.first_message = None);
+        }
+    }
+
+    fn open_session_file(
+        &self,
+        folders: Vec<PathBuf>,
+        open: impl FnOnce(&mut Sessions, Vec<PathBuf>, PermissionMode) -> io::Result<Opened>,
+    ) -> Result<SessionId, RpcError> {
         sessions::check_folders(&folders)?;
         let mode = mode_methods::default_mode(self);
         let mut shared = self.shared();
         if shared.draining {
             return Err(RpcError::draining(StopReason::Idle));
         }
-        let opened = shared.sessions.open(folders, mode).map_err(|error| {
+        let opened = open(&mut shared.sessions, folders, mode).map_err(|error| {
             RpcError::internal(format!("Can't write the session file: {error}"))
         })?;
         if opened.is_new {

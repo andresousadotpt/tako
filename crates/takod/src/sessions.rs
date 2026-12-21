@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::ask::FirstMessage;
 use tako_protocol::types::{SessionId, SessionSummary};
 
 use self::file::SessionFile;
@@ -46,8 +47,19 @@ impl Sessions {
     pub fn open(&mut self, folders: Vec<PathBuf>, mode: PermissionMode) -> io::Result<Opened> {
         match self.position_of(&folders) {
             Some(position) => Ok(self.bring_to_front(position)),
-            None => self.add(folders, mode),
+            None => self.add(SessionFile::new(self.free_id(&folders), mode, folders)),
         }
+    }
+
+    pub fn open_with_first_message(
+        &mut self,
+        folders: Vec<PathBuf>,
+        mode: PermissionMode,
+        first_message: FirstMessage,
+    ) -> io::Result<Opened> {
+        let mut new = SessionFile::new(self.free_id(&folders), mode, folders);
+        new.first_message = Some(first_message);
+        self.add(new)
     }
 
     pub fn count(&self) -> u32 {
@@ -107,7 +119,7 @@ impl Sessions {
     fn position_of(&self, folders: &[PathBuf]) -> Option<usize> {
         self.newest_first
             .iter()
-            .position(|session| session.folders == folders)
+            .position(|session| session.folders == folders && session.first_message.is_none())
     }
 
     fn bring_to_front(&mut self, position: usize) -> Opened {
@@ -120,10 +132,9 @@ impl Sessions {
         }
     }
 
-    fn add(&mut self, folders: Vec<PathBuf>, mode: PermissionMode) -> io::Result<Opened> {
-        let session = SessionId(self.free_name(&folders));
-        let new = SessionFile::new(session.clone(), mode, folders);
+    fn add(&mut self, new: SessionFile) -> io::Result<Opened> {
         file::write(&self.folder, &new)?;
+        let session = new.session.clone();
         self.newest_first.insert(0, new);
         Ok(Opened {
             session,
@@ -131,12 +142,12 @@ impl Sessions {
         })
     }
 
-    fn free_name(&self, folders: &[PathBuf]) -> String {
+    fn free_id(&self, folders: &[PathBuf]) -> SessionId {
         let wanted = folders.first().map_or_else(
             || name::FALLBACK.to_string(),
             |folder| name::from_folder(folder),
         );
-        name::unique(&wanted, |candidate| self.is_taken(candidate))
+        SessionId(name::unique(&wanted, |candidate| self.is_taken(candidate)))
     }
 
     fn is_taken(&self, candidate: &str) -> bool {
@@ -226,6 +237,28 @@ mod tests {
         assert!(!again.is_new);
         assert_eq!(sessions.count(), 2);
         assert_eq!(sessions.list(&States::new())[0].session, first.session);
+    }
+
+    #[test]
+    fn a_session_with_a_first_message_is_new_and_isnt_reused() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = open(&mut sessions, &["/repos/api"]);
+        let first_message = FirstMessage {
+            text: "Fix it.".to_string(),
+            removed: 0,
+        };
+        let asking = sessions
+            .open_with_first_message(folders(&["/repos/api"]), DEFAULT_MODE, first_message)
+            .unwrap();
+        assert_eq!(asking.session.0, "api-2");
+        assert!(asking.is_new);
+        assert_eq!(open(&mut sessions, &["/repos/api"]).session, api.session);
+        sessions.change(&asking.session, |file| file.first_message = None);
+        sessions.change(&api.session, |file| {
+            file.folders.push(PathBuf::from("/repos/web"));
+        });
+        assert_eq!(open(&mut sessions, &["/repos/api"]).session, asking.session);
     }
 
     #[test]
