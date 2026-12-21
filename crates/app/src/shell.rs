@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui::{
     App, AppContext, AsyncApp, Bounds, Entity, Global, PromptLevel, Task, TitlebarOptions,
-    WindowBounds, WindowHandle, WindowOptions, px, size,
+    WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
 use tako_protocol::types::{SessionId, Terminal};
 
@@ -153,7 +153,8 @@ fn window_options(cx: &App) -> WindowOptions {
         ))),
         titlebar: Some(TitlebarOptions {
             title: Some("tako".into()),
-            ..Default::default()
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(16.), px(16.))),
         }),
         ..Default::default()
     }
