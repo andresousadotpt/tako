@@ -40,7 +40,7 @@ tako.app/Contents/
 
 A git tag `vX.Y.Z` starts a GitHub Actions job on a macOS runner. [0011](0011-ci-security.md) says how it keeps the secrets safe.
 
-1. Build the three programs for Apple Silicon, with `--locked`. This job holds no secrets.
+1. Build the three programs for Apple Silicon, with `--locked` and the team ID in `TAKO_TEAM_ID`. Without the ID, terminals stay off ([TDD 0016](../tdds/0016-terminal.md#the-app-check)). The ID is public, and this job holds no secrets.
 2. Sign each one with the Developer ID and the Hardened Runtime, in a second job that holds the secrets.
 3. Zip the app and send it to Apple with `notarytool`. When Apple approves it, staple the approval (the ticket) to the app, so it opens offline too.
 4. Build the `.dmg` with `create-dmg`: the app plus a link to Applications.

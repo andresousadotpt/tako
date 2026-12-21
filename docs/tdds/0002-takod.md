@@ -154,7 +154,7 @@ No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #7, `~/.tako`                       | `settings.get`, `settings.set`, `settings.changed`, `file.failed`, `file.check`, `repo.identify`, `filevault.check`. See [TDD 0003](0003-storage.md#interfaces)                                                                               |
 | #8, indexes                         | `docs.search`, `code.search`, `index.status`, `index.rebuild`, `index.progress`. `index.rebuild` returns at once. See [TDD 0003](0003-storage.md#interfaces)                                                                                  |
-| [TDD 0016](0016-terminal.md)        | `terminal.*`, with errors `-32030` to `-32033`. See [TDD 0016](0016-terminal.md#interfaces)                                                                                                                                                   |
+| [TDD 0016](0016-terminal.md)        | `terminal.*` and `app_check.*`, with errors `-32030` to `-32033`. See [TDD 0016](0016-terminal.md#interfaces)                                                                                                                                 |
 | [TDD 0001](0001-token-use.md)       | `task.plan`, `arm.usage`, `arm.paused`, `usage_log.sum`                                                                                                                                                                                       |
 | [TDD 0005](0005-agents.md)          | `agent.*`, `session.get`, `session.add_folder`, `session.changed`, `session.state`, `session.stop`, `session.set_mode`, `arm.*`, and `permission.*`, with errors `-32009` to `-32012` and `-32019`. See [TDD 0005](0005-agents.md#interfaces) |
 | [TDD 0006](0006-gates.md)           | `permission_rule.*`, `repo_trust.*`, and `sandbox.check`, with errors `-32013` to `-32015`. See [TDD 0006](0006-gates.md#interfaces)                                                                                                          |
@@ -222,7 +222,7 @@ When `takod.quit_when_idle` arrives:
 Terminal output is raw bytes, not JSON ([ADR 0002 › Terminal shells](../adrs/0002-process-model.md#terminal-shells)). The terminal on screen gets its own connection to the same socket:
 
 1. The app connects, and `takod` checks the peer, as for any connection.
-2. The app sends `takod.hello`, then `terminal.attach` with the terminal's ID.
+2. The app sends `takod.hello`, passes the [app check](0016-terminal.md#the-app-check), then sends `terminal.attach` with the terminal's ID.
 3. `takod` sends the result line. From the next byte on, the connection carries only raw bytes: keys from the app, PTY output from `takod`.
 4. `takod` first sends a [snapshot](0016-terminal.md#attach-and-replay) of the terminal, then live output.
 5. Resize and close go over the app's main connection, as `terminal.resize` and `terminal.close`.
@@ -367,7 +367,7 @@ takod 0.1.0 (protocol 3)
 - **Speed:** `tako <folder>` with the app open is a connect, two small JSON round trips, and the app's reply. Each hop is well under 1 ms `[AI INFERRED]`, so the 100 ms budget goes to the app showing the session. `--measure-start` includes the connect and the hello, so the start target covers them. The cold start through kickstart isn't in the budget.
 - **Security and privacy:**
     - Folder `0700`, socket `0600`, and the peer check on every connection.
-    - **Same-user clients are accepted.** Any program that runs as you can connect, including an arm's shell command, and it can call `takod.stop_all` or `secret.set`. `takod` doesn't check the client's code signature (`LOCAL_PEERTOKEN`). An arm can already write `~/.tako`, and an arm that runs the signed `tako` CLI would pass the check anyway. `terminal.*` is the exception: only the app may call it, because a shell there runs outside every sandbox ([TDD 0016](0016-terminal.md#the-shell)).
+    - **Same-user clients are accepted.** Any program that runs as you can connect, including an arm's shell command, and it can call `takod.stop_all` or `secret.set`. `takod` doesn't check the client's code signature (`LOCAL_PEERTOKEN`). An arm can already write `~/.tako`, and an arm that runs the signed `tako` CLI would pass the check anyway. `terminal.*` is the exception: only the app may call it, because a shell there runs outside every sandbox ([TDD 0016](0016-terminal.md#the-app-check)).
     - **Bots can't reach the socket.** [ADR 0014](../adrs/0014-trust-sandbox.md#sandbox) blocks reads of `~/.tako` in a bot's sandbox. But connecting to a Unix socket is a network rule in a sandbox profile, not a file read. So the profile also denies a bot's connection to `takod.sock` ([TDD 0006](0006-gates.md#sandbox)).
     - No method returns a secret's value ([ADR 0006](../adrs/0006-system.md), #9). Nothing in this TDD leaves your Mac.
 - **Tests:**

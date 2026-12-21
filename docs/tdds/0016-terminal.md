@@ -122,6 +122,8 @@ Both sides run a **terminal core**, or core for short: libghostty-vt's parser an
 | --------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Core            | `crates/terminal/` (new, `tako-terminal`) | The `TerminalCore` trait, the libghostty-vt binding, and the types of a screen. All `unsafe` for the library stays in one module |
 | PTY             | `crates/platform/src/pty.rs`              | Open, resize, the program in front, and the processes on a PTY. With `portable-pty` 0.9.0                                        |
+| Caller          | `crates/platform/src/caller.rs`           | The audit token of the program at the other end of a socket, and what macOS knows about that program                             |
+| App check       | `takod::app_check`                        | [Only the app](#the-app-check) may call `terminal.*`                                                                             |
 | Terminals       | `takod::terminals`                        | Start and end shells, own the cores, the limits, and the list per session                                                        |
 | Channel         | `takod::terminals::channel`               | `terminal.attach`: the snapshot, live output, and the keys                                                                       |
 | Client          | `tako_protocol::client`                   | A connection that hands over its socket and the bytes it already read                                                            |
@@ -151,12 +153,41 @@ No Keychain value, MCP token, or arm variable is ever in it.
 **Arms and bots get nothing:**
 
 - tako offers agents no terminal: not over ACP, not in tako's MCP server.
-- An arm's own command could still connect to the socket and call `terminal.open`. That would start a shell outside every sandbox. So `takod` accepts `terminal.*` only from the app:
-    - **In a signed build,** `takod` reads the caller's audit token (`LOCAL_PEERTOKEN`) and checks that the program has tako's bundle ID and team. An arm can run the signed `tako` CLI, but the CLI can't open terminals.
-    - **In a build with no signature,** it checks that the caller's program is the `tako-app` next to `takod`. That's weaker, and only for development.
+- An arm's own command could still connect to the socket and call `terminal.open`. That would start a shell outside every sandbox. So `takod` accepts `terminal.*` only from the app, after [the app check](#the-app-check).
 - Every other method still takes any program that runs as you ([TDD 0002](0002-takod.md#checks)).
 - A bot in tako's sandbox can't connect to the socket at all ([ADR 0014](../adrs/0014-trust-sandbox.md#the-profile)).
 - **What stays open:** a program that runs as you, outside a sandbox, can read and write your terminal's file in `/dev`, as with every terminal app.
+
+### The app check
+
+`takod` must know that the app sent a `terminal.*` request, not another program that runs as you.
+
+**Why one look at the caller isn't enough.** macOS gives `takod` the caller's audit token (`LOCAL_PEERTOKEN`): its process ID, and a version that changes when the process runs another program. But the token names the process that used the socket last, not the one that connected. A program can connect, send a request, then start the app with the same socket. A simple check then sees the app.
+
+So the app proves itself once per connection, with a code:
+
+1. The app sends `app_check.start`. `takod` reads the token and checks that the program is the app. It sends back a random code that works once.
+2. The app sends the code back in `app_check.finish`. The token must be the same as in step 1.
+3. `takod` reads the token again after it reads each `terminal.*` request, and before it acts. The whole token must still be the same.
+
+Everything else gets `-32033`:
+
+| Trick                                                   | Why it fails                                                        |
+| ------------------------------------------------------- | ------------------------------------------------------------------- |
+| Connect, then become the app                            | The token's version changes, and the new program never saw the code |
+| Start the app with the socket, and answer in its place  | The answer comes with another token                                 |
+| Make the app print a request to the socket              | `takod` refuses a socket that is the app's input, output, or errors |
+| Send a request early, so it waits behind the app's code | `takod` refuses every byte that came before the check was done      |
+| Use a copy of the app's own connection                  | The token names the program with the copy                           |
+| Any case where macOS gives no token                     | No token, no terminal                                               |
+
+One case is left. If a program had a copy of the app's checked connection, and the app sent something right after it, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that.
+
+**Which program is the app** depends on the build:
+
+- **A signed build** has the team ID in it, from `TAKO_TEAM_ID` when it's built. The caller's signature must have tako's bundle ID and that team. The signed `tako` CLI has another ID, so an arm can't use it.
+- **A development build** has no signature to check. The caller's program must be the `tako-app` file next to `takod`. That's weaker: a program that can write to that folder can replace the file.
+- **A release build with no team ID** refuses every program, so its terminals stay off. The check for development builds is compiled only with debug assertions, and no feature turns it on. A build that has both a team ID and that check stops with an error.
 
 ### Where terminals live
 
@@ -322,6 +353,8 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 
 | Method                | Params                                                                           | Result                                                  |
 | --------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `app_check.start`     | none                                                                             | `code`                                                  |
+| `app_check.finish`    | `code`                                                                           | none                                                    |
 | `terminal.open`       | `session`, `size`, and `start`: `shell` with a `folder`, or `arm` with an arm ID | A `Terminal`                                            |
 | `terminal.list`       | `session`                                                                        | Its `Terminal`s, oldest first                           |
 | `terminal.attach`     | `terminal`, `size`                                                               | `snapshot_bytes`. Then the connection carries raw bytes |
@@ -438,7 +471,7 @@ CI fails when the median is 16 ms or more, because its Mac is a virtual machine.
     - A client that stops reading: memory stays under the limit, `takod.status` answers in under 50 ms, and the script goes on after 2 seconds.
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell, and 51 terminals.
-    - A caller that isn't the app gets `-32033`.
+    - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check).
 - **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, and composed text.
 
 ## Plan

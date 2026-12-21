@@ -7,6 +7,7 @@ use tako_platform::secrets::{NoStore, SecretStore};
 use crate::agents::env::AgentEnvSetup;
 use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
+use crate::app_check::AppRule;
 use crate::filevault::{DiskEncryption, FdeSetup};
 use crate::mcp::relay;
 use crate::peer;
@@ -34,6 +35,7 @@ pub struct Config {
     pub installer: Arc<dyn Installer>,
     pub shipped_agents: Vec<ShippedProfile>,
     pub tako_cli: PathBuf,
+    pub app_rule: AppRule,
 }
 
 impl Config {
@@ -55,6 +57,7 @@ impl Config {
             installer: Arc::new(NpmInstaller),
             shipped_agents: SHIPPED.to_vec(),
             tako_cli: relay::next_to_takod(),
+            app_rule: AppRule::of_this_build(),
         }
     }
 

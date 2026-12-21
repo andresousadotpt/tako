@@ -5,6 +5,7 @@ pub mod program;
 pub mod remote_mcp;
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -165,6 +166,13 @@ impl RawConnection {
         let mut framed = line.to_vec();
         framed.push(b'\n');
         let _ = self.writer.write_all(&framed);
+    }
+
+    pub fn share(&self) -> OwnedFd {
+        self.writer
+            .try_clone()
+            .expect("can't copy the socket")
+            .into()
     }
 
     pub fn read_json(&mut self) -> Option<Value> {

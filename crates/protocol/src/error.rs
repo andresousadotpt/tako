@@ -103,6 +103,10 @@ impl RpcError {
         )
     }
 
+    pub fn only_the_app() -> RpcError {
+        RpcError::new(code::ONLY_THE_APP, "Only the tako app can use terminals.")
+    }
+
     pub fn bad_folder(path: &Path) -> RpcError {
         RpcError::new(
             code::BAD_FOLDER,

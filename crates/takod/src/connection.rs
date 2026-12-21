@@ -1,9 +1,11 @@
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
 use tako_protocol::frame::{Frame, FrameError, MAX_LINE_BYTES};
+use tako_protocol::terminal::AppCheckCode;
 use tako_protocol::types::{
     ClientKind, Empty, HelloParams, HelloResult, SessionId, SessionOpenResult, StopReason,
 };
@@ -15,6 +17,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::agent_methods;
+use crate::app_check::{AppGate, SentBefore};
 use crate::arm_methods;
 use crate::ask_methods;
 use crate::attach_methods;
@@ -59,6 +62,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
         daemon: Arc::clone(&daemon),
         outbox,
         phase: Phase::AwaitingHello,
+        gate: AppGate::new(daemon.config().app_rule.clone()),
     };
     connection.run(BufReader::new(read_half)).await;
     attach_methods::release(&daemon, connection.id);
@@ -103,6 +107,7 @@ struct Connection {
     daemon: Arc<Daemon>,
     outbox: Outbox,
     phase: Phase,
+    gate: AppGate,
 }
 
 impl Connection {
@@ -119,7 +124,7 @@ impl Connection {
                 }
             };
             match frame {
-                Ok(Frame::Line(line)) => self.handle_line(&line),
+                Ok(Frame::Line(line)) => self.handle_line(&line, &reader).await,
                 Ok(Frame::Closed) | Err(FrameError::Io(_)) => return,
                 Err(FrameError::TooLong) => {
                     let error = RpcError::invalid_request(format!(
@@ -132,12 +137,56 @@ impl Connection {
         }
     }
 
-    fn handle_line(&mut self, line: &[u8]) {
+    async fn handle_line(&mut self, line: &[u8], reader: &BufReader<OwnedReadHalf>) {
+        let sent_before = self.gate.note_line(line.len() + 1);
         match Message::parse(line) {
-            Ok(Message::Request(request)) => self.handle_request(request),
+            Ok(Message::Request(request)) => match request.method.as_str() {
+                method::APP_CHECK_START | method::APP_CHECK_FINISH => {
+                    self.check_app(request, reader).await;
+                }
+                method if method::is_only_for_the_app(method) => {
+                    self.handle_app_request(request, sent_before, reader);
+                }
+                _ => self.handle_request(request),
+            },
             Ok(Message::Response(response)) => self.daemon.deliver_reply(self.id, response),
             Ok(Message::Notification(_)) => {}
             Err(error) => clients::send(&self.outbox, &Response::failure(None, error)),
+        }
+    }
+
+    async fn check_app(&mut self, request: Request, reader: &BufReader<OwnedReadHalf>) {
+        let id = request.id;
+        if let Err(error) = self.check_phase(&request.method) {
+            return self.reply::<Empty>(id, Err(error));
+        }
+        let read_half: &UnixStream = reader.get_ref().as_ref();
+        let socket = read_half.as_fd();
+        if request.method == method::APP_CHECK_START {
+            let code = self.gate.send_code(socket).await;
+            return self.reply(id, code.map(|code| AppCheckCode { code }));
+        }
+        let passed = field::<String>(request.params.as_ref(), "code").and_then(|code| {
+            self.gate
+                .take_answer(socket, &code, reader.buffer().len())
+                .map(|()| Empty {})
+        });
+        self.reply(id, passed);
+    }
+
+    fn handle_app_request(
+        &mut self,
+        request: Request,
+        sent_before: SentBefore,
+        reader: &BufReader<OwnedReadHalf>,
+    ) {
+        let read_half: &UnixStream = reader.get_ref().as_ref();
+        let admitted = self
+            .check_phase(&request.method)
+            .and_then(|()| self.gate.admit(read_half.as_fd(), sent_before));
+        match admitted {
+            Ok(_) => self.handle_request(request),
+            Err(error) => self.reply::<Empty>(request.id, Err(error)),
         }
     }
 

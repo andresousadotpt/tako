@@ -1,6 +1,7 @@
 pub mod acp;
 mod agent_methods;
 pub mod agents;
+pub mod app_check;
 mod arm_methods;
 mod arms;
 mod ask;

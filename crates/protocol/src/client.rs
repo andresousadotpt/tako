@@ -19,6 +19,7 @@ use crate::frame::{self, Frame, MAX_LINE_BYTES};
 use crate::message::{Message, Notification, Outcome, Request, Response};
 use crate::method;
 use crate::takod::{Incoming, Listener};
+use crate::terminal::AppCheckCode;
 use crate::types::{
     ClientKind, Empty, HelloParams, HelloResult, SecretCheckResult, SecretNameParams,
     SecretSetParams, SessionListResult, SessionOpenParams, SessionOpenResult, Status,
@@ -64,6 +65,7 @@ pub struct Client {
     pending: Pending,
     notifications: Shared<Notification>,
     requests: Shared<Request>,
+    is_checked_app: Mutex<bool>,
 }
 
 impl Client {
@@ -85,6 +87,7 @@ impl Client {
             pending,
             notifications: Arc::new(Mutex::new(notifications)),
             requests: Arc::new(Mutex::new(requests)),
+            is_checked_app: Mutex::new(false),
         })
     }
 
@@ -157,6 +160,25 @@ impl Client {
         params: &impl Serialize,
     ) -> Result<R, CallError> {
         self.call_within(limit, method, Some(to_params(params)?))
+    }
+
+    pub fn call_as_app<R: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: &impl Serialize,
+    ) -> Result<R, CallError> {
+        self.pass_app_check()?;
+        self.call_with(method, params)
+    }
+
+    fn pass_app_check(&self) -> Result<(), CallError> {
+        let mut is_checked = lock(&self.is_checked_app);
+        if !*is_checked {
+            let code: AppCheckCode = self.call(method::APP_CHECK_START, None)?;
+            let _: Empty = self.call_with(method::APP_CHECK_FINISH, &code)?;
+            *is_checked = true;
+        }
+        Ok(())
     }
 
     pub fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {

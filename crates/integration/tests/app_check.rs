@@ -1,0 +1,224 @@
+#![cfg(target_os = "macos")]
+
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+
+use serde_json::{Value, json};
+use tako_integration::{RawConnection, TestTakod};
+use tako_protocol::types::ClientKind;
+use tako_protocol::{CallError, PROTOCOL, code, method};
+use takod::app_check::AppRule;
+
+const FAKE_APP: &str = env!("CARGO_BIN_EXE_fake-app");
+const LIST: &str = "terminal.list";
+const TERMINAL_METHODS: [&str; 8] = [
+    "terminal.open",
+    "terminal.list",
+    "terminal.attach",
+    "terminal.resize",
+    "terminal.set_colors",
+    "terminal.clear",
+    "terminal.close",
+    "terminal.not_a_method",
+];
+
+fn takod_for_the_fake_app() -> TestTakod {
+    TestTakod::start_with(|config| config.app_rule = AppRule::Program(FAKE_APP.into()))
+}
+
+fn run_fake_app(mode: &str, takod: &TestTakod) -> Vec<String> {
+    let output = Command::new(FAKE_APP)
+        .arg(mode)
+        .arg(takod.socket_path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.lines().map(str::to_string).collect()
+}
+
+fn refused() -> String {
+    code::ONLY_THE_APP.to_string()
+}
+
+fn admitted() -> String {
+    code::METHOD_NOT_FOUND.to_string()
+}
+
+fn request(id: u64, method: &str, params: Value) -> String {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
+}
+
+fn send(connection: &mut RawConnection, id: u64, method: &str, params: Value) {
+    connection.send_line(request(id, method, params).as_bytes());
+}
+
+fn answer_to(connection: &mut RawConnection, id: u64) -> Value {
+    loop {
+        let message = connection.read_json().expect("takod closed the connection");
+        if message["id"] == json!(id) {
+            return message;
+        }
+    }
+}
+
+fn hello_as_the_app(takod: &TestTakod) -> RawConnection {
+    let mut connection = takod.connect_raw();
+    let hello = json!({ "protocol": PROTOCOL, "client": "app", "version": "0.1.0" });
+    send(&mut connection, 1, method::HELLO, hello);
+    answer_to(&mut connection, 1);
+    connection
+}
+
+fn assert_refused(answer: &Value) {
+    assert_eq!(
+        answer["error"]["code"],
+        json!(code::ONLY_THE_APP),
+        "{answer}"
+    );
+}
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn shell_with_the_socket_as_output(
+    connection: &RawConnection,
+    script: &str,
+    says: &str,
+) -> Running {
+    let child = Command::new("/bin/sh")
+        .args(["-c", script, "sh", FAKE_APP, says])
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(connection.share()))
+        .spawn()
+        .unwrap();
+    Running(child)
+}
+
+fn app_that_says(connection: &RawConnection, line: &str) -> Running {
+    let script = r#"exec "$1" say 5 "$2" 5>&1 >/dev/null"#;
+    shell_with_the_socket_as_output(connection, script, line)
+}
+
+#[test]
+fn the_app_can_use_terminals() {
+    let takod = takod_for_the_fake_app();
+    assert_eq!(run_fake_app("use", &takod), [admitted(), admitted()]);
+}
+
+#[test]
+fn every_terminal_method_is_refused_without_the_check() {
+    let takod = takod_for_the_fake_app();
+    let client = takod.connect_as(ClientKind::App);
+    for method in TERMINAL_METHODS {
+        match client.call::<Value>(method, None) {
+            Err(CallError::Rpc(error)) => assert_eq!(error.code, code::ONLY_THE_APP, "{method}"),
+            other => panic!("{method} gave {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn another_program_that_says_it_is_the_app_is_refused() {
+    for rule in [
+        AppRule::Program(FAKE_APP.into()),
+        AppRule::Program(Path::new("/no/such/app").into()),
+        AppRule::NoProgram,
+    ] {
+        let takod = TestTakod::start_with(|config| config.app_rule = rule);
+        let client = takod.connect_as(ClientKind::App);
+        match client.call_as_app::<Value>(LIST, &json!({})) {
+            Err(CallError::Rpc(error)) => assert_eq!(error.code, code::ONLY_THE_APP),
+            other => panic!("another program got {other:?}"),
+        }
+        client.ping().unwrap();
+    }
+}
+
+#[test]
+fn a_takod_with_default_settings_refuses_other_programs() {
+    let takod = TestTakod::start();
+    assert_eq!(run_fake_app("use", &takod), [refused(), refused()]);
+}
+
+#[test]
+fn a_program_that_connects_and_then_becomes_the_app_is_refused() {
+    let takod = takod_for_the_fake_app();
+    let mut connection = hello_as_the_app(&takod);
+    let start = request(2, method::APP_CHECK_START, json!({}));
+    let script = format!(r#"printf '%s\n' '{start}'; exec "$1" say 2 "$2" 2>/dev/null >&2"#);
+    let _app = shell_with_the_socket_as_output(&connection, &script, "");
+    let answer = answer_to(&mut connection, 2);
+    let code = &answer["result"]["code"];
+    if code.is_null() {
+        assert_refused(&answer);
+    }
+    let finish = json!({ "code": code.as_str().unwrap_or_default() });
+    send(&mut connection, 3, method::APP_CHECK_FINISH, finish);
+    assert_refused(&answer_to(&mut connection, 3));
+    send(&mut connection, 4, LIST, json!({}));
+    assert_refused(&answer_to(&mut connection, 4));
+}
+
+#[test]
+fn a_code_the_app_asked_for_is_no_use_to_another_program() {
+    let takod = takod_for_the_fake_app();
+    let mut connection = hello_as_the_app(&takod);
+    let start = request(2, method::APP_CHECK_START, json!({}));
+    let _app = app_that_says(&connection, &start);
+    let code = answer_to(&mut connection, 2)["result"]["code"].clone();
+    assert!(code.is_string(), "the app gets a code");
+    let finish = json!({ "code": code });
+    send(&mut connection, 3, method::APP_CHECK_FINISH, finish.clone());
+    assert_refused(&answer_to(&mut connection, 3));
+    let _second_app = app_that_says(&connection, &request(4, method::APP_CHECK_FINISH, finish));
+    assert_refused(&answer_to(&mut connection, 4));
+    send(&mut connection, 5, LIST, json!({}));
+    assert_refused(&answer_to(&mut connection, 5));
+}
+
+#[test]
+fn the_app_cant_finish_a_check_another_program_started() {
+    let takod = takod_for_the_fake_app();
+    let mut connection = hello_as_the_app(&takod);
+    send(&mut connection, 2, method::APP_CHECK_START, json!({}));
+    assert_refused(&answer_to(&mut connection, 2));
+    let finish = request(3, method::APP_CHECK_FINISH, json!({ "code": "" }));
+    let _app = app_that_says(&connection, &finish);
+    assert_refused(&answer_to(&mut connection, 3));
+}
+
+#[test]
+fn an_app_that_prints_to_the_connection_is_refused() {
+    let takod = takod_for_the_fake_app();
+    let mut connection = hello_as_the_app(&takod);
+    let start = request(2, method::APP_CHECK_START, json!({}));
+    let script = r#"exec "$1" say 1 "$2""#;
+    let _app = shell_with_the_socket_as_output(&connection, script, &start);
+    assert_refused(&answer_to(&mut connection, 2));
+}
+
+#[test]
+fn a_request_queued_behind_the_right_answer_is_refused() {
+    let takod = takod_for_the_fake_app();
+    let outcomes = run_fake_app("queue", &takod);
+    assert_eq!(outcomes, ["ok".to_string(), refused(), admitted()]);
+}
+
+#[test]
+fn a_program_with_a_copy_of_the_apps_connection_is_refused() {
+    let takod = takod_for_the_fake_app();
+    assert_eq!(run_fake_app("share", &takod), [refused(), admitted()]);
+}
+
+#[test]
+fn a_program_the_app_starts_doesnt_get_its_connection() {
+    let takod = takod_for_the_fake_app();
+    assert_eq!(run_fake_app("children", &takod), ["0", "1"]);
+}

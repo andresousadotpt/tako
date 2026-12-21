@@ -51,6 +51,8 @@ frizbee = "=0.13.0"
 imara-diff = { version = "0.2.0", default-features = false }
 url = "2.5.9"
 blake3 = "1.8.9"
+core-foundation = "0.10.1"
+security-framework = "3.7.0"
 gpui = "=0.3.0"
 gpui-component = "=1.0.0"
 gpui-kit-assets = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "bundled"] }

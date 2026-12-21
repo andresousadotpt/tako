@@ -60,6 +60,7 @@ use tako_protocol::task::{
     StepState, Task, TaskChangePlanParams, TaskChanged, TaskCloseCompareParams, TaskId,
     TaskStartParams,
 };
+use tako_protocol::terminal::AppCheckCode;
 use tako_protocol::trust::{
     DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
     TrustChange, TrustItem, TrustState,
@@ -323,6 +324,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
     all.extend(git_host_messages());
+    all.extend(app_check_messages());
     all
 }
 
@@ -1580,6 +1582,28 @@ fn index_messages() -> Vec<(&'static str, String)> {
                 },
             ),
         ),
+    ]
+}
+
+fn app_check_code() -> AppCheckCode {
+    AppCheckCode {
+        code: "b25lIGNvZGUgZm9yIG9uZSBjb25uZWN0aW9uIDEyMzQ".to_string(),
+    }
+}
+
+fn app_check_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "app-check-start-request",
+            request(method::APP_CHECK_START, None),
+        ),
+        ("app-check-start-result", result(app_check_code())),
+        (
+            "app-check-finish-request",
+            request(method::APP_CHECK_FINISH, Some(value(app_check_code()))),
+        ),
+        ("app-check-finish-result", result(Empty {})),
+        ("error-only-the-app", error(RpcError::only_the_app())),
     ]
 }
 

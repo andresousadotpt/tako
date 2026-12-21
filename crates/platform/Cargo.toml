@@ -9,11 +9,13 @@ publish.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store.workspace = true
+core-foundation.workspace = true
 keyring-core.workspace = true
 libc.workspace = true
 objc2.workspace = true
 objc2-foundation.workspace = true
 objc2-service-management.workspace = true
+security-framework.workspace = true
 tako-protocol.workspace = true
 
 [dev-dependencies]

@@ -86,6 +86,10 @@ pub const DIFF_GET: &str = "diff.get";
 pub const WORKTREE_CHANGED: &str = "worktree.changed";
 pub const GIT_HOST_CHECK: &str = "git_host.check";
 pub const GIT_HOST_SET: &str = "git_host.set";
+pub const APP_CHECK_START: &str = "app_check.start";
+pub const APP_CHECK_FINISH: &str = "app_check.finish";
+
+const TERMINAL_METHODS: &str = "terminal.";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,
@@ -98,6 +102,10 @@ pub const STABLE_CORE: [&str; 6] = [
 
 pub fn is_stable_core(method: &str) -> bool {
     STABLE_CORE.contains(&method)
+}
+
+pub fn is_only_for_the_app(method: &str) -> bool {
+    method.starts_with(TERMINAL_METHODS)
 }
 
 #[cfg(test)]

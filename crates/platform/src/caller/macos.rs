@@ -1,0 +1,259 @@
+use std::ffi::{OsString, c_int, c_void};
+use std::io;
+use std::mem;
+use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::unix::ffi::OsStringExt;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use core_foundation::base::TCFType;
+use core_foundation::data::CFData;
+use security_framework::os::macos::code_signing::{
+    Flags, GuestAttributes, SecCode, SecRequirement,
+};
+
+use super::SocketEnd;
+
+const PATH_BYTES: usize = 4 * 1024;
+const STANDARD_STREAMS: std::ops::RangeInclusive<i32> = 0..=2;
+const SOCKET_INFO: c_int = 3;
+const SOCKET_INFO_WORDS: usize = 792 / 8;
+const OWN_END_WORD: usize = 160 / 8;
+const OTHER_END_WORD: usize = 264 / 8;
+const SPARE_FILES: usize = 32;
+
+unsafe extern "C" {
+    fn proc_pidpath_audittoken(token: *mut [u32; 8], buffer: *mut c_void, bytes: u32) -> c_int;
+}
+
+pub fn read_token(socket: BorrowedFd<'_>) -> io::Result<[u32; 8]> {
+    let mut token = [0_u32; 8];
+    let expected = mem::size_of_val(&token) as libc::socklen_t;
+    let mut size = expected;
+    let code = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERTOKEN,
+            token.as_mut_ptr().cast(),
+            &raw mut size,
+        )
+    };
+    if code != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if size != expected {
+        return Err(invalid("macOS gave half an audit token"));
+    }
+    Ok(token)
+}
+
+pub fn program(token: &[u32; 8]) -> io::Result<PathBuf> {
+    let mut token = *token;
+    let mut path = vec![0_u8; PATH_BYTES];
+    let length = unsafe {
+        proc_pidpath_audittoken(&raw mut token, path.as_mut_ptr().cast(), PATH_BYTES as u32)
+    };
+    let length = usize::try_from(length)
+        .ok()
+        .filter(|length| *length > 0)
+        .ok_or_else(io::Error::last_os_error)?;
+    path.truncate(length);
+    Ok(PathBuf::from(OsString::from_vec(path)))
+}
+
+pub fn meets(token: &[u32; 8], requirement: &str) -> io::Result<()> {
+    let bytes: Vec<u8> = token.iter().flat_map(|word| word.to_ne_bytes()).collect();
+    let data = CFData::from_buffer(&bytes);
+    let mut caller = GuestAttributes::new();
+    caller.set_audit_token(data.as_concrete_TypeRef());
+    let requirement = SecRequirement::from_str(requirement).map_err(io::Error::other)?;
+    SecCode::copy_guest_with_attribues(None, &caller, Flags::NONE)
+        .and_then(|program| program.check_validity(Flags::NONE, &requirement))
+        .map_err(io::Error::other)
+}
+
+pub fn has_as_standard_stream(process_id: u32, end: SocketEnd) -> io::Result<bool> {
+    let process_id = c_int::try_from(process_id).map_err(io::Error::other)?;
+    for file in open_files(process_id)? {
+        let is_socket = file.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32;
+        if is_socket
+            && STANDARD_STREAMS.contains(&file.proc_fd)
+            && socket_info(process_id, file.proc_fd)?[OWN_END_WORD] == end.0
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub fn other_end(socket: BorrowedFd<'_>) -> io::Result<u64> {
+    let own_process = std::process::id() as c_int;
+    match socket_info(own_process, socket.as_raw_fd())?[OTHER_END_WORD] {
+        0 => Err(io::Error::from(io::ErrorKind::NotConnected)),
+        end => Ok(end),
+    }
+}
+
+pub fn waiting_bytes(socket: BorrowedFd<'_>) -> io::Result<usize> {
+    let mut waiting: c_int = 0;
+    let code = unsafe { libc::ioctl(socket.as_raw_fd(), libc::FIONREAD, &raw mut waiting) };
+    if code != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    usize::try_from(waiting).map_err(io::Error::other)
+}
+
+fn open_files(process_id: c_int) -> io::Result<Vec<libc::proc_fdinfo>> {
+    let file_bytes = mem::size_of::<libc::proc_fdinfo>();
+    let list = |buffer: *mut c_void, bytes: usize| -> io::Result<usize> {
+        let bytes = c_int::try_from(bytes).map_err(io::Error::other)?;
+        let used =
+            unsafe { libc::proc_pidinfo(process_id, libc::PROC_PIDLISTFDS, 0, buffer, bytes) };
+        usize::try_from(used)
+            .ok()
+            .filter(|used| *used > 0)
+            .ok_or_else(io::Error::last_os_error)
+    };
+    let mut room = list(std::ptr::null_mut(), 0)? / file_bytes + SPARE_FILES;
+    loop {
+        let mut files: Vec<libc::proc_fdinfo> = Vec::with_capacity(room);
+        let used = list(files.as_mut_ptr().cast(), room * file_bytes)? / file_bytes;
+        if used < room {
+            unsafe { files.set_len(used) };
+            return Ok(files);
+        }
+        room *= 2;
+    }
+}
+
+fn socket_info(process_id: c_int, file: c_int) -> io::Result<[u64; SOCKET_INFO_WORDS]> {
+    let mut info = [0_u64; SOCKET_INFO_WORDS];
+    let bytes = mem::size_of_val(&info) as c_int;
+    let used = unsafe {
+        libc::proc_pidfdinfo(
+            process_id,
+            file,
+            SOCKET_INFO,
+            info.as_mut_ptr().cast(),
+            bytes,
+        )
+    };
+    if used != bytes {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info)
+}
+
+fn invalid(problem: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, problem)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::os::fd::{AsFd, OwnedFd};
+    use std::os::unix::net::UnixStream;
+    use std::process::{Child, Command, Stdio};
+
+    use super::super::{AuditToken, SocketEnd, waiting_bytes};
+    use super::*;
+
+    const NETCAT: &str = "/usr/bin/nc";
+    const APPLE_NETCAT: &str = r#"anchor apple and identifier "com.apple.nc""#;
+
+    fn cat_with_the_socket_as_output(socket: UnixStream) -> Child {
+        Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::from(OwnedFd::from(socket)))
+            .spawn()
+            .unwrap()
+    }
+
+    fn end(child: &mut Child) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn the_token_names_the_process_that_wrote_last_not_the_one_that_connected() {
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        let mut copy = theirs.try_clone().unwrap();
+        copy.write_all(b"a").unwrap();
+        let connected = AuditToken::of_last_caller(ours.as_fd()).unwrap();
+        assert_eq!(connected.process_id(), std::process::id());
+
+        let mut cat = cat_with_the_socket_as_output(theirs);
+        cat.stdin.as_mut().unwrap().write_all(b"b").unwrap();
+        ours.read_exact(&mut [0; 2]).unwrap();
+        let after_cat = AuditToken::of_last_caller(ours.as_fd()).unwrap();
+        assert_eq!(after_cat.process_id(), cat.id());
+        assert_eq!(after_cat.program().unwrap(), PathBuf::from("/bin/cat"));
+
+        copy.write_all(b"c").unwrap();
+        assert_eq!(AuditToken::of_last_caller(ours.as_fd()).unwrap(), connected);
+        end(&mut cat);
+    }
+
+    #[test]
+    fn no_token_comes_from_a_file_or_a_program_that_is_gone() {
+        let file = File::open("/dev/null").unwrap();
+        assert!(AuditToken::of_last_caller(file.as_fd()).is_err());
+
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        let mut cat = cat_with_the_socket_as_output(theirs);
+        cat.stdin.as_mut().unwrap().write_all(b"b").unwrap();
+        ours.read_exact(&mut [0; 1]).unwrap();
+        end(&mut cat);
+        assert!(AuditToken::of_last_caller(ours.as_fd()).is_err());
+    }
+
+    #[test]
+    fn a_socket_as_standard_output_is_found() {
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        let mut cat = cat_with_the_socket_as_output(theirs.try_clone().unwrap());
+        cat.stdin.as_mut().unwrap().write_all(b"b").unwrap();
+        ours.read_exact(&mut [0; 1]).unwrap();
+        let caller = AuditToken::of_last_caller(ours.as_fd()).unwrap();
+        let caller_end = SocketEnd::of_caller(ours.as_fd()).unwrap();
+        assert!(caller.has_as_standard_stream(caller_end).unwrap());
+        let other_socket = SocketEnd::of_caller(theirs.as_fd()).unwrap();
+        assert!(!caller.has_as_standard_stream(other_socket).unwrap());
+        end(&mut cat);
+    }
+
+    #[test]
+    fn a_program_meets_only_its_own_requirement() {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let mut netcat = Command::new(NETCAT)
+            .arg("-U")
+            .arg(&socket)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        netcat.stdin.as_mut().unwrap().write_all(b"a").unwrap();
+        let (mut ours, _) = listener.accept().unwrap();
+        ours.read_exact(&mut [0; 1]).unwrap();
+        let caller = AuditToken::of_last_caller(ours.as_fd()).unwrap();
+        caller.meets(APPLE_NETCAT).unwrap();
+        for other in [
+            r#"anchor apple and identifier "com.apple.cat""#,
+            r#"anchor apple generic and identifier "com.apple.nc" and certificate leaf[subject.OU] = "ABCDE12345""#,
+            "not a requirement",
+        ] {
+            assert!(caller.meets(other).is_err(), "{other}");
+        }
+        end(&mut netcat);
+    }
+
+    #[test]
+    fn waiting_bytes_are_counted() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        assert_eq!(waiting_bytes(ours.as_fd()).unwrap(), 0);
+        theirs.write_all(b"12345").unwrap();
+        assert_eq!(waiting_bytes(ours.as_fd()).unwrap(), 5);
+    }
+}
