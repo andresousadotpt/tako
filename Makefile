@@ -7,7 +7,7 @@ RELEASE_FOLDER := target/aarch64-apple-darwin/release
 MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac test-e2e previews
+.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac test-hosts test-hosts-write test-e2e previews
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -44,6 +44,12 @@ check-speed:
 
 test-mac:
 	cargo test --locked -p tako-integration --test mac -- --ignored
+
+test-hosts:
+	cargo test --locked -p tako-integration --test hosts -- --ignored reads
+
+test-hosts-write:
+	cargo test --locked -p tako-integration --test hosts -- --ignored --nocapture writes
 
 check-workflows:
 	@test -n "$$GH_TOKEN" || { echo "Set GH_TOKEN so zizmor runs its online audits." >&2; exit 1; }

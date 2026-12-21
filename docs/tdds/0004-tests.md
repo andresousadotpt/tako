@@ -243,7 +243,7 @@ Both folders use the same names, so one test runs both drivers. `source` in each
 - **[`gh`](../../crates/testkit/fixtures/gh/README.md):** the shapes come from real runs on a public repo, and from its source.
 - **[`glab`](../../crates/testkit/fixtures/glab/README.md):** the shapes come from its docs, its source, and the public GitLab API. No one has run `glab` for them yet.
 
-`make record-fixtures` will run the real CLIs on sample repos to refresh them. It doesn't exist yet: it needs the sample repos, and both CLIs signed in.
+When `make test-hosts` or `make test-hosts-write` shows that `gh` changed, edit the fixtures by hand.
 
 #### Sample secrets
 
@@ -276,12 +276,14 @@ Some things only a signed build, a real agent, or a real login shows. They never
 | Real Keychain                                                | `make test-mac`                                    | Your Mac. It writes and deletes a test item                                          |
 | tako's sandbox                                               | `make test-mac`                                    | Your Mac, from a plain terminal, outside any other sandbox. Fake keys on a temp home |
 | Real agents                                                  | `make test-agents`                                 | Two agents from different vendors, signed in. Spends tokens                          |
-| Real `gh` and `glab`                                         | `make test-hosts`                                  | Both CLIs signed in. Sample repos                                                    |
+| Real `gh`, reading                                           | `make test-hosts`                                  | `gh` signed in                                                                       |
+| Real `gh`, writing                                           | `make test-hosts-write`                            | `gh` signed in, with write access to tako's repo                                     |
 
-- **`make test-mac`, `make test-agents`, and `make test-hosts`** run tests marked `#[ignore = "reason"]`, one file each in `crates/integration/tests/`. `cargo test` skips them unless asked.
-- **`make test-agents` and `make test-hosts` are also release checks** 7 and 8, so the owner runs them before each release.
+- **`make test-mac`, `make test-agents`, `make test-hosts`, and `make test-hosts-write`** run tests marked `#[ignore = "reason"]`, one file each in `crates/integration/tests/`. `cargo test` skips them unless asked.
+- **`make test-agents` and both `make test-hosts` targets are also release checks** 7 and 8, so the owner runs them before each release.
 - **Real agents** run the same scripts as the fake agent where they can: one arm, a permission prompt, stop, `tako attach` and its session ID ([ADR 0003](../adrs/0003-agents.md#consequences)), and the cache check from [TDD 0001](0001-token-use.md#checks). Every step runs on two agents from different vendors ([ADR 0003 › Build first](../adrs/0003-agents.md#build-first)).
-- **Real `gh` and `glab`** will run the same calls as the fixtures and compare the shape of the output. A change in shape means you re-record the fixtures.
+- **Real `gh`** runs the GitHub driver on tako's own repo. `make test-hosts` only reads: the sign-in, pull requests, checks, comments, and issues. `make test-hosts-write` makes a branch, opens a pull request, changes its text, and adds comments. Then it closes the pull request and deletes the branch, also when the test fails. GitHub keeps the closed pull request. Its commit has `[skip ci]`, so CI doesn't run.
+- **Not tested with a real CLI:** a pull request from a fork, and all of GitLab. The user decided on 2026-12-21 to build the `glab` driver without a real test for now.
 
 ### CI
 
@@ -354,7 +356,7 @@ Each step ships on its own and leaves tako working.
 5. **UI tests.** The app's client trait, `FakeTakod`, and the #5 tests.
 6. **Speed step.** The #11 checks as the last step of the macOS job. The macOS runner can open a window, so CI times a real one with `--measure-start-window`.
 7. **Fake agent.** `fake-agent`, its scripts, and `make test-agents` (M2).
-8. **Recorded git hosts.** `fake-cli`, the fixtures, `make record-fixtures`, and `make test-hosts` (M3). Pick the sample repos then: public repos that tako's owner controls, or well-known public repos. Fixtures hold no personal data. `fake-cli` and the fixtures are built (#38). The two `make` targets wait for the sample repos.
+8. **Recorded git hosts.** `fake-cli`, the fixtures, `make test-hosts`, and `make test-hosts-write` (M3). Fixtures hold no personal data. All built for GitHub (#38), on tako's own repo. GitLab has only the fixtures.
 9. **End-to-end test.** `TakodProgram`, one whole session on the fake agent, and `make test-e2e` as its own step in the macOS job (#91).
 
 ## Sources
