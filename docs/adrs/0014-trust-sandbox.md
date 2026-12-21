@@ -39,6 +39,17 @@ tako asks before it trusts a repo's config, keeps secrets and pushes out of arms
 2. You pick **Trust** or **Not now**. Until you trust the repo, tako ignores its config. The code itself still works.
 3. When any of those files change, tako asks again and shows the diff.
 
+### Language servers
+
+A language server can run the repo's own code, even in a repo with no config. So repo trust alone doesn't start one.
+
+- **You choose per repo and per language.** Where it runs: off, in your folder, or also in arms' worktrees. And where it may run the repo's own code, like build scripts, proc macros, and content mappers: never, in your folder, or also in arms' worktrees.
+- **A repo starts with no choice.** Until you choose, no language server runs.
+- **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.
+- **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
+- **The choice lives in `~/.tako`.** A repo file can't set it.
+- **No sandbox yet.** A server runs with your rights. tako tests its sandbox with both servers once they work ([TDD 0012](../tdds/0012-editor.md#plan)).
+
 ### Secrets
 
 - **Keychain values only in global files.** `${keychain:…}` works only in files under `~/.tako`. In a repo file, tako refuses to fill it in and says why.
@@ -278,6 +289,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-21:** A bot in tako's sandbox can't connect to `takod`'s socket, and neither can an MCP server that tako wraps. Through the socket, a bot could ask `takod` to act for it outside the sandbox. A bot that runs only in its agent's own sandbox doesn't get this rule. See [The profile](#the-profile).
 - **2026-12-21:** A bot in tako's sandbox can't write to your other terminals: the profile no longer allows writes to `/dev/ttys*`. The [spike](#spike-results) ran with that rule. Without it, Claude Code 2.1.311 starts and reaches its API call the same way, tested with a fake key and a local stand-in for the API. A bot couldn't open a terminal of its own before, and still can't. See [The profile](#the-profile).
 - **2026-12-21:** A bot in tako's sandbox can't read your other terminals either, so it can't take what you type there. The profile now denies reads of `/dev/ttys*`, also for an MCP server that tako wraps. Claude Code 2.1.311 starts and reaches its API call the same way, with the same test. `ls -l /dev` in a bot prints an error for each of these files. See [The profile](#the-profile).
+- **2026-12-21:** You decided that language servers follow a choice per repo, with several levels, not one switch. A test showed that a repo's `rust-analyzer.toml` beats the settings tako sends, so files like it need your yes. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
 
 ## Sources
 

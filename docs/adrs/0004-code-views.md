@@ -39,9 +39,9 @@ The [git rule](../product/workspace.md#git): use existing git tools, don't build
 
 A language server can use a lot of memory, and a session can have many worktrees. So:
 
-- tako starts a server when you open a file of that language in that worktree. Not before.
+- tako starts a server when you open a file of that language in that worktree, and only where you [chose to run one](0014-trust-sandbox.md#language-servers).
 - It stops a server after 10 minutes with no requests.
-- At most 4 servers run at once. When a fifth starts, the one used longest ago stops.
+- At most 4 servers run at once, and at most 2 of them are rust-analyzer: one used 5.1 GB on tako's own repo, or 2.6 GB with cache priming off. When one too many starts, the one of its kind used longest ago stops.
 - A server that crashes restarts once. If it crashes again, the editor works without it and shows why.
 
 ### Ghost prediction
@@ -191,6 +191,7 @@ From the [terminal spike](#terminal-spike-results):
 ## Changes
 
 - **2026-12-21:** A side effect in `story.yaml` can have a line of text for its files, as screen 11 shows. Files with only paths stay valid ([TDD 0011](../tdds/0011-git.md#the-diff-story)).
+- **2026-12-21:** You decided that at most 2 of the 4 language servers are rust-analyzer, and that a server starts only where you chose to run one. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
 
 ## Sources
 

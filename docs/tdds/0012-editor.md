@@ -1,6 +1,6 @@
 # 0012 The editor
 
-**Status:** Review · 2026-12-21
+**Status:** Accepted · 2026-12-21
 
 ## Context
 
@@ -30,7 +30,7 @@ It follows these docs:
 | [TDD 0006](0006-gates.md#repo-trust)                        | The trust states                                                                                            |
 | [TDD 0008](0008-session-view.md), [TDD 0009](0009-theme.md) | The session view, the shared parts, and the rule for UI TDDs                                                |
 
-Four TDDs in review touch it:
+Four other TDDs touch it:
 
 - **[TDD 0011](0011-git.md#watching)** (git) builds the right pane and the worktree watcher.
 - **[TDD 0013](0013-command-palette.md#takod)** (command palette) finds files by name with `file.find`. The editor only opens them.
@@ -281,6 +281,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 | **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words |
 
 - **A repo starts with no choice,** so nothing runs. When tako asks, **In your folder and in worktrees** and **Never** are picked, and you confirm or change them.
+- **tako never picks arms' worktrees for the repo's own code.** It offers the choice, and says the risk next to it.
 - **The second answer can't be wider than the first.**
 - **There's no choice for all repos.** Each repo's code is a different risk.
 
@@ -313,7 +314,10 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 | `tsc`           | `runExternalCode`                               | `false`                         | `true`       |
 | `tsc`           | `tsserver.automaticTypeAcquisition.enabled`     | `false`                         | `false`      |
 
-**Most Rust problems come from `cargo check`,** not from rust-analyzer itself ([diagnostics][ra-diagnostics]). `cargo check` runs the repo's code, so it runs only where you allowed that. Elsewhere the status line never says "No problems" for Rust. It says "No problems · cargo check is off". With `cargo.targetDir`, the check gets its own build folder, so it doesn't make an arm's build wait. That costs disk space. See [Open](#open), question 3.
+**Most Rust problems come from `cargo check`,** not from rust-analyzer itself ([diagnostics][ra-diagnostics]). `cargo check` runs the repo's code, so it runs only where you allowed that. There it runs on each save.
+
+- **Without it,** the editor misses most Rust errors, like borrow errors `[AI INFERRED]`. So the status line never says "No problems" for Rust. It says "No problems · cargo check is off".
+- **What it costs:** CPU on each save, and disk space. With `cargo.targetDir`, the check gets its own build folder in each worktree, so it doesn't make an arm's build wait.
 
 **A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. You decided to test tako's sandbox after the servers work ([Plan](#plan), step 9).
 
@@ -329,7 +333,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
                             └──────────── the next use ───────────────────┘
 ```
 
-- **One server per worktree and language.** At most 4, and at most 2 of them rust-analyzer, because of its memory. One too many stops the one of its kind unused for longest. The limit of 2 is new, and changes ADR 0004. See [Open](#open), question 2.
+- **One server per worktree and language.** At most 4, and at most 2 of them rust-analyzer, because of its memory. One too many stops the one of its kind unused for longest. Cache priming is off, so the first hover is slower. Later ones aren't.
 - **Unused** means no message from the editor, edits included. So a server doesn't stop while you type.
 - **Only a crash counts as a crash.** A stop by tako doesn't use up the one restart. Ten minutes without a crash clears the count.
 - **`failed`** shows the server's last error line and **Try again**.
@@ -427,7 +431,7 @@ tako writes these files itself from the published colors, and credits each one i
 
 **How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on every background that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, and `error_box`. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
 
-**VS Code themes don't load.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. See [Open](#open), question 4.
+**VS Code themes don't load, for now.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. tako would have to map them, and the result is never exact. Zed's converter is GPL, so tako can't copy it. Zed's format covers the popular themes, and an agent can convert a file for you.
 
 ### Open in terminal
 
@@ -599,48 +603,7 @@ Each step ships on its own and leaves tako working.
 
 **New shared parts:** the hover card, the banner with buttons, and the status line. They go on the parts sheet and in TDD 0009's table.
 
-**Docs that change with the build:** ADR 0014 and ADR 0004 (texts below), TDD 0002 (methods, the error code, the exception for file content), TDD 0003 (`language_servers`, `program_files/`, `syntax-themes/`, `syntax_theme`), TDD 0008 ("the app writes no file"), TDD 0009 (parts), TDD 0011 (what the watcher covers), and `crates/README.md`.
-
-### Text for the ADRs
-
-These change accepted ADRs, so they go in when you accept this TDD.
-
-**ADR 0014,** after "Repo trust":
-
-```markdown
-### Language servers
-
-A language server can run the repo's own code, even in a repo with no config. So repo trust alone doesn't start one.
-
-- **You choose per repo and per language.** Where it runs: off, in your folder, or also in arms' worktrees. And where it may run the repo's own code, like build scripts, proc macros, and content mappers: never, in your folder, or also in arms' worktrees.
-- **A repo starts with no choice.** Until you choose, no language server runs.
-- **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.
-- **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
-- **The choice lives in `~/.tako`.** A repo file can't set it.
-- **No sandbox yet.** A server runs with your rights. tako tests its sandbox with both servers once they work ([TDD 0012](../tdds/0012-editor.md#plan)).
-```
-
-And under its "Changes":
-
-```markdown
-- **2026-12-21:** You decided that language servers follow a choice per repo, with several levels, not one switch. A test showed that a repo's `rust-analyzer.toml` beats the settings tako sends, so files like it need your yes. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
-```
-
-**ADR 0004,** under "Language servers", in place of "At most 4 servers run at once…":
-
-```markdown
-- At most 4 servers run at once, and at most 2 of them are rust-analyzer: one used 5.1 GB on tako's own repo, or 2.6 GB with cache priming off. When one too many starts, the one of its kind used longest ago stops.
-```
-
-## Open
-
-Each has a recommended answer. Questions 1 and 2 change an ADR.
-
-1. **May a repo's own code also run in arms' worktrees?** Without it, names that a Rust macro makes have no type or definition there. With it, a `build.rs` an arm just wrote runs without a permission prompt. _Recommended:_ offer the choice, never pick it for you, and say this risk next to it.
-2. **At most 2 rust-analyzers at once?** [ADR 0004](../adrs/0004-code-views.md#language-servers) allows 4 servers of any kind. Four rust-analyzers on tako's own repo could need 10 to 20 GB. _Recommended:_ yes, at most 2, with cache priming off. The first hover is slower, and later ones aren't.
-3. **Should `cargo check` run on each save, where you allowed the repo's code?** Without it, the editor misses most Rust errors, like borrow errors `[AI INFERRED]`. With it, each save uses CPU, and each worktree gets its own build folder. _Recommended:_ yes. You already said yes to running the code there.
-4. **Should tako also read VS Code themes?** Many more exist. But tako must then map their TextMate scopes to the library's names, and the result is never exact. Zed's converter is GPL, so tako can't copy it. _Recommended:_ not now. Zed's format covers the popular themes, and an agent can convert a file for you.
-5. **Are these the right built-in themes?** tako, GitHub, Light+ and Dark+, and Catppuccin Mocha. _Recommended:_ yes. Each one is readable on tako's backgrounds, and you can add any other as a file.
+**Docs that change with the build:** TDD 0002 (methods, the error code, the exception for file content), TDD 0003 (`language_servers`, `program_files/`, `syntax-themes/`, `syntax_theme`), TDD 0008 ("the app writes no file"), TDD 0009 (parts), TDD 0011 (what the watcher covers), and `crates/README.md`.
 
 ## Sources
 
