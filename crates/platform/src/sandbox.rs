@@ -74,7 +74,6 @@ pub fn device_writes() -> Vec<PathRule> {
         PathRule::File(PathBuf::from("/dev/zero")),
         PathRule::File(PathBuf::from("/dev/dtracehelper")),
         PathRule::File(PathBuf::from("/dev/tty")),
-        PathRule::Prefix(PathBuf::from("/dev/ttys")),
         PathRule::Prefix(PathBuf::from("/dev/fd/")),
     ]
 }

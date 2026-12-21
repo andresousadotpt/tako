@@ -127,7 +127,6 @@ tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> 
     (literal "/dev/zero")
     (literal "/dev/dtracehelper")
     (literal "/dev/tty")
-    (regex #"^/dev/ttys[0-9]+$")
     (regex #"^/dev/fd/[0-9]+$"))
 
 (allow file-write*
@@ -172,6 +171,7 @@ tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> 
 - **Real paths.** Seatbelt matches the path after symlinks. Pass `/private/var/…`, not `/var/…`.
 - **`takod`'s socket.** A connection to a Unix socket is a network rule in Seatbelt, not a file rule. So denying reads and writes in `~/.tako` doesn't block it, and the profile needs its own rule. `takod` could otherwise act for the bot outside the sandbox. `takod` finds the socket's real path itself, and doesn't start the bot if it can't.
 - **Folders in `~/.tako`.** The adapter, the worktree, and the memory folder all live in `~/.tako` ([TDD 0005](../tdds/0005-agents.md#worktrees)), so the profile lets the bot read them. Node checks each folder in a path when it starts. So `file-read-metadata` lists every folder between `~/.tako` and each of the three, like `~/.tako/worktrees/<repo ID>/<session>`. Without it, Node stops with `EPERM`.
+- **Other terminals.** The profile allows writes to `/dev/tty`, the process's own terminal, but not to `/dev/ttys*`. Those are every terminal you have open, so a bot could draw false text in one.
 - **Temp.** tako sets `TMPDIR`, and zsh's `TMPPREFIX`, to the bot's temp folder.
 - **Network.** The profile allows every host. Seatbelt can't match a host name: `(remote ip "example.com:443")` fails with "host must be \* or localhost". So a bot with a `fetch()` deny rule shows "Host rules hold only for the agent's web tool". A local network proxy, like the one Claude Code's own sandbox uses, comes later. It needs its own ADR ([TDD 0006](../tdds/0006-gates.md#gate)).
 
@@ -275,6 +275,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-20:** You decided that arms follow your own agent settings for a command in the agent's sandbox. tako's profiles send nothing for it, so Claude Code asks by default and Codex doesn't. See [0013](0013-permission-modes.md#commands-in-the-agents-sandbox) ([#113](https://github.com/andresousadotpt/tako/issues/113)).
 - **2026-12-21:** You decided how a session's change leaves your Mac: `takod` commits what isn't committed when you approve the push, git hooks are off unless you turn them on for a repo, and each arm gets a git setting that makes a push fail. See [Only `takod` pushes](#only-takod-pushes) and [TDD 0011](../tdds/0011-git.md#open).
 - **2026-12-21:** A bot in tako's sandbox can't connect to `takod`'s socket, and neither can an MCP server that tako wraps. Through the socket, a bot could ask `takod` to act for it outside the sandbox. A bot that runs only in its agent's own sandbox doesn't get this rule. See [The profile](#the-profile).
+- **2026-12-21:** A bot in tako's sandbox can't write to your other terminals: the profile no longer allows `/dev/ttys*`. The [spike](#spike-results) ran with that rule. Without it, Claude Code 2.1.311 starts and reaches its API call the same way, tested with a fake key and a local stand-in for the API. A bot couldn't open a terminal of its own before, and still can't. See [The profile](#the-profile).
 
 ## Sources
 

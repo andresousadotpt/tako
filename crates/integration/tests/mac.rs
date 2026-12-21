@@ -1,7 +1,9 @@
 #![cfg(target_os = "macos")]
 
+use std::ffi::CStr;
 use std::fs;
 use std::net::TcpListener;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -22,6 +24,7 @@ const CLAUDE_CODE: &str = include_str!("../../takod/agents/claude-code.yaml");
 const SHELL: &str = "/bin/sh";
 const CANARY: &str = "fake key";
 const NOT_PERMITTED: &str = "operation not permitted";
+const DEVICE_NAME_LIMIT: usize = 128;
 
 struct FakeMac {
     _root: TempDir,
@@ -135,8 +138,35 @@ fn can_connect(policy: &SandboxPolicy, socket: &Path) -> bool {
 
 fn is_kept_from(policy: &SandboxPolicy, socket: &Path) -> bool {
     let output = connect(policy, socket);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    is_refused(&output)
+}
+
+fn is_refused(output: &Output) -> bool {
+    let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
     !output.status.success() && stderr.contains(NOT_PERMITTED)
+}
+
+struct Terminal {
+    _master: OwnedFd,
+    _slave: OwnedFd,
+    device: PathBuf,
+}
+
+fn open_terminal() -> Terminal {
+    let (mut master, mut slave) = (0, 0);
+    let null = std::ptr::null_mut();
+    let opened = unsafe { libc::openpty(&mut master, &mut slave, null, null.cast(), null.cast()) };
+    assert_eq!(opened, 0);
+    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    let mut name = [0; DEVICE_NAME_LIMIT];
+    let named = unsafe { libc::ttyname_r(slave.as_raw_fd(), name.as_mut_ptr(), name.len()) };
+    assert_eq!(named, 0);
+    let device = unsafe { CStr::from_ptr(name.as_ptr()) };
+    Terminal {
+        _master: master,
+        _slave: slave,
+        device: PathBuf::from(device.to_str().unwrap()),
+    }
 }
 
 fn takods_socket(mac: &FakeMac) -> (UnixListener, PathBuf) {
@@ -324,6 +354,17 @@ fn a_bot_still_connects_to_other_sockets_and_ports() {
             "/usr/bin/nc -z 127.0.0.1 \"$1\"",
             &[Path::new(&number)]
         ));
+    }
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_write_to_another_terminal() {
+    let mac = FakeMac::new();
+    let terminal = open_terminal();
+    for policy in [mac.bot_policy(), mcp_server_policy(&mac.folders)] {
+        let output = run(&policy, "echo bot > \"$1\"", &[&terminal.device]);
+        assert!(is_refused(&output), "{}", terminal.device.display());
     }
 }
 
