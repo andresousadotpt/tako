@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use tako_protocol::RpcError;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    Compare, CompareId, CompareState, Plan, PlanChange, PlanState, StepId, StepState, Task, TaskId,
+    Compare, CompareId, CompareOutcome, CompareState, Plan, PlanChange, PlanState, StepId,
+    StepState, Task, TaskId,
 };
 use tako_protocol::types::{SessionId, WaitsFor};
 
@@ -230,11 +231,15 @@ fn waits_for(task: &Task) -> Option<WaitsFor> {
         .is_some_and(|plan| plan.state == PlanState::Waiting);
     if plan_waits {
         Some(WaitsFor::Plan)
-    } else if task.compares.iter().any(Compare::is_open) {
+    } else if task.compares.iter().any(needs_reading) {
         Some(WaitsFor::Compare)
     } else {
         None
     }
+}
+
+fn needs_reading(compare: &Compare) -> bool {
+    compare.is_open() && compare.outcome() != CompareOutcome::Right
 }
 
 fn close_every_compare(task: &mut Task) -> bool {
@@ -404,6 +409,23 @@ mod tests {
         let _: TaskChanged = fixture.next_as(method::TASK_CHANGED);
         let state: SessionStateChanged = fixture.next_as(method::SESSION_STATE);
         assert_eq!((state.state, state.waits_for), (SessionState::Done, None));
+    }
+
+    #[test]
+    fn an_open_compare_you_guessed_right_doesnt_need_you() {
+        let fixture = fixture();
+        let task = fixture.add("Add retry.");
+        let mut right = sample_task("compare-open").compares.remove(0);
+        right.result.retain(|part| !part.surprise);
+        assert_eq!(right.outcome(), CompareOutcome::Right);
+        add_compare(&fixture.daemon, &retry(), &task, right).unwrap();
+        assert!(fixture.task().compares[0].is_open());
+        assert_eq!(fixture.state(), (SessionState::Done, None));
+        fixture.add_compare(&task);
+        assert_eq!(
+            fixture.state(),
+            (SessionState::NeedsYou, Some(WaitsFor::Compare))
+        );
     }
 
     #[test]
