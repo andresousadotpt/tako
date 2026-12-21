@@ -1,6 +1,6 @@
 # 0010 Ask an agent: open a session with the error written
 
-**Status:** Review · 2026-12-21
+**Status:** Accepted · 2026-12-21
 
 ## Context
 
