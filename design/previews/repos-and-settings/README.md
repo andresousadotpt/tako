@@ -3,7 +3,7 @@
 Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.figcraft). Repo settings, and settings for you. See [Settings](../../../docs/product/settings.md).
 
 1. [9-repos.png](9-repos.png): a repo: the learning dial, skills, and business knowledge
-2. [28-general.png](28-general.png): settings: appearance, the menu bar, the `tako` command, updates
+2. [28-general.png](28-general.png): settings: appearance, syntax themes, the menu bar, the `tako` command, updates
 3. [29-agents-and-models.png](29-agents-and-models.png): the agents tako found, your default model and effort, bot permissions
 4. [35-mcp-servers.png](35-mcp-servers.png): your MCP servers, global and repo, and Add with an agent
 5. [30-loops-and-learning.png](30-loops-and-learning.png): your default loop and the learning dial for new repos

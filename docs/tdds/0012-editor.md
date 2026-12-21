@@ -56,10 +56,9 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                             |
 | [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)               | The other built-in themes on the same code, and the three colors tako changes                           |
 
-These have no mockup yet. The user approves them before a step builds them:
+The language server screens have no mockup yet. The user approves them before a step builds them: the choice of when a server runs, the look at a changed program file, a server that's off, missing, starting, or stopped, and the choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png).
 
-- **Language servers:** the choice of when one runs, the look at a changed program file, a server that's off, missing, starting, or stopped, and the choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png).
-- **Settings:** the **Syntax theme** row on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
+The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
 ### What the editor library gives
 
