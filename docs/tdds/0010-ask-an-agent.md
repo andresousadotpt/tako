@@ -269,7 +269,9 @@ Like screen 23, the message shows as a card on top of the composer, and you add 
 - The first line, the headline, in `label`.
 - Each fact on its own line in `message`.
 - The output under "Log (last n lines)", in a code block in `mono` on a dark box.
-- The card scrolls past 16 lines. It isn't a shared part: only this view uses it.
+- A log of more than 6 lines starts folded, like [screen 39](../../design/previews/fix-an-error/39-long-log-folded.png): its last 6 lines, a line like "⋯ 34 earlier lines", and **Show all 40 lines**. The agent always gets the whole message.
+- Opened, the log grows until your notes reach the bottom of the window, like [screen 40](../../design/previews/fix-an-error/40-long-log-opened.png). If it still doesn't fit, only the log scrolls, by whole lines. It opens at the end, always shows its scroll bar, and its title says which lines you see. **Show the last 6 lines** folds it again.
+- The card itself never scrolls. It isn't a shared part: only this view uses it.
 
 So the template writes Markdown: the headline as `**bold**`, one fact per line, and the output in a fenced `text` block.
 
