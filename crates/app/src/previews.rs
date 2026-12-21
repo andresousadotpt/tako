@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
-use tako_protocol::method;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
+use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 
 use crate::appearance;
@@ -270,6 +270,70 @@ fn sample_takod() -> Arc<FakeTakod> {
     takod
 }
 
+const SAMPLE_FAILED: &str = "reader";
+const SAMPLE_ASKED_SESSION: &str = "infra";
+
+fn sample_failure() -> Value {
+    json!({
+        "arm": SAMPLE_FAILED,
+        "code": -32000,
+        "message": "The agent quit.",
+        "stderr": "node: --experimental-vm-modules is not allowed in NODE_OPTIONS\nexit 9",
+    })
+}
+
+fn failed_takod() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.fail_with(method::ERROR_ASK, RpcError::not_found("arm", SAMPLE_FAILED));
+    takod
+}
+
+fn asked_takod(log: &str) -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let lines = log.lines().count();
+    let text = format!(
+        "**The schedule “Weekly stale branches” failed.** Please find the cause and fix it.\n\n\
+         What failed: scripts/stale-branches.ts, on Mon 14 Dec 2026 at 09:00\n\
+         Command: ts-node scripts/stale-branches.ts, exit code 1 after 4s\n\
+         Error: infra: remote rejected (auth)\n\
+         Folder: ~/code/infra · repo infra · branch main\n\
+         Files: scripts/stale-branches.ts, .env\n\
+         Steps before: the runs on 7 Dec and 30 Nov passed. The script hasn't changed since.\n\
+         Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1\n\n\
+         Log (last {lines} lines):\n```text\n{log}\n```\n"
+    );
+    takod.set_reply(
+        method::SESSION_GET,
+        json!({
+            "session": SAMPLE_ASKED_SESSION,
+            "folders": [sample_folder("infra")],
+            "repos": [],
+            "mode": "ask",
+            "model": {"agent": "claude-code", "name": "Sonnet 5.5", "effort": "medium"},
+            "arms": [],
+            "first_message": {"text": text, "removed": 1},
+        }),
+    );
+    takod
+}
+
+fn asked_with_a_short_log() -> Arc<FakeTakod> {
+    asked_takod(
+        "$ ts-node scripts/stale-branches.ts\nfetching 4 repos…\nGIT_TOKEN=[REDACTED]\nerror: infra: remote rejected (auth)\nexit 1",
+    )
+}
+
+fn asked_with_a_long_log() -> Arc<FakeTakod> {
+    let lines: Vec<String> = (1..=40)
+        .map(|line| format!("fetching branch {line} of 40"))
+        .collect();
+    asked_takod(&lines.join("\n"))
+}
+
+fn asked_session() -> Selection {
+    Selection::Session(SessionId(SAMPLE_ASKED_SESSION.to_string()))
+}
+
 fn appearance_setting(mode: ThemeMode) -> serde_json::Map<String, Value> {
     let appearance = if mode.is_dark() { "dark" } else { "light" };
     serde_json::Map::from_iter([(appearance::SETTING.to_string(), json!(appearance))])
@@ -305,14 +369,41 @@ fn sample_asked() -> Value {
     })
 }
 
-fn render_workspace(
-    mode: ThemeMode,
+#[derive(Clone)]
+struct Screen {
+    takod: fn() -> Arc<FakeTakod>,
     selection: Selection,
-    card: Option<&str>,
+    card: Option<&'static str>,
     prompted: Prompted,
-) -> Picture {
+    asks: bool,
+}
+
+impl Screen {
+    fn of(selection: Selection) -> Screen {
+        Screen {
+            takod: sample_takod,
+            selection,
+            card: None,
+            prompted: Prompted::No,
+            asks: false,
+        }
+    }
+
+    fn session() -> Screen {
+        Screen::of(Selection::Session(SessionId(SAMPLE_SESSION.to_string())))
+    }
+}
+
+fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
+    let Screen {
+        takod,
+        selection,
+        card,
+        prompted,
+        asks,
+    } = screen;
     let mut cx = headless_app();
-    let takod = sample_takod();
+    let takod = takod();
     takod.set_settings_file(appearance_setting(mode));
     let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod.clone(), true));
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
@@ -359,6 +450,19 @@ fn render_workspace(
         .expect("can't open the prompt");
         cx.run_until_parked();
     }
+    if asks {
+        takod.notify_app(method::ARM_FAILED, Some(sample_failure()));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            window.update(cx, |workspace, _, cx| {
+                workspace.session_view().update(cx, |view, cx| {
+                    view.ask_an_agent(&ArmId(SAMPLE_FAILED.to_string()), cx)
+                })
+            })
+        })
+        .expect("can't ask an agent");
+        cx.run_until_parked();
+    }
     let image = cx
         .capture_screenshot(window.into())
         .expect("can't render the window");
@@ -369,18 +473,18 @@ fn render_workspace(
     }
 }
 
-fn preview_screen(
-    name: &str,
-    mockup: &str,
-    selection: Selection,
-    card: Option<&str>,
-    prompted: Prompted,
-) {
+fn preview_undrawn(name: &str, screen: Screen) -> Picture {
     let folder = output_folder();
-    let light = render_workspace(ThemeMode::Light, selection.clone(), card, prompted);
-    let dark = render_workspace(ThemeMode::Dark, selection, card, prompted);
+    let light = render_workspace(ThemeMode::Light, screen.clone());
+    let dark = render_workspace(ThemeMode::Dark, screen);
     write_png(&light, &folder.join(format!("{name}-light.png")));
     write_png(&dark, &folder.join(format!("{name}-dark.png")));
+    light
+}
+
+fn preview_screen(name: &str, mockup: &str, screen: Screen) {
+    let folder = output_folder();
+    let light = preview_undrawn(name, screen);
     let mockup = read_png(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(MOCKUPS)
@@ -398,9 +502,10 @@ fn workspace_screen() {
     preview_screen(
         "1-workspace",
         "ship-a-feature/1-workspace.png",
-        Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
-        Some("writer"),
-        Prompted::No,
+        Screen {
+            card: Some("writer"),
+            ..Screen::session()
+        },
     );
 }
 
@@ -410,9 +515,10 @@ fn permission_prompt_screen() {
     preview_screen(
         "37-permission-prompt",
         "ship-a-feature/37-permission-prompt.png",
-        Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
-        None,
-        Prompted::Asking,
+        Screen {
+            prompted: Prompted::Asking,
+            ..Screen::session()
+        },
     );
 }
 
@@ -422,9 +528,10 @@ fn always_allow_screen() {
     preview_screen(
         "38-always-allow",
         "ship-a-feature/38-always-allow.png",
-        Selection::Session(SessionId(SAMPLE_SESSION.to_string())),
-        None,
-        Prompted::AlwaysAllow,
+        Screen {
+            prompted: Prompted::AlwaysAllow,
+            ..Screen::session()
+        },
     );
 }
 
@@ -434,9 +541,40 @@ fn new_session_screen() {
     preview_screen(
         "8-new-session",
         "ship-a-feature/8-new-session.png",
-        Selection::Home,
-        None,
-        Prompted::No,
+        Screen::of(Selection::Home),
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn ask_an_agent_screen() {
+    preview_screen(
+        "23-ask-an-agent",
+        "fix-an-error/23-ask-an-agent.png",
+        Screen {
+            takod: asked_with_a_short_log,
+            ..Screen::of(asked_session())
+        },
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn ask_an_agent_states_with_no_mockup() {
+    preview_undrawn(
+        "ask-an-agent-long-message",
+        Screen {
+            takod: asked_with_a_long_log,
+            ..Screen::of(asked_session())
+        },
+    );
+    preview_undrawn(
+        "ask-an-agent-failed-arm",
+        Screen {
+            takod: failed_takod,
+            asks: true,
+            ..Screen::session()
+        },
     );
 }
 

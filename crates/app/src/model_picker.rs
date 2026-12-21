@@ -202,6 +202,7 @@ pub fn render(
                         .active(hsla(palette.nav_highlight)),
                 )
                 .xsmall()
+                .bg(hsla(palette.fill))
                 .h(px(23.))
                 .px_2()
                 .rounded(px(6.))
