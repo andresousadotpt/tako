@@ -230,7 +230,7 @@ For each arm, `agents::start` builds one start plan from the profile and the arm
 | What             | From                                                                                                                                    |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Program and args | `start`, plus `args` from `isolate`, `sandbox.on`, and `deny` with `pass: arg` or `file` ([ADR 0020](../adrs/0020-profile-delivery.md)) |
-| Environment      | Your login `PATH`, plus `env` from `isolate`, `sandbox.on`, and `deny`                                                                  |
+| Environment      | Your login `PATH`, plus `env` from `isolate`, `sandbox.on`, and `deny`. Without the variables that name a git repo, like `GIT_DIR`      |
 | Working folder   | The arm's worktree                                                                                                                      |
 | `_meta`          | `meta` from `isolate`, `sandbox.on`, and `deny`, merged into one object for `session/new`                                               |
 | Files            | A `deny` file, written to the arm's temp folder (see below)                                                                             |

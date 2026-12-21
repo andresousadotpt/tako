@@ -13,6 +13,7 @@ use tokio::time::timeout;
 
 use super::pipe::Pipe;
 use crate::agents::start::StartPlan;
+use crate::git::ignore_inherited_repo;
 
 pub const STDERR_KEPT: usize = 64 * 1024;
 pub const STDERR_LINES: usize = 20;
@@ -74,6 +75,7 @@ pub fn spawn(plan: &StartPlan, folder: &Path) -> io::Result<Spawned> {
 
 fn command(plan: &StartPlan, folder: &Path) -> Command {
     let mut command = Command::new(&plan.program);
+    ignore_inherited_repo(command.as_std_mut());
     command
         .args(&plan.args)
         .envs(plan.env.iter().map(|(name, value)| (name, value)))
@@ -177,6 +179,16 @@ mod tests {
         let mut tail = StderrTail::default();
         tail.push(b"one\ntwo\nthree\n");
         assert_eq!(tail.last_lines(2, &[]), "two\nthree");
+    }
+
+    #[test]
+    fn an_agent_doesnt_inherit_a_git_repo() {
+        let command = command(&shell("true"), Path::new("/"));
+        let drops_git_dir = command
+            .as_std()
+            .get_envs()
+            .any(|(name, value)| name == "GIT_DIR" && value.is_none());
+        assert!(drops_git_dir);
     }
 
     #[tokio::test]
