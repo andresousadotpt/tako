@@ -46,6 +46,7 @@ rusqlite_migration = "=2.9.0"
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
 ignore = "0.4.35"
 globset = "0.4.22"
+frizbee = "=0.13.0"
 url = "2.5.9"
 blake3 = "1.8.9"
 gpui = "=0.3.0"

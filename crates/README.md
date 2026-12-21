@@ -1,6 +1,6 @@
 # Crates
 
-tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), five libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
+tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), six libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
 
 | Folder                      | Crate              | What it is                                                                                                                                                                                                            |
 | --------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -10,6 +10,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                                                                           |
 | [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login ([ADR 0006](../docs/adrs/0006-system.md)) and the bot sandbox                                                                                            |
 | [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                                                                       |
+| [search/](search)           | `tako-search`      | Fuzzy search for the command palette: `rank` finds and orders names and file paths, on `frizbee` ([ADR 0021](../docs/adrs/0021-fuzzy-search.md))                                                                      |
 | [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                                                             |
 | [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                                                  |
 | [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, sample tokens, [sample tasks](testkit/fixtures/tasks/README.md), a program run with a time limit, and a small HTTP `post` |
