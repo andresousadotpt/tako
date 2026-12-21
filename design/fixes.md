@@ -12,6 +12,7 @@ New drawings. Nobody builds them until the user approves them.
 - **Ask an agent, [TDD 0010](../docs/tdds/0010-ask-an-agent.md).** Pick one for a long message: option A ([39](previews/fix-an-error/39-long-log-folded.png) and [40](previews/fix-an-error/40-long-log-opened.png)) or option B ([41](previews/fix-an-error/41-long-message-scrolls.png)). Then the [failed arm](previews/fix-an-error/42-failed-arm.png).
 - **Command palette, [TDD 0013](../docs/tdds/0013-command-palette.md).** Screens 43 to 49 in [Scale](previews/scale/README.md).
 - **Git, [TDD 0011](../docs/tdds/0011-git.md).** Screens 50 to 55 in [Ship a feature across repos](previews/ship-a-feature/README.md).
+- **Plan and compare, [TDD 0014](../docs/tdds/0014-plan-compare.md).** Screens 56 to 60 in [Ship a feature across repos](previews/ship-a-feature/README.md).
 
 ## Every screen
 
@@ -28,7 +29,6 @@ New drawings. Nobody builds them until the user approves them.
 - **Must fix, the Terminal tab.** No screen shows its content, and [11-diff-story](previews/ship-a-feature/11-diff-story.png) has no such tab. See the [list of missing states](../docs/tdds/0016-terminal.md#mockup-screens).
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
 - **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
-- **Should fix, [10-plan](previews/ship-a-feature/10-plan.png).** Show what tako read from the prompt: the intent, the area, and the stakes, like "Debug · `src/auth/` · high stakes". You can change each one before **Go**. See [Read the prompt](../docs/loops/README.md#read-the-prompt).
 
 ## Fix an error
 

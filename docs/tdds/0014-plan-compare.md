@@ -38,6 +38,8 @@ The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53
 
 [Screen 18](../../design/previews/fix-an-error/18-debug.png) uses the compare card for a hypothesis. #45 builds that screen. The shape here fits it.
 
+Screens 56 to 60 in [Ship a feature across repos](../../design/previews/ship-a-feature/README.md) show the rest: a skipped step, a step you edit, what tako found, a folded compare, and a gap. They wait for the user's approval.
+
 ### What exists today
 
 Read in the code at commit `5fcce1d`:

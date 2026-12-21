@@ -23,7 +23,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | -------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
 | 0 Shared                         | Sidebar, colors, patterns                     | [shared](previews/shared/README.md)                               |
 | 1 Onboarding                     | 21, 25, 26; below: 27                         | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–55 | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–60 | [ship-a-feature](previews/ship-a-feature/README.md)               |
 | 3 Fix an error                   | 22, 23, 18; below: 39–42                      | [fix-an-error](previews/fix-an-error/README.md)                   |
 | 4 Learn a new codebase           | 4, 3                                          | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
 | 5 Practice and learning sessions | 16, 17                                        | [practice-and-learning](previews/practice-and-learning/README.md) |
@@ -93,6 +93,11 @@ The file has one page per journey. On each page, the screens go left to right in
 | 53  | [Diff as a story, on GitLab](previews/ship-a-feature/53-diff-story-gitlab.png)            | Devin                       | Waiting for approval. "Pull requests (merge requests)" once, and GitLab's "!" numbers       |
 | 54  | [A possible secret](previews/ship-a-feature/54-possible-secret.png)                       | GitHub push protection      | Waiting for approval. The file and the line, never the value. **Cancel** is the dark button |
 | 55  | [Delete a session](previews/ship-a-feature/55-delete-session.png)                         | GitHub Desktop              | Waiting for approval. The files you lose, per repo                                          |
+| 56  | [Plan: a skipped step](previews/ship-a-feature/56-plan-skipped-step.png)                  | Cursor plan mode            | Waiting for approval. Crossed out in its place, with **Undo**. **Skip** shows on hover      |
+| 57  | [Plan: a step you edit](previews/ship-a-feature/57-plan-edit-step.png)                    | Linear                      | Waiting for approval. The badge is a menu of the session's repos                            |
+| 58  | [Plan: what tako found](previews/ship-a-feature/58-plan-found.png)                        | Linear filters              | Waiting for approval. The intent, the area, and the stakes. Change each one before **Go**   |
+| 59  | [Compare: folded](previews/ship-a-feature/59-compare-folded.png)                          | A chat accordion            | Waiting for approval. One row for a right guess. Space opens it                             |
+| 60  | [Compare: a gap](previews/ship-a-feature/60-compare-gap.png)                              | A chat accordion            | Waiting for approval. An outline tag, "No guess", and the reason. Never red                 |
 
 ## Brain map
 
