@@ -34,7 +34,7 @@ Screen 6 shows one state. It has no mockup for an empty search, a list of action
 
 - **Actions.** `crates/app/src/actions.rs` has 8 GPUI actions and three shortcuts: ⌘Q, ⌘W, and ⌘N. ⌘K is free. Other actions, like setting a session's mode, are plain click handlers.
 - **Sessions.** The app holds every session in memory, newest first, from `session.list`.
-- **Repos.** No method lists them. The cache's `folders` table isn't a full list: only `repo.identify` writes to it, not `session.open`. Session files do hold each session's folders and repo IDs.
+- **Repos.** No method lists them. The cache's `folders` table isn't a full list: a lost cache empties it. Session files do hold each session's folders and repo IDs.
 - **Files.** `takod` lists only the files of the knowledge library. Nothing lists a session's files, and there's no editor to open one yet ([#33](https://github.com/andresousadotpt/tako/issues/33)).
 - **The list.** gpui-component 1.0.0 has a `Command` view: a search field, groups, a virtual list, ↑↓, Enter, and Esc. Its own filter finds only exact parts of a word and doesn't rank. You can turn that filter off and pass your own rows.
 - **The window.** GPUI's `WindowKind::PopUp` is a macOS panel that floats over every space and full-screen app. It takes keys without bringing tako to the front.
@@ -300,7 +300,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 | **A registry of GPUI actions**                    | **Chosen.** Menus, shortcuts, and the palette run the same action             |
 | List every GPUI action on its own                 | No: it finds gpui-component's too, and an action has no user name or keywords |
 | **`repo.list` from the session files**            | **Chosen.** Complete, and it survives a lost cache                            |
-| `repo.list` from the `folders` table              | No: opening a session doesn't write to it, and a lost cache empties it        |
+| `repo.list` from the `folders` table              | No: a lost cache empties it                                                   |
 
 **The fuzzy library** is `frizbee` ([ADR 0021](../adrs/0021-fuzzy-search.md)). I timed five queries on each list, 11 runs each, in a release build on an Apple M4 Pro with other work running. The table shows the fastest and slowest query's median:
 

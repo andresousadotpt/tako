@@ -186,7 +186,7 @@ tako knows a repo by its remote, not its folder. The repo ID is the remote URL, 
 
 `repo.identify` returns the ID for a folder, or `null` when it isn't a repo yet.
 
-- **Folders.** SQLite keeps a table of folder → repo ID. Each `repo.identify` works out the ID again, since you can change a remote, and saves it in the `folders` table.
+- **Folders.** SQLite keeps a table of folder → repo ID. `takod` works out the ID again on each `repo.identify`, and for each folder of a session when you open it, add a folder, start an arm, or attach. You can change a remote at any time. It saves each ID in the `folders` table.
 - **The ID changes** when you add a remote to a `local/` repo, or change `origin`. `takod` finds the old ID in the `folders` table. If `repos/<new ID>/` doesn't exist, `takod` moves `repos/<old ID>/` and `memory/<old ID>/` there. If it does, `takod` moves nothing and logs it. The app asks which one to keep when the Repos page comes.
 - **The `folders` table is a cache too.** A full rebuild copies it into the new cache. A lost cache loses it, so the next ID change of a folder moves nothing.
 - **Forks.** tako uses `origin` even when an `upstream` remote exists. A fork is your own repo, and one rule with no special cases is easy to predict. The cost: a fork and its source are two repos, with two brain maps.

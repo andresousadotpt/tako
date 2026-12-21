@@ -13,6 +13,7 @@ use tako_protocol::types::{Empty, SessionId};
 
 use crate::arm_methods;
 use crate::daemon::Daemon;
+use crate::index::Job;
 use crate::params::field;
 use crate::repo_id;
 use crate::sessions::check_folders;
@@ -116,7 +117,7 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
 
 pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identified {
     let git = daemon.config().git.clone();
-    let identified = tokio::task::spawn_blocking(move || {
+    let identified: Identified = tokio::task::spawn_blocking(move || {
         folders
             .into_iter()
             .map(|folder| {
@@ -125,6 +126,19 @@ pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identif
             })
             .collect()
     })
-    .await;
-    identified.unwrap_or_default()
+    .await
+    .unwrap_or_default();
+    save_repo_ids(daemon, &identified);
+    identified
+}
+
+fn save_repo_ids(daemon: &Daemon, identified: &Identified) {
+    for (folder, repo) in identified {
+        if let Some(repo) = repo {
+            daemon.storage().index().send(Job::Folder {
+                path: folder.clone(),
+                repo: repo.clone(),
+            });
+        }
+    }
 }

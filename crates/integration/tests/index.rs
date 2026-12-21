@@ -13,7 +13,7 @@ use tako_protocol::index::{
 };
 use tako_protocol::method;
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::ClientKind;
+use tako_protocol::types::{ClientKind, SessionId};
 use tako_testkit::TempHome;
 use tempfile::TempDir;
 
@@ -310,36 +310,69 @@ fn git(folder: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
+struct LocalRepo {
+    folder: TempDir,
+    knowledge: String,
+}
+
+impl LocalRepo {
+    fn new() -> LocalRepo {
+        let folder = tempfile::tempdir().unwrap();
+        git(folder.path(), &["init", "--quiet"]);
+        git(
+            folder.path(),
+            &["commit", "--quiet", "--allow-empty", "-m", "first"],
+        );
+        let first_commit = git(folder.path(), &["rev-parse", "HEAD"]);
+        LocalRepo {
+            folder,
+            knowledge: format!("repos/local/{first_commit}/knowledge.md"),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.folder.path().to_path_buf()
+    }
+
+    fn save_knowledge(&self, takod: &TestTakod) {
+        write(
+            takod.home(),
+            &self.knowledge,
+            "# Rules\n\nInvoices close on the fifth.\n",
+        );
+    }
+
+    fn add_origin(&self) {
+        git(
+            self.folder.path(),
+            &["remote", "add", "origin", "git@github.com:acme/api.git"],
+        );
+    }
+
+    fn wait_for_the_move(&self, takod: &TestTakod) {
+        let moved = takod.home().join("repos/github.com/acme/api/knowledge.md");
+        wait_for("the move", || moved.is_file().then_some(()));
+        assert!(!takod.home().join(&self.knowledge).exists());
+    }
+}
+
+fn wait_for_the_repos_of(client: &Client, session: &SessionId, count: usize) {
+    wait_for("the repo ID", || {
+        (client.get_session(session).unwrap().repos.len() == count).then_some(())
+    });
+}
+
 #[test]
 fn a_new_repo_id_moves_the_repo_folder() {
     let takod = TestTakod::start();
     let client = takod.connect_as(ClientKind::Test);
-    let repo = tempfile::tempdir().unwrap();
-    git(repo.path(), &["init", "--quiet"]);
-    git(
-        repo.path(),
-        &["commit", "--quiet", "--allow-empty", "-m", "first"],
-    );
-    let first_commit = git(repo.path(), &["rev-parse", "HEAD"]);
-    let local = client
-        .identify_repo(repo.path().to_path_buf())
-        .unwrap()
-        .repo;
-    assert_eq!(local, Some(RepoId(format!("local/{first_commit}"))));
-    let knowledge = format!("repos/local/{first_commit}/knowledge.md");
-    write(
-        takod.home(),
-        &knowledge,
-        "# Rules\n\nInvoices close on the fifth.\n",
-    );
-    git(
-        repo.path(),
-        &["remote", "add", "origin", "git@github.com:acme/api.git"],
-    );
-    client.identify_repo(repo.path().to_path_buf()).unwrap();
-    let moved = takod.home().join("repos/github.com/acme/api/knowledge.md");
-    wait_for("the move", || moved.is_file().then_some(()));
-    assert!(!takod.home().join(&knowledge).exists());
+    let repo = LocalRepo::new();
+    let local = client.identify_repo(repo.path()).unwrap().repo.unwrap();
+    assert!(repo.knowledge.starts_with(&format!("repos/{}/", local.0)));
+    repo.save_knowledge(&takod);
+    repo.add_origin();
+    client.identify_repo(repo.path()).unwrap();
+    repo.wait_for_the_move(&takod);
     let scoped = DocsSearchParams {
         repo: Some(RepoId("github.com/acme/api".to_string())),
         ..docs("invoices")
@@ -347,4 +380,34 @@ fn a_new_repo_id_moves_the_repo_folder() {
     wait_for("the knowledge to move", || {
         (doc_titles(&client, &scoped) == ["Rules"]).then_some(())
     });
+}
+
+#[test]
+fn opening_a_session_saves_the_repo_id_and_moves_the_repo_folder_when_it_changes() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let repo = LocalRepo::new();
+    let first = client.open_session(vec![repo.path()]).unwrap().session;
+    wait_for_the_repos_of(&client, &first, 1);
+    repo.save_knowledge(&takod);
+    repo.add_origin();
+    client.open_session(vec![repo.path()]).unwrap();
+    repo.wait_for_the_move(&takod);
+}
+
+#[test]
+fn adding_a_folder_saves_its_repo_id_too() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let repo = LocalRepo::new();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let session = client
+        .open_session(vec![elsewhere.path().to_path_buf()])
+        .unwrap()
+        .session;
+    client.add_folder(&session, repo.path()).unwrap();
+    repo.save_knowledge(&takod);
+    repo.add_origin();
+    client.add_folder(&session, repo.path()).unwrap();
+    repo.wait_for_the_move(&takod);
 }
