@@ -47,7 +47,7 @@ fn folder_name(folder: &Path) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use tako_protocol::types::TerminalId;
+    use tako_protocol::types::{SessionState, TerminalId};
 
     use super::*;
 
@@ -55,6 +55,7 @@ mod tests {
         SessionSummary {
             session: SessionId(id.to_string()),
             folders: folders.iter().map(PathBuf::from).collect(),
+            state: SessionState::Done,
         }
     }
 

@@ -12,7 +12,9 @@ use tako_app::transcript::Entry;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::trust::{RepoTrust, TrustItem, TrustState};
-use tako_protocol::types::{MismatchData, SessionId, SessionSummary, Status, Terminal, TerminalId};
+use tako_protocol::types::{
+    MismatchData, SessionId, SessionState, SessionSummary, Status, Terminal, TerminalId,
+};
 use tako_protocol::{Outcome, PROTOCOL, RpcError, code, method};
 use tako_testkit::FakeTakod;
 
@@ -120,6 +122,7 @@ fn session(id: &str, folder: &str) -> SessionSummary {
     SessionSummary {
         session: SessionId(id.to_string()),
         folders: vec![PathBuf::from(folder)],
+        state: SessionState::Done,
     }
 }
 
@@ -1095,7 +1098,7 @@ fn an_answer_to_a_closed_prompt_removes_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_chip_dot_and_the_sidebar_mark_show_while_a_prompt_is_open(cx: &mut TestAppContext) {
+fn the_chip_dot_shows_while_a_prompt_is_open(cx: &mut TestAppContext) {
     let harness = open_api_session(
         vec![
             listed_arm("codex-1", "codex", true),
@@ -1104,7 +1107,6 @@ fn the_chip_dot_and_the_sidebar_mark_show_while_a_prompt_is_open(cx: &mut TestAp
         cx,
     );
     assert!(!harness.is_on_screen("prompt-dot-claude-code-1", cx));
-    assert!(!harness.is_on_screen("needs-you-api", cx));
     ask(
         &harness,
         asked_to_run("p1", "claude-code-1", claude_options()),
@@ -1113,40 +1115,59 @@ fn the_chip_dot_and_the_sidebar_mark_show_while_a_prompt_is_open(cx: &mut TestAp
     assert!(harness.is_on_screen("prompt-dot-claude-code-1", cx));
     assert!(!harness.is_on_screen("prompt-dot-codex-1", cx));
     assert!(!harness.is_on_screen("prompt-p1", cx));
-    assert!(harness.is_on_screen("needs-you-api", cx));
     close(&harness, "p1", cx);
     assert!(!harness.is_on_screen("prompt-dot-claude-code-1", cx));
-    assert!(!harness.is_on_screen("needs-you-api", cx));
+}
+
+fn in_state(id: &str, folder: &str, state: SessionState) -> SessionSummary {
+    SessionSummary {
+        state,
+        ..session(id, folder)
+    }
+}
+
+fn change_state(harness: &Harness, session: &str, state: &str, cx: &mut TestAppContext) {
+    harness.takod.notify_app(
+        method::SESSION_STATE,
+        Some(json!({"session": session, "state": state})),
+    );
+    cx.run_until_parked();
 }
 
 #[gpui::test]
-fn the_sidebar_marks_a_session_the_app_didnt_open(cx: &mut TestAppContext) {
+fn the_sidebar_moves_a_session_through_each_group(cx: &mut TestAppContext) {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![session("api", API_FOLDER)]);
     let harness = Harness::start_with(cx, takod, true);
-    assert!(!harness.is_on_screen("needs-you-api", cx));
-    ask(
-        &harness,
-        asked_to_run("p1", "codex-1", claude_options()),
-        cx,
-    );
+    assert!(harness.is_on_screen("done-api", cx));
+    assert!(!harness.is_on_screen("group-needs-you", cx));
+    assert!(!harness.is_on_screen("group-running", cx));
+    change_state(&harness, "api", "running", cx);
+    assert!(harness.is_on_screen("running-api", cx));
+    assert!(!harness.is_on_screen("group-done", cx));
+    change_state(&harness, "api", "needs_you", cx);
     assert!(harness.is_on_screen("needs-you-api", cx));
-    assert_eq!(harness.takod.sent(method::PERMISSION_LIST), [json!({})]);
-    close(&harness, "p1", cx);
-    assert!(!harness.is_on_screen("needs-you-api", cx));
+    assert!(!harness.is_on_screen("group-running", cx));
+    change_state(&harness, "api", "done", cx);
+    assert!(harness.is_on_screen("done-api", cx));
+    assert!(!harness.is_on_screen("group-needs-you", cx));
 }
 
 #[gpui::test]
-fn a_late_app_marks_sessions_from_one_list_of_every_prompt(cx: &mut TestAppContext) {
+fn a_late_app_groups_sessions_from_the_list(cx: &mut TestAppContext) {
     let takod = FakeTakod::new();
-    takod.set_sessions(vec![session("api", API_FOLDER), session("web", WEB_FOLDER)]);
+    takod.set_sessions(vec![
+        in_state("api", API_FOLDER, SessionState::NeedsYou),
+        in_state("web", WEB_FOLDER, SessionState::Running),
+    ]);
     takod.set_reply(
         method::PERMISSION_LIST,
         json!({"permissions": [asked_to_run("p1", "codex-1", claude_options())]}),
     );
     let harness = Harness::start_with(cx, takod, true);
     assert!(harness.is_on_screen("needs-you-api", cx));
-    assert!(!harness.is_on_screen("needs-you-web", cx));
+    assert!(harness.is_on_screen("running-web", cx));
+    assert!(!harness.is_on_screen("group-done", cx));
     assert_eq!(harness.takod.sent(method::PERMISSION_LIST), [json!({})]);
 }
 

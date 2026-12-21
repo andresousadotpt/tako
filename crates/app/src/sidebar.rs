@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
@@ -9,7 +8,7 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputState};
 use gpui_component::{Icon, IconName, Sizable};
-use tako_protocol::types::{SessionId, SessionSummary};
+use tako_protocol::types::{SessionState, SessionSummary};
 
 use crate::labels;
 use crate::link_state::arms_working;
@@ -33,7 +32,6 @@ static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
 pub struct SidebarData<'a> {
     pub selection: &'a Selection,
     pub sessions: &'a [SessionSummary],
-    pub needing_you: &'a BTreeSet<SessionId>,
     pub search: &'a Entity<InputState>,
     pub arms: u32,
 }
@@ -42,9 +40,31 @@ pub fn session_element_id(summary: &SessionSummary) -> SharedString {
     format!("session-{}", summary.session).into()
 }
 
-pub fn needs_you_id(summary: &SessionSummary) -> String {
-    format!("needs-you-{}", summary.session)
+pub fn group_row_id(summary: &SessionSummary) -> String {
+    format!("{}-{}", group_id(summary.state), summary.session)
 }
+
+fn group_id(state: SessionState) -> &'static str {
+    match state {
+        SessionState::NeedsYou => "needs-you",
+        SessionState::Running => "running",
+        SessionState::Done => "done",
+    }
+}
+
+fn group_heading(state: SessionState) -> &'static str {
+    match state {
+        SessionState::NeedsYou => labels::NEEDS_YOU,
+        SessionState::Running => labels::RUNNING,
+        SessionState::Done => labels::DONE,
+    }
+}
+
+const GROUP_ORDER: [SessionState; 3] = [
+    SessionState::NeedsYou,
+    SessionState::Running,
+    SessionState::Done,
+];
 
 pub fn matches_search(summary: &SessionSummary, query: &str) -> bool {
     let query = query.trim().to_lowercase();
@@ -206,50 +226,57 @@ fn session_list(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement
         return list.child(empty_line(NO_SESSIONS_YET, cx));
     }
     let query = data.search.read(cx).value();
-    let (needs_you, running): (Vec<&SessionSummary>, Vec<&SessionSummary>) = data
+    let matching: Vec<&SessionSummary> = data
         .sessions
         .iter()
         .filter(|summary| matches_search(summary, &query))
-        .partition(|summary| data.needing_you.contains(&summary.session));
-    if needs_you.is_empty() && running.is_empty() {
+        .collect();
+    if matching.is_empty() {
         return list.child(empty_line(labels::NO_SESSION_MATCHES, cx));
     }
-    list.children(group(
-        labels::NEEDS_YOU,
-        &needs_you,
-        true,
-        data.selection,
-        cx,
-    ))
-    .children(group(labels::RUNNING, &running, false, data.selection, cx))
+    list.children(
+        GROUP_ORDER
+            .into_iter()
+            .filter_map(|state| group(state, &in_group(&matching, state), data.selection, cx)),
+    )
+}
+
+pub fn in_group<'a>(
+    sessions: &[&'a SessionSummary],
+    state: SessionState,
+) -> Vec<&'a SessionSummary> {
+    sessions
+        .iter()
+        .copied()
+        .filter(|summary| summary.state == state)
+        .collect()
 }
 
 fn group(
-    heading: &'static str,
+    state: SessionState,
     sessions: &[&SessionSummary],
-    needs_you: bool,
     selection: &Selection,
     cx: &Context<Workspace>,
-) -> Option<impl IntoElement> {
+) -> Option<AnyElement> {
     if sessions.is_empty() {
         return None;
     }
     let rows = sessions.iter().map(|summary| {
-        let item = session_item(summary, selection, cx);
-        if needs_you {
-            let selector = needs_you_id(summary);
-            div().debug_selector(move || selector).child(item)
-        } else {
-            div().child(item)
-        }
+        let selector = group_row_id(summary);
+        div()
+            .debug_selector(move || selector)
+            .child(session_item(summary, selection, cx))
     });
+    let group_selector = format!("group-{}", group_id(state));
     Some(
         div()
+            .debug_selector(move || group_selector)
             .flex()
             .flex_col()
             .gap_0p5()
-            .child(section_heading(heading, cx))
-            .children(rows),
+            .child(section_heading(group_heading(state), cx))
+            .children(rows)
+            .into_any_element(),
     )
 }
 
@@ -394,11 +421,58 @@ mod tests {
 
     use super::*;
 
+    use tako_protocol::types::SessionId;
+
     fn summary(folders: &[&str]) -> SessionSummary {
         SessionSummary {
             session: SessionId("s".to_string()),
             folders: folders.iter().map(PathBuf::from).collect(),
+            state: SessionState::Done,
         }
+    }
+
+    fn in_state(id: &str, state: SessionState) -> SessionSummary {
+        SessionSummary {
+            session: SessionId(id.to_string()),
+            folders: Vec::new(),
+            state,
+        }
+    }
+
+    #[test]
+    fn each_group_holds_only_its_state_in_list_order() {
+        let sessions = [
+            in_state("a", SessionState::Done),
+            in_state("b", SessionState::Running),
+            in_state("c", SessionState::NeedsYou),
+            in_state("d", SessionState::Running),
+        ];
+        let all: Vec<&SessionSummary> = sessions.iter().collect();
+        let names = |state| -> Vec<String> {
+            in_group(&all, state)
+                .iter()
+                .map(|summary| summary.session.0.clone())
+                .collect()
+        };
+        assert_eq!(names(SessionState::NeedsYou), ["c"]);
+        assert_eq!(names(SessionState::Running), ["b", "d"]);
+        assert_eq!(names(SessionState::Done), ["a"]);
+    }
+
+    #[test]
+    fn a_row_id_names_its_group() {
+        assert_eq!(
+            group_row_id(&in_state("api", SessionState::NeedsYou)),
+            "needs-you-api"
+        );
+        assert_eq!(
+            group_row_id(&in_state("api", SessionState::Running)),
+            "running-api"
+        );
+        assert_eq!(
+            group_row_id(&in_state("api", SessionState::Done)),
+            "done-api"
+        );
     }
 
     #[test]

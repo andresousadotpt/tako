@@ -361,7 +361,7 @@ pub fn answer_permission(daemon: &Daemon, params: Option<&Value>) -> Result<Empt
     let closed = daemon
         .arms()
         .answer_permission(&params.permission, &params.option)?;
-    daemon.notify_apps(method::PERMISSION_CLOSED, closed);
+    daemon.notify_permission_closed(closed);
     Ok(Empty {})
 }
 

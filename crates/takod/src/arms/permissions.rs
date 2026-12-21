@@ -120,6 +120,10 @@ impl Permissions {
             .collect()
     }
 
+    pub fn sessions(&self) -> impl Iterator<Item = &SessionId> {
+        self.open.values().map(|open| &open.asked.session)
+    }
+
     pub fn list(&self, session: Option<&SessionId>) -> Vec<PermissionAsked> {
         self.open
             .values()

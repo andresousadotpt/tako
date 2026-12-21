@@ -19,7 +19,7 @@ What the user decided on 2026-12-21, in #132:
 - **The dark palette** is approved from the `make previews` renders. No dark mockup first.
 - **Repo badge colors** stay a hash for now. #136 lets you pick one on the Repos page later.
 - **The permission prompt** gets a mockup first (#137). Then #131 builds it.
-- **Session groups** need each session's state in `session.list`: #134.
+- **Session groups** come from each session's state in `session.list` (#134).
 - **Ask an agent:** #135 builds what the button opens.
 
 It follows these docs:
@@ -407,7 +407,7 @@ The parts take plain values, like a fraction for the ring or a callback for **As
 | 6    | **Permission prompt.** A card in the thread from the shared parts: the question in `label`, **Allow once** as Primary, **Always allow** and **Deny** as Secondary. Built after its mockup is drawn (#137)                                  |
 | 7    | **Side-by-side check** against screens 1 and 8, in light and dark. Then [TDD 0008's screen](0008-session-view.md#the-screen) gets the new layout                                                                                           |
 
-- **Session groups need data.** `session.list` gives only the session ID and its folders. Running and Done need each session's arm states. Step 2 groups the sessions the app has loaded, and puts the rest under Running, until `session.list` carries a state (#134).
+- **Session groups.** Each session in `session.list` carries its [session state](0005-agents.md#session-state), and `session.state` sends each change. The sidebar groups by it and hides an empty group (#134).
 - **All repos** waits for a later step. Step 2 ships the search alone, which finds a session by its title, and its title holds the folder names.
 - **Nav counts** show only for pages that exist. "1 stuck" and "3 ready" come with their pages.
 

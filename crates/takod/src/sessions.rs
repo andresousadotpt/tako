@@ -1,5 +1,6 @@
 pub mod file;
 pub mod name;
+pub mod state;
 
 use std::cmp::Reverse;
 use std::io;
@@ -11,6 +12,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::types::{SessionId, SessionSummary};
 
 use self::file::SessionFile;
+use self::state::States;
 
 pub const SESSIONS: &str = "sessions";
 pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
@@ -62,12 +64,13 @@ impl Sessions {
         self.get(session).map(|file| file.folders.clone())
     }
 
-    pub fn list(&self) -> Vec<SessionSummary> {
+    pub fn list(&self, states: &States) -> Vec<SessionSummary> {
         self.newest_first
             .iter()
             .map(|file| SessionSummary {
                 session: file.session.clone(),
                 folders: file.folders.clone(),
+                state: state::of(states, &file.session),
             })
             .collect()
     }
@@ -180,7 +183,11 @@ mod tests {
         let mut sessions = sessions(home.path());
         let api = open(&mut sessions, &["/repos/api"]);
         let web = open(&mut sessions, &["/repos/web"]);
-        let ids: Vec<SessionId> = sessions.list().into_iter().map(|s| s.session).collect();
+        let ids: Vec<SessionId> = sessions
+            .list(&States::new())
+            .into_iter()
+            .map(|s| s.session)
+            .collect();
         assert_eq!(ids, vec![web.session, api.session]);
     }
 
@@ -218,7 +225,7 @@ mod tests {
         assert_eq!(again.session, first.session);
         assert!(!again.is_new);
         assert_eq!(sessions.count(), 2);
-        assert_eq!(sessions.list()[0].session, first.session);
+        assert_eq!(sessions.list(&States::new())[0].session, first.session);
     }
 
     #[test]

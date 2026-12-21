@@ -96,6 +96,22 @@ pub struct SessionOpenResult {
 pub struct SessionSummary {
     pub session: SessionId,
     pub folders: Vec<PathBuf>,
+    pub state: SessionState,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    NeedsYou,
+    Running,
+    #[default]
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionStateChanged {
+    pub session: SessionId,
+    pub state: SessionState,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

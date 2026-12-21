@@ -414,6 +414,22 @@ arms:
 
 The name never changes, even when you add folders. It's safe as a file name and as a part of a git branch name. You type it in `tako attach api-2`, and the usage log keeps it.
 
+### Session state
+
+Each session has a state. The sidebar groups sessions by it, like screen 1.
+
+| State       | When                                             |
+| ----------- | ------------------------------------------------ |
+| `needs_you` | A permission prompt in the session is open       |
+| `running`   | An arm in the session is in a turn               |
+| `done`      | Neither: no arm is in a turn and no prompt waits |
+
+- **Needs you wins.** A prompt opens during a turn, so a session with an open prompt is `needs_you`, not `running`.
+- **`takod` derives it** from what it already holds: each arm's `in_turn` and the open prompts. No session file keeps it.
+- **`session.list`** carries each session's `state`.
+- **`session.state`** sends `session` and `state` to every app when a state changes: at a turn's start and end, and when a prompt opens or closes. `takod` keeps the last state it sent per session and sends only a change. So an app also learns the state of sessions it hasn't opened.
+- **Not yet:** guesses don't exist yet, so only prompts make a session `needs_you`. An arm in the [pause queue](#pause-queue) isn't in a turn, so its session is `done` until the resume. Once PRs exist, Done may mean "PR ready" or "merged", as in screen 1.
+
 ### Worktrees
 
 Each arm gets its own worktree and branch in the repo it edits, so parallel arms never write the same files (#23). It lives in `~/.tako/worktrees/<repo ID>/<session>/<arm>` ([TDD 0003](0003-storage.md#tako)).
@@ -471,38 +487,39 @@ A profile with `pty: true` runs the agent's own terminal UI in a PTY that `takod
 
 New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md#names):
 
-| Name                 | Kind         | Params                                                   | Result or payload                                                                         |
-| -------------------- | ------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `agent.list`         | Request      | none                                                     | `agents`: each with `name`, `source`, `state`, `reason`, `version`, `modes`, `attach`     |
-| `agent.fetch`        | Request      | `agent`                                                  | `{}` at once. Progress in `agent.changed`                                                 |
-| `agent.changed`      | Notification |                                                          | One agent, in the `agent.list` shape                                                      |
-| `session.get`        | Request      | `session`                                                | Folders, repos, mode, model, and arms. See below                                          |
-| `session.add_folder` | Request      | `session`, `folder`                                      | `repo`: its repo ID, or `null`                                                            |
-| `session.set_mode`   | Request      | `session`, `mode`                                        | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                     |
-| `session.set_model`  | Request      | `session`, `model`: a [model setting](#models) or `null` | `{}`. Arms that start after it use it. `session.changed` follows                          |
-| `session.stop`       | Request      | `session`                                                | `arms` stopped                                                                            |
-| `session.changed`    | Notification |                                                          | The `session.get` shape                                                                   |
-| `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of`      | `arm`: its ID, like `claude-code-1`                                                       |
-| `arm.prompt`         | Request      | `arm`, `prompt`                                          | `{}` once sent or queued                                                                  |
-| `arm.cancel`         | Request      | `arm`                                                    | `{}`                                                                                      |
-| `arm.stop`           | Request      | `arm`                                                    | `{}` once the process exits                                                               |
-| `arm.history`        | Request      | `arm`                                                    | `updates`: every `arm.update` so far, your prompts too. Brings a stopped arm back         |
-| `arm.attach`         | Request      | `arm`                                                    | `command`, `args`, `folder`, `env`, and `note` if the profile has one                     |
-| `arm.detach`         | Request      | `arm`                                                    | `{}`                                                                                      |
-| `arm.started`        | Notification |                                                          | `arm`, `session`, `agent`, `worktree`                                                     |
-| `arm.update`         | Notification |                                                          | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed      |
-| `arm.turn_started`   | Notification |                                                          | `arm`: `takod` sent a prompt to the agent, so the arm is in a turn                        |
-| `arm.turn_ended`     | Notification |                                                          | `arm`, `stop_reason`: the ACP stop reason, or `queued` for a turn back in the pause queue |
-| `arm.failed`         | Notification |                                                          | `arm`, `code`, `message`, `stderr`: its last lines                                        |
-| `arm.paused`         | Notification |                                                          | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces)) |
-| `arm.resumed`        | Notification |                                                          | `arm`                                                                                     |
-| `arm.stopped`        | Notification |                                                          | `arm`                                                                                     |
-| `arm.mode`           | Notification |                                                          | `arm`, `mode`, `reason`, `deny_warning`, `grayed_out`: each with `mode` and `reason`      |
-| `arm.model`          | Notification |                                                          | `arm`, `agent`, `model`, `effort`, `from`, `reason`, `grayed_out`. See [Models](#models)  |
-| `permission.asked`   | Notification |                                                          | `permission`, `session`, `arm`, `tool_call`, `options`, `suggested`, `repo_folder`        |
-| `permission.answer`  | Request      | `permission`, `option`: an `optionId`                    | `{}`, or `-32004` if it's already closed                                                  |
-| `permission.list`    | Request      | `session`, or none for every session                     | `permissions`: the open ones                                                              |
-| `permission.closed`  | Notification |                                                          | `permission`, `outcome`                                                                   |
+| Name                 | Kind         | Params                                                   | Result or payload                                                                          |
+| -------------------- | ------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `agent.list`         | Request      | none                                                     | `agents`: each with `name`, `source`, `state`, `reason`, `version`, `modes`, `attach`      |
+| `agent.fetch`        | Request      | `agent`                                                  | `{}` at once. Progress in `agent.changed`                                                  |
+| `agent.changed`      | Notification |                                                          | One agent, in the `agent.list` shape                                                       |
+| `session.get`        | Request      | `session`                                                | Folders, repos, mode, model, and arms. See below                                           |
+| `session.add_folder` | Request      | `session`, `folder`                                      | `repo`: its repo ID, or `null`                                                             |
+| `session.set_mode`   | Request      | `session`, `mode`                                        | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                      |
+| `session.set_model`  | Request      | `session`, `model`: a [model setting](#models) or `null` | `{}`. Arms that start after it use it. `session.changed` follows                           |
+| `session.stop`       | Request      | `session`                                                | `arms` stopped                                                                             |
+| `session.changed`    | Notification |                                                          | The `session.get` shape                                                                    |
+| `session.state`      | Notification |                                                          | `session`, `state`: `needs_you`, `running`, or `done`. See [Session state](#session-state) |
+| `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of`      | `arm`: its ID, like `claude-code-1`                                                        |
+| `arm.prompt`         | Request      | `arm`, `prompt`                                          | `{}` once sent or queued                                                                   |
+| `arm.cancel`         | Request      | `arm`                                                    | `{}`                                                                                       |
+| `arm.stop`           | Request      | `arm`                                                    | `{}` once the process exits                                                                |
+| `arm.history`        | Request      | `arm`                                                    | `updates`: every `arm.update` so far, your prompts too. Brings a stopped arm back          |
+| `arm.attach`         | Request      | `arm`                                                    | `command`, `args`, `folder`, `env`, and `note` if the profile has one                      |
+| `arm.detach`         | Request      | `arm`                                                    | `{}`                                                                                       |
+| `arm.started`        | Notification |                                                          | `arm`, `session`, `agent`, `worktree`                                                      |
+| `arm.update`         | Notification |                                                          | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed       |
+| `arm.turn_started`   | Notification |                                                          | `arm`: `takod` sent a prompt to the agent, so the arm is in a turn                         |
+| `arm.turn_ended`     | Notification |                                                          | `arm`, `stop_reason`: the ACP stop reason, or `queued` for a turn back in the pause queue  |
+| `arm.failed`         | Notification |                                                          | `arm`, `code`, `message`, `stderr`: its last lines                                         |
+| `arm.paused`         | Notification |                                                          | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces))  |
+| `arm.resumed`        | Notification |                                                          | `arm`                                                                                      |
+| `arm.stopped`        | Notification |                                                          | `arm`                                                                                      |
+| `arm.mode`           | Notification |                                                          | `arm`, `mode`, `reason`, `deny_warning`, `grayed_out`: each with `mode` and `reason`       |
+| `arm.model`          | Notification |                                                          | `arm`, `agent`, `model`, `effort`, `from`, `reason`, `grayed_out`. See [Models](#models)   |
+| `permission.asked`   | Notification |                                                          | `permission`, `session`, `arm`, `tool_call`, `options`, `suggested`, `repo_folder`         |
+| `permission.answer`  | Request      | `permission`, `option`: an `optionId`                    | `{}`, or `-32004` if it's already closed                                                   |
+| `permission.list`    | Request      | `session`, or none for every session                     | `permissions`: the open ones                                                               |
+| `permission.closed`  | Notification |                                                          | `permission`, `outcome`                                                                    |
 
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
 - **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), and `in_turn`. A stopped or attached arm has `null` and `false`. So an app that connects late learns each arm's state with one call.
@@ -585,6 +602,10 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 | One agent process per agent, many agent sessions in it                          | No: flags and env would apply to every arm, and one crash ends them all                                                  |
 | **A worktree per arm, shared on request**                                       | **Chosen.** Parallel arms never clash. A Tester can join a Writer's worktree                                             |
 | One worktree per repo per session                                               | No: two arms on one repo would write the same files at once                                                              |
+| **`state` in `session.list`, and a `session.state` notification**               | **Chosen.** Two small fields. An app learns each session's state, even for sessions it hasn't opened                     |
+| `state` in `session.get`, sent with `session.changed` at each change            | No: sends every arm of the session at each turn's start and end, and the app doesn't load sessions it hasn't opened      |
+| The app derives the state from `arm.turn_started` and `permission.asked`        | No: `arm.turn_started` and `arm.turn_ended` don't name the session, and the app doesn't know the arms it hasn't loaded   |
+| The app calls `session.list` again at each `takod.status_changed`               | No: a round trip at each turn, and an open prompt doesn't change the status                                              |
 | **Permission requests as notifications, answered by request**                   | **Chosen.** A prompt waits while the app is closed. An app that connects later lists them                                |
 | An `app.ask_permission` request from `takod` to the app                         | No: tied to one connection. A closed app would lose it                                                                   |
 | **Login shell `PATH`**                                                          | **Chosen.** Finds `node`, `npm`, and agents where you installed them                                                     |
@@ -611,8 +632,9 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
     - **Unit, adapters:** behind an `Installer` trait, so no test calls npm. A tarball fixture with a good and a bad SHA-256. A manifest with one changed, one extra, and one missing file.
     - **Unit, ACP client:** `fake_agent::serve` over an in-memory pipe. Every step type reaches `arm.update`. A permission prompt waits for `permission.answer`. Cancel answers open prompts with `cancelled`. A `-32003` with and without `resetsAt`, and a `-32603` with `errorKind`, pause the agent. Any other error fails only the arm.
     - **Unit, session IDs:** `~/repos/api` gives `api`, and a second session on it gives `api-2`. `My App!` gives `my-app`. Adding a folder keeps the name.
+    - **Unit, session state:** a turn makes a session `running`, a prompt makes it `needs_you`, even during a turn, and neither makes it `done`. Only a changed state is sent.
     - **Unit, pause queue:** a fake clock. Prompts wait in order. The resume sends one, then the rest. A second rate limit pauses again.
-    - **Socket:** the `fake-agent` program through `agents/fake.yaml`, with the command form and its `sha256`. Start, stream, answer, stop. Two arms on two fake profiles in two temp repos, each editing only its worktree. Stopping one leaves the other running. `arm.attach` locks, and a closed CLI connection unlocks.
+    - **Socket:** the `fake-agent` program through `agents/fake.yaml`, with the command form and its `sha256`. Start, stream, answer, stop. A session moves from `done` to `running`, `needs_you`, `running`, and `done`, in `session.state` and in `session.list`. Two arms on two fake profiles in two temp repos, each editing only its worktree. Stopping one leaves the other running. `arm.attach` locks, and a closed CLI connection unlocks.
     - **The fake agent needs more steps** for this: a reply with `configOptions` and `modes`, an `end_turn` with `usage`, `expect` for `session/set_config_option`, `session/cancel`, `session/close`, and `session/load`, a turn that waits for cancel, and a crash. [TDD 0004](0004-tests.md#fake-agent) already lists the last two as not built. Add each when its test comes. The tests here name what they check, not the step's YAML.
     - **Real Mac:** both shipped profiles, by command, as ignored tests the owner runs before a release: one arm streams, a prompt shows and gets answered, the mode is set, `tako attach` finds the same agent session. From the sessions work (#23): an arm reads a file in a second folder of its session, through `additionalDirectories`. Both adapters list it in `initialize` ([spike results](../adrs/0003-agents.md#spike-results)). Real rate limits can't be forced, so the fake agent covers them ([TDD 0001](0001-token-use.md#open)).
 

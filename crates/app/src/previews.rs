@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::method;
-use tako_protocol::types::{SessionId, SessionSummary};
+use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_testkit::FakeTakod;
 
 use crate::appearance;
@@ -185,10 +185,11 @@ fn sample_folder(name: &str) -> PathBuf {
     Path::new(SAMPLE_HOME).join(name)
 }
 
-fn sample_summary(id: &str, folders: &[&str]) -> SessionSummary {
+fn sample_summary(id: &str, folders: &[&str], state: SessionState) -> SessionSummary {
     SessionSummary {
         session: SessionId(id.to_string()),
         folders: folders.iter().map(|name| sample_folder(name)).collect(),
+        state,
     }
 }
 
@@ -218,10 +219,15 @@ fn sample_arm(arm: &str, agent: &str, in_turn: bool) -> Value {
 fn sample_takod() -> Arc<FakeTakod> {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![
-        sample_summary(SAMPLE_SESSION, &["sync-service", "web"]),
-        sample_summary("flaky", &["web"]),
-        sample_summary("cache", &["api", "sync-service"]),
-        sample_summary("users", &["api"]),
+        sample_summary(
+            SAMPLE_SESSION,
+            &["sync-service", "web"],
+            SessionState::NeedsYou,
+        ),
+        sample_summary("flaky", &["web"], SessionState::Running),
+        sample_summary("cache", &["api", "sync-service"], SessionState::Running),
+        sample_summary("users", &["api"], SessionState::Done),
+        sample_summary("eslint", &["web"], SessionState::Done),
     ]);
     takod.set_reply(
         method::SESSION_GET,

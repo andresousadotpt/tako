@@ -139,7 +139,6 @@ impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         let connection = self.connection.read(cx);
         let sessions = connection.sessions().to_vec();
-        let needing_you = connection.live_sessions().needing_you();
         let arms = connection.status().arms;
         let banner = connection.state().banner();
         let trust = self.session_trust(cx);
@@ -158,7 +157,6 @@ impl Render for Workspace {
                 SidebarData {
                     selection: &self.selection,
                     sessions: &sessions,
-                    needing_you: &needing_you,
                     search: &self.search,
                     arms,
                 },

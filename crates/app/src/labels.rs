@@ -30,6 +30,7 @@ pub const ADD_AND_ALLOW: &str = "Add and allow";
 pub const NO_RULE: &str = "Write a rule, or cancel.";
 pub const NEEDS_YOU: &str = "Needs you";
 pub const RUNNING: &str = "Running";
+pub const DONE: &str = "Done";
 pub const NEW_SESSION: &str = "New session";
 pub const NEW_SESSION_KEYS: &str = "⌘N";
 pub const SEARCH_SESSIONS: &str = "Search sessions";

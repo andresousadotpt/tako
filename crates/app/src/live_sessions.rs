@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -64,10 +64,6 @@ impl LiveSessions {
             .get(session)
             .into_iter()
             .flat_map(BTreeMap::values)
-    }
-
-    pub fn needing_you(&self) -> BTreeSet<SessionId> {
-        self.prompts.keys().cloned().collect()
     }
 
     pub fn ask(&mut self, asked: PermissionAsked) {
@@ -851,11 +847,10 @@ mod tests {
         let asked = prompt("p1", "claude-code-1");
         live.ask(asked.clone());
         assert_eq!(open_prompts(&live), [&asked]);
-        assert_eq!(live.needing_you(), BTreeSet::from([session_id()]));
         let closed = json!({"permission": "p1", "outcome": "cancelled"});
         assert!(note(&mut live, method::PERMISSION_CLOSED, closed));
         assert!(open_prompts(&live).is_empty());
-        assert!(live.needing_you().is_empty());
+        assert!(open_prompts(&live).is_empty());
     }
 
     #[test]
@@ -866,7 +861,7 @@ mod tests {
         live.apply_prompts(&session_id(), vec![listed.clone()]);
         assert_eq!(open_prompts(&live), [&listed]);
         live.apply_prompts(&session_id(), Vec::new());
-        assert!(live.needing_you().is_empty());
+        assert!(open_prompts(&live).is_empty());
     }
 
     #[test]
@@ -877,7 +872,7 @@ mod tests {
         live.apply_all_prompts(vec![listed.clone()]);
         assert_eq!(open_prompts(&live), [&listed]);
         live.apply_all_prompts(Vec::new());
-        assert!(live.needing_you().is_empty());
+        assert!(open_prompts(&live).is_empty());
     }
 
     #[test]

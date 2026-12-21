@@ -7,6 +7,7 @@ use serde::Serialize;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::model::ModelSetting;
+use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{
     ClientKind, MismatchData, SessionId, SessionListResult, ShowSessionParams, Status,
@@ -25,6 +26,7 @@ use crate::mode_methods;
 use crate::secrets::cache::CachedStore;
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::sessions::state::{self, States};
 use crate::sessions::{self, Sessions};
 use crate::storage::Storage;
 use crate::trust::Trust;
@@ -51,6 +53,7 @@ struct Shared {
     work: Work,
     draining: bool,
     session_to_show: Option<SessionId>,
+    sent_states: States,
 }
 
 impl Shared {
@@ -231,22 +234,46 @@ impl Daemon {
         self.change_session(session, |file| file.mode = mode);
     }
 
-    pub fn turn_started(&self) {
+    pub fn turn_started(&self, arm: &ArmId) {
+        self.arms.set_in_turn(arm, true);
         let mut shared = self.shared();
         shared.work.arms += 1;
         shared.notify_status_changed();
+        self.send_session_states(&mut shared);
     }
 
-    pub fn turn_ended(&self) {
+    pub fn turn_ended(&self, arm: &ArmId) {
+        self.arms.set_in_turn(arm, false);
         let is_idle_drain = {
             let mut shared = self.shared();
             shared.work.arms = shared.work.arms.saturating_sub(1);
             shared.notify_status_changed();
+            self.send_session_states(&mut shared);
             shared.draining && shared.work.is_idle()
         };
         if is_idle_drain {
             self.stop(StopReason::Idle);
         }
+    }
+
+    pub fn notify_permission_asked(&self, asked: PermissionAsked) {
+        let mut shared = self.shared();
+        shared.notify_apps(method::PERMISSION_ASKED, asked);
+        self.send_session_states(&mut shared);
+    }
+
+    pub fn notify_permission_closed(&self, closed: PermissionClosed) {
+        let mut shared = self.shared();
+        shared.notify_apps(method::PERMISSION_CLOSED, closed);
+        self.send_session_states(&mut shared);
+    }
+
+    fn send_session_states(&self, shared: &mut Shared) {
+        let now = self.arms.session_states();
+        for changed in state::changes(&shared.sent_states, &now) {
+            shared.notify_apps(method::SESSION_STATE, changed);
+        }
+        shared.sent_states = now;
     }
 
     pub fn next_connection_id(&self) -> ConnectionId {
@@ -327,8 +354,9 @@ impl Daemon {
     }
 
     pub fn list_sessions(&self) -> SessionListResult {
+        let states = self.arms.session_states();
         SessionListResult {
-            sessions: self.shared().sessions.list(),
+            sessions: self.shared().sessions.list(&states),
         }
     }
 

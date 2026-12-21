@@ -128,17 +128,19 @@ M1 is the first milestone, M1 Foundation.
 
 **M1 methods.**
 
-| Name               | Kind                   | Params                    | Result                                                                     |
-| ------------------ | ---------------------- | ------------------------- | -------------------------------------------------------------------------- |
-| `takod.stop_all`   | Request                | none                      | `arms`, `bots`, `shells` stopped. Then `takod` quits                       |
-| `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it                      |
-| `session.list`     | Request                | none                      | `sessions`: open sessions, newest first, each with `session` and `folders` |
-| `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                              |
-| `secret.set`       | Request                | `name`, `value`           | `{}`. Saves the value in the Keychain under `name`                         |
-| `secret.check`     | Request                | `name`                    | `exists`: whether the Keychain holds a secret with that name               |
-| `secret.delete`    | Request                | `name`                    | `{}`, or `-32004` if no secret has that name                               |
+| Name               | Kind                   | Params                    | Result                                                                               |
+| ------------------ | ---------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `takod.stop_all`   | Request                | none                      | `arms`, `bots`, `shells` stopped. Then `takod` quits                                 |
+| `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it                                |
+| `session.list`     | Request                | none                      | `sessions`: open sessions, newest first, each with `session`, `folders`, and `state` |
+| `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                                        |
+| `secret.set`       | Request                | `name`, `value`           | `{}`. Saves the value in the Keychain under `name`                                   |
+| `secret.check`     | Request                | `name`                    | `exists`: whether the Keychain holds a secret with that name                         |
+| `secret.delete`    | Request                | `name`                    | `{}`, or `-32004` if no secret has that name                                         |
 
 `session.open` also takes an optional `model`: the [model setting](../adrs/0016-model-settings.md) you pick for the session ([TDD 0005](0005-agents.md#models)).
+
+`state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`.
 
 `shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, and `title`, so a client can show which shells a restart ends.
 
@@ -148,15 +150,15 @@ No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name
 
 **Later methods follow the rule.** Examples, so the issues that add them don't pick new names:
 
-| Issue or doc                  | Names                                                                                                                                                                                                                        |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #7, `~/.tako`                 | `settings.get`, `settings.set`, `settings.changed`, `file.failed`, `file.check`, `repo.identify`, `filevault.check`. See [TDD 0003](0003-storage.md#interfaces)                                                              |
-| #8, indexes                   | `docs.search`, `code.search`, `index.status`, `index.rebuild`, `index.progress`. `index.rebuild` returns at once. See [TDD 0003](0003-storage.md#interfaces)                                                                 |
-| #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited`                                                                                                                                   |
-| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                                                                                                                                                            |
-| [TDD 0005](0005-agents.md)    | `agent.*`, `session.get`, `session.add_folder`, `session.changed`, `session.stop`, `session.set_mode`, `arm.*`, and `permission.*`, with errors `-32009` to `-32012` and `-32019`. See [TDD 0005](0005-agents.md#interfaces) |
-| [TDD 0006](0006-gates.md)     | `permission_rule.*`, `repo_trust.*`, and `sandbox.check`, with errors `-32013` to `-32015`. See [TDD 0006](0006-gates.md#interfaces)                                                                                         |
-| [TDD 0007](0007-mcp.md)       | `mcp_server.*`, with errors `-32016` to `-32018` and `-32021`. See [TDD 0007](0007-mcp.md#interfaces)                                                                                                                        |
+| Issue or doc                  | Names                                                                                                                                                                                                                                         |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #7, `~/.tako`                 | `settings.get`, `settings.set`, `settings.changed`, `file.failed`, `file.check`, `repo.identify`, `filevault.check`. See [TDD 0003](0003-storage.md#interfaces)                                                                               |
+| #8, indexes                   | `docs.search`, `code.search`, `index.status`, `index.rebuild`, `index.progress`. `index.rebuild` returns at once. See [TDD 0003](0003-storage.md#interfaces)                                                                                  |
+| #32 and #81, terminal         | `terminal.open`, `terminal.attach`, `terminal.resize`, `terminal.close`, `terminal.exited`                                                                                                                                                    |
+| [TDD 0001](0001-token-use.md) | `task.plan`, `task.start`, `arm.usage`, `arm.paused`, `usage.sum`                                                                                                                                                                             |
+| [TDD 0005](0005-agents.md)    | `agent.*`, `session.get`, `session.add_folder`, `session.changed`, `session.state`, `session.stop`, `session.set_mode`, `arm.*`, and `permission.*`, with errors `-32009` to `-32012` and `-32019`. See [TDD 0005](0005-agents.md#interfaces) |
+| [TDD 0006](0006-gates.md)     | `permission_rule.*`, `repo_trust.*`, and `sandbox.check`, with errors `-32013` to `-32015`. See [TDD 0006](0006-gates.md#interfaces)                                                                                                          |
+| [TDD 0007](0007-mcp.md)       | `mcp_server.*`, with errors `-32016` to `-32018` and `-32021`. See [TDD 0007](0007-mcp.md#interfaces)                                                                                                                                         |
 
 ### Errors
 

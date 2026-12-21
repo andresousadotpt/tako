@@ -52,8 +52,8 @@ use tako_protocol::trust::{
 use tako_protocol::types::{
     ClientKind, Empty, HelloParams, HelloResult, MismatchData, SecretCheckResult, SecretNameParams,
     SecretSetParams, SessionId, SessionListResult, SessionOpenParams, SessionOpenResult,
-    SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason, Stopping, Terminal,
-    TerminalId,
+    SessionState, SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult,
+    StopReason, Stopping, Terminal, TerminalId,
 };
 use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method};
 
@@ -1106,8 +1106,19 @@ fn core_messages() -> Vec<(&'static str, String)> {
                 sessions: vec![SessionSummary {
                     session: session(),
                     folders: folders(),
+                    state: SessionState::NeedsYou,
                 }],
             }),
+        ),
+        (
+            "session-state",
+            notification(
+                method::SESSION_STATE,
+                SessionStateChanged {
+                    session: session(),
+                    state: SessionState::Running,
+                },
+            ),
         ),
         (
             "show-session-request",

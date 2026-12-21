@@ -34,6 +34,7 @@ use self::permissions::{AlwaysAllow, Permissions, Reply};
 use self::redaction::redact_shown;
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
+use crate::sessions::state::{self, States};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopKind {
@@ -157,6 +158,16 @@ impl Arms {
         if let Some(entry) = self.registry().arms.get_mut(arm) {
             entry.in_turn = in_turn;
         }
+    }
+
+    pub fn session_states(&self) -> States {
+        let registry = self.registry();
+        let in_turn = registry
+            .arms
+            .values()
+            .filter(|entry| entry.in_turn)
+            .map(|entry| &entry.session);
+        state::derive(in_turn, registry.permissions.sessions())
     }
 
     pub fn live_state(&self, arm: &ArmId) -> Option<LiveState> {
@@ -473,6 +484,11 @@ fn drain(daemon: &Arc<Daemon>, agent: &str) {
 
 #[cfg(test)]
 mod tests {
+    use agent_client_protocol::v1::schema::{
+        PermissionOption, PermissionOptionKind, ToolCallUpdate, ToolCallUpdateFields,
+    };
+    use tako_protocol::types::SessionState;
+
     use super::*;
 
     #[test]
@@ -485,5 +501,53 @@ mod tests {
         arms.number_after(saved.iter());
         let (arm, _commands) = arms.add(&SessionId("api".to_string()), "codex");
         assert_eq!(arm.0, "codex-5");
+    }
+
+    fn api() -> SessionId {
+        SessionId("api".to_string())
+    }
+
+    fn ask(arms: &Arms, arm: &ArmId) -> PermissionAsked {
+        let tool_call = ToolCallUpdate::new("edit-1", ToolCallUpdateFields::new());
+        let options = vec![PermissionOption::new(
+            "allow-once",
+            "Yes",
+            PermissionOptionKind::AllowOnce,
+        )];
+        let request = RequestPermissionRequest::new("s", tool_call, options);
+        let reply: Reply = Box::new(|_| {});
+        arms.open_permission(arm, &request, &[], AlwaysAllow::default(), reply)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_session_moves_through_running_needs_you_and_done() {
+        let arms = Arms::default();
+        let (arm, _commands) = arms.add(&api(), "codex");
+        assert_eq!(
+            state::of(&arms.session_states(), &api()),
+            SessionState::Done
+        );
+        arms.set_in_turn(&arm, true);
+        assert_eq!(
+            state::of(&arms.session_states(), &api()),
+            SessionState::Running
+        );
+        let asked = ask(&arms, &arm);
+        assert_eq!(
+            state::of(&arms.session_states(), &api()),
+            SessionState::NeedsYou
+        );
+        arms.answer_permission(&asked.permission, "allow-once")
+            .unwrap();
+        assert_eq!(
+            state::of(&arms.session_states(), &api()),
+            SessionState::Running
+        );
+        arms.set_in_turn(&arm, false);
+        assert_eq!(
+            state::of(&arms.session_states(), &api()),
+            SessionState::Done
+        );
     }
 }

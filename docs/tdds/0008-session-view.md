@@ -195,7 +195,7 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 
 `list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 
-`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once.
+`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once. `session.state` updates the session's `state` in the sidebar's list instead.
 
 ### The screen
 
@@ -257,7 +257,8 @@ A prompt shows in its arm's transcript, at the end, and stays there until `permi
 - **No `allow_once` option:** **Allow once** and **Always allow** are off, with "Claude Code offers no one-time yes here".
 - **After you answer,** the buttons are off until the reply. The prompt stays until `permission.closed`. Another error shows under the composer.
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
-- **The sidebar** lists a session with an open prompt under "Needs you", like screen 1. `permission.asked` names the session, so a prompt for a session you haven't opened still marks it. For prompts that opened before the app connected, the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
+- **The sidebar** groups sessions as Needs you, Running, and Done, like screen 1, from each session's `state` in `session.list`. `session.state` moves a session to another group, even one you haven't opened. An empty group doesn't show. See [TDD 0005](0005-agents.md#session-state).
+- **Prompts from before the app connected:** the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
 ### Mode picker
 

@@ -11,6 +11,7 @@ use tako_protocol::arm::{
 };
 use tako_protocol::mode::{ArmMode, ModeNotOfferedData, ModeOutcome};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
+use tako_protocol::types::{SessionState, SessionStateChanged};
 use tako_protocol::{Notification, code, method};
 use tako_testkit::TempHome;
 use time::OffsetDateTime;
@@ -100,6 +101,38 @@ fn a_prompt_names_its_session_and_lists_with_no_session() {
             .permissions
             .is_empty()
     );
+}
+
+fn next_state(arms: &Arms) -> SessionState {
+    let changed: SessionStateChanged = params(&arms.next(method::SESSION_STATE));
+    assert_eq!(changed.session, arms.session);
+    changed.state
+}
+
+fn listed_state(arms: &Arms) -> SessionState {
+    let listed = arms.app.list_sessions().unwrap().sessions;
+    listed
+        .iter()
+        .find(|summary| summary.session == arms.session)
+        .map(|summary| summary.state)
+        .unwrap()
+}
+
+#[test]
+fn a_session_goes_from_running_to_needs_you_to_done() {
+    let arms = one_agent(&stream_and_ask());
+    assert_eq!(listed_state(&arms), SessionState::Done);
+    arms.start("fake", "Fix the bug");
+    assert_eq!(next_state(&arms), SessionState::Running);
+    let asked: PermissionAsked = params(&arms.next(method::PERMISSION_ASKED));
+    assert_eq!(next_state(&arms), SessionState::NeedsYou);
+    assert_eq!(listed_state(&arms), SessionState::NeedsYou);
+    arms.app
+        .answer_permission(&asked.permission, "allow-once")
+        .unwrap();
+    assert_eq!(next_state(&arms), SessionState::Running);
+    assert_eq!(next_state(&arms), SessionState::Done);
+    assert_eq!(listed_state(&arms), SessionState::Done);
 }
 
 #[test]

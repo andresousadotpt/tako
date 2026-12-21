@@ -567,8 +567,7 @@ impl Runner {
         let Some(prompt) = self.waiting.pop_front() else {
             return;
         };
-        self.daemon.turn_started();
-        self.daemon.arms().set_in_turn(&self.spec.arm, true);
+        self.daemon.turn_started(&self.spec.arm);
         self.notify_turn_started();
         self.modes.turn_started();
         let client = self.client.clone();
@@ -597,8 +596,7 @@ impl Runner {
     fn take_turn(&mut self) -> Option<Turn> {
         let turn = self.turn.take();
         if turn.is_some() {
-            self.daemon.arms().set_in_turn(&self.spec.arm, false);
-            self.daemon.turn_ended();
+            self.daemon.turn_ended(&self.spec.arm);
         }
         turn
     }
@@ -670,7 +668,7 @@ impl Runner {
                     reply,
                 );
                 if let Some(asked) = opened {
-                    self.daemon.notify_apps(method::PERMISSION_ASKED, asked);
+                    self.daemon.notify_permission_asked(asked);
                 }
             }
         }
@@ -684,7 +682,7 @@ impl Runner {
             };
             let answered = self.daemon.arms().answer_permission(&permission, &option.0);
             if let Ok(closed) = answered {
-                self.daemon.notify_apps(method::PERMISSION_CLOSED, closed);
+                self.daemon.notify_permission_closed(closed);
             }
         }
     }
@@ -805,7 +803,7 @@ impl Runner {
 
     fn cancel_permissions(&self) {
         for closed in self.daemon.arms().cancel_permissions(&self.spec.arm) {
-            self.daemon.notify_apps(method::PERMISSION_CLOSED, closed);
+            self.daemon.notify_permission_closed(closed);
         }
     }
 

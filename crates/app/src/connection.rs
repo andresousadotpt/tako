@@ -18,8 +18,8 @@ use tako_protocol::session::SessionAddFolderResult;
 use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
-    ClientKind, Empty, HelloResult, MismatchData, SessionId, SessionSummary, ShowSessionParams,
-    Status, StopAllResult, StopReason, Stopping, Terminal,
+    ClientKind, Empty, HelloResult, MismatchData, SessionId, SessionStateChanged, SessionSummary,
+    ShowSessionParams, Status, StopAllResult, StopReason, Stopping, Terminal,
 };
 use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
@@ -389,6 +389,16 @@ impl Connection {
         .detach();
     }
 
+    fn set_session_state(&mut self, changed: SessionStateChanged) {
+        let listed = self
+            .sessions
+            .iter_mut()
+            .find(|summary| summary.session == changed.session);
+        if let Some(summary) = listed {
+            summary.state = changed.state;
+        }
+    }
+
     fn note_trust_changed(&mut self, notice: RepoTrustNotice, cx: &mut Context<Connection>) {
         if !notice.state.needs_an_answer() {
             self.trust.forget(&notice.folder);
@@ -664,6 +674,12 @@ impl Connection {
             method::STOPPING => {
                 if let Some(stopping) = read_params::<Stopping>(notification.params) {
                     self.stop_reason = Some(stopping.reason);
+                }
+            }
+            method::SESSION_STATE => {
+                if let Some(changed) = read_params::<SessionStateChanged>(notification.params) {
+                    self.set_session_state(changed);
+                    cx.notify();
                 }
             }
             _ => {
