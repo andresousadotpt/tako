@@ -7,7 +7,7 @@ use crate::git::{Git, GitError};
 
 pub const LOCAL_HOST: &str = "local";
 const ORIGIN: &str = "origin";
-const UPSTREAM: &str = "upstream";
+pub const UPSTREAM: &str = "upstream";
 
 pub fn identify(git: &Path, folder: &Path) -> Result<Option<RepoId>, GitError> {
     let git = Git::new(git);

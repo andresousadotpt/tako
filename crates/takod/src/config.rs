@@ -13,6 +13,8 @@ use crate::peer;
 
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 pub const GIT: &str = "/usr/bin/git";
+pub const GH: &str = "gh";
+pub const GLAB: &str = "glab";
 pub const CACHE_IN_HOME: &str = "cache";
 pub const ARM_TEMP: [&str; 2] = ["tako", "arms"];
 
@@ -24,6 +26,8 @@ pub struct Config {
     pub hello_timeout: Duration,
     pub secrets: Arc<dyn SecretStore>,
     pub git: PathBuf,
+    pub gh: PathBuf,
+    pub glab: PathBuf,
     pub arm_temp: PathBuf,
     pub disk_encryption: Arc<dyn DiskEncryption>,
     pub agent_env: AgentEnvSetup,
@@ -41,6 +45,8 @@ impl Config {
             hello_timeout: HELLO_TIMEOUT,
             secrets: Arc::new(NoStore),
             git: PathBuf::from(GIT),
+            gh: PathBuf::from(GH),
+            glab: PathBuf::from(GLAB),
             arm_temp: ARM_TEMP
                 .iter()
                 .fold(std::env::temp_dir(), |folder, part| folder.join(part)),

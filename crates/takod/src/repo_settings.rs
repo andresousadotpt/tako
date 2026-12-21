@@ -1,0 +1,156 @@
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use serde_json::Value;
+use tako_protocol::git_host::HostType;
+use tako_protocol::storage::{FileError, RepoId, SettingsSetParams};
+
+use crate::layout::SETTINGS_FILE;
+use crate::settings::{Reload, SetError, SettingsStore};
+use crate::trust::record::{create_folder, repo_folder};
+use crate::yaml;
+
+const GIT: &str = "git";
+const HOST: &str = "host";
+const BASE_REMOTE: &str = "base_remote";
+
+static ONE_WRITE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitSettings {
+    pub host: Option<HostType>,
+    pub base_remote: Option<String>,
+}
+
+pub fn read_git(home: &Path, repo: &RepoId) -> Result<GitSettings, FileError> {
+    let path = settings_path(home, repo);
+    let values = load(&path)?.snapshot().values;
+    Ok(GitSettings {
+        host: git_value(
+            &path,
+            &values,
+            HOST,
+            "git.host must be github, gitlab, or other.",
+        )?,
+        base_remote: git_value(
+            &path,
+            &values,
+            BASE_REMOTE,
+            "git.base_remote must be the name of a remote.",
+        )?,
+    })
+}
+
+pub fn write_git(home: &Path, repo: &RepoId, settings: &GitSettings) -> Result<(), SetError> {
+    let _one_write = ONE_WRITE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    create_folder(&repo_folder(home, repo)).map_err(SetError::Write)?;
+    let mut store = load(&settings_path(home, repo)).map_err(SetError::Broken)?;
+    if let Some(host) = settings.host {
+        let name =
+            serde_json::to_value(host).map_err(|error| SetError::Write(io::Error::other(error)))?;
+        set(&mut store, HOST, name)?;
+    }
+    if let Some(remote) = &settings.base_remote {
+        set(&mut store, BASE_REMOTE, Value::from(remote.as_str()))?;
+    }
+    Ok(())
+}
+
+fn settings_path(home: &Path, repo: &RepoId) -> PathBuf {
+    repo_folder(home, repo).join(SETTINGS_FILE)
+}
+
+fn load(path: &Path) -> Result<SettingsStore, FileError> {
+    let mut store = SettingsStore::new(path.to_path_buf());
+    match store.reload() {
+        Reload::Failed(error) => Err(error),
+        Reload::Unchanged | Reload::Changed(_) => Ok(store),
+    }
+}
+
+fn git_value<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    values: &Value,
+    name: &str,
+    problem: &str,
+) -> Result<Option<T>, FileError> {
+    let value = values[GIT][name].clone();
+    serde_json::from_value(value).map_err(|_| yaml::file_error(path, problem))
+}
+
+fn set(store: &mut SettingsStore, name: &str, value: Value) -> Result<(), SetError> {
+    let shown = store.snapshot().values[GIT][name].clone();
+    let change = SettingsSetParams {
+        key: vec![GIT.to_string(), name.to_string()],
+        value,
+        shown,
+    };
+    store.write(&change).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    fn repo() -> RepoId {
+        RepoId("git.example.com/acme/api".to_string())
+    }
+
+    fn home_with(text: &str) -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        create_folder(&repo_folder(home.path(), &repo())).unwrap();
+        fs::write(settings_path(home.path(), &repo()), text).unwrap();
+        home
+    }
+
+    #[test]
+    fn a_repo_with_no_file_has_no_settings() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(
+            read_git(home.path(), &repo()).unwrap(),
+            GitSettings::default()
+        );
+    }
+
+    #[test]
+    fn a_write_keeps_your_comments_and_the_other_value() {
+        let home = home_with("# Work\ngit:\n    host: gitlab # self-hosted\n");
+        let change = GitSettings {
+            host: None,
+            base_remote: Some("upstream".to_string()),
+        };
+        write_git(home.path(), &repo(), &change).unwrap();
+        let text = fs::read_to_string(settings_path(home.path(), &repo())).unwrap();
+        assert!(text.starts_with("# Work\ngit:\n    host: gitlab # self-hosted\n"));
+        let expected = GitSettings {
+            host: Some(HostType::Gitlab),
+            ..change
+        };
+        assert_eq!(read_git(home.path(), &repo()).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_write_makes_the_file_and_its_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let settings = GitSettings {
+            host: Some(HostType::Other),
+            base_remote: Some("origin".to_string()),
+        };
+        write_git(home.path(), &repo(), &settings).unwrap();
+        assert_eq!(read_git(home.path(), &repo()).unwrap(), settings);
+    }
+
+    #[test]
+    fn a_wrong_value_or_broken_yaml_names_the_file() {
+        for text in ["git:\n    host: gitea\n", "git: [\n"] {
+            let home = home_with(text);
+            let error = read_git(home.path(), &repo()).unwrap_err();
+            assert_eq!(error.path, settings_path(home.path(), &repo()));
+        }
+    }
+}

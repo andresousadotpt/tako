@@ -47,7 +47,9 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `repo_methods`     | Answer `repo.list` from the session files: each repo with its folders, newest first. See [TDD 0013](../docs/tdds/0013-command-palette.md#takod)                                                                              |
 | `repo_id`          | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                           |
 | `git`              | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                       |
-| `git_hosts`        | The `GitHost` trait, its drivers for `gh` and `glab`. See [Git hosts](#git-hosts)                                                                                                                                            |
+| `git_hosts`        | The `GitHost` trait, its drivers for `gh` and `glab`, and the choice of host. See [Git hosts](#git-hosts)                                                                                                                    |
+| `git_host_methods` | Answer `git_host.check` and `git_host.set`, with `-32026` when the host isn't ready                                                                                                                                          |
+| `repo_settings`    | Read and write `git` in `repos/<repo ID>/settings.yaml`, through the settings store                                                                                                                                          |
 | `worktrees`        | Create an arm's worktree and branch, read what changed in it, and watch it. See [Worktrees](#worktrees)                                                                                                                      |
 | `worktree_methods` | Answer `worktree.watch`, and turn git's errors into `-32025`                                                                                                                                                                 |
 | `diff`             | The diff engine: two texts in, a patch and the changed words out, with `imara-diff`. See [Worktrees](#worktrees)                                                                                                             |
@@ -173,19 +175,20 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 
 ## Git hosts
 
-`takod` reads and opens pull requests through the `git_hosts` module ([TDD 0011](../docs/tdds/0011-git.md#git-host-layer)). Nothing calls it yet.
+`takod` reads and opens pull requests through the `git_hosts` module ([TDD 0011](../docs/tdds/0011-git.md#git-host-layer)). Nothing opens one yet: the methods only check the host and set it.
 
-| File           | Job                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------------- |
-| `git_hosts.rs` | The `GitHost` trait and its types                                                                        |
-| `cli.rs`       | `HostCli`: run a CLI with a time limit, outside any repo, with prompts off. Redact its errors            |
-| `github.rs`    | The `gh` driver                                                                                          |
-| `gitlab.rs`    | The `glab` driver                                                                                        |
-| `response.rs`  | Split what `api --include` prints into the status, the ETag, and the body                                |
-| `text.rs`      | `HostText`: a text to show, redacted, and the exact one to send back. A debug print shows only the first |
+| File           | Job                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| `git_hosts.rs` | The `GitHost` trait and its types                                                                         |
+| `cli.rs`       | `HostCli`: run a CLI with a time limit, outside any repo, with prompts off. Redact its errors             |
+| `github.rs`    | The `gh` driver                                                                                           |
+| `gitlab.rs`    | The `glab` driver                                                                                         |
+| `repo_host.rs` | Find the base remote, and the host and project in its URL. `ssh -G` turns an SSH alias into the real host |
+| `response.rs`  | Split what `api --include` prints into the status, the ETag, and the body                                 |
+| `text.rs`      | `HostText`: a text to show, redacted, and the exact one to send back. A debug print shows only the first  |
 
 - **No token.** The CLIs keep the logins. `takod` never asks for a token, and never stores one.
-- **Tests.** [integration/tests/git_hosts.rs](integration/tests/git_hosts.rs) runs the same tests on both drivers, with [recorded output](../docs/tdds/0004-tests.md#recorded-gh-and-glab).
+- **Tests.** [integration/tests/git_hosts.rs](integration/tests/git_hosts.rs) runs the same tests on both drivers, with [recorded output](../docs/tdds/0004-tests.md#recorded-gh-and-glab). [integration/tests/git_host_check.rs](integration/tests/git_host_check.rs) calls both methods over the socket.
 
 ## Worktrees
 

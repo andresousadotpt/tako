@@ -14,6 +14,10 @@ use tako_protocol::arm::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, NoAttachData};
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoText};
+use tako_protocol::git_host::{
+    GitHostCheckParams, GitHostCheckResult, GitHostSetParams, HostNotReadyData, HostType,
+    NotReadyReason,
+};
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
@@ -318,7 +322,58 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(mcp_server_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
+    all.extend(git_host_messages());
     all
+}
+
+fn git_host_messages() -> Vec<(&'static str, String)> {
+    let folder = || PathBuf::from("/Users/example/repos/api");
+    let remotes = || vec!["origin".to_string(), "upstream".to_string()];
+    vec![
+        (
+            "git-host-check-request",
+            request(
+                method::GIT_HOST_CHECK,
+                Some(value(GitHostCheckParams { folder: folder() })),
+            ),
+        ),
+        (
+            "git-host-check-result",
+            result(GitHostCheckResult {
+                host: "github.com".to_string(),
+                host_type: HostType::Github,
+                project: "acme/api".to_string(),
+                base_remote: "upstream".to_string(),
+                remotes: remotes(),
+                cli: "gh".to_string(),
+                account: Some("sam".to_string()),
+                token_in_plain_text: false,
+            }),
+        ),
+        (
+            "git-host-set-request",
+            request(
+                method::GIT_HOST_SET,
+                Some(value(GitHostSetParams {
+                    folder: folder(),
+                    host_type: Some(HostType::Gitlab),
+                    base_remote: None,
+                })),
+            ),
+        ),
+        ("git-host-set-result", result(Empty {})),
+        (
+            "error-host-not-ready",
+            error(RpcError::host_not_ready(HostNotReadyData {
+                reason: NotReadyReason::SignedOut,
+                host: Some("github.com".to_string()),
+                host_type: Some(HostType::Github),
+                base_remote: Some("upstream".to_string()),
+                remotes: remotes(),
+                output: None,
+            })),
+        ),
+    ]
 }
 
 fn rule_change() -> PermissionRuleChangeParams {

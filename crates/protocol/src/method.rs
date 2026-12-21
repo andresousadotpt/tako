@@ -82,6 +82,8 @@ pub const SESSION_DELETE: &str = "session.delete";
 pub const WORKTREE_WATCH: &str = "worktree.watch";
 pub const DIFF_GET: &str = "diff.get";
 pub const WORKTREE_CHANGED: &str = "worktree.changed";
+pub const GIT_HOST_CHECK: &str = "git_host.check";
+pub const GIT_HOST_SET: &str = "git_host.set";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,

@@ -1,0 +1,1 @@
+{"error":{"code":-32026,"data":{"base_remote":"upstream","host":"github.com","host_type":"github","output":null,"reason":"signed_out","remotes":["origin","upstream"]},"message":"gh isn't signed in to github.com. Run `gh auth login`."},"id":1,"jsonrpc":"2.0"}

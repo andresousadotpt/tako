@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"account":"sam","base_remote":"upstream","cli":"gh","host":"github.com","host_type":"github","project":"acme/api","remotes":["origin","upstream"],"token_in_plain_text":false}}

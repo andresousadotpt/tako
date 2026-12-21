@@ -1,6 +1,7 @@
 mod cli;
 mod github;
 mod gitlab;
+pub mod repo_host;
 mod response;
 mod text;
 

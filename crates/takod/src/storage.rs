@@ -191,7 +191,7 @@ fn touches_top_key(keys: &[KeyPath], top: &str) -> bool {
         .any(|key| key.first().map(String::as_str) == Some(top))
 }
 
-fn set_error(key: KeyPath, error: SetError) -> RpcError {
+pub fn set_error(key: KeyPath, error: SetError) -> RpcError {
     match error {
         SetError::Broken(error) => RpcError::settings_broken(error),
         SetError::Conflict { file_value } => RpcError::settings_conflict(key, file_value),

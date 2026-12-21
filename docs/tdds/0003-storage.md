@@ -251,7 +251,7 @@ This keeps your comments, your order, and every other line. A new list or block 
 
 **Watch.** The watcher covers `~/.tako`. Most editors save by writing a new file and renaming it, so the router matches on the path, not the inode.
 
-`repos/<repo ID>/settings.yaml` will work the same way, when the Repos page needs it.
+**A repo's settings** are in `repos/<repo ID>/settings.yaml`. They hold `git.host` and `git.base_remote` ([TDD 0011](0011-git.md#git-host-layer)). `git_host.set` edits a key the same way. `takod` reads the file each time it needs it, so nothing watches it yet. The Repos page adds more keys.
 
 ### Watcher
 

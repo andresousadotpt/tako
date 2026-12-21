@@ -5,7 +5,7 @@ pub mod remote_mcp;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
@@ -20,6 +20,7 @@ use takod::{Config, DiskEncryption, ServeError};
 use tokio::sync::oneshot;
 
 pub const WAIT: Duration = Duration::from_secs(10);
+const NO_CLI: &str = "/no/such/cli";
 const POLL: Duration = Duration::from_millis(10);
 
 type Outcome = Result<StopReason, ServeError>;
@@ -49,6 +50,8 @@ impl TestTakod {
         let mut config = Config::new(home.path().to_path_buf());
         config.arm_temp = arm_temp.path().to_path_buf();
         config.disk_encryption = Arc::new(FixedFileVault(FileVaultState::On));
+        config.gh = PathBuf::from(NO_CLI);
+        config.glab = PathBuf::from(NO_CLI);
         change(&mut config);
         let (shutdown, shutdown_received) = oneshot::channel::<()>();
         let thread = thread::spawn(move || {

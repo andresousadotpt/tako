@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"git_host.set","params":{"base_remote":null,"folder":"/Users/example/repos/api","host_type":"gitlab"}}

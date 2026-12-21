@@ -23,6 +23,7 @@ use crate::daemon::Daemon;
 use crate::diff_methods;
 use crate::file_methods;
 use crate::framing::read_frame;
+use crate::git_host_methods;
 use crate::index_methods;
 use crate::mcp;
 use crate::mcp_methods;
@@ -302,6 +303,14 @@ impl Connection {
             method::DIFF_GET => self.reply_later(
                 id,
                 diff_methods::get(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::GIT_HOST_CHECK => self.reply_later(
+                id,
+                git_host_methods::check(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::GIT_HOST_SET => self.reply_later(
+                id,
+                git_host_methods::set(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::WORKTREE_WATCH => self.reply_later(
                 id,

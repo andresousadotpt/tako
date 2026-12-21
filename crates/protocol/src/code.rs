@@ -28,3 +28,4 @@ pub const NO_FOLDER: i32 = -32022;
 pub const PLAN_CHANGED: i32 = -32023;
 pub const UNCOMMITTED_CHANGES: i32 = -32024;
 pub const GIT_FAILED: i32 = -32025;
+pub const HOST_NOT_READY: i32 = -32026;
