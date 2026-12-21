@@ -32,7 +32,7 @@ use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::main_area;
-use crate::message_card;
+use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
@@ -46,6 +46,7 @@ use crate::transcript_view::Rows;
 
 const NEW_ARM_WIDTH: f32 = 640.;
 const COMPOSER_SHADOW_ALPHA: f32 = 0.05;
+const BELOW_THE_COMPOSER: Pixels = px(32.);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -117,6 +118,7 @@ pub struct SessionView {
     copied: Option<ArmId>,
     ask_error: Option<(ErrorSource, String)>,
     focused_notes: bool,
+    message_card: MessageCardState,
     card: CardState,
     _subscriptions: Vec<Subscription>,
 }
@@ -183,6 +185,7 @@ impl SessionView {
             copied: None,
             ask_error: None,
             focused_notes: false,
+            message_card: MessageCardState::default(),
             card: CardState::default(),
             _subscriptions: subscriptions,
         }
@@ -211,6 +214,7 @@ impl SessionView {
         self.copied = None;
         self.ask_error = None;
         self.focused_notes = false;
+        self.message_card = MessageCardState::default();
         self.card = CardState::default();
         self.sync(cx);
         cx.notify();
@@ -1211,7 +1215,37 @@ impl SessionView {
     fn message_card(&self, target: &Target, cx: &Context<SessionView>) -> Option<AnyElement> {
         let session = self.session.as_ref()?;
         let message = self.first_message(target, cx)?;
-        Some(message_card::render(session, message, cx))
+        Some(message_card::render(
+            session,
+            message,
+            &self.message_card,
+            cx,
+        ))
+    }
+
+    #[cfg(test)]
+    pub fn message_card_state(&self) -> &MessageCardState {
+        &self.message_card
+    }
+
+    pub fn toggle_log(&mut self, cx: &mut Context<SessionView>) {
+        self.message_card.log.toggle();
+        cx.notify();
+    }
+
+    pub fn scroll_log(&mut self, distance: Pixels, cx: &mut Context<SessionView>) {
+        if self.message_card.log.scroll_by(distance) {
+            cx.notify();
+        }
+    }
+
+    fn fit_message_card(&mut self, room_below: Pixels, cx: &mut Context<SessionView>) {
+        if self.message_card.fit(room_below) {
+            let view = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                view.update(cx, |_, cx| cx.notify()).ok();
+            });
+        }
     }
 
     fn live<'a>(&self, cx: &'a App) -> Option<&'a LiveSession> {
@@ -1435,10 +1469,12 @@ impl SessionView {
             .flex_col()
             .gap_1()
             .w_full()
+            .when(asks, |composer| composer.min_h_0())
             .child(
                 div()
                     .flex()
                     .flex_col()
+                    .when(asks, |card| card.min_h_0())
                     .rounded(px(14.))
                     .border_1()
                     .border_color(hsla(if asks {
@@ -1457,6 +1493,7 @@ impl SessionView {
                             .on_action(cx.listener(SessionView::escape))
                             .flex()
                             .flex_col()
+                            .when(asks, |composer| composer.min_h_0())
                             .gap(px(14.))
                             .pt(px(14.))
                             .px(px(14.))
@@ -1586,7 +1623,9 @@ impl SessionView {
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
         let arms_row = self.arms_row(cx.entity().downgrade(), cx);
+        let view = cx.entity().downgrade();
         let message = self.first_message(target, cx);
+        let asks = message.is_some();
         let removed = message.and_then(|message| message_card::removed_note(message, cx));
         let (title, subtitle, width, gap) = match message {
             Some(_) => (
@@ -1610,13 +1649,14 @@ impl SessionView {
             .min_h_0()
             .items_center()
             .map(|state| match message {
-                Some(_) => state.pt(px(40.)).px_8(),
+                Some(_) => state.relative().pt(px(40.)).pb(BELOW_THE_COMPOSER).px_8(),
                 None => state.justify_center().p_8(),
             })
             .child(
                 div()
                     .flex()
                     .flex_col()
+                    .when(asks, |content| content.min_h_0())
                     .items_center()
                     .gap(px(gap))
                     .w_full()
@@ -1627,12 +1667,25 @@ impl SessionView {
                         div()
                             .flex()
                             .flex_col()
+                            .when(asks, |content| content.min_h_0())
                             .gap(px(9.))
                             .w_full()
                             .children(removed.map(|note| div().flex().child(note)))
                             .child(self.composer(target, window, cx)),
                     ),
             )
+            .when(asks, |state| {
+                state
+                    .child(div().absolute().top_0().bottom(BELOW_THE_COMPOSER))
+                    .on_children_prepainted(move |children, _, cx| {
+                        let [content, room] = children.as_slice() else {
+                            return;
+                        };
+                        let room_below = room.bottom() - content.bottom();
+                        view.update(cx, |view, cx| view.fit_message_card(room_below, cx))
+                            .ok();
+                    })
+            })
             .into_any_element()
     }
 

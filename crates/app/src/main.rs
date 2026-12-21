@@ -14,6 +14,7 @@ mod main_area;
 mod measure;
 mod menus;
 mod message_card;
+mod message_log;
 mod mode_picker;
 mod model_picker;
 mod pages;

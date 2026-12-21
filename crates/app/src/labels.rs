@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 use agent_client_protocol_schema::v1::{ToolCallLocation, ToolCallStatus};
@@ -296,6 +297,36 @@ pub fn secrets_removed(removed: u32) -> String {
         format!("{removed} secrets")
     };
     format!("✓ {secrets} removed before you see it")
+}
+
+pub fn log_title(lines: usize) -> String {
+    format!("Log (last {}):", line_count(lines))
+}
+
+pub fn log_title_in_view(lines: usize, in_view: &RangeInclusive<usize>) -> String {
+    let (first, last) = (in_view.start(), in_view.end());
+    format!(
+        "Log (last {}) · you see {first} to {last}",
+        line_count(lines)
+    )
+}
+
+pub fn earlier_lines(hidden: usize) -> String {
+    let lines = if hidden == 1 { "line" } else { "lines" };
+    format!("⋯ {hidden} earlier {lines}")
+}
+
+pub fn show_all_lines(lines: usize) -> String {
+    format!("Show all {lines} lines ⌄")
+}
+
+pub fn show_last_lines(lines: usize) -> String {
+    format!("Show the last {lines} lines ⌃")
+}
+
+fn line_count(lines: usize) -> String {
+    let noun = if lines == 1 { "line" } else { "lines" };
+    format!("{lines} {noun}")
 }
 
 pub fn arm_failed(failure: &ArmFailed) -> String {
@@ -761,6 +792,18 @@ mod tests {
             arm_failed(&failure("node: not found\n")),
             "The agent quit.\nnode: not found"
         );
+    }
+
+    #[test]
+    fn the_log_says_what_it_shows_and_what_it_hides() {
+        assert_eq!(log_title(1), "Log (last 1 line):");
+        assert_eq!(log_title(40), "Log (last 40 lines):");
+        assert_eq!(
+            log_title_in_view(40, &(26..=40)),
+            "Log (last 40 lines) · you see 26 to 40"
+        );
+        assert_eq!(earlier_lines(1), "⋯ 1 earlier line");
+        assert_eq!(earlier_lines(34), "⋯ 34 earlier lines");
     }
 
     #[test]

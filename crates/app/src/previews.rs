@@ -323,11 +323,51 @@ fn asked_with_a_short_log() -> Arc<FakeTakod> {
     )
 }
 
+const SAMPLE_LONG_LOG: [&str; 40] = [
+    "$ ts-node scripts/stale-branches.ts",
+    "fetching 4 repos…",
+    "sync-service: 21 branches",
+    "sync-service: feat/old-retry is 120 days old",
+    "sync-service: delete feat/old-retry, ok",
+    "sync-service: try/queue is 96 days old",
+    "sync-service: delete try/queue, ok",
+    "sync-service: fix/typo is 93 days old",
+    "sync-service: delete fix/typo, ok",
+    "sync-service: done, 3 deleted",
+    "api: 32 branches",
+    "api: feat/old-login is 210 days old",
+    "api: delete feat/old-login, ok",
+    "api: try/cache is 180 days old",
+    "api: delete try/cache, ok",
+    "api: fix/users-index is 133 days old",
+    "api: delete fix/users-index, ok",
+    "api: chore/node-20 is 110 days old",
+    "api: delete chore/node-20, ok",
+    "api: try/rate-limit is 104 days old",
+    "api: delete try/rate-limit, ok",
+    "api: docs/errors is 92 days old",
+    "api: delete docs/errors, ok",
+    "api: try/jobs is 91 days old",
+    "api: done, 6 deleted",
+    "web: 17 branches",
+    "web: try/new-banner is 101 days old",
+    "web: delete try/new-banner, ok",
+    "web: chore/eslint-9 is 88 days old",
+    "web: delete chore/eslint-9, ok",
+    "web: done, 2 deleted",
+    "infra: 14 branches",
+    "infra: fix/old-alerts is 97 days old",
+    "infra: try/arm-runners is 91 days old",
+    "infra: delete fix/old-alerts",
+    "GIT_TOKEN=[REDACTED]",
+    "retry 1 of 1 after 2s",
+    "error: infra: remote rejected (auth)",
+    "done: 3 of 4 repos, 1 failed",
+    "exit 1",
+];
+
 fn asked_with_a_long_log() -> Arc<FakeTakod> {
-    let lines: Vec<String> = (1..=40)
-        .map(|line| format!("fetching branch {line} of 40"))
-        .collect();
-    asked_takod(&lines.join("\n"))
+    asked_takod(&SAMPLE_LONG_LOG.join("\n"))
 }
 
 fn asked_session() -> Selection {
@@ -376,6 +416,7 @@ struct Screen {
     card: Option<&'static str>,
     prompted: Prompted,
     asks: bool,
+    opens_log: bool,
 }
 
 impl Screen {
@@ -386,6 +427,7 @@ impl Screen {
             card: None,
             prompted: Prompted::No,
             asks: false,
+            opens_log: false,
         }
     }
 
@@ -401,6 +443,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         card,
         prompted,
         asks,
+        opens_log,
     } = screen;
     let mut cx = headless_app();
     let takod = takod();
@@ -463,6 +506,17 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         .expect("can't ask an agent");
         cx.run_until_parked();
     }
+    if opens_log {
+        cx.update(|cx| {
+            window.update(cx, |workspace, _, cx| {
+                workspace
+                    .session_view()
+                    .update(cx, |view, cx| view.toggle_log(cx))
+            })
+        })
+        .expect("can't open the log");
+        cx.run_until_parked();
+    }
     let image = cx
         .capture_screenshot(window.into())
         .expect("can't render the window");
@@ -473,7 +527,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
     }
 }
 
-fn preview_undrawn(name: &str, screen: Screen) -> Picture {
+fn render_both(name: &str, screen: Screen) -> Picture {
     let folder = output_folder();
     let light = render_workspace(ThemeMode::Light, screen.clone());
     let dark = render_workspace(ThemeMode::Dark, screen);
@@ -484,7 +538,7 @@ fn preview_undrawn(name: &str, screen: Screen) -> Picture {
 
 fn preview_screen(name: &str, mockup: &str, screen: Screen) {
     let folder = output_folder();
-    let light = preview_undrawn(name, screen);
+    let light = render_both(name, screen);
     let mockup = read_png(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(MOCKUPS)
@@ -560,16 +614,33 @@ fn ask_an_agent_screen() {
 
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
-fn ask_an_agent_states_with_no_mockup() {
-    preview_undrawn(
-        "ask-an-agent-long-message",
-        Screen {
-            takod: asked_with_a_long_log,
-            ..Screen::of(asked_session())
-        },
+fn long_log_screens() {
+    let folded = Screen {
+        takod: asked_with_a_long_log,
+        ..Screen::of(asked_session())
+    };
+    let opened = Screen {
+        opens_log: true,
+        ..folded.clone()
+    };
+    preview_screen(
+        "39-long-log-folded",
+        "fix-an-error/39-long-log-folded.png",
+        folded,
     );
-    preview_undrawn(
-        "ask-an-agent-failed-arm",
+    preview_screen(
+        "40-long-log-opened",
+        "fix-an-error/40-long-log-opened.png",
+        opened,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn failed_arm_screen() {
+    preview_screen(
+        "42-failed-arm",
+        "fix-an-error/42-failed-arm.png",
         Screen {
             takod: failed_takod,
             asks: true,

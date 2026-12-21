@@ -134,17 +134,22 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 
 **Status**
 
-| Role           | Used for                                          | Light     | Dark      |
-| -------------- | ------------------------------------------------- | --------- | --------- |
-| `error`        | Error text, "1 failed"                            | `#B91C1C` | `#F87171` |
-| `error_box`    | The error box                                     | `#FEF2F2` | `#2A1416` |
-| `error_border` | The error box's border                            | `#FECACA` | `#5F2124` |
-| `soon`         | "Soon", "1 stuck", the ring near the limit        | `#B45309` | `#FBBF24` |
-| `soon_badge`   | The "Soon" badge, the ring's track near the limit | `#FEF3C7` | `#3A2A0C` |
-| `success`      | "PR ready", a step that's done                    | `#15803D` | `#4ADE80` |
-| `success_box`  | The success box                                   | `#F0FDF4` | `#0F2A1A` |
-| `log_box`      | The box behind a log                              | `#18181B` | `#111113` |
-| `log_text`     | Text on `log_box`                                 | `#E4E4E7` | `#E4E4E7` |
+| Role                 | Used for                                          | Light     | Dark      |
+| -------------------- | ------------------------------------------------- | --------- | --------- |
+| `error`              | Error text, "1 failed"                            | `#B91C1C` | `#F87171` |
+| `error_box`          | The error box                                     | `#FEF2F2` | `#2A1416` |
+| `error_border`       | The error box's border                            | `#FECACA` | `#5F2124` |
+| `soon`               | "Soon", "1 stuck", the ring near the limit        | `#B45309` | `#FBBF24` |
+| `soon_badge`         | The "Soon" badge, the ring's track near the limit | `#FEF3C7` | `#3A2A0C` |
+| `success`            | "PR ready", a step that's done                    | `#15803D` | `#4ADE80` |
+| `success_box`        | The success box                                   | `#F0FDF4` | `#0F2A1A` |
+| `log_box`            | The box behind a log                              | `#18181B` | `#111113` |
+| `log_text`           | Text on `log_box`                                 | `#E4E4E7` | `#E4E4E7` |
+| `log_muted`          | "34 earlier lines", the log's scroll bar          | `#A1A1AA` | `#A1A1AA` |
+| `log_control`        | A button on `log_box`                             | `#27272A` | `#27272A` |
+| `log_control_border` | The border of that button                         | `#52525B` | `#52525B` |
+| `log_control_text`   | Text on that button                               | `#F4F4F5` | `#F4F4F5` |
+| `log_track`          | The scroll bar's track, and that button on hover  | `#3F3F46` | `#3F3F46` |
 
 **Repo badges.** Each pair is a fill and its text. The first four are in the mockups. The last four are new. All come from Tailwind's color scales. In light, the fill is step 100 and the text step 700. In dark, they're 950 and 300. Gray follows the mockups instead: 200 and 600 in light, 700 and 200 in dark.
 
@@ -176,52 +181,55 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 
 WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control you need to see. Disabled controls are exempt. These are the text pairs the parts use. A unit test checks each one (see [Tests](#checks)).
 
-| Text             | On              | Light         | Dark          |
-| ---------------- | --------------- | ------------- | ------------- |
-| `text`           | `background`    | 17.72 Pass    | 16.12 Pass    |
-| `text`           | `sidebar`       | 16.55 Pass    | 17.16 Pass    |
-| `text`           | `nav_highlight` | 14.62 Pass    | 12.64 Pass    |
-| `text`           | `fill`          | 16.12 Pass    | 13.55 Pass    |
-| `text`           | `raised`        | 17.72 Pass    | 14.94 Pass    |
-| `text_soft`      | `background`    | 10.44 Pass    | 11.99 Pass    |
-| `text_soft`      | `sidebar`       | 9.75 Pass     | 12.76 Pass    |
-| `text_soft`      | `fill`          | 9.50 Pass     | 10.08 Pass    |
-| `label`          | `background`    | 7.73 Pass     | 8.59 Pass     |
-| `label`          | `fill`          | 7.03 Pass     | 7.23 Pass     |
-| `label`          | `nav_highlight` | 6.38 Pass     | 6.74 Pass     |
-| `muted`          | `background`    | 4.83 Pass     | 6.91 Pass     |
-| `muted`          | `sidebar`       | 4.51 Pass     | 7.36 Pass     |
-| `muted`          | `subtle`        | 4.63 Pass     | 6.48 Pass     |
-| `muted`          | `ice`           | 4.55 Pass     | 6.43 Pass     |
-| `muted`          | `fill`          | **4.40 Fail** | 5.81 Pass     |
-| `muted`          | `nav_highlight` | **3.99 Fail** | 5.42 Pass     |
-| `faint`          | `background`    | **2.56 Fail** | **3.67 Fail** |
-| `faint`          | `sidebar`       | **2.39 Fail** | **3.90 Fail** |
-| `primary_text`   | `primary`       | 17.72 Pass    | 16.12 Pass    |
-| `on_tako_blue`   | `tako_blue`     | 8.42 Pass     | 5.88 Pass     |
-| `tako_blue_text` | `background`    | 8.42 Pass     | 8.62 Pass     |
-| `tako_blue_text` | `sidebar`       | 7.86 Pass     | 9.18 Pass     |
-| `tako_blue_text` | `nav_highlight` | 6.94 Pass     | 6.76 Pass     |
-| `tako_blue_text` | `ice`           | 7.92 Pass     | 8.03 Pass     |
-| `tako_blue_text` | `ice_strong`    | 6.42 Pass     | 5.49 Pass     |
-| `error`          | `background`    | 6.47 Pass     | 6.40 Pass     |
-| `error`          | `sidebar`       | 6.04 Pass     | 6.82 Pass     |
-| `error`          | `error_box`     | 5.91 Pass     | 6.27 Pass     |
-| `soon`           | `background`    | 5.02 Pass     | 10.61 Pass    |
-| `soon`           | `sidebar`       | 4.69 Pass     | 11.30 Pass    |
-| `soon`           | `soon_badge`    | 4.51 Pass     | 8.30 Pass     |
-| `success`        | `background`    | 5.02 Pass     | 10.17 Pass    |
-| `success`        | `sidebar`       | 4.68 Pass     | 10.82 Pass    |
-| `success`        | `success_box`   | 4.79 Pass     | 8.82 Pass     |
-| `log_text`       | `log_box`       | 13.96 Pass    | 14.86 Pass    |
-| Badge violet     | its fill        | 5.98 Pass     | 8.25 Pass     |
-| Badge teal       | its fill        | 4.86 Pass     | 9.78 Pass     |
-| Badge orange     | its fill        | 4.52 Pass     | 9.28 Pass     |
-| Badge gray       | its fill        | 6.09 Pass     | 8.23 Pass     |
-| Badge sky        | its fill        | 5.17 Pass     | 8.32 Pass     |
-| Badge rose       | its fill        | 5.24 Pass     | 8.27 Pass     |
-| Badge lime       | its fill        | 4.60 Pass     | 11.19 Pass    |
-| Badge fuchsia    | its fill        | 5.43 Pass     | 8.41 Pass     |
+| Text               | On              | Light         | Dark          |
+| ------------------ | --------------- | ------------- | ------------- |
+| `text`             | `background`    | 17.72 Pass    | 16.12 Pass    |
+| `text`             | `sidebar`       | 16.55 Pass    | 17.16 Pass    |
+| `text`             | `nav_highlight` | 14.62 Pass    | 12.64 Pass    |
+| `text`             | `fill`          | 16.12 Pass    | 13.55 Pass    |
+| `text`             | `raised`        | 17.72 Pass    | 14.94 Pass    |
+| `text_soft`        | `background`    | 10.44 Pass    | 11.99 Pass    |
+| `text_soft`        | `sidebar`       | 9.75 Pass     | 12.76 Pass    |
+| `text_soft`        | `fill`          | 9.50 Pass     | 10.08 Pass    |
+| `label`            | `background`    | 7.73 Pass     | 8.59 Pass     |
+| `label`            | `fill`          | 7.03 Pass     | 7.23 Pass     |
+| `label`            | `nav_highlight` | 6.38 Pass     | 6.74 Pass     |
+| `muted`            | `background`    | 4.83 Pass     | 6.91 Pass     |
+| `muted`            | `sidebar`       | 4.51 Pass     | 7.36 Pass     |
+| `muted`            | `subtle`        | 4.63 Pass     | 6.48 Pass     |
+| `muted`            | `ice`           | 4.55 Pass     | 6.43 Pass     |
+| `muted`            | `fill`          | **4.40 Fail** | 5.81 Pass     |
+| `muted`            | `nav_highlight` | **3.99 Fail** | 5.42 Pass     |
+| `faint`            | `background`    | **2.56 Fail** | **3.67 Fail** |
+| `faint`            | `sidebar`       | **2.39 Fail** | **3.90 Fail** |
+| `primary_text`     | `primary`       | 17.72 Pass    | 16.12 Pass    |
+| `on_tako_blue`     | `tako_blue`     | 8.42 Pass     | 5.88 Pass     |
+| `tako_blue_text`   | `background`    | 8.42 Pass     | 8.62 Pass     |
+| `tako_blue_text`   | `sidebar`       | 7.86 Pass     | 9.18 Pass     |
+| `tako_blue_text`   | `nav_highlight` | 6.94 Pass     | 6.76 Pass     |
+| `tako_blue_text`   | `ice`           | 7.92 Pass     | 8.03 Pass     |
+| `tako_blue_text`   | `ice_strong`    | 6.42 Pass     | 5.49 Pass     |
+| `error`            | `background`    | 6.47 Pass     | 6.40 Pass     |
+| `error`            | `sidebar`       | 6.04 Pass     | 6.82 Pass     |
+| `error`            | `error_box`     | 5.91 Pass     | 6.27 Pass     |
+| `soon`             | `background`    | 5.02 Pass     | 10.61 Pass    |
+| `soon`             | `sidebar`       | 4.69 Pass     | 11.30 Pass    |
+| `soon`             | `soon_badge`    | 4.51 Pass     | 8.30 Pass     |
+| `success`          | `background`    | 5.02 Pass     | 10.17 Pass    |
+| `success`          | `sidebar`       | 4.68 Pass     | 10.82 Pass    |
+| `success`          | `success_box`   | 4.79 Pass     | 8.82 Pass     |
+| `log_text`         | `log_box`       | 13.96 Pass    | 14.86 Pass    |
+| `log_muted`        | `log_box`       | 6.91 Pass     | 7.36 Pass     |
+| `log_control_text` | `log_control`   | 13.55 Pass    | 13.55 Pass    |
+| `log_control_text` | `log_track`     | 9.50 Pass     | 9.50 Pass     |
+| Badge violet       | its fill        | 5.98 Pass     | 8.25 Pass     |
+| Badge teal         | its fill        | 4.86 Pass     | 9.78 Pass     |
+| Badge orange       | its fill        | 4.52 Pass     | 9.28 Pass     |
+| Badge gray         | its fill        | 6.09 Pass     | 8.23 Pass     |
+| Badge sky          | its fill        | 5.17 Pass     | 8.32 Pass     |
+| Badge rose         | its fill        | 5.24 Pass     | 8.27 Pass     |
+| Badge lime         | its fill        | 4.60 Pass     | 11.19 Pass    |
+| Badge fuchsia      | its fill        | 5.43 Pass     | 8.41 Pass     |
 
 What the fails mean, and the rules that fix them:
 

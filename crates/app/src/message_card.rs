@@ -1,21 +1,33 @@
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, div, px, rems,
+    AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, div, px, rems,
 };
 use gpui_component::text::{TextView, TextViewStyle};
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::types::SessionId;
 
 use crate::labels;
+use crate::message_log::{self, Log, LogState};
+use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 pub const WIDTH: f32 = 820.;
-const LINES_BEFORE_SCROLL: f32 = 16.;
 const FACT_LINE_HEIGHT: f32 = 22.;
-const LOG_LINE_HEIGHT: f32 = 20.;
 const LOG_HEADING: &str = "Log (last ";
 const FENCE: &str = "```";
+
+#[derive(Default)]
+pub struct MessageCardState {
+    pub log: LogState,
+    facts: ScrollHandle,
+}
+
+impl MessageCardState {
+    pub fn fit(&mut self, room_below: Pixels) -> bool {
+        self.log.fit(room_below - self.facts.max_offset().y)
+    }
+}
 
 pub fn prompt(message: &FirstMessage, notes: &str) -> String {
     if notes.is_empty() {
@@ -25,33 +37,33 @@ pub fn prompt(message: &FirstMessage, notes: &str) -> String {
     }
 }
 
-pub fn render(session: &SessionId, message: &FirstMessage, cx: &App) -> AnyElement {
+pub fn render(
+    session: &SessionId,
+    message: &FirstMessage,
+    state: &MessageCardState,
+    cx: &Context<SessionView>,
+) -> AnyElement {
     let (headline, body) = message
         .text
         .split_once('\n')
         .unwrap_or((message.text.as_str(), ""));
+    let (facts, log) = facts_and_log(body);
     let palette = cx.palette();
-    let body = TextView::markdown(
+    let facts = TextView::markdown(
         ElementId::Name(SharedString::from(format!("first-message-{session}"))),
-        as_shown(body),
+        facts,
     )
-    .style(
-        TextViewStyle::default()
-            .paragraph_gap(rems(0.5))
-            .code_block(log_box(cx)),
-    )
+    .style(TextViewStyle::default().paragraph_gap(rems(0.5)))
     .selectable(true)
     .text_role(TextRole::Body, cx)
     .line_height(px(FACT_LINE_HEIGHT))
     .text_color(hsla(palette.text_soft));
     div()
-        .id("message-card")
         .debug_selector(|| "message-card".to_string())
         .flex()
         .flex_col()
+        .min_h_0()
         .gap_2()
-        .max_h(px(FACT_LINE_HEIGHT * LINES_BEFORE_SCROLL))
-        .overflow_y_scroll()
         .child(
             div()
                 .flex_none()
@@ -59,7 +71,16 @@ pub fn render(session: &SessionId, message: &FirstMessage, cx: &App) -> AnyEleme
                 .text_color(hsla(palette.text))
                 .child(headline.replace("**", "")),
         )
-        .child(div().flex_none().child(body))
+        .child(
+            div()
+                .id("message-facts")
+                .debug_selector(|| "message-facts".to_string())
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&state.facts)
+                .child(facts),
+        )
+        .children(log.map(|log| message_log::render(&log, &state.log, cx)))
         .into_any_element()
 }
 
@@ -80,20 +101,7 @@ pub fn removed_note(message: &FirstMessage, cx: &App) -> Option<AnyElement> {
     Some(note.into_any_element())
 }
 
-fn log_box(cx: &App) -> StyleRefinement {
-    let palette = cx.palette();
-    StyleRefinement::default()
-        .px(px(12.))
-        .py(px(10.))
-        .rounded(px(6.))
-        .border_color(hsla(palette.log_box))
-        .bg(hsla(palette.log_box))
-        .text_role(TextRole::Mono, cx)
-        .line_height(px(LOG_LINE_HEIGHT))
-        .text_color(hsla(palette.log_text))
-}
-
-fn as_shown(body: &str) -> String {
+fn facts_and_log(body: &str) -> (String, Option<Log>) {
     let lines: Vec<&str> = body.trim().lines().collect();
     let log = lines
         .windows(2)
@@ -102,15 +110,25 @@ fn as_shown(body: &str) -> String {
     let facts = facts
         .split(|line| line.trim().is_empty())
         .filter(|paragraph| !paragraph.is_empty())
-        .map(paragraph_as_written);
-    let log = match log {
-        [heading, fence, output @ ..] => {
-            let fence = fence.trim_end_matches(char::is_alphabetic);
-            Some(format!("{fence}\n{heading}\n{}", output.join("\n")))
-        }
-        _ => None,
+        .map(paragraph_as_written)
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    (facts, fenced_log(log))
+}
+
+fn fenced_log(lines: &[&str]) -> Option<Log> {
+    let [_heading, opening, output @ ..] = lines else {
+        return None;
     };
-    facts.chain(log).collect::<Vec<_>>().join("\n\n")
+    let fence = opening.trim_end_matches(char::is_alphabetic);
+    let end = output
+        .iter()
+        .position(|line| *line == fence)
+        .unwrap_or(output.len());
+    Some(Log {
+        fence: fence.to_string(),
+        lines: output[..end].iter().map(|line| line.to_string()).collect(),
+    })
 }
 
 fn paragraph_as_written(lines: &[&str]) -> String {
@@ -156,21 +174,33 @@ mod tests {
     #[test]
     fn each_fact_keeps_its_line_and_its_characters() {
         assert_eq!(
-            as_shown("\nError: __init__ *failed*\nFolder: ~/api\n"),
-            "Error\\: \\_\\_init\\_\\_ \\*failed\\*\\\nFolder\\: \\~\\/api"
+            facts_and_log("\nError: __init__ *failed*\nFolder: ~/api\n"),
+            (
+                "Error\\: \\_\\_init\\_\\_ \\*failed\\*\\\nFolder\\: \\~\\/api".to_string(),
+                None
+            )
         );
     }
 
     #[test]
-    fn the_log_stays_as_it_is_with_its_heading_in_the_box() {
+    fn the_log_keeps_its_lines_as_they_are() {
+        let (facts, log) =
+            facts_and_log("\nError: no\n\nLog (last 3 lines):\n````text\n_a_\n\n  ```\n````\n");
+        assert_eq!(facts, "Error\\: no");
         assert_eq!(
-            as_shown("\nError: no\n\nLog (last 2 lines):\n```text\n_a_\n\n*b*\n```\n"),
-            "Error\\: no\n\n```\nLog (last 2 lines):\n_a_\n\n*b*\n```"
+            log,
+            Some(Log {
+                fence: "````".to_string(),
+                lines: vec!["_a_".to_string(), String::new(), "  ```".to_string()],
+            })
         );
     }
 
     #[test]
     fn a_fence_in_an_error_is_text() {
-        assert_eq!(as_shown("Error: a\n```\nb"), "Error\\: a\\\n\\`\\`\\`\\\nb");
+        assert_eq!(
+            facts_and_log("Error: a\n```\nb"),
+            ("Error\\: a\\\n\\`\\`\\`\\\nb".to_string(), None)
+        );
     }
 }
