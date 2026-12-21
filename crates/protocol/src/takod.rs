@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::agent::{AgentListResult, PermissionMode};
 use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
+use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -53,6 +54,7 @@ pub trait Takod: Send + Sync {
     ) -> Result<Empty, CallError>;
     fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
+    fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
     fn prompt_arm(&self, arm: &ArmId, prompt: &str) -> Result<Empty, CallError>;
     fn cancel_arm(&self, arm: &ArmId) -> Result<Empty, CallError>;
@@ -143,6 +145,10 @@ impl Takod for Client {
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {
         Client::list_agents(self)
+    }
+
+    fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError> {
+        Client::ask_about_error(self, params)
     }
 
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError> {

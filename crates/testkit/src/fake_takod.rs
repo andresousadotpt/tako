@@ -9,6 +9,7 @@ use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{
     ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult,
 };
+use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
@@ -289,6 +290,16 @@ impl Takod for FakeTakod {
         })
     }
 
+    fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError> {
+        self.answer(method::ERROR_ASK, json!(params), || {
+            Ok(ErrorAskResult {
+                session: SessionId("error".to_string()),
+                shown: true,
+                removed: 0,
+            })
+        })
+    }
+
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError> {
         let arm = ArmId(format!("{}-1", params.agent));
         self.answer(method::ARM_START, json!(params), || {
@@ -355,6 +366,8 @@ impl Takod for FakeTakod {
 mod tests {
     use std::sync::mpsc;
 
+    use tako_protocol::ask::{ErrorSource, ShownError};
+
     use super::*;
 
     #[test]
@@ -409,6 +422,30 @@ mod tests {
             takod.get_session(&session),
             Err(CallError::Rpc(_))
         ));
+    }
+
+    #[test]
+    fn records_the_error_you_ask_about() {
+        let takod = FakeTakod::new();
+        let mut params = ErrorAskParams {
+            source: ErrorSource::Arm {
+                arm: ArmId("codex-1".to_string()),
+            },
+            shown: ShownError {
+                message: "The agent quit.".to_string(),
+                output: "exit 9".to_string(),
+                at: "2026-12-21T10:42:00+01:00".to_string(),
+            },
+            folder: None,
+        };
+        assert_eq!(takod.ask_about_error(&params).unwrap().removed, 0);
+        takod.fail_with(method::ERROR_ASK, RpcError::no_folder(&params.source));
+        params.folder = Some(PathBuf::from("/Users/example/repos/api"));
+        assert!(takod.ask_about_error(&params).is_err());
+        let sent = takod.sent(method::ERROR_ASK);
+        assert_eq!(sent[0]["source"], json!({"kind": "arm", "arm": "codex-1"}));
+        assert_eq!(sent[0]["folder"], Value::Null);
+        assert_eq!(sent[1]["folder"], json!("/Users/example/repos/api"));
     }
 
     #[test]
