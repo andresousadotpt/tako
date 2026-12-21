@@ -48,6 +48,8 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `git`              | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                       |
 | `worktrees`        | Create an arm's worktree and branch, read what changed in it, and watch it. See [Worktrees](#worktrees)                                                                                                                      |
 | `worktree_methods` | Answer `worktree.watch`, and turn git's errors into `-32025`                                                                                                                                                                 |
+| `diff`             | The diff engine: two texts in, a patch and the changed words out, with `imara-diff`. See [Worktrees](#worktrees)                                                                                                             |
+| `diff_methods`     | Answer `diff.get`, from the last 200 diffs or a new one                                                                                                                                                                      |
 | `filevault`        | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                                                                                         |
 | `agents`           | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                      |
 | `agent_methods`    | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                      |
@@ -163,6 +165,7 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 | `status.rs`  | Parse `git status`: the head, and each file that isn't committed                                 |
 | `changes.rs` | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index |
 | `ignored.rs` | Ask git whether it ignores every path in a list                                                  |
+| `objects.rs` | Read a file as it was in a commit, and check whether a file has a git filter                     |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
 
@@ -178,9 +181,11 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 | `watch.rs`     | Watch a worktree and its git folder, and drop events for files git ignores                               |
 | `live.rs`      | Keep each worktree's last snapshot, and send `worktree.changed` to the connections that show the session |
 | `follow.rs`    | Pick which worktrees to follow, and read each one again after a hint                                     |
+| `file_diff.rs` | Read both texts of a changed file for the `diff` module, or say why there's no text                      |
 
 - **Which ones:** the worktrees of arms in a turn, and of each session that a connection watches with `worktree.watch`.
-- **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, and the polling.
+- **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, the polling, and `diff.get`. [app/tests/diff_patch.rs](app/tests/diff_patch.rs) checks that the app's diff view reads each patch.
+- **Speed.** `make check-speed` runs [takod/examples/diff-speed.rs](takod/examples/diff-speed.rs): the median time to compare a 10,000-line file.
 
 ## Permission rules
 

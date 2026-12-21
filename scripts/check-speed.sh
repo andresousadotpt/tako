@@ -10,6 +10,7 @@ readonly MEMORY_LIMIT_MB=200
 readonly REDACT_LIMIT_MS=2
 readonly PALETTE_ROWS_LIMIT_MS=2
 readonly FILE_PATHS_LIMIT_MS=16
+readonly DIFF_LIMIT_MS=20
 readonly IDLE_SECONDS=5
 readonly RUN_TIMEOUT=20
 
@@ -134,6 +135,8 @@ check "Redact a 16 KB tool call output, 20 values in the secret store" ms "$REDA
 palette=$(with_timeout "$BIN/examples/palette-speed")
 check "Rank 1,000 command palette rows" ms "$PALETTE_ROWS_LIMIT_MS" "$(palette_times rows)"
 check "Search 256,000 file paths" ms "$FILE_PATHS_LIMIT_MS" "$(palette_times paths)"
+diff=$(with_timeout "$BIN/examples/diff-speed")
+check "Compare a 10,000-line file" ms "$DIFF_LIMIT_MS" "$diff"
 start_takod
 open_session >/dev/null
 start=$(start_times)

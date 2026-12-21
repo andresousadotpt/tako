@@ -89,7 +89,7 @@ mod tests {
 
     use super::super::reading::File;
     use super::*;
-    use crate::git::changes::Change;
+    use crate::git::changes::{Change, Modes};
 
     fn reading(files: &[(&str, u32)]) -> Reading {
         Reading {
@@ -103,6 +103,7 @@ mod tests {
                         status: FileStatus::Modified,
                         added: *added,
                         removed: 0,
+                        modes: Modes::default(),
                         submodule_commit: None,
                     };
                     let file = File {

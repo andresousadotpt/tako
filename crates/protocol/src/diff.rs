@@ -1,0 +1,48 @@
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::client::{CallError, Client};
+use crate::method;
+use crate::task::DiffSide;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffGetParams {
+    pub worktree: PathBuf,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileDiff {
+    pub patch: String,
+    pub words: Vec<ChangedWords>,
+    pub no_text: Option<NoText>,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedWords {
+    pub side: DiffSide,
+    pub line: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoText {
+    Binary,
+    TooBig,
+    Submodule,
+    Filtered,
+}
+
+impl Client {
+    pub fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
+        let params = DiffGetParams {
+            worktree: worktree.to_path_buf(),
+            path: path.to_string(),
+        };
+        self.call_with(method::DIFF_GET, &params)
+    }
+}

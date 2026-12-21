@@ -12,6 +12,8 @@ mod clients;
 mod config;
 mod connection;
 mod daemon;
+pub mod diff;
+mod diff_methods;
 mod error;
 mod file_methods;
 mod filevault;

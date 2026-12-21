@@ -76,6 +76,12 @@ impl Sessions {
             .find(|file| file.session == *session)
     }
 
+    pub fn with_worktree(&self, worktree: &Path) -> Option<&SessionFile> {
+        self.newest_first
+            .iter()
+            .find(|file| file.arms.iter().any(|record| record.worktree == worktree))
+    }
+
     pub fn folders(&self, session: &SessionId) -> Option<Vec<PathBuf>> {
         self.get(session).map(|file| file.folders.clone())
     }

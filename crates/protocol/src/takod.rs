@@ -5,6 +5,7 @@ use crate::agent::{AgentListResult, PermissionMode};
 use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
+use crate::diff::FileDiff;
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
@@ -78,6 +79,7 @@ pub trait Takod: Send + Sync {
         &self,
         session: Option<&SessionId>,
     ) -> Result<WorktreeWatchResult, CallError>;
+    fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
@@ -204,6 +206,10 @@ impl Takod for Client {
         session: Option<&SessionId>,
     ) -> Result<WorktreeWatchResult, CallError> {
         Client::watch_worktrees(self, session)
+    }
+
+    fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
+        Client::file_diff(self, worktree, path)
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

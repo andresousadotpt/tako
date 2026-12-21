@@ -13,6 +13,7 @@ use tako_protocol::arm::{
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, NoAttachData};
+use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoText};
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
@@ -374,6 +375,39 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
         (
             "worktree-changed",
             notification(method::WORKTREE_CHANGED, changed_worktree()),
+        ),
+        (
+            "diff-get-request",
+            request(
+                method::DIFF_GET,
+                Some(value(DiffGetParams {
+                    worktree: changed_worktree().worktree,
+                    path: "src/sync/client.ts".to_string(),
+                })),
+            ),
+        ),
+        (
+            "diff-get-result",
+            result(FileDiff {
+                patch: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,1 @@\n-retry(1)\n+retry(3)\n"
+                    .to_string(),
+                words: vec![ChangedWords {
+                    side: DiffSide::New,
+                    line: 1,
+                    start: 6,
+                    end: 7,
+                }],
+                no_text: None,
+                revision: 1_787_300_000_250,
+            }),
+        ),
+        (
+            "diff-get-no-text",
+            result(FileDiff {
+                no_text: Some(NoText::TooBig),
+                revision: 1_787_300_000_250,
+                ..FileDiff::default()
+            }),
         ),
         (
             "error-git-failed",

@@ -10,6 +10,7 @@ use tako_protocol::arm::{
     ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
+use tako_protocol::diff::FileDiff;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
@@ -330,6 +331,11 @@ impl Takod for FakeTakod {
         self.answer(method::WORKTREE_WATCH, params, || {
             Ok(WorktreeWatchResult::default())
         })
+    }
+
+    fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
+        let params = json!({"worktree": worktree, "path": path});
+        self.answer(method::DIFF_GET, params, || Ok(FileDiff::default()))
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

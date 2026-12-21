@@ -5,7 +5,7 @@ use std::path::Path;
 
 use tako_protocol::worktree::FileStatus;
 
-use crate::git::changes::{self, Change};
+use crate::git::changes::{self, Change, Modes};
 use crate::git::status::{self, Entry, Kind};
 use crate::git::{Git, GitError};
 
@@ -128,6 +128,7 @@ fn change_with_no_counts(entry: &Entry) -> Change {
         },
         added: 0,
         removed: 0,
+        modes: Modes::default(),
         submodule_commit: None,
     }
 }

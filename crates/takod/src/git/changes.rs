@@ -34,7 +34,20 @@ pub struct Change {
     pub status: FileStatus,
     pub added: u32,
     pub removed: u32,
+    pub modes: Modes,
     pub submodule_commit: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Modes {
+    pub old: String,
+    pub new: String,
+}
+
+impl Change {
+    pub fn is_submodule(&self) -> bool {
+        self.modes.old == SUBMODULE_MODE || self.modes.new == SUBMODULE_MODE
+    }
 }
 
 pub fn since(
@@ -111,7 +124,7 @@ fn parse(printed: &[u8]) -> Option<Vec<Change>> {
 
 fn raw_change(line: &str, fields: &mut impl Iterator<Item = String>) -> Option<Change> {
     let columns: Vec<&str> = line.strip_prefix(':')?.split(' ').collect();
-    let [_, new_mode, _, new_object, status] = columns.as_slice() else {
+    let [old_mode, new_mode, _, new_object, status] = columns.as_slice() else {
         return None;
     };
     let first = fields.next()?;
@@ -128,6 +141,10 @@ fn raw_change(line: &str, fields: &mut impl Iterator<Item = String>) -> Option<C
         status,
         added: 0,
         removed: 0,
+        modes: Modes {
+            old: old_mode.to_string(),
+            new: new_mode.to_string(),
+        },
         submodule_commit: (*new_mode == SUBMODULE_MODE).then(|| new_object.to_string()),
     })
 }
@@ -170,8 +187,17 @@ mod tests {
             status,
             added,
             removed,
+            modes: Modes {
+                old: mode_unless(status == FileStatus::Added),
+                new: mode_unless(status == FileStatus::Deleted),
+            },
             submodule_commit: None,
         }
+    }
+
+    fn mode_unless(is_missing: bool) -> String {
+        let mode = if is_missing { "000000" } else { "100644" };
+        mode.to_string()
     }
 
     fn since_head(repo: &TestRepo, untracked: &[&str]) -> Vec<Change> {

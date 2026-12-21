@@ -4,6 +4,7 @@ pub mod ask;
 pub mod attach;
 pub mod client;
 pub mod code;
+pub mod diff;
 pub mod error;
 pub mod frame;
 pub mod home;
@@ -30,5 +31,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 28;
+pub const PROTOCOL: u32 = 29;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -20,6 +20,7 @@ use crate::ask_methods;
 use crate::attach_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::daemon::Daemon;
+use crate::diff_methods;
 use crate::file_methods;
 use crate::framing::read_frame;
 use crate::index_methods;
@@ -292,6 +293,10 @@ impl Connection {
             method::MCP_SERVER_RECONNECT => self.reply_later(
                 id,
                 mcp_methods::reconnect(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::DIFF_GET => self.reply_later(
+                id,
+                diff_methods::get(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::WORKTREE_WATCH => self.reply_later(
                 id,

@@ -7,6 +7,7 @@ use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
 use tako_integration::git::{git, repo_with_readme};
 use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
+use tako_protocol::diff::{FileDiff, NoText};
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::worktree::{ChangedFile, FileStatus, Watching, Worktree};
 use tako_protocol::{Client, code, method};
@@ -84,6 +85,10 @@ impl Setup {
                 return changed;
             }
         }
+    }
+
+    fn diff(&self, path: &str) -> FileDiff {
+        self.viewer.file_diff(&self.worktree, path).unwrap()
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -199,6 +204,52 @@ fn a_repo_git_cant_read_gives_gits_message() {
     let error = rpc_error(setup.viewer.watch_worktrees(Some(&setup.arms.session)));
     assert_eq!(error.code, code::GIT_FAILED);
     assert!(error.message.contains("not a git repository"), "{error}");
+}
+
+#[test]
+fn diff_get_gives_the_patch_and_the_changed_words() {
+    let setup = setup();
+    setup.write("README.md", "# web\n");
+    let diff = setup.diff("README.md");
+    assert_eq!(
+        diff.patch,
+        "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,1 +1,1 @@\n-# api\n+# web\n"
+    );
+    assert_eq!(diff.words.len(), 2);
+    assert_eq!(diff.no_text, None);
+}
+
+#[test]
+fn diff_get_follows_each_change_of_a_file_you_watch() {
+    let setup = setup();
+    setup.view_and_settle();
+    let first = setup.diff("notes.txt");
+    assert!(first.patch.contains("+one"));
+    setup.write("notes.txt", "two\n");
+    let changed = setup.change_where(|_| true);
+    let second = setup.diff("notes.txt");
+    assert!(second.patch.contains("+two"));
+    assert_eq!(second.revision, changed.revision);
+    assert!(second.revision > first.revision);
+}
+
+#[test]
+fn a_file_over_the_limit_says_too_big() {
+    let setup = setup();
+    setup.write("big.txt", &"a".repeat(1_000_001));
+    assert_eq!(setup.diff("big.txt").no_text, Some(NoText::TooBig));
+}
+
+#[test]
+fn diff_get_reads_only_changed_files_of_a_worktree() {
+    let setup = setup();
+    let not_found = |worktree: &Path, path: &str| {
+        let error = rpc_error(setup.viewer.file_diff(worktree, path));
+        assert_eq!(error.code, code::NOT_FOUND);
+    };
+    not_found(Path::new("/etc"), "hosts");
+    not_found(&setup.worktree, "../../secret.txt");
+    not_found(&setup.worktree, "README.md");
 }
 
 #[test]

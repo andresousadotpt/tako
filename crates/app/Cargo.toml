@@ -38,6 +38,7 @@ tray-icon.workspace = true
 [dev-dependencies]
 tako-redact.workspace = true
 tako-testkit.workspace = true
+takod.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

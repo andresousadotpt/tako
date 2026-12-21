@@ -14,6 +14,7 @@ use super::snapshot::{Snapshot, milliseconds_now};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::git::GitError;
+use crate::git::changes::Change;
 use crate::sessions::file::SessionFile;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +130,40 @@ pub fn targets(file: &SessionFile) -> Vec<Target> {
         }
     }
     targets
+}
+
+pub fn target_of_worktree(daemon: &Daemon, worktree: &Path) -> Option<Target> {
+    targets(&daemon.session_with_worktree(worktree)?)
+        .into_iter()
+        .find(|target| target.worktree == worktree)
+}
+
+pub struct FileInWorktree {
+    pub change: Change,
+    pub revision: u64,
+    pub worktree_revision: u64,
+}
+
+pub async fn changed_file(
+    daemon: &Daemon,
+    target: &Target,
+    path: &str,
+) -> Result<Option<FileInWorktree>, GitError> {
+    let live = daemon.worktrees();
+    let known = live.known(&target.worktree);
+    let is_followed = live.state().watching.contains_key(&target.worktree);
+    if !is_followed || known.lock().await.snapshot.is_none() {
+        read(daemon, target, None).await?;
+    }
+    let known = known.lock().await;
+    Ok(known.snapshot.as_ref().and_then(|snapshot| {
+        let file = snapshot.reading.files.get(path)?;
+        Some(FileInWorktree {
+            change: file.change.clone(),
+            revision: snapshot.file_revision(path),
+            worktree_revision: snapshot.revision,
+        })
+    }))
 }
 
 pub async fn read(

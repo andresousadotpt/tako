@@ -39,6 +39,7 @@ check-speed:
 	cargo build --release --locked -p tako-app -p takod -p tako
 	cargo build --release --locked -p tako-redact --example speed
 	cargo build --release --locked -p tako-search --example palette-speed
+	cargo build --release --locked -p takod --example diff-speed
 	START_LIMIT_MS=$(START_LIMIT_MS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START)
 
 test-mac:
