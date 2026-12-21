@@ -1,10 +1,13 @@
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use tako_protocol::session::KeptBranch;
 use tako_protocol::storage::RepoId;
+use tako_protocol::types::SessionId;
 
 use super::BRANCH_PREFIX;
+use super::place::{self, GIT_POINTER, Place, is_missing, refused};
 use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT};
 
 const COMMITS_ON_NO_BRANCH: [&str; 7] = [
@@ -20,6 +23,7 @@ const COMMITS_ON_NO_BRANCH: [&str; 7] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Removal {
     pub worktrees: PathBuf,
+    pub session: SessionId,
     pub worktree: PathBuf,
     pub folder: PathBuf,
     pub repo: RepoId,
@@ -28,12 +32,21 @@ pub struct Removal {
 }
 
 pub fn remove(git: &Git, removal: &Removal) -> Result<Vec<KeptBranch>, GitError> {
-    if !removal.folder.is_dir() && !removal.worktree.is_dir() {
+    let place = place::of(removal)?;
+    if place == Place::Empty {
+        fs::remove_dir(&removal.worktree).map_err(GitError::Io)?;
+    }
+    let has_files = matches!(place, Place::Worktree { .. });
+    if place == Place::Elsewhere || !has_files && is_missing(&removal.folder) {
+        remove_empty_parents(removal);
         return Ok(Vec::new());
     }
     let removal = &with_the_repo_of_the_worktree(git, removal)?;
     let for_detached = format!("{}-detached", removal.branch);
     keep_detached_commits(git, &removal.worktree, &for_detached)?;
+    if has_files {
+        delete_files(&removal.worktree).map_err(GitError::Io)?;
+    }
     remove_worktree(git, removal)?;
     remove_empty_parents(removal);
     let mut kept = Vec::new();
@@ -41,6 +54,34 @@ pub fn remove(git: &Git, removal: &Removal) -> Result<Vec<KeptBranch>, GitError>
         kept.extend(delete_if_merged(git, removal, branch)?);
     }
     Ok(kept)
+}
+
+pub fn remove_unchecked(removal: &Removal) -> Result<(), GitError> {
+    if !place::of(removal)?.lost_its_repo(&removal.folder) {
+        let reason = "can be checked again, so tako doesn't delete it unchecked";
+        return Err(refused(&removal.worktree, reason));
+    }
+    delete_files(&removal.worktree)
+        .and_then(|()| fs::remove_file(removal.worktree.join(GIT_POINTER)))
+        .and_then(|()| fs::remove_dir(&removal.worktree))
+        .map_err(GitError::Io)?;
+    remove_empty_parents(removal);
+    Ok(())
+}
+
+fn delete_files(worktree: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(worktree)? {
+        let entry = entry?;
+        if entry.file_name() == GIT_POINTER {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 fn with_the_repo_of_the_worktree(git: &Git, removal: &Removal) -> Result<Removal, GitError> {
@@ -147,62 +188,24 @@ fn commits_not_merged(git: &Git, removal: &Removal, reference: &str) -> Result<u
 
 #[cfg(test)]
 mod tests {
-    use tako_protocol::arm::ArmId;
-    use tako_protocol::types::SessionId;
+    use std::os::unix::fs::symlink;
 
-    use super::super::{NewWorktree, WORKTREES, create};
+    use super::super::test_worktree::{BRANCH, TestWorktree, set_mode};
     use super::*;
-    use crate::git::test_repo::{self, TestRepo, git_in};
+    use crate::git::test_repo::{self, TestRepo};
 
-    const BRANCH: &str = "tako/api/fake-1";
-
-    struct Setup {
-        home: tempfile::TempDir,
-        repo: TestRepo,
-        removal: Removal,
-    }
-
-    fn setup() -> Setup {
-        let home = tempfile::tempdir().unwrap();
-        let repo = TestRepo::with_a_commit();
-        let id = RepoId("github.com/acme/api".to_string());
-        let new = NewWorktree::for_arm(
-            home.path(),
-            repo.path(),
-            &id,
-            &SessionId("api".to_string()),
-            &ArmId("fake-1".to_string()),
-        );
-        let created = create(&test_repo::git(), &new).unwrap();
-        let removal = Removal {
-            worktrees: home.path().join(WORKTREES),
-            worktree: created.worktree,
-            folder: repo.path().to_path_buf(),
-            repo: id,
-            branch: created.branch,
-            base: created.base,
-        };
-        Setup {
-            home,
-            repo,
-            removal,
-        }
-    }
-
-    impl Setup {
-        fn commit(&self, name: &str) {
-            let worktree = &self.removal.worktree;
-            fs::write(worktree.join(name), "new\n").unwrap();
-            git_in(worktree, &["add", "--all"]);
-            git_in(worktree, &["commit", "-q", "-m", name]);
-        }
-
+    impl TestWorktree {
         fn remove(&self) -> Vec<(String, u32)> {
             remove(&test_repo::git(), &self.removal)
                 .unwrap()
                 .into_iter()
                 .map(|kept| (kept.branch, kept.commits))
                 .collect()
+        }
+
+        fn commit_file(&self, name: &str) {
+            self.write(name, "new\n");
+            self.commit(name);
         }
 
         fn branches(&self) -> String {
@@ -213,8 +216,8 @@ mod tests {
 
     #[test]
     fn removes_the_worktree_its_empty_folders_and_the_branch() {
-        let setup = setup();
-        fs::write(setup.removal.worktree.join("new.txt"), "new\n").unwrap();
+        let setup = TestWorktree::new();
+        setup.write("new.txt", "new\n");
         assert_eq!(setup.remove(), []);
         assert!(!setup.home.path().join("worktrees/github.com").exists());
         assert!(setup.home.path().join("worktrees").is_dir());
@@ -225,9 +228,9 @@ mod tests {
 
     #[test]
     fn keeps_a_branch_with_commits_that_arent_merged() {
-        let setup = setup();
-        setup.commit("one.txt");
-        setup.commit("two.txt");
+        let setup = TestWorktree::new();
+        setup.commit_file("one.txt");
+        setup.commit_file("two.txt");
         setup.repo.git(&["branch", "tako/other/fake-2", BRANCH]);
         setup
             .repo
@@ -238,8 +241,8 @@ mod tests {
 
     #[test]
     fn deletes_a_branch_you_merged() {
-        let setup = setup();
-        setup.commit("one.txt");
+        let setup = TestWorktree::new();
+        setup.commit_file("one.txt");
         setup.repo.git(&["merge", "-q", "--no-ff", BRANCH]);
         assert_eq!(setup.remove(), []);
         assert_eq!(setup.branches(), "main");
@@ -247,9 +250,9 @@ mod tests {
 
     #[test]
     fn commits_on_no_branch_get_one() {
-        let setup = setup();
-        git_in(&setup.removal.worktree, &["switch", "-q", "--detach"]);
-        setup.commit("one.txt");
+        let setup = TestWorktree::new();
+        setup.git(&["switch", "-q", "--detach"]);
+        setup.commit_file("one.txt");
         assert_eq!(
             setup.remove(),
             [("tako/api/fake-1-detached".to_string(), 1)]
@@ -258,15 +261,15 @@ mod tests {
 
     #[test]
     fn a_second_removal_gives_the_same_answer() {
-        let setup = setup();
-        setup.commit("one.txt");
+        let setup = TestWorktree::new();
+        setup.commit_file("one.txt");
         let first = setup.remove();
         assert_eq!(setup.remove(), first);
     }
 
     #[test]
     fn a_worktree_folder_that_is_gone_is_no_error() {
-        let setup = setup();
+        let setup = TestWorktree::new();
         fs::remove_dir_all(&setup.removal.worktree).unwrap();
         assert_eq!(setup.remove(), []);
         assert_eq!(setup.branches(), "main");
@@ -274,7 +277,7 @@ mod tests {
 
     #[test]
     fn finds_the_right_clone_when_two_have_the_same_repo_id() {
-        let mut setup = setup();
+        let mut setup = TestWorktree::new();
         let other_clone = TestRepo::with_a_commit();
         setup.removal.folder = other_clone.path().to_path_buf();
         assert_eq!(setup.remove(), []);
@@ -283,9 +286,136 @@ mod tests {
 
     #[test]
     fn a_repo_that_is_gone_with_its_worktree_leaves_nothing_to_do() {
-        let setup = setup();
+        let setup = TestWorktree::new();
         fs::remove_dir_all(&setup.removal.worktree).unwrap();
         fs::remove_dir_all(setup.repo.path()).unwrap();
         assert_eq!(setup.remove(), []);
+    }
+
+    #[test]
+    fn a_removal_that_fails_half_way_works_the_second_time() {
+        let setup = TestWorktree::new();
+        setup.ignore("cache/\n");
+        setup.write("cache/locked/file", "kept\n");
+        let locked = setup.path().join("cache/locked");
+        set_mode(&locked, 0o555);
+        assert!(remove(&test_repo::git(), &setup.removal).is_err());
+        assert!(locked.join("file").is_file());
+        set_mode(&locked, 0o755);
+        assert_eq!(setup.remove(), [(BRANCH.to_string(), 1)]);
+        assert!(!setup.path().exists());
+    }
+
+    #[test]
+    fn a_symlink_in_the_worktree_goes_and_what_it_points_to_stays() {
+        for repo_is_gone in [false, true] {
+            let setup = TestWorktree::new();
+            let yours = tempfile::tempdir().unwrap();
+            fs::write(yours.path().join("mine.txt"), "mine\n").unwrap();
+            fs::create_dir(setup.path().join("deep")).unwrap();
+            symlink(yours.path(), setup.path().join("link")).unwrap();
+            symlink(yours.path(), setup.path().join("deep/link")).unwrap();
+            if repo_is_gone {
+                setup.delete_the_repo();
+                remove_unchecked(&setup.removal).unwrap();
+            } else {
+                setup.remove();
+            }
+            assert!(!setup.path().exists());
+            assert!(yours.path().join("mine.txt").is_file());
+        }
+    }
+
+    #[test]
+    fn a_worktree_that_is_a_symlink_is_refused() {
+        let setup = TestWorktree::new();
+        let yours = tempfile::tempdir().unwrap();
+        fs::write(yours.path().join("mine.txt"), "mine\n").unwrap();
+        fs::copy(
+            setup.path().join(GIT_POINTER),
+            yours.path().join(GIT_POINTER),
+        )
+        .unwrap();
+        fs::remove_dir_all(setup.path()).unwrap();
+        symlink(yours.path(), setup.path()).unwrap();
+        assert!(remove(&test_repo::git(), &setup.removal).is_err());
+        setup.delete_the_repo();
+        assert!(remove_unchecked(&setup.removal).is_err());
+        assert!(yours.path().join("mine.txt").is_file());
+    }
+
+    #[test]
+    fn a_folder_tako_didnt_make_is_refused() {
+        let mut setup = TestWorktree::new();
+        let yours = tempfile::tempdir().unwrap();
+        let worktree = yours.path().join("mine");
+        let path = worktree.to_string_lossy();
+        setup
+            .repo
+            .git(&["worktree", "add", "-q", "-b", "mine", &path]);
+        setup.removal.worktree = worktree.clone();
+        assert!(remove(&test_repo::git(), &setup.removal).is_err());
+        assert!(worktree.join("README.md").is_file());
+        assert!(setup.branches().contains("mine"));
+    }
+
+    #[test]
+    fn a_worktree_with_no_git_file_keeps_its_files() {
+        let setup = TestWorktree::new();
+        fs::remove_file(setup.path().join(GIT_POINTER)).unwrap();
+        assert!(remove(&test_repo::git(), &setup.removal).is_err());
+        assert!(remove_unchecked(&setup.removal).is_err());
+        assert!(setup.path().join("README.md").is_file());
+    }
+
+    #[test]
+    fn delete_anyway_removes_the_worktree_and_its_empty_folders() {
+        let setup = TestWorktree::new();
+        setup.write("notes.txt", "new\n");
+        setup.delete_the_repo();
+        remove_unchecked(&setup.removal).unwrap();
+        assert!(!setup.home.path().join("worktrees/github.com").exists());
+        assert!(setup.home.path().join("worktrees").is_dir());
+    }
+
+    #[test]
+    fn delete_anyway_refuses_a_repo_that_is_there() {
+        let setup = TestWorktree::new();
+        assert!(remove_unchecked(&setup.removal).is_err());
+        fs::remove_dir_all(setup.repo.path().join(".git")).unwrap();
+        assert!(remove_unchecked(&setup.removal).is_err());
+        assert!(setup.path().join("README.md").is_file());
+    }
+
+    #[test]
+    fn a_checked_removal_never_deletes_what_git_cant_read() {
+        let setup = TestWorktree::new();
+        setup.delete_the_repo();
+        assert!(remove(&test_repo::git(), &setup.removal).is_err());
+        assert!(setup.path().join("README.md").is_file());
+    }
+
+    #[test]
+    fn delete_anyway_that_fails_half_way_works_the_second_time() {
+        let setup = TestWorktree::new();
+        setup.write("cache/file", "kept\n");
+        let locked = setup.path().join("cache");
+        set_mode(&locked, 0o555);
+        setup.delete_the_repo();
+        assert!(remove_unchecked(&setup.removal).is_err());
+        assert!(setup.path().join(GIT_POINTER).is_file());
+        set_mode(&locked, 0o755);
+        remove_unchecked(&setup.removal).unwrap();
+        assert!(!setup.path().exists());
+    }
+
+    #[test]
+    fn an_empty_worktree_folder_goes_too() {
+        let setup = TestWorktree::new();
+        fs::remove_dir_all(setup.path()).unwrap();
+        fs::create_dir(setup.path()).unwrap();
+        assert_eq!(setup.remove(), []);
+        assert!(!setup.path().exists());
+        assert_eq!(setup.branches(), "main");
     }
 }

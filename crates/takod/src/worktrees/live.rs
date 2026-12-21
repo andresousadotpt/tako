@@ -4,13 +4,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tako_protocol::arm::ArmId;
 use tako_protocol::method;
-use tako_protocol::session::UncommittedWorktree;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{Watching, Worktree};
 use tokio::sync::{Mutex as ReadLock, Notify};
 
-use super::reading::{self, MAX_FILES};
+use super::reading;
 use super::snapshot::{Snapshot, milliseconds_now};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
@@ -172,25 +171,6 @@ pub async fn changed_file(
             change: file.change.clone(),
             revision: snapshot.file_revision(path),
             worktree_revision: snapshot.revision,
-        })
-    }))
-}
-
-pub async fn uncommitted(
-    daemon: &Daemon,
-    target: &Target,
-) -> Result<Option<UncommittedWorktree>, GitError> {
-    read(daemon, target, None).await?;
-    let known = daemon.worktrees().known(&target.worktree);
-    let known = known.lock().await;
-    Ok(known.snapshot.as_ref().and_then(|snapshot| {
-        let files = &snapshot.reading.uncommitted;
-        let more = files.len().saturating_sub(MAX_FILES);
-        (!files.is_empty()).then(|| UncommittedWorktree {
-            worktree: target.worktree.clone(),
-            revision: snapshot.revision,
-            files: files.keys().take(MAX_FILES).cloned().collect(),
-            more_files: u32::try_from(more).unwrap_or(u32::MAX),
         })
     }))
 }

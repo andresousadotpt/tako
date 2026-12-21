@@ -44,7 +44,7 @@ use tako_protocol::rule::{
     RuleError, RuleList, RuleScope,
 };
 use tako_protocol::session::{
-    ArmPause, ArmState, ConfirmedWorktree, KeptBranch, SessionAddFolderParams,
+    ArmPause, ArmState, ConfirmedWorktree, GoneRepo, KeptBranch, SessionAddFolderParams,
     SessionAddFolderResult, SessionArm, SessionDeleteParams, SessionDeleteResult, SessionGetParams,
     SessionInfo, SessionRepo, UncommittedChangesData, UncommittedWorktree,
 };
@@ -442,6 +442,7 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
                         worktree: changed_worktree().worktree,
                         revision: 1_787_300_000_250,
                     }],
+                    delete_anyway: vec![PathBuf::from("/Users/example/code/web")],
                 })),
             ),
         ),
@@ -460,9 +461,18 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
             error(RpcError::uncommitted_changes(UncommittedChangesData {
                 worktrees: vec![UncommittedWorktree {
                     worktree: changed_worktree().worktree,
+                    repo: changed_worktree().repo,
                     revision: 1_787_300_000_250,
                     files: vec!["src/sync/client.ts".to_string()],
                     more_files: 0,
+                    added: 12,
+                    removed: 3,
+                    ignored: vec![".env".to_string()],
+                    more_ignored: 0,
+                }],
+                gone: vec![GoneRepo {
+                    repo: RepoId("github.com/acme/web".to_string()),
+                    folder: PathBuf::from("/Users/example/code/web"),
                 }],
             })),
         ),

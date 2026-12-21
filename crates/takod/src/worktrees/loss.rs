@@ -1,0 +1,350 @@
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io;
+use std::path::Path;
+
+use tako_protocol::session::{GoneRepo, UncommittedWorktree};
+
+use super::place;
+use super::reading::{self, MAX_FILES, OnDisk};
+use super::remove::Removal;
+use crate::git::status::{self, Status};
+use crate::git::{Git, GitError, changes, submodules};
+
+const FINDER_FILE: &str = ".DS_Store";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loss {
+    Nothing,
+    Work(UncommittedWorktree),
+    Unchecked(GoneRepo),
+}
+
+pub fn of(git: &Git, removal: &Removal) -> Result<Loss, GitError> {
+    let place = place::of(removal)?;
+    if !matches!(place, place::Place::Worktree { .. }) {
+        return Ok(Loss::Nothing);
+    }
+    if place.lost_its_repo(&removal.folder) {
+        return Ok(Loss::Unchecked(GoneRepo {
+            repo: removal.repo.clone(),
+            folder: removal.folder.clone(),
+        }));
+    }
+    work(git, removal)
+}
+
+fn work(git: &Git, removal: &Removal) -> Result<Loss, GitError> {
+    let worktree = &removal.worktree;
+    let status = status::read_with_ignored(git, worktree)?;
+    let files = paths_not_committed(&status);
+    let ignored = ignored_files(git, worktree, &status)?;
+    if files.is_empty() && ignored.is_empty() {
+        return Ok(Loss::Nothing);
+    }
+    let (added, removed) = lines(git, removal, &status)?;
+    Ok(Loss::Work(UncommittedWorktree {
+        worktree: worktree.clone(),
+        repo: removal.repo.clone(),
+        revision: revision(worktree, &status, &files, &ignored).map_err(GitError::Io)?,
+        more_files: more_than_shown(&files),
+        files: files.into_iter().take(MAX_FILES).collect(),
+        added,
+        removed,
+        more_ignored: more_than_shown(&ignored),
+        ignored: ignored.into_iter().take(MAX_FILES).collect(),
+    }))
+}
+
+fn paths_not_committed(status: &Status) -> Vec<String> {
+    let mut paths: Vec<String> = status
+        .entries
+        .iter()
+        .flat_map(|entry| std::iter::once(&entry.path).chain(&entry.old_path))
+        .cloned()
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+fn ignored_files(git: &Git, worktree: &Path, status: &Status) -> Result<Vec<String>, GitError> {
+    let mut files: Vec<String> = files_that_count(&status.ignored).cloned().collect();
+    for submodule in submodules::checked_out(git, worktree)? {
+        let inside = status::read_with_ignored(git, &worktree.join(&submodule))?;
+        files.extend(files_that_count(&inside.ignored).map(|path| format!("{submodule}/{path}")));
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn files_that_count(ignored: &[String]) -> impl Iterator<Item = &String> {
+    ignored
+        .iter()
+        .filter(|path| !path.ends_with('/') && path.rsplit('/').next() != Some(FINDER_FILE))
+}
+
+fn lines(git: &Git, removal: &Removal, status: &Status) -> Result<(u32, u32), GitError> {
+    if status.entries.is_empty() {
+        return Ok((0, 0));
+    }
+    let head = if status.head.is_empty() {
+        &removal.base
+    } else {
+        &status.head
+    };
+    let untracked = reading::new_files(&status.entries);
+    let changes = changes::since(git, &removal.worktree, head, &untracked)?;
+    Ok(changes.iter().fold((0, 0), |(added, removed), change| {
+        (added + change.added, removed + change.removed)
+    }))
+}
+
+fn more_than_shown(files: &[String]) -> u32 {
+    u32::try_from(files.len().saturating_sub(MAX_FILES)).unwrap_or(u32::MAX)
+}
+
+fn revision(
+    worktree: &Path,
+    status: &Status,
+    files: &[String],
+    ignored: &[String],
+) -> io::Result<u64> {
+    let mut hasher = DefaultHasher::new();
+    status.head.hash(&mut hasher);
+    for entry in &status.entries {
+        entry.state.hash(&mut hasher);
+    }
+    for path in files {
+        note(&worktree.join(path), &mut hasher)?;
+    }
+    for path in ignored {
+        note(&worktree.join(path), &mut hasher)?;
+    }
+    Ok(hasher.finish())
+}
+
+fn note(path: &Path, hasher: &mut DefaultHasher) -> io::Result<()> {
+    path.hash(hasher);
+    let on_disk = OnDisk::of(path);
+    on_disk.hash(hasher);
+    if on_disk.is_some_and(OnDisk::is_folder) {
+        let mut inside = fs::read_dir(path)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<io::Result<Vec<_>>>()?;
+        inside.sort();
+        for path in inside {
+            note(&path, hasher)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::super::test_worktree::{TestWorktree, set_mode};
+    use super::*;
+    use crate::git::test_repo::{self, TestRepo, git_in};
+
+    fn loss(setup: &TestWorktree) -> Loss {
+        of(&test_repo::git(), &setup.removal).unwrap()
+    }
+
+    fn work_in(setup: &TestWorktree) -> UncommittedWorktree {
+        match loss(setup) {
+            Loss::Work(work) => work,
+            other => panic!("no work to lose: {other:?}"),
+        }
+    }
+
+    fn revision_after(setup: &TestWorktree, change: impl FnOnce()) -> (u64, u64) {
+        let before = work_in(setup).revision;
+        assert_eq!(work_in(setup).revision, before);
+        change();
+        (before, work_in(setup).revision)
+    }
+
+    #[test]
+    fn a_clean_worktree_loses_nothing() {
+        let setup = TestWorktree::new();
+        setup.write("notes.txt", "one\n");
+        setup.commit("Notes");
+        assert_eq!(loss(&setup), Loss::Nothing);
+    }
+
+    #[test]
+    fn the_lines_count_from_the_last_commit() {
+        let setup = TestWorktree::new();
+        setup.write("committed.txt", "one\ntwo\nthree\n");
+        setup.commit("Committed");
+        setup.write("README.md", "# changed\n");
+        setup.write("new.txt", "one\ntwo\n");
+        let work = work_in(&setup);
+        assert_eq!(work.files, ["README.md", "new.txt"]);
+        assert_eq!((work.added, work.removed), (3, 1));
+        assert!(work.ignored.is_empty());
+        assert_eq!(work.repo, setup.removal.repo);
+    }
+
+    #[test]
+    fn ignored_files_count_and_ignored_folders_dont() {
+        let setup = TestWorktree::new();
+        setup.ignore("node_modules/\n.env*\n");
+        setup.write("node_modules/net/index.js", "built\n");
+        assert_eq!(loss(&setup), Loss::Nothing);
+        setup.write(".env", "TOKEN=example\n");
+        setup.write("config/.env.local", "TOKEN=example\n");
+        let work = work_in(&setup);
+        assert!(work.files.is_empty());
+        assert_eq!(work.ignored, [".env", "config/.env.local"]);
+        assert_eq!((work.added, work.removed), (0, 0));
+    }
+
+    #[test]
+    fn an_ignored_ds_store_doesnt_count_and_files_like_it_do() {
+        let setup = TestWorktree::new();
+        setup.ignore(".DS_Store*\n*.DS_Store\n");
+        setup.write(".DS_Store", "finder\n");
+        setup.write("src/.DS_Store", "finder\n");
+        assert_eq!(loss(&setup), Loss::Nothing);
+        setup.write("src/.DS_Store.txt", "mine\n");
+        setup.write("src/my.DS_Store", "mine\n");
+        assert_eq!(
+            work_in(&setup).ignored,
+            ["src/.DS_Store.txt", "src/my.DS_Store"]
+        );
+        let (before, after) = revision_after(&setup, || setup.write(".DS_Store", "changed\n"));
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_ds_store_git_doesnt_ignore_is_a_change_like_any_other() {
+        let setup = TestWorktree::new();
+        setup.write(".DS_Store", "finder\n");
+        assert_eq!(work_in(&setup).files, [".DS_Store"]);
+    }
+
+    #[test]
+    fn an_ignored_symlink_to_a_folder_is_one_file() {
+        let setup = TestWorktree::new();
+        let yours = tempfile::tempdir().unwrap();
+        fs::write(yours.path().join("mine.txt"), "mine\n").unwrap();
+        setup.ignore("node_modules\n");
+        symlink(yours.path(), setup.path().join("node_modules")).unwrap();
+        assert_eq!(work_in(&setup).ignored, ["node_modules"]);
+        let mine = yours.path().join("mine.txt");
+        let (before, after) = revision_after(&setup, || fs::write(mine, "changed\n").unwrap());
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn the_revision_follows_ignored_files() {
+        let setup = TestWorktree::new();
+        setup.ignore(".env*\n");
+        setup.write(".env", "TOKEN=first1\n");
+        let (before, after) = revision_after(&setup, || setup.write(".env", "TOKEN=second\n"));
+        assert_ne!(before, after);
+        let (before, after) = revision_after(&setup, || setup.write(".env.local", "A=1\n"));
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn the_revision_follows_an_edit_and_a_commit() {
+        let setup = TestWorktree::new();
+        setup.write("README.md", "# one\n");
+        setup.write("new.txt", "one\n");
+        let (before, after) = revision_after(&setup, || setup.write("README.md", "# two\n"));
+        assert_ne!(before, after);
+        let (before, after) = revision_after(&setup, || {
+            setup.git(&["add", "README.md"]);
+            setup.git(&["commit", "-q", "-m", "Readme"]);
+        });
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn the_revision_follows_files_in_a_repo_inside_the_worktree() {
+        let setup = TestWorktree::new();
+        setup.write("inner/src/deep.txt", "one\n");
+        git_in(&setup.path().join("inner"), &["init", "-q"]);
+        assert_eq!(work_in(&setup).files, ["inner/"]);
+        let (before, after) = revision_after(&setup, || setup.write("inner/src/deep.txt", "two\n"));
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn an_ignored_file_in_a_submodule_counts() {
+        let setup = TestWorktree::of(TestRepo::with_a_submodule("libs/net"));
+        let allow = "protocol.file.allow=always";
+        let url = setup.repo.path().join(".git/modules/libs/net");
+        let url = url.to_string_lossy();
+        setup.repo.git(&["config", "submodule.libs/net.url", &url]);
+        setup.git(&["-c", allow, "submodule", "--quiet", "update", "--init"]);
+        assert_eq!(loss(&setup), Loss::Nothing);
+        let submodule = setup.path().join("libs/net");
+        let exclude = git_in(
+            &submodule,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "info/exclude",
+            ],
+        );
+        fs::create_dir_all(Path::new(&exclude).parent().unwrap()).unwrap();
+        fs::write(exclude, ".env\n").unwrap();
+        setup.write("libs/net/.env", "TOKEN=example\n");
+        assert_eq!(work_in(&setup).ignored, ["libs/net/.env"]);
+    }
+
+    #[test]
+    fn a_long_list_says_how_many_files_it_leaves_out() {
+        let files: Vec<String> = (0..MAX_FILES + 3).map(|n| n.to_string()).collect();
+        assert_eq!(more_than_shown(&files), 3);
+        assert_eq!(more_than_shown(&files[..3]), 0);
+    }
+
+    #[test]
+    fn a_repo_whose_folder_is_gone_cant_be_checked() {
+        let setup = TestWorktree::new();
+        setup.delete_the_repo();
+        let gone = GoneRepo {
+            repo: setup.removal.repo.clone(),
+            folder: setup.removal.folder.clone(),
+        };
+        assert_eq!(loss(&setup), Loss::Unchecked(gone));
+        fs::remove_dir_all(setup.path()).unwrap();
+        assert_eq!(loss(&setup), Loss::Nothing);
+    }
+
+    #[test]
+    fn a_repo_that_is_there_is_never_gone() {
+        let git = test_repo::git();
+        let broken = TestWorktree::new();
+        fs::remove_dir_all(broken.repo.path().join(".git")).unwrap();
+        assert!(of(&git, &broken.removal).is_err());
+
+        let locked = TestWorktree::new();
+        set_mode(locked.repo.path(), 0o000);
+        let read = of(&git, &locked.removal);
+        set_mode(locked.repo.path(), 0o755);
+        assert!(read.is_err());
+    }
+
+    #[test]
+    fn a_missing_folder_isnt_gone_while_git_can_read_the_worktree() {
+        let mut setup = TestWorktree::new();
+        setup.write("notes.txt", "mine\n");
+        setup.removal.folder = setup.home.path().join("no-such-folder");
+        assert_eq!(work_in(&setup).files, ["notes.txt"]);
+    }
+
+    #[test]
+    fn a_pointer_an_arm_broke_isnt_a_gone_repo() {
+        let setup = TestWorktree::new();
+        setup.write(".git", "gitdir: /no/such/repo/.git/worktrees/fake-1\n");
+        assert!(of(&test_repo::git(), &setup.removal).is_err());
+    }
+}

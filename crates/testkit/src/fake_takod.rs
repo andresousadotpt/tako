@@ -16,7 +16,7 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
-    ConfirmedWorktree, SessionAddFolderResult, SessionDeleteResult, SessionInfo,
+    SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
 use tako_protocol::storage::{RepoListResult, SettingsGetResult, SettingsSetParams};
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
@@ -357,10 +357,9 @@ impl Takod for FakeTakod {
 
     fn delete_session(
         &self,
-        session: &SessionId,
-        discard: &[ConfirmedWorktree],
+        params: &SessionDeleteParams,
     ) -> Result<SessionDeleteResult, CallError> {
-        let params = json!({"session": session, "discard": discard});
+        let params = json!(params);
         self.answer(method::SESSION_DELETE, params, || {
             Ok(SessionDeleteResult::default())
         })

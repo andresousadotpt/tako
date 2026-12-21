@@ -4,6 +4,7 @@ pub mod ignored;
 pub mod objects;
 pub mod process;
 pub mod status;
+pub mod submodules;
 mod writes;
 
 use std::ffi::{OsStr, OsString};

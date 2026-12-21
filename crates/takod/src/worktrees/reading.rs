@@ -31,7 +31,7 @@ pub struct Uncommitted {
     on_disk: Option<OnDisk>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OnDisk {
     inode: u64,
     mode: u32,
@@ -41,7 +41,11 @@ pub struct OnDisk {
 }
 
 impl OnDisk {
-    fn of(path: &Path) -> Option<OnDisk> {
+    pub fn is_folder(self) -> bool {
+        self.mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR)
+    }
+
+    pub fn of(path: &Path) -> Option<OnDisk> {
         let metadata = fs::symlink_metadata(path).ok()?;
         Some(OnDisk {
             inode: metadata.ino(),
@@ -72,13 +76,7 @@ pub fn read(git: &Git, worktree: &Path, base: &str) -> Result<Reading, GitError>
         return Ok(Reading::gone());
     }
     let status = status::read(git, worktree)?;
-    let untracked: Vec<&str> = status
-        .entries
-        .iter()
-        .filter(|entry| is_new_file(entry))
-        .map(|entry| entry.path.as_str())
-        .take(MAX_FILES)
-        .collect();
+    let untracked = new_files(&status.entries);
     let changes = changes::since(git, worktree, base, &untracked)?;
     let changes = with_status(changes, &status.entries);
     Ok(Reading {
@@ -93,6 +91,15 @@ pub fn read(git: &Git, worktree: &Path, base: &str) -> Result<Reading, GitError>
             .collect(),
         uncommitted: uncommitted(worktree, &status.entries),
     })
+}
+
+pub fn new_files(entries: &[Entry]) -> Vec<&str> {
+    entries
+        .iter()
+        .filter(|entry| is_new_file(entry))
+        .map(|entry| entry.path.as_str())
+        .take(MAX_FILES)
+        .collect()
 }
 
 fn is_new_file(entry: &Entry) -> bool {

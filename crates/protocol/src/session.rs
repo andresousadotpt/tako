@@ -83,6 +83,7 @@ pub struct SessionAddFolderResult {
 pub struct SessionDeleteParams {
     pub session: SessionId,
     pub discard: Vec<ConfirmedWorktree>,
+    pub delete_anyway: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,22 +104,34 @@ pub struct KeptBranch {
     pub commits: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UncommittedChangesData {
     pub worktrees: Vec<UncommittedWorktree>,
+    pub gone: Vec<GoneRepo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoneRepo {
+    pub repo: RepoId,
+    pub folder: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UncommittedWorktree {
     pub worktree: PathBuf,
+    pub repo: RepoId,
     pub revision: u64,
     pub files: Vec<String>,
     pub more_files: u32,
+    pub added: u32,
+    pub removed: u32,
+    pub ignored: Vec<String>,
+    pub more_ignored: u32,
 }
 
 impl RpcError {
     pub fn uncommitted_changes(data: UncommittedChangesData) -> RpcError {
-        let message = "This session has changes that aren't committed.";
+        let message = "Deleting this session would lose files that aren't in git.";
         RpcError::new(code::UNCOMMITTED_CHANGES, message).with_data(data)
     }
 }
@@ -126,14 +139,9 @@ impl RpcError {
 impl Client {
     pub fn delete_session(
         &self,
-        session: &SessionId,
-        discard: &[ConfirmedWorktree],
+        params: &SessionDeleteParams,
     ) -> Result<SessionDeleteResult, CallError> {
-        let params = SessionDeleteParams {
-            session: session.clone(),
-            discard: discard.to_vec(),
-        };
-        self.call_with_within(DELETE_TIMEOUT, method::SESSION_DELETE, &params)
+        self.call_with_within(DELETE_TIMEOUT, method::SESSION_DELETE, params)
     }
 
     pub fn get_session(&self, session: &SessionId) -> Result<SessionInfo, CallError> {

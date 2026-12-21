@@ -7,9 +7,13 @@ use std::time::{Duration, Instant};
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
 use tako_integration::git::{git, repo_with_readme};
+use tako_protocol::CallError;
 use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
 use tako_protocol::diff::{FileDiff, NoText};
-use tako_protocol::session::{ConfirmedWorktree, UncommittedChangesData, UncommittedWorktree};
+use tako_protocol::session::{
+    ConfirmedWorktree, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
+    UncommittedWorktree,
+};
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::worktree::{ChangedFile, FileStatus, Watching, Worktree};
 use tako_protocol::{Client, code, method};
@@ -273,9 +277,20 @@ fn sessions_folder(setup: &Setup) -> usize {
     fs::read_dir(folder).unwrap().count()
 }
 
+fn delete(
+    setup: &Setup,
+    discard: &[ConfirmedWorktree],
+    delete_anyway: &[PathBuf],
+) -> Result<SessionDeleteResult, CallError> {
+    setup.viewer.delete_session(&SessionDeleteParams {
+        session: setup.arms.session.clone(),
+        discard: discard.to_vec(),
+        delete_anyway: delete_anyway.to_vec(),
+    })
+}
+
 fn asked_about(setup: &Setup, discard: &[ConfirmedWorktree]) -> UncommittedWorktree {
-    let deleted = setup.viewer.delete_session(&setup.arms.session, discard);
-    let error = rpc_error(deleted);
+    let error = rpc_error(delete(setup, discard, &[]));
     assert_eq!(error.code, code::UNCOMMITTED_CHANGES);
     let data: UncommittedChangesData = error.data_as().unwrap();
     let [worktree] = data.worktrees.try_into().unwrap();
@@ -297,14 +312,11 @@ fn deleting_a_session_asks_until_you_confirm_what_is_there_now() {
     assert_eq!(first.files, ["notes.txt"]);
     setup.write("notes.txt", "changed since\n");
     let second = asked_about(&setup, &confirmed(&first));
-    assert!(second.revision > first.revision);
+    assert_ne!(second.revision, first.revision);
     assert!(setup.worktree.join("notes.txt").is_file());
     assert_eq!(setup.viewer.list_sessions().unwrap().sessions.len(), 1);
 
-    let deleted = setup
-        .viewer
-        .delete_session(&setup.arms.session, &confirmed(&second))
-        .unwrap();
+    let deleted = delete(&setup, &confirmed(&second), &[]).unwrap();
     assert!(deleted.kept_branches.is_empty());
     assert!(!setup.worktree.exists());
     assert_eq!(branches(&setup), "");
@@ -317,14 +329,27 @@ fn deleting_a_session_keeps_a_branch_that_isnt_merged() {
     let setup = setup();
     git(&setup.worktree, &["add", "--all"]);
     git(&setup.worktree, &["commit", "--quiet", "-m", "Notes"]);
-    let deleted = setup
-        .viewer
-        .delete_session(&setup.arms.session, &[])
-        .unwrap();
+    let deleted = delete(&setup, &[], &[]).unwrap();
     let [kept] = deleted.kept_branches.try_into().unwrap();
     assert_eq!(kept.commits, 1);
     assert_eq!(branches(&setup).trim(), kept.branch);
     assert!(!setup.worktree.exists());
+}
+
+#[test]
+fn a_session_whose_repo_is_gone_goes_only_with_delete_anyway() {
+    let setup = setup();
+    let away = setup.arms.takod.home().join("moved");
+    fs::rename(setup.repo.path(), &away).unwrap();
+    let error = rpc_error(delete(&setup, &[], &[]));
+    assert_eq!(error.code, code::UNCOMMITTED_CHANGES);
+    let data: UncommittedChangesData = error.data_as().unwrap();
+    assert!(data.worktrees.is_empty());
+    let [gone] = data.gone.try_into().unwrap();
+    assert!(setup.worktree.join("notes.txt").is_file());
+    delete(&setup, &[], &[gone.folder]).unwrap();
+    assert!(!setup.worktree.exists());
+    assert_eq!(sessions_folder(&setup), 0);
 }
 
 #[test]
@@ -342,7 +367,7 @@ fn a_session_with_an_arm_in_a_turn_isnt_deleted() {
         );
         thread::sleep(Duration::from_millis(10));
     }
-    let error = rpc_error(setup.viewer.delete_session(&setup.arms.session, &[]));
+    let error = rpc_error(delete(&setup, &[], &[]));
     assert_eq!(error.code, code::ARM_BUSY);
     assert!(setup.worktree.is_dir());
 }

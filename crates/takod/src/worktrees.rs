@@ -1,9 +1,13 @@
 pub mod file_diff;
 pub mod follow;
 pub mod live;
+pub mod loss;
+pub mod place;
 mod reading;
 pub mod remove;
 mod snapshot;
+#[cfg(test)]
+mod test_worktree;
 mod watch;
 
 use std::fs::DirBuilder;

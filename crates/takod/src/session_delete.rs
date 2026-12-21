@@ -1,22 +1,25 @@
+use std::path::{Component, Path};
 use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::session::{
-    ConfirmedWorktree, KeptBranch, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
+    GoneRepo, KeptBranch, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
+    UncommittedWorktree,
 };
 use tako_protocol::types::SessionId;
 
 use crate::arm_methods;
 use crate::arms::attach::arm_busy;
 use crate::daemon::Daemon;
-use crate::git::GitError;
+use crate::git::{Git, GitError};
 use crate::params::field;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
 use crate::worktree_methods::git_failed;
 use crate::worktrees::WORKTREES;
 use crate::worktrees::live::{self, Target};
+use crate::worktrees::loss::{self, Loss};
 use crate::worktrees::remove::{self, Removal};
 
 pub async fn delete(
@@ -26,12 +29,14 @@ pub async fn delete(
     let params = SessionDeleteParams {
         session: field(params.as_ref(), "session")?,
         discard: field(params.as_ref(), "discard")?,
+        delete_anyway: field(params.as_ref(), "delete_anyway")?,
     };
     let file = daemon.session_file(&params.session)?;
+    refuse_a_name_with_a_path(&file.session)?;
     refuse_busy(&daemon, &file)?;
-    refuse_to_lose_changes(&daemon, &file, &params.discard).await?;
+    refuse_to_lose_work(&daemon, &file, &params).await?;
     let taken = take_out_if_idle(&daemon, &params.session)?;
-    match delete_everything(&daemon, &taken.file, &params.discard).await {
+    match delete_everything(&daemon, &taken.file, &params).await {
         Ok(kept_branches) => {
             daemon.session_deleted(&params.session);
             Ok(SessionDeleteResult { kept_branches })
@@ -40,6 +45,16 @@ pub async fn delete(
             daemon.put_back_session(taken);
             Err(error)
         }
+    }
+}
+
+fn refuse_a_name_with_a_path(session: &SessionId) -> Result<(), RpcError> {
+    let mut parts = Path::new(&session.0).components();
+    match (parts.next(), parts.next()) {
+        (Some(Component::Normal(name)), None) if name == session.0.as_str() => Ok(()),
+        _ => Err(RpcError::internal(format!(
+            "Can't delete the session {session}: its name isn't a folder name."
+        ))),
     }
 }
 
@@ -67,43 +82,72 @@ fn refuse_busy(daemon: &Daemon, file: &SessionFile) -> Result<(), RpcError> {
     working.map_or(Ok(()), |arm| Err(arm_busy(&arm, false)))
 }
 
-async fn refuse_to_lose_changes(
+async fn refuse_to_lose_work(
     daemon: &Daemon,
     file: &SessionFile,
-    confirmed: &[ConfirmedWorktree],
+    params: &SessionDeleteParams,
 ) -> Result<(), RpcError> {
-    let mut worktrees = Vec::new();
-    for target in live::targets(file) {
-        let uncommitted = live::uncommitted(daemon, &target)
-            .await
-            .map_err(|error| git_failed(daemon, error))?;
-        worktrees.extend(uncommitted);
-    }
-    let is_confirmed = worktrees.iter().all(|uncommitted| {
-        confirmed.iter().any(|seen| {
-            seen.worktree == uncommitted.worktree && seen.revision == uncommitted.revision
-        })
-    });
+    let lost = what_would_be_lost(daemon, file).await?;
+    let is_confirmed = lost.worktrees.iter().all(|work| is_discarded(work, params))
+        && lost.gone.iter().all(|gone| is_given_up(gone, params));
     if is_confirmed {
         Ok(())
     } else {
-        Err(RpcError::uncommitted_changes(UncommittedChangesData {
-            worktrees,
-        }))
+        Err(RpcError::uncommitted_changes(lost))
     }
+}
+
+fn is_discarded(work: &UncommittedWorktree, params: &SessionDeleteParams) -> bool {
+    params
+        .discard
+        .iter()
+        .any(|seen| seen.worktree == work.worktree && seen.revision == work.revision)
+}
+
+fn is_given_up(gone: &GoneRepo, params: &SessionDeleteParams) -> bool {
+    params.delete_anyway.contains(&gone.folder)
+}
+
+async fn what_would_be_lost(
+    daemon: &Daemon,
+    file: &SessionFile,
+) -> Result<UncommittedChangesData, RpcError> {
+    let mut lost = UncommittedChangesData::default();
+    for target in live::targets(file) {
+        let removal = removal_of(daemon, file, &target);
+        let git = daemon.git().await;
+        match blocking(daemon, move || loss::of(&git, &removal)).await? {
+            Loss::Nothing => {}
+            Loss::Work(work) => lost.worktrees.push(work),
+            Loss::Unchecked(gone) if lost.gone.contains(&gone) => {}
+            Loss::Unchecked(gone) => lost.gone.push(gone),
+        }
+    }
+    Ok(lost)
 }
 
 async fn delete_everything(
     daemon: &Arc<Daemon>,
     file: &SessionFile,
-    confirmed: &[ConfirmedWorktree],
+    params: &SessionDeleteParams,
 ) -> Result<Vec<KeptBranch>, RpcError> {
     arm_methods::stop_arms_of(daemon, &file.session).await;
-    refuse_to_lose_changes(daemon, file, confirmed).await?;
+    refuse_to_lose_work(daemon, file, params).await?;
     let mut kept = Vec::new();
     for target in live::targets(file) {
-        let removed = remove_worktree(daemon, file, &target).await;
-        kept.extend(removed.map_err(|error| git_failed(daemon, error))?);
+        let removal = removal_of(daemon, file, &target);
+        let git = daemon.git().await;
+        let confirmed = params.clone();
+        let removed = blocking(daemon, move || {
+            remove_if_confirmed(&git, &removal, &confirmed)
+        });
+        match removed.await? {
+            Some(branches) => kept.extend(branches),
+            None => {
+                let lost = what_would_be_lost(daemon, file).await?;
+                return Err(RpcError::uncommitted_changes(lost));
+            }
+        }
         daemon.worktrees().forget(&target.worktree);
     }
     daemon
@@ -114,106 +158,41 @@ async fn delete_everything(
     Ok(kept)
 }
 
-async fn remove_worktree(
-    daemon: &Daemon,
-    file: &SessionFile,
-    target: &Target,
-) -> Result<Vec<KeptBranch>, GitError> {
+fn remove_if_confirmed(
+    git: &Git,
+    removal: &Removal,
+    params: &SessionDeleteParams,
+) -> Result<Option<Vec<KeptBranch>>, GitError> {
+    match loss::of(git, removal)? {
+        Loss::Work(work) if !is_discarded(&work, params) => Ok(None),
+        Loss::Unchecked(gone) if !is_given_up(&gone, params) => Ok(None),
+        Loss::Unchecked(_) => remove::remove_unchecked(removal).map(|()| Some(Vec::new())),
+        Loss::Nothing | Loss::Work(_) => remove::remove(git, removal).map(Some),
+    }
+}
+
+fn removal_of(daemon: &Daemon, file: &SessionFile, target: &Target) -> Removal {
     let folder = file.folder_of(&target.repo).unwrap_or(&target.worktree);
-    let removal = Removal {
+    Removal {
         worktrees: daemon.config().home.join(WORKTREES),
+        session: file.session.clone(),
         worktree: target.worktree.clone(),
         folder: folder.to_path_buf(),
         repo: target.repo.clone(),
         branch: target.branch.clone(),
         base: target.base.clone(),
-    };
-    let git = daemon.git().await;
-    tokio::task::spawn_blocking(move || remove::remove(&git, &removal))
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    daemon: &Daemon,
+    work: impl FnOnce() -> Result<T, GitError> + Send + 'static,
+) -> Result<T, RpcError> {
+    tokio::task::spawn_blocking(work)
         .await
         .unwrap_or_else(|error| Err(GitError::Io(error.into())))
+        .map_err(|error| git_failed(daemon, error))
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use serde_json::json;
-    use tako_protocol::code;
-
-    use super::*;
-    use crate::config::Config;
-    use crate::tasks::add_task;
-
-    fn api() -> SessionId {
-        SessionId("api".to_string())
-    }
-
-    fn daemon_with_a_session(home: &tempfile::TempDir) -> Arc<Daemon> {
-        let sessions = home.path().join("sessions");
-        fs::create_dir(&sessions).unwrap();
-        let file = "session: api\nmode: ask\nfolders: [/repos/api]\n";
-        fs::write(sessions.join("api.yaml"), file).unwrap();
-        let daemon = Daemon::new(Config::new(home.path().to_path_buf()));
-        daemon.load_sessions();
-        Arc::new(daemon)
-    }
-
-    async fn delete_api(daemon: &Arc<Daemon>) -> Result<SessionDeleteResult, RpcError> {
-        let params = json!({"session": "api", "discard": []});
-        delete(Arc::clone(daemon), Some(params)).await
-    }
-
-    #[tokio::test]
-    async fn a_deleted_session_leaves_no_file_and_no_task() {
-        let home = tempfile::tempdir().unwrap();
-        let daemon = daemon_with_a_session(&home);
-        add_task(&daemon, &api(), "Add retry.").unwrap();
-        add_task(&daemon, &api(), "Add a limit.").unwrap();
-        assert!(home.path().join("sessions/api/task-2.yaml").is_file());
-        assert_eq!(
-            delete_api(&daemon).await.unwrap(),
-            SessionDeleteResult::default()
-        );
-        assert!(daemon.task(&api()).is_none());
-        assert!(daemon.list_sessions().sessions.is_empty());
-        let left = fs::read_dir(home.path().join("sessions")).unwrap().count();
-        assert_eq!(left, 0);
-    }
-
-    #[tokio::test]
-    async fn the_name_is_free_again_with_no_old_task() {
-        let home = tempfile::tempdir().unwrap();
-        let folder = home.path().join("api");
-        fs::create_dir(&folder).unwrap();
-        let daemon = daemon_with_a_session(&home);
-        add_task(&daemon, &api(), "Add retry.").unwrap();
-        delete_api(&daemon).await.unwrap();
-        assert_eq!(daemon.open_session(vec![folder], None).unwrap(), api());
-        assert!(daemon.task(&api()).is_none());
-        let first = add_task(&daemon, &api(), "Start again.").unwrap();
-        assert_eq!(daemon.task(&api()).unwrap().task, first);
-        assert!(home.path().join("sessions/api/task-1.yaml").is_file());
-    }
-
-    #[tokio::test]
-    async fn a_session_that_takod_cant_delete_stays() {
-        let home = tempfile::tempdir().unwrap();
-        let daemon = daemon_with_a_session(&home);
-        let file = home.path().join("sessions/api.yaml");
-        fs::remove_file(&file).unwrap();
-        fs::create_dir(&file).unwrap();
-        let error = delete_api(&daemon).await.unwrap_err();
-        assert_eq!(error.code, code::INTERNAL_ERROR);
-        assert_eq!(daemon.list_sessions().sessions.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_second_delete_is_not_found() {
-        let home = tempfile::tempdir().unwrap();
-        let daemon = daemon_with_a_session(&home);
-        delete_api(&daemon).await.unwrap();
-        let error = delete_api(&daemon).await.unwrap_err();
-        assert_eq!(error.code, code::NOT_FOUND);
-    }
-}
+mod tests;

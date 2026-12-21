@@ -11,6 +11,7 @@ const ARGS: [&str; 6] = [
     "--untracked-files=all",
     "--ignore-submodules=none",
 ];
+const IGNORED: &str = "--ignored=matching";
 const HEAD_COMMIT: &str = "# branch.oid ";
 const NO_COMMIT: &str = "(initial)";
 
@@ -18,6 +19,7 @@ const NO_COMMIT: &str = "(initial)";
 pub struct Status {
     pub head: String,
     pub entries: Vec<Entry>,
+    pub ignored: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,8 +38,18 @@ pub enum Kind {
 }
 
 pub fn read(git: &Git, worktree: &Path) -> Result<Status, GitError> {
-    let printed = git.read(worktree, &ARGS)?;
-    parse(&printed).ok_or_else(|| fields::unreadable(&ARGS))
+    read_with(git, worktree, &ARGS)
+}
+
+pub fn read_with_ignored(git: &Git, worktree: &Path) -> Result<Status, GitError> {
+    let mut args = ARGS.to_vec();
+    args.push(IGNORED);
+    read_with(git, worktree, &args)
+}
+
+fn read_with(git: &Git, worktree: &Path, args: &[&str]) -> Result<Status, GitError> {
+    let printed = git.read(worktree, args)?;
+    parse(&printed).ok_or_else(|| fields::unreadable(args))
 }
 
 fn parse(printed: &[u8]) -> Option<Status> {
@@ -46,6 +58,8 @@ fn parse(printed: &[u8]) -> Option<Status> {
     while let Some(line) = fields.next() {
         if let Some(commit) = line.strip_prefix(HEAD_COMMIT) {
             status.head = commit.replace(NO_COMMIT, "");
+        } else if let Some(path) = line.strip_prefix("! ") {
+            status.ignored.push(path.to_string());
         } else if !line.starts_with('#') {
             status.entries.push(entry(&line, &mut fields)?);
         }
@@ -97,7 +111,7 @@ mod tests {
             status_of(&repo),
             Status {
                 head,
-                entries: Vec::new()
+                ..Status::default()
             }
         );
     }
@@ -114,6 +128,21 @@ mod tests {
                 ("new folder/two\nlines \"é\".txt", Kind::Untracked),
             ]
         );
+    }
+
+    #[test]
+    fn an_ignored_folder_is_one_entry_that_ends_with_a_slash() {
+        let repo = TestRepo::new();
+        repo.write(".gitignore", "target/\n*.log\n.env\n");
+        repo.commit("First");
+        repo.write(".env", "TOKEN=example\n");
+        repo.write("new/two\nlines.log", "one\n");
+        repo.write("target/debug/app", "built\n");
+        repo.write("target/debug/app.log", "built\n");
+        let status = read_with_ignored(&test_repo::git(), repo.path()).unwrap();
+        assert!(status.entries.is_empty());
+        assert_eq!(status.ignored, [".env", "new/two\nlines.log", "target/"]);
+        assert!(status_of(&repo).ignored.is_empty());
     }
 
     #[test]

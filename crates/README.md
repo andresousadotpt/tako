@@ -30,7 +30,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `clients`          | Each client that said hello. Notifications and `app.*` requests go to apps                                                                                                                                                   |
 | `sessions`         | Sessions, newest first: session IDs, the session files in `sessions/`, the folder check for `session.open`, and each session's state                                                                                         |
 | `session_methods`  | Answer `session.get`, `session.add_folder`, and `session.set_model`, send `session.changed`, and find each folder's repo ID and send it to the index                                                                         |
-| `session_delete`   | Answer `session.delete`: refuse a busy arm, ask about changes that aren't committed, then remove the worktrees, the branches, the tasks, and the session file                                                                |
+| `session_delete`   | Answer `session.delete`: refuse a busy arm, ask about files that aren't in git and repos whose folder is gone, then remove the worktrees, the branches, the tasks, and the session file                                      |
 | `tasks`            | Each session's newest task, its file in `sessions/<session>/`, and the rules to change its plan. Its public functions are [for the loops](../docs/tdds/0014-plan-compare.md#for-the-loops)                                   |
 | `task_methods`     | Answer `task.change_plan`, `task.start`, and `task.close_compare`                                                                                                                                                            |
 | `framing`          | Read one line, with the 8 MiB limit                                                                                                                                                                                          |
@@ -160,16 +160,17 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 
 Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/tdds/0011-git.md#git-module)).
 
-| File         | Job                                                                                                               |
-| ------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `git.rs`     | `Git`: `read` and `write`, with your `PATH`, with prompts and `fsmonitor` off, and without an inherited `GIT_DIR` |
-| `process.rs` | Run a program in its own process group, and stop the whole group at the time limit                                |
-| `writes.rs`  | One write at a time per repo. Worktrees of one repo share the lock                                                |
-| `fields.rs`  | Split and join NUL-separated text                                                                                 |
-| `status.rs`  | Parse `git status`: the head, and each file that isn't committed                                                  |
-| `changes.rs` | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index                  |
-| `ignored.rs` | Ask git whether it ignores every path in a list                                                                   |
-| `objects.rs` | Read a file as it was in a commit, and check whether a file has a git filter                                      |
+| File            | Job                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `git.rs`        | `Git`: `read` and `write`, with your `PATH`, with prompts and `fsmonitor` off, and without an inherited `GIT_DIR` |
+| `process.rs`    | Run a program in its own process group, and stop the whole group at the time limit                                |
+| `writes.rs`     | One write at a time per repo. Worktrees of one repo share the lock                                                |
+| `fields.rs`     | Split and join NUL-separated text                                                                                 |
+| `status.rs`     | Parse `git status`: the head, each file that isn't committed, and the ignored files when asked                    |
+| `submodules.rs` | List the submodules checked out in a worktree                                                                     |
+| `changes.rs`    | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index                  |
+| `ignored.rs`    | Ask git whether it ignores every path in a list                                                                   |
+| `objects.rs`    | Read a file as it was in a commit, and check whether a file has a git filter                                      |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
 
@@ -203,6 +204,8 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 | `live.rs`      | Keep each worktree's last snapshot, and send `worktree.changed` to the connections that show the session |
 | `follow.rs`    | Pick which worktrees to follow, and read each one again after a hint                                     |
 | `file_diff.rs` | Read both texts of a changed file for the `diff` module, or say why there's no text                      |
+| `place.rs`     | Check that a worktree is in the session's own folder, with no symlink on the way                         |
+| `loss.rs`      | List what a removal would lose, or say that the repo's folder is gone                                    |
 | `remove.rs`    | Remove a worktree and its merged branch, and list the branches it keeps                                  |
 
 - **Which ones:** the worktrees of arms in a turn, and of each session that a connection watches with `worktree.watch`.
