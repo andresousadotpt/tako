@@ -15,7 +15,7 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{SessionAddFolderResult, SessionInfo};
-use tako_protocol::storage::{SettingsGetResult, SettingsSetParams};
+use tako_protocol::storage::{RepoListResult, SettingsGetResult, SettingsSetParams};
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
 use tako_protocol::types::{
@@ -188,6 +188,12 @@ impl Takod for FakeTakod {
         self.record(method::SESSION_LIST);
         let sessions = self.state().sessions.clone();
         Ok(SessionListResult { sessions })
+    }
+
+    fn list_repos(&self) -> Result<RepoListResult, CallError> {
+        self.answer(method::REPO_LIST, Value::Null, || {
+            Ok(RepoListResult::default())
+        })
     }
 
     fn stop_all(&self) -> Result<StopAllResult, CallError> {
@@ -398,6 +404,7 @@ mod tests {
     use std::sync::mpsc;
 
     use tako_protocol::ask::{ErrorSource, ShownError};
+    use tako_protocol::storage::{ListedRepo, RepoId};
     use tako_protocol::task::{PlanChangedReason, StepId};
 
     use super::*;
@@ -514,6 +521,20 @@ mod tests {
             takod.sent(method::TASK_CLOSE_COMPARE),
             [json!({"session": "retry", "task": "task-1", "compare": "c1"})]
         );
+    }
+
+    #[test]
+    fn lists_no_repos_until_you_set_some() {
+        let takod = FakeTakod::new();
+        assert!(takod.list_repos().unwrap().repos.is_empty());
+        let repos = RepoListResult {
+            repos: vec![ListedRepo {
+                repo: RepoId("github.com/acme/api".to_string()),
+                folders: vec![PathBuf::from("/Users/example/repos/api")],
+            }],
+        };
+        takod.set_reply(method::REPO_LIST, &repos);
+        assert_eq!(takod.list_repos().unwrap(), repos);
     }
 
     #[test]

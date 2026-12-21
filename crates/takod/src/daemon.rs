@@ -10,7 +10,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
-use tako_protocol::storage::RepoId;
+use tako_protocol::storage::{RepoId, RepoListResult};
 use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
     ClientKind, MismatchData, SessionId, SessionListResult, ShowSessionParams, Status,
@@ -26,6 +26,7 @@ use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::mcp::Mcp;
 use crate::mode_methods;
+use crate::repo_methods;
 use crate::secrets::cache::CachedStore;
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
@@ -422,6 +423,10 @@ impl Daemon {
         SessionListResult {
             sessions: shared.sessions.list(&states),
         }
+    }
+
+    pub fn list_repos(&self) -> RepoListResult {
+        repo_methods::list(self.shared().sessions.newest_first())
     }
 
     pub async fn show_in_app(&self, session: SessionId) -> bool {

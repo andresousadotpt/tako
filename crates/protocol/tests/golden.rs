@@ -43,8 +43,9 @@ use tako_protocol::session::{
     SessionGetParams, SessionInfo, SessionRepo,
 };
 use tako_protocol::storage::{
-    FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, RepoId,
-    RepoIdentifyParams, RepoIdentifyResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
+    FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, ListedRepo,
+    RepoId, RepoIdentifyParams, RepoIdentifyResult, RepoListResult, SettingsChanged,
+    SettingsGetResult, SettingsSetParams,
 };
 use tako_protocol::task::{
     ArmOff, ArmSwap, Author, Compare, CompareId, CompareState, Confidence, DiffSide, Found,
@@ -253,6 +254,19 @@ fn storage_messages() -> Vec<(&'static str, String)> {
             "repo-identify-result",
             result(RepoIdentifyResult {
                 repo: Some(RepoId("github.com/acme/api".to_string())),
+            }),
+        ),
+        ("repo-list-request", request(method::REPO_LIST, None)),
+        (
+            "repo-list-result",
+            result(RepoListResult {
+                repos: vec![ListedRepo {
+                    repo: RepoId("github.com/acme/api".to_string()),
+                    folders: vec![
+                        PathBuf::from("/Users/example/repos/api"),
+                        PathBuf::from("/Users/example/work/api"),
+                    ],
+                }],
             }),
         ),
         (

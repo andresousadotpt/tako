@@ -27,6 +27,7 @@ mod model_settings;
 mod params;
 mod peer;
 mod repo_id;
+mod repo_methods;
 mod rule_methods;
 mod rules;
 pub mod secrets;

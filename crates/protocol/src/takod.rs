@@ -11,7 +11,7 @@ use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
 use crate::rule::PermissionRuleChangeParams;
 use crate::session::{SessionAddFolderResult, SessionInfo};
-use crate::storage::{SettingsGetResult, SettingsSetParams};
+use crate::storage::{RepoListResult, SettingsGetResult, SettingsSetParams};
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::trust::RepoTrust;
 use crate::types::{
@@ -31,6 +31,7 @@ pub trait Takod: Send + Sync {
     fn hello(&self, client: ClientKind) -> Result<HelloResult, CallError>;
     fn status(&self) -> Result<Status, CallError>;
     fn list_sessions(&self) -> Result<SessionListResult, CallError>;
+    fn list_repos(&self) -> Result<RepoListResult, CallError>;
     fn stop_all(&self) -> Result<StopAllResult, CallError>;
     fn quit_when_idle(&self) -> Result<Empty, CallError>;
     fn get_settings(&self) -> Result<SettingsGetResult, CallError>;
@@ -104,6 +105,10 @@ impl Takod for Client {
 
     fn list_sessions(&self) -> Result<SessionListResult, CallError> {
         Client::list_sessions(self)
+    }
+
+    fn list_repos(&self) -> Result<RepoListResult, CallError> {
+        Client::list_repos(self)
     }
 
     fn stop_all(&self) -> Result<StopAllResult, CallError> {

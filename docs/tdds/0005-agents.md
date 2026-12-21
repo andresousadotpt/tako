@@ -381,7 +381,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 
 - **Session ID:** a name made from the first folder, in place of today's counter. It's unique, and it never changes. See below.
 - **Session file:** `~/.tako/sessions/<session>.yaml`, written atomically on each change ([TDD 0003](0003-storage.md#tako)). `takod` reads it when it starts, so the app can show the last session.
-- **Repo ID per folder,** from [TDD 0003](0003-storage.md#repo-id). Two folders with one repo ID are one repo in the session: the second folder is only a place you work. `takod` runs `git` for them after `session.open` replies, and again at each `arm.start`. `session.changed` sends the new list.
+- **Repo ID per folder,** from [TDD 0003](0003-storage.md#repo-id). Two folders with one repo ID are one repo in the session: the second folder is only a place you work. The session file still holds an entry for each folder, for `repo.list` ([TDD 0013](0013-command-palette.md#takod)). `takod` runs `git` for them after `session.open` replies, and again at each `arm.start`. `session.changed` sends the new list.
 - **Add a folder** while the session runs: `session.add_folder`. New arms get it. A running arm gets it in `additionalDirectories` the next time its agent session loads, since ACP only takes the list at the start.
 - **Context text:** each arm's `context`, the text sent as tako's server instructions and the `systemPrompt`. `session/load` and `session/resume` send it again ([TDD 0007](0007-mcp.md#context-text)).
 - **First message:** `first_message`, only in a session **Ask an agent** opened. The first `arm.start` clears it ([TDD 0010](0010-ask-an-agent.md#data)).

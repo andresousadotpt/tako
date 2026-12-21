@@ -17,6 +17,7 @@ pub const SETTINGS_CHANGED: &str = "settings.changed";
 pub const FILE_FAILED: &str = "file.failed";
 pub const FILE_CHECK: &str = "file.check";
 pub const REPO_IDENTIFY: &str = "repo.identify";
+pub const REPO_LIST: &str = "repo.list";
 pub const FILEVAULT_CHECK: &str = "filevault.check";
 pub const DOCS_SEARCH: &str = "docs.search";
 pub const CODE_SEARCH: &str = "code.search";

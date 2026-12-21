@@ -62,6 +62,10 @@ impl Sessions {
         self.add(new)
     }
 
+    pub fn newest_first(&self) -> &[SessionFile] {
+        &self.newest_first
+    }
+
     pub fn count(&self) -> u32 {
         u32::try_from(self.newest_first.len()).unwrap_or(u32::MAX)
     }

@@ -83,10 +83,16 @@ impl SessionFile {
 
 impl SessionFile {
     pub fn lacks_a_repo(&self, identified: &[(PathBuf, Option<RepoId>)]) -> bool {
-        identified
+        identified.iter().any(|(folder, repo)| {
+            repo.as_ref()
+                .is_some_and(|repo| !self.has_repo_in(repo, folder))
+        })
+    }
+
+    fn has_repo_in(&self, repo: &RepoId, folder: &Path) -> bool {
+        self.repos
             .iter()
-            .filter_map(|(_, repo)| repo.as_ref())
-            .any(|repo| self.folder_of(repo).is_none())
+            .any(|entry| entry.repo == *repo && entry.folder == folder)
     }
 
     pub fn add_repos(&mut self, identified: &[(PathBuf, Option<RepoId>)]) {
@@ -94,7 +100,7 @@ impl SessionFile {
             let Some(repo) = repo else {
                 continue;
             };
-            if self.folder_of(repo).is_none() {
+            if !self.has_repo_in(repo, folder) {
                 self.repos.push(SessionRepo {
                     repo: repo.clone(),
                     folder: folder.clone(),
@@ -231,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn two_folders_of_one_repo_are_one_repo() {
+    fn keeps_each_folder_of_one_repo_and_uses_the_first() {
         let mut file = SessionFile::new(
             SessionId("api".to_string()),
             PermissionMode::AcceptEdits,
@@ -248,7 +254,7 @@ mod tests {
         ];
         assert!(file.lacks_a_repo(&identified));
         file.add_repos(&identified);
-        assert_eq!(file.repos.len(), 1);
+        assert_eq!(file.repos.len(), 2);
         assert_eq!(file.folder_of(&api), Some(Path::new("/repos/api")));
         assert!(!file.lacks_a_repo(&identified));
     }

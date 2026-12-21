@@ -75,6 +75,17 @@ pub struct RepoIdentifyResult {
     pub repo: Option<RepoId>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoListResult {
+    pub repos: Vec<ListedRepo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedRepo {
+    pub repo: RepoId,
+    pub folders: Vec<PathBuf>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileVaultState {
@@ -113,6 +124,10 @@ impl Client {
     pub fn identify_repo(&self, path: PathBuf) -> Result<RepoIdentifyResult, CallError> {
         let params = serde_json::to_value(RepoIdentifyParams { path }).map_err(CallError::Json)?;
         self.call(method::REPO_IDENTIFY, Some(params))
+    }
+
+    pub fn list_repos(&self) -> Result<RepoListResult, CallError> {
+        self.call(method::REPO_LIST, None)
     }
 
     pub fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError> {

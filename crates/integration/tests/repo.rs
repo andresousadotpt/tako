@@ -1,10 +1,17 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use tako_integration::TestTakod;
 use tako_integration::git::{git, new_repo};
-use tako_protocol::storage::RepoId;
+use tako_integration::{TestTakod, WAIT};
+use tako_protocol::storage::{ListedRepo, RepoId};
 use tako_protocol::types::ClientKind;
-use tako_protocol::{CallError, code};
+use tako_protocol::{CallError, Client, code};
+use tako_testkit::TempHome;
+
+const POLL: Duration = Duration::from_millis(20);
 
 fn commit(folder: &Path) -> String {
     git(
@@ -127,4 +134,104 @@ fn a_missing_folder_is_a_bad_folder() {
         panic!("repo.identify took a missing folder");
     };
     assert_eq!(error.code, code::BAD_FOLDER);
+}
+
+fn repo_with_origin(origin: &str) -> tempfile::TempDir {
+    let repo = new_repo();
+    git(repo.path(), &["remote", "add", "origin", origin]);
+    repo
+}
+
+fn api_clone() -> tempfile::TempDir {
+    repo_with_origin("git@github.com:acme/api.git")
+}
+
+fn wait_for_repos(client: &Client, expected: &[ListedRepo]) {
+    let started = Instant::now();
+    loop {
+        let repos = client.list_repos().unwrap().repos;
+        if repos == expected {
+            return;
+        }
+        assert!(started.elapsed() < WAIT, "repo.list gives {repos:?}");
+        thread::sleep(POLL);
+    }
+}
+
+fn listed(repo: &str, folders: &[&Path]) -> ListedRepo {
+    ListedRepo {
+        repo: RepoId(repo.to_string()),
+        folders: folders.iter().map(PathBuf::from).collect(),
+    }
+}
+
+#[test]
+fn lists_the_repos_of_every_session_newest_first() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let first = api_clone();
+    let second = api_clone();
+    let web = repo_with_origin("git@github.com:acme/web.git");
+    let notes = tempfile::tempdir().unwrap();
+    assert!(client.list_repos().unwrap().repos.is_empty());
+
+    client
+        .open_session(vec![first.path().to_path_buf()])
+        .unwrap();
+    client.open_session(vec![web.path().to_path_buf()]).unwrap();
+    client
+        .open_session(vec![
+            notes.path().to_path_buf(),
+            second.path().to_path_buf(),
+        ])
+        .unwrap();
+    wait_for_repos(
+        &client,
+        &[
+            listed("github.com/acme/api", &[second.path(), first.path()]),
+            listed("github.com/acme/web", &[web.path()]),
+        ],
+    );
+}
+
+#[test]
+fn lists_two_folders_of_one_repo_in_one_session() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let first = api_clone();
+    let second = api_clone();
+    let folders = vec![first.path().to_path_buf(), second.path().to_path_buf()];
+    client.open_session(folders).unwrap();
+    wait_for_repos(
+        &client,
+        &[listed(
+            "github.com/acme/api",
+            &[first.path(), second.path()],
+        )],
+    );
+}
+
+#[test]
+fn lists_the_repos_after_a_restart_with_the_cache_deleted() {
+    let home = Arc::new(TempHome::new());
+    let cache = tempfile::tempdir().unwrap();
+    let cache_folder = cache.path().join("tako");
+    let start = || {
+        let cache = cache_folder.clone();
+        TestTakod::start_shared(Arc::clone(&home), move |config| config.cache = cache)
+    };
+    let api = api_clone();
+    let expected = [listed("github.com/acme/api", &[api.path()])];
+
+    let takod = start();
+    let client = takod.connect_as(ClientKind::Test);
+    client.open_session(vec![api.path().to_path_buf()]).unwrap();
+    wait_for_repos(&client, &expected);
+    drop(client);
+    drop(takod);
+    fs::remove_dir_all(&cache_folder).unwrap();
+
+    let takod = start();
+    let client = takod.connect_as(ClientKind::Test);
+    assert_eq!(client.list_repos().unwrap().repos, expected);
 }
