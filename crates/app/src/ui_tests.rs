@@ -34,6 +34,7 @@ use crate::workspace::{Selection, Workspace};
 
 mod attach;
 mod stop_and_folders;
+mod unsent_text;
 
 struct Harness {
     takod: Arc<FakeTakod>,

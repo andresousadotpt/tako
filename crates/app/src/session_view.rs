@@ -79,6 +79,8 @@ pub struct SessionView {
     agents: Vec<Agent>,
     picked: Option<Target>,
     composer: Entity<TextareaState>,
+    composer_session: Option<SessionId>,
+    unsent: BTreeMap<SessionId, String>,
     placeholder: String,
     composer_error: Option<String>,
     sending: bool,
@@ -141,6 +143,8 @@ impl SessionView {
             agents: Vec::new(),
             picked: None,
             composer,
+            composer_session: None,
+            unsent: BTreeMap::new(),
             placeholder: labels::NEW_ARM_PLACEHOLDER.to_string(),
             composer_error: None,
             sending: false,
@@ -333,6 +337,11 @@ impl SessionView {
         let session = self.session.as_ref()?;
         let live = self.connection.read(cx).live_sessions().session(session)?;
         live.arm_info(arm).map(Composer::of)
+    }
+
+    #[cfg(test)]
+    pub fn composer_text(&self, cx: &gpui::App) -> String {
+        self.composer.read(cx).value().to_string()
     }
 
     #[cfg(test)]
@@ -970,7 +979,26 @@ impl SessionView {
             .collect()
     }
 
+    fn sync_unsent(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
+        if self.composer_session == self.session {
+            return;
+        }
+        let left = std::mem::replace(&mut self.composer_session, self.session.clone());
+        let typed = self.composer.read(cx).value().to_string();
+        if let Some(left) = left.filter(|_| !typed.is_empty()) {
+            self.unsent.insert(left, typed);
+        }
+        let kept = self
+            .session
+            .as_ref()
+            .and_then(|session| self.unsent.remove(session))
+            .unwrap_or_default();
+        self.composer
+            .update(cx, |composer, cx| composer.set_value(kept, window, cx));
+    }
+
     fn send(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
+        self.sync_unsent(window, cx);
         let prompt = self.composer.read(cx).value().trim().to_string();
         if prompt.is_empty() || self.sending {
             return;
@@ -979,13 +1007,14 @@ impl SessionView {
             return;
         };
         match self.target(cx) {
-            Target::Arm(arm) => self.prompt_arm(arm, prompt, window, cx),
+            Target::Arm(arm) => self.prompt_arm(session, arm, prompt, window, cx),
             Target::NewArm => self.start_arm(session, prompt, window, cx),
         }
     }
 
     fn prompt_arm(
         &mut self,
+        session: SessionId,
         arm: ArmId,
         prompt: String,
         window: &mut Window,
@@ -1005,7 +1034,7 @@ impl SessionView {
         cx.spawn_in(window, async move |view, cx| {
             let prompted = prompting.await;
             view.update_in(cx, |view, window, cx| {
-                view.sent(prompted.map(|_| None), window, cx)
+                view.sent(&session, prompted.map(|_| None), window, cx)
             })
             .ok();
         })
@@ -1027,7 +1056,7 @@ impl SessionView {
             return;
         };
         let params = ArmStartParams {
-            session,
+            session: session.clone(),
             repo: None,
             agent,
             prompt,
@@ -1041,7 +1070,12 @@ impl SessionView {
         cx.spawn_in(window, async move |view, cx| {
             let started = starting.await;
             view.update_in(cx, |view, window, cx| {
-                view.sent(started.map(|started| Some(started.arm)), window, cx)
+                view.sent(
+                    &session,
+                    started.map(|started| Some(started.arm)),
+                    window,
+                    cx,
+                )
             })
             .ok();
         })
@@ -1050,11 +1084,20 @@ impl SessionView {
 
     fn sent(
         &mut self,
+        session: &SessionId,
         result: Result<Option<ArmId>, CallError>,
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) {
         self.sending = false;
+        self.sync_unsent(window, cx);
+        if self.session.as_ref() != Some(session) {
+            if result.is_ok() {
+                self.unsent.remove(session);
+            }
+            cx.notify();
+            return;
+        }
         match result {
             Ok(started) => {
                 self.composer_error = None;
@@ -1514,6 +1557,7 @@ impl Render for SessionView {
         let info = self.live(cx).map(|live| live.info().clone());
         let target = self.target(cx);
         self.sync_mode_picker(info.as_ref(), window, cx);
+        self.sync_unsent(window, cx);
         let main = match (info.as_ref(), &target) {
             (Some(info), Target::NewArm) => self.new_arm_layout(info, &target, window, cx),
             (Some(info), Target::Arm(arm)) => {

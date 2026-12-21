@@ -35,7 +35,7 @@ Read in the code at commit `9e1ee88`:
 - **`session.open` needs at least one folder,** each an absolute folder that exists ([`sessions.rs`](../../crates/takod/src/sessions.rs) `check_folders`). `takod` sends `app.show_session` and waits for the app to show the session before it replies.
 - **An arm needs a repo.** `arm.start` with no `repo` takes the first folder's repo. A session whose folders have no repo gets `-32602` on `arm.start` ([`arm_methods.rs`](../../crates/takod/src/arm_methods.rs) `chosen_repo`).
 - **Sessions have no title.** The app shows a session's folder names ([`sessions.rs`](../../crates/app/src/sessions.rs) `title`).
-- **The composer is one `TextareaState`** for every session ([`session_view.rs`](../../crates/app/src/session_view.rs)). `show` doesn't clear it, so text you typed stays when you pick another session (#139). It grows from 1 to 8 lines.
+- **The composer is one `TextareaState`** for every session ([`session_view.rs`](../../crates/app/src/session_view.rs)). The view keeps each session's unsent text in memory and puts it back when you return ([TDD 0008](0008-session-view.md#the-screen)). It grows from 1 to 8 lines.
 - **`set_value` sends no event.** gpui-base 1.0.0's `InputState::set_value` turns events off while it replaces the text, and resets the selection to `0..0` for a multi-line input. Only the Enter key sends `PressEnter`, which the composer treats as send.
 - **`tako_redact::redact(text, known_values)`** returns the text with each secret as `[REDACTED]`. It doesn't say how many it found. `takod` calls it for `arm.update`, `arm.failed`, and permission prompts, and `tako-crash` for crash reports. `crates/README.md` already lists Ask an agent as a user.
 - **`arm.failed` is redacted.** `takod` redacts the agent's `message` and the last stderr lines before it sends them ([`runner.rs`](../../crates/takod/src/arms/runner.rs) `notify_failed`).
@@ -74,7 +74,7 @@ Errors that get the button later, each with the screen that shows it:
 - **The debug loop.** Loops don't exist yet. The session opens with no loop. When #45 ships the debug loop, `error.ask` sets it.
 - **A session title.** The header shows the folder, not "Ask an agent: …". See [Open](#open).
 - **Edit tako's message.** The message card is read only. You add what you know in the composer under it.
-- **Keep your notes** when you pick another session, until #139 settles how the composer keeps unsent text.
+- **Keep your notes after you quit.** Like all [unsent text](0008-session-view.md#the-screen), they stay when you pick another session, but only in memory.
 - **The button on errors with no screen yet.** Each later screen adds its source.
 - **Ask an agent from the CLI.** `tako check` prints its errors. A CLI command can call `error.ask` later.
 
