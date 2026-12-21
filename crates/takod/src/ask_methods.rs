@@ -72,7 +72,7 @@ mod tests {
 
     fn report(message: &str, output: String) -> ErrorReport {
         ErrorReport {
-            headline: "The arm fake-1 failed.".to_string(),
+            headline: "The arm “fake-1” failed.".to_string(),
             what: "the arm fake-1 in the session api".to_string(),
             at: datetime!(2026-12-21 10:42 +1),
             command: None,

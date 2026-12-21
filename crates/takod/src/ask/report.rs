@@ -71,7 +71,7 @@ fn arm_report(daemon: &Daemon, arm: &ArmId, empty: ErrorReport) -> Result<ErrorR
         None => steps,
     };
     Ok(ErrorReport {
-        headline: format!("The arm {arm} failed."),
+        headline: format!("The arm “{arm}” failed."),
         what: format!("the arm {arm} in the session {}", file.session),
         folder: file
             .folder_of(&repo)
@@ -105,7 +105,7 @@ fn file_report(daemon: &Daemon, path: &Path, empty: ErrorReport) -> Result<Error
         .display()
         .to_string();
     Ok(ErrorReport {
-        headline: format!("The file {name} has an error."),
+        headline: format!("The file “{name}” has an error."),
         what: format!("the file {name}"),
         folder,
         files: vec![with_place(&name, error.as_ref())],
@@ -269,7 +269,7 @@ mod tests {
         }
         setup.daemon.arms().remove(&arm);
         let report = setup.fill(&ErrorSource::Arm { arm }).unwrap();
-        assert_eq!(report.headline, "The arm fake-1 failed.");
+        assert_eq!(report.headline, "The arm “fake-1” failed.");
         assert_eq!(report.what, "the arm fake-1 in the session api");
         assert_eq!(report.folder, Some(setup.repo_folder()));
         assert_eq!(report.repo, Some(repo()));
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(report.folder, Some(setup.repo_folder()));
         assert_eq!(
             report.headline,
-            "The file .tako/permissions.yaml has an error."
+            "The file “.tako/permissions.yaml” has an error."
         );
         assert_eq!(report.files, [".tako/permissions.yaml, line 3, column 7"]);
     }

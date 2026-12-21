@@ -143,7 +143,7 @@ fn a_failed_arm_opens_a_session_with_the_error_and_no_secret() {
     assert_eq!(message.text.matches(REDACTED).count(), 2);
     let text = &message.text;
     for part in [
-        "**The arm fake-1 failed.** Find the cause and fix it.\n",
+        "**The arm “fake-1” failed.** Please find the cause and fix it.\n",
         ", on Mon 21 Dec 2026 at 10:42\n",
         "Error: fake stopped.\n",
         "Steps before: Read README.md\n",
@@ -244,5 +244,5 @@ fn a_file_in_the_tako_home_needs_a_folder_you_pick() {
     let info = asking.arms.app.get_session(&asked.session).unwrap();
     assert_eq!(info.folders, [picked.path()]);
     let text = info.first_message.unwrap().text;
-    assert!(text.contains("settings.yaml has an error."), "{text}");
+    assert!(text.contains("settings.yaml” has an error."), "{text}");
 }

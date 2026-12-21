@@ -120,7 +120,7 @@ session: sync-service
 mode: accept_edits
 folders: [~/code/sync-service]
 first_message:
-    text: "The arm claude-code-1 failed. Find the cause and fix it.\n\n…"
+    text: "**The arm “claude-code-1” failed.** Please find the cause and fix it.\n\n…"
     removed: 1
 arms: []
 ```
@@ -194,7 +194,7 @@ A folder that isn't on your disk anymore counts as none.
 `takod` renders the report, then redacts the whole text. A line with no value is left out. The output keeps its last 40 lines and at most 8 KB, so the message fits the agent's first turn. `takod` redacts the output before it cuts it: half a token or half a private key wouldn't match a rule. An output with a code block in it gets a longer fence.
 
 ```
-**{headline}** Find the cause and fix it.
+**{headline}** Please find the cause and fix it.
 
 What failed: {what}, on {at}
 Command: {command}, exit code {exit} after {duration}
@@ -207,17 +207,17 @@ Versions: tako {tako} · {agent} {agent version} · macOS {macos}
 Log (last {n} lines):
 ```
 
-The output follows in a `text` code block. Paths start with `~` in place of your home folder, with the same rule as crash reports (`tako-crash`'s `scrub`). Times print as "Mon 14 Dec 2026 at 09:00", in the offset `at` carries.
+The output follows in a `text` code block. Paths start with `~` in place of your home folder, with the same rule as crash reports (`tako-crash`'s `scrub`). `{repo}` is the short name, the last part of the repo ID. A repo with no remote has a commit hash there, so its name is left out. Names in the headline get curly quotes. Times print as "Mon 14 Dec 2026 at 09:00", in the offset `at` carries.
 
 **Example: a failed schedule** (a later source), with sample data. `SYNC_API_TOKEN` held a value from the Keychain:
 
 ````text
-**The schedule "Nightly sync tests" failed.** Find the cause and fix it.
+**The schedule “Nightly sync tests” failed.** Please find the cause and fix it.
 
-What failed: the schedule "Nightly sync tests", on Mon 14 Dec 2026 at 09:00
+What failed: the schedule “Nightly sync tests”, on Mon 14 Dec 2026 at 09:00
 Command: pnpm test sync, exit code 1 after 38s
 Error: FAIL src/retry.test.ts > retries after a timeout
-Folder: ~/code/sync-service · repo github.com/acme/sync-service · branch main
+Folder: ~/code/sync-service · repo sync-service · branch main
 Files: src/retry.ts, src/retry.test.ts
 Steps before: the runs on Sun 13 Dec and Sat 12 Dec passed. src/retry.ts changed since.
 Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
@@ -238,11 +238,11 @@ exit 1
 **Example: a failed arm** (this build). There's no command or exit code for an arm, so those lines are left out:
 
 ````text
-**The arm claude-code-1 failed.** Find the cause and fix it.
+**The arm “claude-code-1” failed.** Please find the cause and fix it.
 
 What failed: the arm claude-code-1 in the session sync-service, on Mon 21 Dec 2026 at 10:42
 Error: The agent quit.
-Folder: ~/code/sync-service · repo github.com/acme/sync-service · branch tako/sync-service/claude-code-1
+Folder: ~/code/sync-service · repo sync-service · branch tako/sync-service/claude-code-1
 Steps before: Read src/retry.ts · Edit src/retry.ts · Run pnpm test sync
 Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
 
@@ -359,7 +359,9 @@ Each step ships on its own and leaves tako working.
 
 ## Open
 
-None. What the user decided on 2026-12-21:
+- **A long message.** The card scrolls past 16 lines, but nothing shows that it does. A mockup with a scroll hint comes first, and the user approves it before the card changes.
+
+What the user decided on 2026-12-21:
 
 - **Call errors** don't get the button. It goes on failures of work that ran: an arm, a file, a schedule, a bot, a push, an index. A call error already says what to do.
 - **Session titles** come later, in their own issue, for every session. `error.ask` sets one then.
@@ -367,6 +369,11 @@ None. What the user decided on 2026-12-21:
 - **The marker stays `[REDACTED]`.** Screen 23 shows it too.
 - **Global errors** open in `~/.tako` once an arm can run in a folder with no repo. Until then, the folder picker.
 - **Output length:** the last 40 lines, at most 8 KB.
+- **The wording follows screen 23:** "Please find the cause and fix it.", curly quotes around the name in the headline, and the repo's short name.
+- **Three texts stay as they are here,** not as in screen 23: "from the error", "1 secret removed before you see it", and "Log (last 5 lines):".
+- **The agent's shown name,** like "Claude Code 2.1.0", comes when profiles have one ([TDD 0008 › Open](0008-session-view.md#open)). Until then, the message shows its ID.
+- **The composer hides** "Starts a new claude-code arm" while it shows the message card.
+- **A failed arm** uses the shared error line, with the output under the message. When **Ask an agent** itself fails, its error is red text under that line.
 
 ## Sources
 

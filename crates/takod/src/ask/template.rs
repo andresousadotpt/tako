@@ -6,6 +6,8 @@ use time::OffsetDateTime;
 use time::format_description::StaticFormatDescription;
 use time::macros::format_description;
 
+use crate::repo_id::LOCAL_HOST;
+
 pub const LOG_LINES: usize = 40;
 pub const LOG_BYTES: usize = 8 * 1024;
 
@@ -45,7 +47,7 @@ pub fn render(report: &ErrorReport) -> String {
     ];
     let facts: Vec<String> = facts.into_iter().flatten().collect();
     let message = format!(
-        "**{}** Find the cause and fix it.\n\n{}",
+        "**{}** Please find the cause and fix it.\n\n{}",
         report.headline,
         facts.join("\n")
     );
@@ -81,7 +83,11 @@ fn command(report: &ErrorReport) -> Option<String> {
 
 fn place(report: &ErrorReport) -> Option<String> {
     let folder = report.folder.as_ref()?;
-    let repo = report.repo.as_ref().map(|repo| format!("repo {repo}"));
+    let repo = report
+        .repo
+        .as_ref()
+        .and_then(short_name)
+        .map(|name| format!("repo {name}"));
     let branch = report
         .branch
         .as_ref()
@@ -91,6 +97,11 @@ fn place(report: &ErrorReport) -> Option<String> {
         .flatten()
         .collect();
     Some(parts.join(SEPARATOR))
+}
+
+fn short_name(repo: &RepoId) -> Option<&str> {
+    let (rest, name) = repo.0.rsplit_once('/')?;
+    (rest != LOCAL_HOST).then_some(name)
 }
 
 fn log(output: &str) -> Option<String> {
@@ -152,12 +163,12 @@ SYNC_API_TOKEN=[REDACTED]
 exit 1
 ";
 
-    const SCHEDULE_MESSAGE: &str = r#"**The schedule "Nightly sync tests" failed.** Find the cause and fix it.
+    const SCHEDULE_MESSAGE: &str = r#"**The schedule “Nightly sync tests” failed.** Please find the cause and fix it.
 
-What failed: the schedule "Nightly sync tests", on Mon 14 Dec 2026 at 09:00
+What failed: the schedule “Nightly sync tests”, on Mon 14 Dec 2026 at 09:00
 Command: pnpm test sync, exit code 1 after 38s
 Error: FAIL src/retry.test.ts > retries after a timeout
-Folder: ~/code/sync-service · repo github.com/acme/sync-service · branch main
+Folder: ~/code/sync-service · repo sync-service · branch main
 Files: src/retry.ts, src/retry.test.ts
 Steps before: the runs on Sun 13 Dec and Sat 12 Dec passed. src/retry.ts changed since.
 Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
@@ -174,11 +185,12 @@ SYNC_API_TOKEN=[REDACTED]
 exit 1
 ```"#;
 
-    const ARM_MESSAGE: &str = "**The arm claude-code-1 failed.** Find the cause and fix it.
+    const ARM_MESSAGE: &str =
+        "**The arm “claude-code-1” failed.** Please find the cause and fix it.
 
 What failed: the arm claude-code-1 in the session sync-service, on Mon 21 Dec 2026 at 10:42
 Error: The agent quit.
-Folder: ~/code/sync-service · repo github.com/acme/sync-service · branch tako/sync-service/claude-code-1
+Folder: ~/code/sync-service · repo sync-service · branch tako/sync-service/claude-code-1
 Steps before: Read src/retry.ts · Edit src/retry.ts · Run pnpm test sync
 Versions: tako 0.4.0 · claude-code 2.1.0 · macOS 26.1
 
@@ -194,7 +206,7 @@ exit 9
 
     fn arm_report() -> ErrorReport {
         ErrorReport {
-            headline: "The arm claude-code-1 failed.".to_string(),
+            headline: "The arm “claude-code-1” failed.".to_string(),
             what: "the arm claude-code-1 in the session sync-service".to_string(),
             at: datetime!(2026-12-21 10:42:31 +1),
             command: None,
@@ -218,8 +230,8 @@ exit 9
 
     fn schedule_report() -> ErrorReport {
         ErrorReport {
-            headline: "The schedule \"Nightly sync tests\" failed.".to_string(),
-            what: "the schedule \"Nightly sync tests\"".to_string(),
+            headline: "The schedule “Nightly sync tests” failed.".to_string(),
+            what: "the schedule “Nightly sync tests”".to_string(),
             at: datetime!(2026-12-14 09:00 +0),
             command: Some("pnpm test sync".to_string()),
             exit_code: Some(1),
@@ -270,8 +282,17 @@ exit 9
         };
         assert_eq!(
             render(&report),
-            "**The arm claude-code-1 failed.** Find the cause and fix it.\n\nWhat failed: the arm claude-code-1 in the session sync-service, on Mon 21 Dec 2026 at 10:42\nVersions: tako 0.4.0"
+            "**The arm “claude-code-1” failed.** Please find the cause and fix it.\n\nWhat failed: the arm claude-code-1 in the session sync-service, on Mon 21 Dec 2026 at 10:42\nVersions: tako 0.4.0"
         );
+    }
+
+    #[test]
+    fn a_repo_with_no_remote_has_no_name() {
+        let report = ErrorReport {
+            repo: Some(RepoId("local/9f2c1e0".to_string())),
+            ..arm_report()
+        };
+        assert!(render(&report).contains("/sync-service · branch tako/"));
     }
 
     #[test]
