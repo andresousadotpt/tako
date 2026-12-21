@@ -439,7 +439,7 @@ Each arm gets its own worktree and branch in the repo it edits, so parallel arms
 
 1. **When:** the arm starts. Not when the session opens, so `session.open` stays fast.
 2. **Base:** the folder's current `HEAD`. Your changes that aren't committed stay in your folder.
-3. **Create:** `git worktree add -b tako/<session>/<arm> <path> <base>`, with the `git` CLI ([ADR 0004](../adrs/0004-code-views.md)). Then `git worktree lock`, so `git worktree prune` can't remove it.
+3. **Create:** `git worktree add --lock -b tako/<session>/<arm> <path> <base>`, with the `git` CLI ([ADR 0004](../adrs/0004-code-views.md)). The lock keeps `git worktree prune` from removing it.
 4. **Share:** an arm can start in another arm's worktree, like a Tester after a Writer. Only one turn writes a worktree at a time: the second arm's prompt waits until the first arm's turn ends.
 5. **Remove:** when the branch merges, or you delete the session. If it has changes that aren't committed, tako asks first ([ADR 0004](../adrs/0004-code-views.md#worktrees)).
 

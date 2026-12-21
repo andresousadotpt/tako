@@ -1,46 +1,143 @@
+mod process;
+mod writes;
+
+use std::ffi::OsString;
 use std::fmt;
 use std::io;
-use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
-pub struct Git<'a> {
-    pub program: &'a Path,
-    pub folder: &'a Path,
+use self::process::{Finished, RunError, run_within};
+use self::writes::RepoWrites;
+
+pub const LOCAL_LIMIT: Duration = Duration::from_secs(10);
+pub const CHECKOUT_LIMIT: Duration = Duration::from_secs(120);
+const INDEX_LOCK: &str = "index.lock";
+const INDEX_LOCK_WAIT: Duration = Duration::from_secs(2);
+const INDEX_LOCK_POLL: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone)]
+pub struct Git {
+    program: PathBuf,
+    search_path: Option<OsString>,
+    writes: Arc<RepoWrites>,
 }
 
 #[derive(Debug)]
 pub enum GitError {
-    Run(io::Error),
+    Io(io::Error),
     Failed(String),
+    TooSlow { command: String, limit: Duration },
 }
 
-impl Git<'_> {
-    pub fn run(&self, args: &[&str]) -> Result<String, GitError> {
-        let output = self.output(args).map_err(GitError::Run)?;
-        if !output.status.success() {
-            let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(GitError::Failed(message));
+impl Git {
+    pub fn new(program: &Path) -> Git {
+        Git {
+            program: program.to_path_buf(),
+            search_path: None,
+            writes: Arc::default(),
         }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
-    pub fn lines(&self, args: &[&str]) -> io::Result<Option<Vec<String>>> {
-        match self.run(args) {
+    pub fn with_search_path(mut self, path: OsString) -> Git {
+        self.search_path = (!path.is_empty()).then_some(path);
+        self
+    }
+
+    pub fn read(&self, folder: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+        let mut command = self.command(folder, args);
+        command.env("GIT_OPTIONAL_LOCKS", "0");
+        run(&mut command, args, LOCAL_LIMIT)
+    }
+
+    pub fn read_line(&self, folder: &Path, args: &[&str]) -> Result<String, GitError> {
+        self.read(folder, args).map(|bytes| text(&bytes))
+    }
+
+    pub fn read_lines(
+        &self,
+        folder: &Path,
+        args: &[&str],
+    ) -> Result<Option<Vec<String>>, GitError> {
+        match self.read_line(folder, args) {
             Ok(text) => Ok(Some(non_empty_lines(&text))),
             Err(GitError::Failed(_)) => Ok(None),
-            Err(GitError::Run(error)) => Err(error),
+            Err(error) => Err(error),
         }
     }
 
-    fn output(&self, args: &[&str]) -> io::Result<Output> {
-        Command::new(self.program)
+    pub fn write(&self, folder: &Path, args: &[&str], limit: Duration) -> Result<(), GitError> {
+        let repo = self.shared_folder(folder)?;
+        self.writes.one_at_a_time(&repo, || {
+            retry_while_locked(|| run(&mut self.command(folder, args), args, limit)).map(drop)
+        })
+    }
+
+    fn shared_folder(&self, folder: &Path) -> Result<PathBuf, GitError> {
+        let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        self.read_line(folder, &args).map(PathBuf::from)
+    }
+
+    fn command(&self, folder: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(&self.program);
+        command
             .arg("-C")
-            .arg(self.folder)
+            .arg(folder)
             .args(["-c", "core.fsmonitor=false"])
             .args(args)
-            .stdin(Stdio::null())
-            .output()
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("SSH_ASKPASS_REQUIRE", "never");
+        if let Some(path) = &self.search_path {
+            command.env("PATH", path);
+        }
+        command
     }
+}
+
+fn run(command: &mut Command, args: &[&str], limit: Duration) -> Result<Vec<u8>, GitError> {
+    let finished = run_within(command, limit).map_err(|error| match error {
+        RunError::Io(error) => GitError::Io(error),
+        RunError::TooSlow => GitError::TooSlow {
+            command: shown_command(args),
+            limit,
+        },
+    })?;
+    if finished.status.success() {
+        return Ok(finished.stdout);
+    }
+    Err(GitError::Failed(failure_output(&finished)))
+}
+
+fn retry_while_locked<T>(run: impl Fn() -> Result<T, GitError>) -> Result<T, GitError> {
+    let deadline = Instant::now() + INDEX_LOCK_WAIT;
+    loop {
+        match run() {
+            Err(error) if error.is_index_locked() && Instant::now() < deadline => {
+                thread::sleep(INDEX_LOCK_POLL);
+            }
+            finished => return finished,
+        }
+    }
+}
+
+fn shown_command(args: &[&str]) -> String {
+    format!("git {}", args.join(" "))
+}
+
+fn failure_output(finished: &Finished) -> String {
+    let stderr = text(&finished.stderr);
+    if stderr.is_empty() {
+        text(&finished.stdout)
+    } else {
+        stderr
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim().to_string()
 }
 
 fn non_empty_lines(text: &str) -> Vec<String> {
@@ -51,13 +148,100 @@ fn non_empty_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+impl GitError {
+    fn is_index_locked(&self) -> bool {
+        matches!(self, GitError::Failed(output) if output.contains(INDEX_LOCK))
+    }
+}
+
 impl fmt::Display for GitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            GitError::Run(error) => write!(formatter, "can't run git: {error}"),
-            GitError::Failed(message) => formatter.write_str(message),
+            GitError::Io(error) => write!(formatter, "can't run git: {error}"),
+            GitError::Failed(output) => formatter.write_str(output),
+            GitError::TooSlow { command, limit } => write!(
+                formatter,
+                "{command} took over {} seconds, so tako stopped it",
+                limit.as_secs()
+            ),
         }
     }
 }
 
 impl std::error::Error for GitError {}
+
+#[cfg(test)]
+pub mod test_repo;
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::test_repo::{self, TestRepo};
+    use super::*;
+
+    #[test]
+    fn a_failed_call_keeps_gits_message() {
+        let folder = tempfile::tempdir().unwrap();
+        let error = test_repo::git()
+            .read(folder.path(), &["rev-parse", "HEAD"])
+            .unwrap_err();
+        assert!(error.to_string().contains("not a git repository"));
+    }
+
+    #[test]
+    fn a_read_asks_no_question_and_takes_no_lock() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("git");
+        fs::write(
+            &program,
+            "#!/bin/sh\necho \"$GIT_TERMINAL_PROMPT $SSH_ASKPASS_REQUIRE $GIT_OPTIONAL_LOCKS $PATH $*\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let git = Git::new(&program).with_search_path(OsString::from("/usr/bin:/bin"));
+        let printed = git.read_line(Path::new("/repo"), &["status"]).unwrap();
+        assert_eq!(
+            printed,
+            "0 never 0 /usr/bin:/bin -C /repo -c core.fsmonitor=false status"
+        );
+    }
+
+    #[test]
+    fn a_locked_index_is_tried_again() {
+        let calls = Cell::new(0);
+        let result = retry_while_locked(|| {
+            calls.set(calls.get() + 1);
+            if calls.get() < 3 {
+                Err(GitError::Failed(
+                    "fatal: Unable to create '/repo/.git/index.lock': File exists.".to_string(),
+                ))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_ok());
+        assert_eq!(calls.get(), 3);
+    }
+
+    #[test]
+    fn worktrees_of_one_repo_share_one_write_lock() {
+        let repo = TestRepo::with_a_commit();
+        let worktree = repo.path().join("worktree");
+        repo.git(&[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "other",
+            &worktree.to_string_lossy(),
+        ]);
+        let git = test_repo::git();
+        assert_eq!(
+            git.shared_folder(repo.path()).unwrap(),
+            git.shared_folder(&worktree).unwrap()
+        );
+    }
+}

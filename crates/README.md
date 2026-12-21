@@ -45,8 +45,8 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `index_methods`   | Answer `docs.search`, `code.search`, `index.status`, and `index.rebuild`. Send the knowledge library list to the indexer                                                                                                     |
 | `repo_methods`    | Answer `repo.list` from the session files: each repo with its folders, newest first. See [TDD 0013](../docs/tdds/0013-command-palette.md#takod)                                                                              |
 | `repo_id`         | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                           |
-| `git`             | Run the `git` program in a folder, and return its output or its error message                                                                                                                                                |
-| `worktrees`       | Create an arm's worktree and branch with `git worktree add`, and lock it                                                                                                                                                     |
+| `git`             | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                       |
+| `worktrees`       | Create an arm's worktree and branch, locked, with `git worktree add --lock`                                                                                                                                                  |
 | `filevault`       | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                                                                                         |
 | `agents`          | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                      |
 | `agent_methods`   | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                      |
@@ -148,6 +148,18 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 - **Running arms.** `takod.status` counts an arm only while it's in a turn, so a restart waits for turns, not for idle arms.
 - **Rate limit.** A turn that fails on a rate limit goes back to the pause queue. The arm sends `arm.turn_ended` with the stop reason `queued`, then `arm.paused`, so `in_turn` is false while it waits. `arm.turn_started` comes when `takod` sends the queued prompt to the agent.
 - **Tests.** `acp/client.rs` runs `fake_agent::serve` over an in-memory pipe. [integration/tests/arms.rs](integration/tests/arms.rs) runs the `fake-agent` program through a profile, over the socket. [integration/tests/sessions.rs](integration/tests/sessions.rs) runs arms in temp git repos: worktrees, two repos in one session, and the restore after a restart, where only the arm you open or prompt starts its agent. [integration/tests/models.rs](integration/tests/models.rs) checks which level's model each arm runs on, an unknown model, an effort fallback, the efforts in `agent.list` from the profile and from the agent, and the restore. [integration/tests/attach.rs](integration/tests/attach.rs) runs `tako attach` with a shell script as the agent's CLI, which records its args and folder. All use the harness in `integration/src/arms.rs`.
+
+## Git
+
+Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/tdds/0011-git.md#git-module)).
+
+| File         | Job                                                                                |
+| ------------ | ---------------------------------------------------------------------------------- |
+| `git.rs`     | `Git`: `read` and `write`, with your `PATH`, and with prompts and `fsmonitor` off  |
+| `process.rs` | Run a program in its own process group, and stop the whole group at the time limit |
+| `writes.rs`  | One write at a time per repo. Worktrees of one repo share the lock                 |
+
+- **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
 
 ## Permission rules
 

@@ -218,7 +218,7 @@ pub async fn identify_repo(
             }
             Ok(RepoIdentifyResult { repo })
         }
-        Ok(Err(error)) => Err(RpcError::internal(format!("Can't run git: {error}"))),
+        Ok(Err(error)) => Err(RpcError::internal(format!("Can't read the repo: {error}"))),
         Err(error) => Err(RpcError::internal(error.to_string())),
     }
 }

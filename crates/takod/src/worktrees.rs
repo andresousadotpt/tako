@@ -7,7 +7,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
-use crate::git::{Git, GitError};
+use crate::git::{CHECKOUT_LIMIT, Git, GitError};
 use crate::layout::FOLDER_MODE;
 
 pub const WORKTREES: &str = "worktrees";
@@ -47,16 +47,12 @@ impl NewWorktree {
     }
 }
 
-pub fn create(git: &Path, new: &NewWorktree) -> Result<Worktree, GitError> {
-    let folder = Git {
-        program: git,
-        folder: &new.folder,
-    };
-    let base = folder.run(&["rev-parse", "HEAD"])?;
+pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
+    let base = git.read_line(&new.folder, &["rev-parse", "HEAD"])?;
     make_parent(&new.worktree)?;
     let path = new.worktree.to_string_lossy();
-    folder.run(&["worktree", "add", "-b", &new.branch, &path, &base])?;
-    folder.run(&["worktree", "lock", &path])?;
+    let add = ["worktree", "add", "--lock", "-b", &new.branch, &path, &base];
+    git.write(&new.folder, &add, CHECKOUT_LIMIT)?;
     Ok(Worktree {
         worktree: new.worktree.clone(),
         branch: new.branch.clone(),
@@ -72,53 +68,13 @@ fn make_parent(worktree: &Path) -> Result<(), GitError> {
         .recursive(true)
         .mode(FOLDER_MODE)
         .create(parent)
-        .map_err(GitError::Run)
+        .map_err(GitError::Io)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::process::Command;
-
     use super::*;
-
-    const GIT: &str = "/usr/bin/git";
-
-    fn git(folder: &Path, args: &[&str]) -> String {
-        Git {
-            program: Path::new(GIT),
-            folder,
-        }
-        .run(args)
-        .unwrap()
-    }
-
-    fn repo_with_a_commit(folder: &Path) {
-        let status = Command::new(GIT)
-            .arg("-C")
-            .arg(folder)
-            .args(["init", "-q", "-b", "main"])
-            .status()
-            .unwrap();
-        assert!(status.success());
-        fs::write(folder.join("README.md"), "# api\n").unwrap();
-        git(folder, &["add", "README.md"]);
-        git(
-            folder,
-            &[
-                "-c",
-                "user.name=tako",
-                "-c",
-                "user.email=tako@example.com",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-q",
-                "-m",
-                "First",
-            ],
-        );
-    }
+    use crate::git::test_repo::{self, TestRepo, git_in};
 
     fn new_worktree(home: &Path, folder: &Path) -> NewWorktree {
         NewWorktree::for_arm(
@@ -143,17 +99,16 @@ mod tests {
     #[test]
     fn creates_a_locked_worktree_on_a_new_branch_at_head() {
         let home = tempfile::tempdir().unwrap();
-        let folder = tempfile::tempdir().unwrap();
-        repo_with_a_commit(folder.path());
-        let new = new_worktree(home.path(), folder.path());
-        let worktree = create(Path::new(GIT), &new).unwrap();
-        assert_eq!(worktree.base, git(folder.path(), &["rev-parse", "HEAD"]));
+        let repo = TestRepo::with_a_commit();
+        let new = new_worktree(home.path(), repo.path());
+        let worktree = create(&test_repo::git(), &new).unwrap();
+        assert_eq!(worktree.base, repo.git(&["rev-parse", "HEAD"]));
         assert!(worktree.worktree.join("README.md").is_file());
         assert_eq!(
-            git(&worktree.worktree, &["branch", "--show-current"]),
+            git_in(&worktree.worktree, &["branch", "--show-current"]),
             "tako/api/fake-1"
         );
-        let listed = git(folder.path(), &["worktree", "list", "--porcelain"]);
+        let listed = repo.git(&["worktree", "list", "--porcelain"]);
         assert!(listed.contains("locked"), "{listed}");
     }
 
@@ -162,7 +117,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let folder = tempfile::tempdir().unwrap();
         let new = new_worktree(home.path(), folder.path());
-        let error = create(Path::new(GIT), &new).unwrap_err();
-        assert!(matches!(error, GitError::Failed(ref message) if !message.is_empty()));
+        let error = create(&test_repo::git(), &new).unwrap_err();
+        assert!(matches!(error, GitError::Failed(ref output) if !output.is_empty()));
     }
 }

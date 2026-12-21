@@ -1,37 +1,33 @@
-use std::io;
 use std::path::Path;
 
 use gix_url::Scheme;
 use tako_protocol::storage::RepoId;
 
-use crate::git::Git;
+use crate::git::{Git, GitError};
 
 pub const LOCAL_HOST: &str = "local";
 const ORIGIN: &str = "origin";
 const UPSTREAM: &str = "upstream";
 
-pub fn identify(git: &Path, folder: &Path) -> io::Result<Option<RepoId>> {
-    let git = Git {
-        program: git,
-        folder,
-    };
-    let Some(remotes) = git.lines(&["remote"])? else {
+pub fn identify(git: &Path, folder: &Path) -> Result<Option<RepoId>, GitError> {
+    let git = Git::new(git);
+    let Some(remotes) = git.read_lines(folder, &["remote"])? else {
         return Ok(None);
     };
-    if let Some(id) = remote_id(&git, &remotes)? {
+    if let Some(id) = remote_id(&git, folder, &remotes)? {
         return Ok(Some(id));
     }
-    let roots = git.lines(&["rev-list", "--max-parents=0", "HEAD"])?;
+    let roots = git.read_lines(folder, &["rev-list", "--max-parents=0", "HEAD"])?;
     Ok(roots
         .and_then(|roots| roots.into_iter().min())
         .map(|first_commit| local_id(&first_commit)))
 }
 
-fn remote_id(git: &Git, remotes: &[String]) -> io::Result<Option<RepoId>> {
+fn remote_id(git: &Git, folder: &Path, remotes: &[String]) -> Result<Option<RepoId>, GitError> {
     let Some(remote) = pick_remote(remotes) else {
         return Ok(None);
     };
-    let url = git.lines(&["remote", "get-url", remote])?;
+    let url = git.read_lines(folder, &["remote", "get-url", remote])?;
     Ok(url
         .and_then(|lines| lines.into_iter().next())
         .and_then(|url| from_remote_url(&url)))

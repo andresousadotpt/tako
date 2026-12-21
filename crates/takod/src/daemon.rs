@@ -24,6 +24,7 @@ use crate::agents::Agents;
 use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
+use crate::git::Git;
 use crate::mcp::Mcp;
 use crate::mode_methods;
 use crate::repo_methods;
@@ -92,6 +93,7 @@ pub struct Daemon {
     arms: Arms,
     mcp: Mcp,
     trust: Trust,
+    git: Git,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -108,6 +110,7 @@ impl Daemon {
             arms: Arms::default(),
             mcp: Mcp::default(),
             trust: Trust::default(),
+            git: Git::new(&config.git),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -145,6 +148,11 @@ impl Daemon {
 
     pub fn trust(&self) -> &Trust {
         &self.trust
+    }
+
+    pub async fn git(&self) -> Git {
+        let your_path = self.agents.env().await.path;
+        self.git.clone().with_search_path(your_path)
     }
 
     pub fn notify_apps(&self, method: &str, params: impl Serialize) {

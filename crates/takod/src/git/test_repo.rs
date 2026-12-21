@@ -1,0 +1,72 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use super::Git;
+use crate::config::GIT;
+
+pub struct TestRepo {
+    folder: tempfile::TempDir,
+}
+
+pub fn git() -> Git {
+    Git::new(Path::new(GIT))
+}
+
+pub fn git_in(folder: &Path, args: &[&str]) -> String {
+    let output = git_output(folder, args);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?} failed: {stderr}");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn git_output(folder: &Path, args: &[&str]) -> Output {
+    Command::new(GIT)
+        .arg("-C")
+        .arg(folder)
+        .args(["-c", "user.name=Example"])
+        .args(["-c", "user.email=example@example.com"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "init.defaultBranch=main"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap()
+}
+
+impl TestRepo {
+    pub fn new() -> TestRepo {
+        let folder = tempfile::tempdir().unwrap();
+        git_in(folder.path(), &["init", "-q"]);
+        TestRepo { folder }
+    }
+
+    pub fn with_a_commit() -> TestRepo {
+        let repo = TestRepo::new();
+        repo.write("README.md", "# api\n");
+        repo.commit("First");
+        repo
+    }
+
+    pub fn path(&self) -> &Path {
+        self.folder.path()
+    }
+
+    pub fn git(&self, args: &[&str]) -> String {
+        git_in(self.path(), args)
+    }
+
+    pub fn write(&self, path: &str, text: impl AsRef<[u8]>) -> PathBuf {
+        let path = self.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    pub fn commit(&self, message: &str) -> String {
+        self.git(&["add", "--all"]);
+        self.git(&["commit", "-q", "-m", message]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+}

@@ -41,7 +41,7 @@ pub async fn prepare(daemon: &Daemon, spec: &ArmSpec) -> Result<PathBuf, String>
 }
 
 async fn create_worktree(daemon: &Daemon, new: &NewWorktree) -> Result<Worktree, String> {
-    let git = daemon.config().git.clone();
+    let git = daemon.git().await;
     let new = new.clone();
     let created = tokio::task::spawn_blocking(move || worktrees::create(&git, &new)).await;
     let message = match created {
