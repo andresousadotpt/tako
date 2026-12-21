@@ -273,7 +273,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 - A notification tako doesn't know, like `quota/status_update`, goes to the log only.
 - The turn ends when the `session/prompt` call returns: a stop reason, or an error. The result's `usage`, when there is one, goes to the usage meter.
 
-**When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone.
+**When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone. [Start again](#start-again) proposes a way back.
 
 **Restore after a restart.** The session file keeps each arm's agent session ID. When you open the session again, the app shows its arms from the session file, as `stopped`, and no agent starts. An arm comes back when you use it:
 
@@ -657,6 +657,121 @@ Each step ships on its own and leaves tako working.
 9. **Attach.** `arm.attach`, `arm.detach`, the lock, `tako attach`, and **Open in terminal** (#24).
 10. **PTY arms,** after the terminal work (#32, #81).
 
+## Start again
+
+**Status:** Proposed · 2026-12-21. The rest of this TDD is Accepted. This part isn't, so don't build it yet.
+
+**Start again** brings a failed arm back in its own worktree, with its old agent session, and goes on with the turn that failed. [Screen 42](../../design/previews/fix-an-error/42-failed-arm.png) shows it next to **Ask an agent**. This part plans it for issue #144.
+
+### What the code does today
+
+Read at commit `d4d7f01`:
+
+- **A crash loses the way back.** `Runner::crashed` clears the arm's `agent_session` and `queue` in the session file. Its history leaves memory too, so `arm.history` gets `-32004`.
+- **A failed start keeps it.** When an arm can't come back, `fail_start` leaves `agent_session` in the file. An arm whose first start fails never had one.
+- **`arm.failed` means two things.** A failed turn sends it, and the arm still runs. A crash or a failed start sends it, and the arm is gone. The payload is the same. `state` doesn't help: after a failed first start, the app still holds `running`.
+- **The error stays too long.** The app clears it only on `arm.started`. So after a failed turn, the arm shows "Failed" through its next good turns.
+
+What the agents do:
+
+- **ACP:** `session/load` replays the whole conversation. `session/resume` doesn't. The docs don't say what happens to a turn that a crash cut off.
+- **Claude Code and Codex** both offer `session/load`. Both save the conversation from your first prompt on, so a crash before it leaves nothing to load. Then Claude Code's adapter answers `-32002`. Codex's passes on Codex's own error, with no clear code.
+- **The other shipped agents:** `initialize` says what each can do, as in [ACP client](#acp-client).
+
+### What it does
+
+1. `takod` checks the arm, its worktree, and its agent. If one isn't ready, the call fails and the arm stays failed.
+2. It starts the agent and loads the old agent session, the same way an arm comes back after a restart.
+3. It starts a new agent session in the same worktree only when there's no old one, the agent can't load or resume, or the agent answers `-32002`. After any other error, the arm fails again and keeps its old agent session. So one bad start never costs the agent its memory.
+4. It sends the arm's queue. The turn that failed is first in it.
+
+**When there's no old one:** on a crash, `takod` keeps `agent_session` only if tako loaded it before, or a turn in it sent an update. Otherwise it holds no work, and Codex might have nothing to load.
+
+**The turn that failed** goes back to the front of the `queue`, with the [pause queue's](#pause-queue) rule. If it sent no update, tako sends the same prompt. If it sent one, tako sends "Go on". A new agent session doesn't know the work, so it gets your last prompt, not "Go on". For that, the session file also keeps the prompt. An arm that failed to start keeps its prompt too. An arm that failed between turns sends nothing and waits for you.
+
+| You keep             | How                                                                                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The transcript       | The agent replays it. The end of the cut-off answer can be missing `[AI INFERRED]`. With `session/resume` or a new agent session, `takod` sends the one it kept |
+| The worktree         | Same folder and branch. `takod` changes nothing in it, so uncommitted changes stay                                                                              |
+| The model            | The arm's own, from its record in the session file                                                                                                              |
+| The mode             | The session's mode now, even if you changed it after the arm failed                                                                                             |
+| Always-allow answers | They're rules in tako's list, so they still hold. An open prompt closes, and the agent asks again if it needs to                                                |
+| Queued messages      | They stay in the `queue`, in order, after the turn that failed. If the agent is paused, they wait for it                                                        |
+| The arm's ID         | Same arm, same chip. `takod` makes a new [MCP token](0007-mcp.md#takos-mcp-server)                                                                              |
+
+**No second writer.** When an adapter dies, a program it started can live on and still write in the worktree. Today `takod` sends no signal once the adapter is gone. It must stop the whole process group on a crash, before the arm can start again.
+
+### Interfaces
+
+One `PROTOCOL` bump covers these:
+
+| Name                                 | Kind         | What                                                                                                         |
+| ------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `arm.start_again`                    | Request      | `arm`. `{}` once the agent starts. `arm.started` or `arm.failed` follows. An arm that already runs gets `{}` |
+| `arm.turn_failed`                    | Notification | The `arm.failed` payload. The turn failed and the arm still runs                                             |
+| `arm.failed`                         | Notification | Now only: the arm is gone. Adds `at`, the time                                                               |
+| `state` of an arm in `session.get`   | Field        | Adds `failed`                                                                                                |
+| `failure` of an arm in `session.get` | Field        | The last `arm.failed`, or `null`                                                                             |
+| `failure` of an arm in its file      | Field        | The same, with secrets removed. **Start again**, attach, and stop clear it                                   |
+
+**The app tells them apart by name.** `arm.failed` sets `state` to `failed`, and the error line gets **Start again**. `arm.turn_failed` leaves the arm running, with the composer free and no **Start again**. The next `arm.turn_started` clears its error.
+
+**Nothing starts a failed arm but you.** Opening the session or its transcript doesn't, even with a `queue`. `arm.history` returns what `takod` still holds. `arm.prompt` starts the arm again, and your prompt goes last in the queue.
+
+### When it can't
+
+| Case                                   | What happens                                                                                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| It fails again                         | A new `arm.failed` replaces the old one. The queue stays. tako never tries again by itself                                                                      |
+| The agent isn't ready                  | `-32009` with the agent's reason. The arm stays failed                                                                                                          |
+| The agent isn't signed in              | The start fails with ACP's `-32000`: "Claude Code isn't signed in. Sign in with its own CLI". If the agent says so only at the prompt, that's `arm.turn_failed` |
+| The arm is attached                    | `-32010`. You can attach a failed arm when no prompt waits. That clears the failure, and the arm comes back after the CLI like any other                        |
+| The worktree is gone                   | `-32004` with `kind: worktree`: "The worktree is gone." and its path. tako doesn't make a new one, as [TDD 0011](0011-git.md#errors) says                       |
+| `takod` waits to restart               | `-32003`, like `arm.start`                                                                                                                                      |
+| `takod` restarted after the arm failed | The error and the button come back from the session file. The transcript is empty until you press **Start again**, since tako saves no transcript               |
+| `takod` itself crashed during a turn   | As today: the arm is `stopped`, not `failed`, and comes back when you use it. The turn that ran is lost                                                         |
+
+An arm that fails before it has a worktree isn't in the session file, so it has no **Start again**.
+
+### States with no mockup
+
+Each needs a drawing that you approve before we build it:
+
+1. The arm while it starts again, after the click.
+2. A **Start again** that was refused: the agent isn't ready, or the worktree is gone.
+3. A new agent session under an old transcript: the agent doesn't know what's above.
+4. A failed arm after `takod` restarted: the error with no transcript.
+5. A failed turn on an arm that still runs.
+
+### Options
+
+| Option                                         | Verdict                                                                        |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Load the old agent session, else a new one** | **Chosen.** The agent still knows its work. Restore already does most of it    |
+| Always a new agent session                     | No: the agent forgets the conversation and reads the code again                |
+| A new arm with `worktree_of`                   | No: a second chip and an empty transcript for the same work                    |
+| **`arm.turn_failed`**                          | **Chosen.** One name, one meaning                                              |
+| A `running` field on `arm.failed`              | No: one name still means two things, and each reader must check the field      |
+| **`arm.start_again`**                          | **Chosen.** Only you start a failed arm                                        |
+| `arm.history` brings it back, as after restart | No: looking at a failed arm would start it, and it could crash again each time |
+
+### Steps for #144
+
+1. **Two failures.** `arm.turn_failed`, `state: failed`, and `failure` in `session.get` and the session file. The error of a failed turn clears at the next turn. Socket and UI tests.
+2. **Keep the way back.** On a crash, stop the process group, keep `agent_session` and the history, and put the turn that failed in the `queue`. Skip failed arms when a session opens. `arm.prompt` brings a failed arm back. Socket tests with the fake agent's `crash` step.
+3. **`arm.start_again`.** The checks, load or a new agent session, and the queue. Socket tests: a crash before and after an update, `-32002` and another error on load, a second crash, each refusal, and a `takod` restart.
+4. **Mockups** for the states above. You approve them.
+5. **The button** on the error line, from screen 42, and the new states. UI tests with `FakeTakod`. Then a side-by-side check against screen 42 in light and dark, with `make previews`.
+
+If you accept this part, each step also updates the text it changes: [When the agent exits](#acp-client), the [pause queue](#pause-queue) table, [Interfaces](#interfaces), and [Errors](#errors) here, and [TDD 0008](0008-session-view.md#errors).
+
+### Open
+
+1. **Does Start again go on by itself?** Recommended: yes, it sends the turn that failed again. The other choice: it only brings the arm back and waits for your prompt.
+2. **When the old agent session is gone, does it start a new one at once?** Recommended: yes, with a line that says so. The other choice: ask first.
+3. **Does a failed arm put its session in Needs you?** Screen 42 shows that, with "Reader failed". [Session state](#session-state) doesn't. Recommended: yes, until you press **Start again** or **Stop**. It needs a new `waits_for` value, and `arm.stop` must take a failed arm.
+4. **Does a failed turn get a Try again button?** The [pause queue](#pause-queue) table says so, but no mockup shows it, and it isn't built. Recommended: no. The arm still runs, so you can write to it.
+
 ## Sources
 
 Read on 2026-12-19.
@@ -676,3 +791,11 @@ Read on 2026-12-19.
 - git worktree: https://git-scm.com/docs/git-worktree
 - Both shipped adapters run over ACP: [ADR 0003 spike results](../adrs/0003-agents.md#spike-results)
 - The fake agent: [TDD 0004 › Fake agent](0004-tests.md#fake-agent), and `crates/testkit/src/fake_agent/`
+
+Read on 2026-12-21, for [Start again](#start-again):
+
+- ACP session setup, what `session/load` replays and `session/resume` doesn't: https://agentclientprotocol.com/protocol/session-setup
+- ACP schema v1, `-32000` Authentication required and `-32002` Resource not found: https://github.com/agentclientprotocol/agent-client-protocol/blob/main/schema/v1/schema.json
+- `claude-agent-acp` 0.118.1, `src/v1/acp-agent.ts`: `loadSession` in `initialize`, `recreateLiveSession` ("Claude Code writes the conversation at the first prompt"), and `sessionNotFound` when there's none: https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.118.1/src/v1/acp-agent.ts
+- `codex-acp` 2.16.1, `src/CodexAcpServer.ts` for `loadSession`, `src/CodexAcpClient.ts` ("Codex writes a thread's rollout file on its first user message"), and `src/CodexThreadErrors.ts` ("no rollout found", which `session/load` passes on as is): https://github.com/agentclientprotocol/codex-acp/tree/v2.16.1/src
+- The tako code at commit `d4d7f01`: `crates/takod/src/arms/runner.rs`, `arm_methods.rs`, `attach_methods.rs`, `acp/process.rs`, and `crates/app/src/live_sessions.rs`
