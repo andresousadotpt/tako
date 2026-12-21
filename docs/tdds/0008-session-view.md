@@ -201,26 +201,29 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 It follows design screen 1, without the plan, the guess, and the diff pane:
 
 ```
-┌ header ─────────────────────────────────────────────────────────────────────┐
-│ api-2   [AP api] [WE web] [+ Folder]       Mode: Accept edits ▾   Stop all │
-├ arm chips ──────────────────────────────────────────────────────────────────┤
-│ (● claude-code-1  Sonnet 5.5 · low · from the session)  (◌ codex-1 Paused)  [+ Arm] │
+┌ top bar ────────────────────────────────────────────────────────────────────┐
+│ api-2   [AP api] [WE web] [+ Folder]           [Mode: Accept edits ⌄] [Stop all] │
 ├ transcript of the selected arm ─────────────────────────────────────────────┤
-│ You: Add retry with backoff to the sync client.                             │
+│                              [Add retry with backoff to the sync client.]   │
 │ ✓ Read lib/net.ts                                                           │
 │ I found withRetry() in lib/net.ts …                                         │
 │ ┌ claude-code-1 (Claude Code) wants to run `pnpm test sync` ──────────────┐ │
 │ │ [Allow once]  [Always allow]  [Deny]                                    │ │
 │ └─────────────────────────────────────────────────────────────────────────┘ │
+├ arms row ───────────────────────────────────────────────────────────────────┤
+│ (● claude-code-1 AP Sonnet 5.5 · low · from the session)  (◌ codex-1 Paused)  (+ Arm) │
 ├ composer ───────────────────────────────────────────────────────────────────┤
-│ Tell claude-code-1 something…            [Sonnet 5.5 · medium ▾]   [Send] │
+│ Tell claude-code-1 something…                                               │
+│ (Sonnet 5.5 · medium ⌄)                                                 (↑) │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Header.** The session ID, one badge per folder, **+ Folder**, the mode picker, and **Stop all**.
-- **Arm chips.** One per arm, in start order. Click one to show its transcript. A chip with an open prompt gets a dot, so you see that another arm needs you. **+ Arm** points the composer at a new arm.
+A session with no arms shows screen 8's empty state instead: the logo, "What are we working on?", and the composer in the middle. [TDD 0009](0009-theme.md#the-plan-for-131) has the sizes and colors.
+
+- **Top bar.** The session ID, one folder chip per folder, **+ Folder**, the mode picker, and **Stop all**. Its empty space drags the window.
+- **Arms row.** One arm chip per arm, in start order, above the composer. It hides when the session has no arms. Click one to show its transcript. A chip with an open prompt gets a dot, so you see that another arm needs you. **+ Arm** points the composer at a new arm.
 - **Transcript.** A `MessageScroller` that follows the end while you're at the end, and stays put when you scroll up. Text renders as Markdown. Thoughts fold closed. A tool call is one line with its status icon, and opens to show its content.
-- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. During a turn, **Send** is off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the chip, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
+- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the chip, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
 - **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new claude-code arm".
 

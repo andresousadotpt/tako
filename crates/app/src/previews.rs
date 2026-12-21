@@ -13,6 +13,7 @@ use tako_protocol::method;
 use tako_protocol::types::{SessionId, SessionSummary};
 use tako_testkit::FakeTakod;
 
+use crate::appearance;
 use crate::connector::Connector;
 use crate::fake_connector::FakeConnector;
 use crate::parts::sheet::{self, PartsSheet};
@@ -259,9 +260,16 @@ fn sample_takod() -> Arc<FakeTakod> {
     takod
 }
 
+fn appearance_setting(mode: ThemeMode) -> serde_json::Map<String, Value> {
+    let appearance = if mode.is_dark() { "dark" } else { "light" };
+    serde_json::Map::from_iter([(appearance::SETTING.to_string(), json!(appearance))])
+}
+
 fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
     let mut cx = headless_app();
-    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(sample_takod(), true));
+    let takod = sample_takod();
+    takod.set_settings_file(appearance_setting(mode));
+    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
@@ -273,7 +281,6 @@ fn render_workspace(mode: ThemeMode, selection: Selection) -> Picture {
     cx.run_until_parked();
     cx.update(|cx| window.update(cx, |workspace, _, cx| workspace.select(selection, cx)))
         .expect("can't select in the window");
-    cx.update(|cx| theme::apply(mode, cx));
     cx.run_until_parked();
     let image = cx
         .capture_screenshot(window.into())

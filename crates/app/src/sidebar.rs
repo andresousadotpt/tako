@@ -84,7 +84,7 @@ fn traffic_lights_space() -> impl IntoElement {
         .on_mouse_down(MouseButton::Left, move_window)
 }
 
-fn move_window(event: &MouseDownEvent, window: &mut Window, _: &mut App) {
+pub fn move_window(event: &MouseDownEvent, window: &mut Window, _: &mut App) {
     if event.click_count == 2 {
         window.titlebar_double_click();
     } else {

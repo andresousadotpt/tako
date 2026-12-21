@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{
     Anchor, AnyElement, AppContext, BoxShadow, ClipboardItem, Context, Entity, Hsla,
-    InteractiveElement, IntoElement, ParentElement, PathPromptOptions, Render,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Render,
     StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Window, div, point, px,
 };
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
@@ -33,6 +33,7 @@ use crate::model_picker::{self, Picker};
 use crate::pages::NO_SESSION;
 use crate::permission_prompt::{Choices, RuleEditor};
 use crate::session_header::{self, StopAll};
+use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::Rows;
@@ -1127,7 +1128,13 @@ impl SessionView {
             .children(info.map(|_| {
                 session_header::add_folder_button(self.adding_folder, cx.entity().downgrade(), cx)
             }))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .id("top-bar-drag")
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, sidebar::move_window),
+            )
             .children(self.mode_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "mode-error".to_string())
