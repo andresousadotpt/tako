@@ -13,4 +13,5 @@
 *.mobileprovision
 
 /target
+/spikes/*/target
 /node_modules
