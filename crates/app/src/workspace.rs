@@ -174,6 +174,12 @@ impl Workspace {
             PaletteEvent::Closed => {}
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
+            PaletteEvent::StartTask { session, prompt } => {
+                self.go_to(Selection::Session(session.clone()), window, cx);
+                self.session_view.update(cx, |view, cx| {
+                    view.start_task(session.clone(), prompt.clone(), window, cx)
+                });
+            }
             PaletteEvent::OpenSession(session) => {
                 self.go_to(Selection::Session(session.clone()), window, cx)
             }

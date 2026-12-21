@@ -95,6 +95,16 @@ fn error(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
     })
 }
 
+const TASK: &str = "login sometimes fails on the first try";
+
+fn started_arms(harness: &Harness) -> Vec<serde_json::Value> {
+    harness.takod.sent(method::ARM_START)
+}
+
+fn composer_error(harness: &Harness, cx: &mut TestAppContext) -> bool {
+    harness.is_on_screen("composer-error", cx)
+}
+
 fn lose_takod(harness: &Harness, cx: &mut TestAppContext) {
     harness.set_reachable(false);
     harness.takod.close();
@@ -390,7 +400,7 @@ fn a_repo_opens_a_session_in_its_folder(cx: &mut TestAppContext) {
     let harness = Harness::start_with(cx, with_a_repo(), true);
     press(&harness, "cmd-k", cx);
     type_text(&harness, "sync", cx);
-    assert_eq!(headings(&harness, cx), ["Repos"]);
+    assert_eq!(headings(&harness, cx), ["Repos", "New session"]);
     press(&harness, "enter", cx);
     assert_eq!(
         harness.takod.sent(method::SESSION_OPEN),
@@ -436,7 +446,10 @@ fn repos_wait_while_takod_is_down(cx: &mut TestAppContext) {
     lose_takod(&harness, cx);
     press(&harness, "cmd-k", cx);
     type_text(&harness, "sync", cx);
-    assert_eq!(titles(&harness, cx), ["sync-service"]);
+    assert_eq!(
+        titles(&harness, cx),
+        ["sync-service", "New session: “sync”"]
+    );
     assert_eq!(selected(&harness, cx), None);
     press(&harness, "down enter", cx);
     harness.click("palette-repo-/Users/example/repos/sync-service", cx);
@@ -450,7 +463,7 @@ fn the_arrows_skip_rows_that_wait(cx: &mut TestAppContext) {
     lose_takod(&harness, cx);
     press(&harness, "cmd-k", cx);
     type_text(&harness, "s", cx);
-    let running = titles(&harness, cx).len() - 1;
+    let running = titles(&harness, cx).len() - 2;
     let first = selected(&harness, cx);
     for _ in 0..running {
         press(&harness, "down", cx);
@@ -475,4 +488,178 @@ fn a_new_folder_in_a_session_loads_the_repos_again(cx: &mut TestAppContext) {
         .notify_app(method::SESSION_CHANGED, Some(changed));
     cx.run_until_parked();
     assert_eq!(harness.calls_to(method::REPO_LIST), before + 1);
+}
+
+#[gpui::test]
+fn a_task_starts_an_arm_in_the_session_on_screen_s_folder(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    assert_eq!(headings(&harness, cx), ["New session"]);
+    assert!(harness.is_on_screen("palette-task-folder", cx));
+    press(&harness, "enter", cx);
+    assert!(!is_open(&harness, cx));
+    assert_eq!(
+        harness.takod.sent(method::SESSION_OPEN),
+        [json!({"folders": [API_FOLDER]})]
+    );
+    let started = started_arms(&harness);
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0]["prompt"], TASK);
+    assert_eq!(started[0]["agent"], "claude-code");
+    assert_eq!(started[0]["session"], "api");
+    assert_eq!(composer_text(&harness, cx), "");
+}
+
+#[gpui::test]
+fn with_no_session_on_screen_a_task_uses_the_newest_session_s_folder(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, two_sessions(), true);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_OPEN),
+        [json!({"folders": [API_FOLDER]})]
+    );
+}
+
+#[gpui::test]
+fn with_no_session_enter_opens_the_folder_picker_first(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter", cx);
+    assert!(is_open(&harness, cx));
+    assert_eq!(harness.calls_to(method::SESSION_OPEN), 0);
+    cx.simulate_path_prompt_response(|_| Some(vec![SYNC_FOLDER.into()]));
+    cx.run_until_parked();
+    assert_eq!(
+        harness.takod.sent(method::SESSION_OPEN),
+        [json!({"folders": [SYNC_FOLDER]})]
+    );
+    assert!(!is_open(&harness, cx));
+}
+
+#[gpui::test]
+fn a_canceled_folder_picker_keeps_the_text(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter", cx);
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert!(is_open(&harness, cx));
+    assert_eq!(
+        read_palette(&harness, cx, |palette, cx| palette.query(cx)),
+        TASK
+    );
+    press(&harness, "enter", cx);
+    assert!(cx.did_prompt_for_paths());
+}
+
+#[gpui::test]
+fn a_task_that_cant_start_waits_in_the_composer(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.takod.fail_with(
+        method::ARM_START,
+        RpcError::not_found("agent", "claude-code"),
+    );
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter", cx);
+    assert_eq!(composer_text(&harness, cx), TASK);
+    assert!(composer_error(&harness, cx));
+    press(&harness, "cmd-n", cx);
+    harness.click("session-api", cx);
+    assert_eq!(composer_text(&harness, cx), TASK);
+}
+
+#[gpui::test]
+fn a_task_that_cant_start_keeps_your_unsent_text(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    type_in_composer(&harness, "Add retry", cx);
+    harness.takod.fail_with(
+        method::ARM_START,
+        RpcError::not_found("agent", "claude-code"),
+    );
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter", cx);
+    assert_eq!(composer_text(&harness, cx), format!("Add retry\n\n{TASK}"));
+}
+
+#[gpui::test]
+fn a_task_leaves_your_unsent_text_in_the_composer(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    type_in_composer(&harness, "Add retry", cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter", cx);
+    assert_eq!(started_arms(&harness).len(), 1);
+    assert_eq!(composer_text(&harness, cx), "Add retry");
+}
+
+#[gpui::test]
+fn with_no_agent_ready_the_task_waits_in_the_composer(cx: &mut TestAppContext) {
+    let harness = open_api_session_with(vec![], vec![], cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter", cx);
+    assert!(started_arms(&harness).is_empty());
+    assert_eq!(composer_text(&harness, cx), TASK);
+    assert!(composer_error(&harness, cx));
+}
+
+#[gpui::test]
+fn a_double_enter_opens_one_session(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    press(&harness, "enter enter", cx);
+    assert_eq!(harness.calls_to(method::SESSION_OPEN), 1);
+    assert_eq!(started_arms(&harness).len(), 1);
+}
+
+#[gpui::test]
+fn related_sessions_sit_under_the_task(cx: &mut TestAppContext) {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("sync", SYNC_FOLDER)]);
+    let harness = Harness::start_with(cx, takod, true);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "the sync writes twice", cx);
+    assert_eq!(headings(&harness, cx), ["New session", "Related"]);
+    press(&harness, "down enter", cx);
+    assert_eq!(
+        harness.selection(cx),
+        Selection::Session(SessionId("sync".to_string()))
+    );
+    assert!(started_arms(&harness).is_empty());
+}
+
+#[gpui::test]
+fn a_new_session_waits_while_takod_is_down(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    lose_takod(&harness, cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    assert_eq!(selected(&harness, cx), None);
+    press(&harness, "enter", cx);
+    assert!(is_open(&harness, cx));
+    assert_eq!(harness.calls_to(method::SESSION_OPEN), 0);
+}
+
+#[gpui::test]
+fn tab_and_a_click_on_the_card_keep_you_typing(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "bo", cx);
+    press(&harness, "tab", cx);
+    harness.click("palette-footer", cx);
+    type_text(&harness, "ts", cx);
+    assert_eq!(
+        read_palette(&harness, cx, |palette, cx| palette.query(cx)),
+        "bots"
+    );
+    press(&harness, "enter", cx);
+    assert_eq!(harness.selection(cx), Selection::Page(Page::Bots));
 }

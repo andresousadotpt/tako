@@ -6,8 +6,8 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     Anchor, AnyElement, App, AppContext, BoxShadow, ClipboardItem, Context, Entity, EventEmitter,
     Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Pixels,
-    Point, Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, WeakEntity,
-    Window, div, point, px,
+    Point, Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task,
+    WeakEntity, Window, div, point, px,
 };
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -16,7 +16,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, IconName, Size};
 use tako_app::live_sessions::{History, LiveSession};
 use tako_protocol::agent::{Agent, AgentState, PermissionMode, shown_name};
-use tako_protocol::arm::{ArmFailed, ArmId, ArmStartParams};
+use tako_protocol::arm::{ArmFailed, ArmId, ArmStartParams, ArmStartResult};
 use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
 use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
 use tako_protocol::model::ModelSetting;
@@ -123,6 +123,8 @@ pub struct SessionView {
     card: CardState,
     _subscriptions: Vec<Subscription>,
 }
+
+type StartingArm = Task<Result<ArmStartResult, CallError>>;
 
 impl SessionView {
     pub fn new(
@@ -1155,24 +1157,14 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) {
-        let session_model = self.live(cx).and_then(|live| live.info().model.as_ref());
-        let your_model = self.connection.read(cx).your_model();
-        let Some(agent) = agent_for_new_arm(session_model, your_model, &self.agents) else {
-            self.composer_error = Some(labels::NO_AGENT_READY.to_string());
-            cx.notify();
-            return;
+        let starting = match self.call_start_arm(&session, &prompt, &self.agents, cx) {
+            Ok(starting) => starting,
+            Err(error) => {
+                self.composer_error = Some(error);
+                cx.notify();
+                return;
+            }
         };
-        let params = ArmStartParams {
-            session: session.clone(),
-            repo: None,
-            agent,
-            prompt,
-            worktree_of: None,
-            model: None,
-        };
-        let starting = self
-            .connection
-            .update(cx, |connection, cx| connection.start_arm(params, cx));
         self.sending = true;
         cx.spawn_in(window, async move |view, cx| {
             let started = starting.await;
@@ -1187,6 +1179,96 @@ impl SessionView {
             .ok();
         })
         .detach();
+    }
+
+    pub fn start_task(
+        &mut self,
+        session: SessionId,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let (loading, listing) = self.connection.update(cx, |connection, cx| {
+            (
+                connection.load_session(session.clone(), cx),
+                connection.list_agents(cx),
+            )
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let started = async {
+                loading.await.map_err(|error| error.to_string())?;
+                let agents = listing.await.map_err(|error| error.to_string())?.agents;
+                let starting = view
+                    .update(cx, |view, cx| {
+                        view.call_start_arm(&session, &prompt, &agents, cx)
+                    })
+                    .map_err(|error| error.to_string())??;
+                starting.await.map_err(|error| error.to_string())
+            }
+            .await;
+            view.update_in(cx, |view, window, cx| match started {
+                Ok(started) => view.task_started(&session, started.arm, cx),
+                Err(error) => view.keep_task(session, prompt, error, window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn call_start_arm(
+        &self,
+        session: &SessionId,
+        prompt: &str,
+        agents: &[Agent],
+        cx: &mut Context<SessionView>,
+    ) -> Result<StartingArm, String> {
+        let connection = self.connection.read(cx);
+        let session_model = connection
+            .live_sessions()
+            .session(session)
+            .and_then(|live| live.info().model.as_ref());
+        let agent = agent_for_new_arm(session_model, connection.your_model(), agents)
+            .ok_or_else(|| labels::NO_AGENT_READY.to_string())?;
+        let params = ArmStartParams {
+            session: session.clone(),
+            repo: None,
+            agent,
+            prompt: prompt.to_string(),
+            worktree_of: None,
+            model: None,
+        };
+        Ok(self
+            .connection
+            .update(cx, |connection, cx| connection.start_arm(params, cx)))
+    }
+
+    fn task_started(&mut self, session: &SessionId, arm: ArmId, cx: &mut Context<SessionView>) {
+        if self.session.as_ref() == Some(session) {
+            self.pick(Target::Arm(arm), cx);
+        }
+    }
+
+    fn keep_task(
+        &mut self,
+        session: SessionId,
+        prompt: String,
+        error: String,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        self.sync_unsent(window, cx);
+        if self.session.as_ref() != Some(&session) {
+            let kept = self.unsent.remove(&session).unwrap_or_default();
+            self.unsent.insert(session, add_paragraph(kept, prompt));
+            return;
+        }
+        self.pick(Target::NewArm, cx);
+        let typed = self.composer.read(cx).value().to_string();
+        self.composer.update(cx, |composer, cx| {
+            composer.set_value(add_paragraph(typed, prompt), window, cx)
+        });
+        self.composer_error = Some(error);
+        cx.notify();
     }
 
     fn sent(
@@ -1803,6 +1885,14 @@ impl Render for SessionView {
             )
             .child(main)
             .into_any_element()
+    }
+}
+
+fn add_paragraph(text: String, added: String) -> String {
+    if text.trim().is_empty() {
+        added
+    } else {
+        format!("{text}\n\n{added}")
     }
 }
 

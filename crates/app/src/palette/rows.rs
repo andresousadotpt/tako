@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use gpui_kit_assets::IconName;
@@ -12,6 +12,7 @@ use crate::palette::registry::{self, Now, PaletteAction};
 use crate::sessions;
 
 pub const ROWS_PER_GROUP: usize = 5;
+const SHORTEST_SHARED_WORD: usize = 4;
 
 pub struct Lists<'a> {
     pub now: &'a Now,
@@ -20,6 +21,7 @@ pub struct Lists<'a> {
     pub repos: &'a [ListedRepo],
     pub home: Option<&'a Path>,
     pub linked: bool,
+    pub folder: Option<&'a Path>,
 }
 
 #[derive(Clone, Copy)]
@@ -37,8 +39,15 @@ impl std::fmt::Debug for ListedAction {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTask {
+    pub prompt: String,
+    pub folder: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
+    NewSession(NewTask),
     Action(ListedAction),
     Page(Page),
     Session(SessionId),
@@ -59,6 +68,7 @@ pub struct Row {
     pub detail: Option<String>,
     pub badges: Vec<String>,
     pub waits: bool,
+    pub card: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,6 +86,20 @@ impl Group {
 struct Candidate {
     names: Vec<String>,
     row: Row,
+}
+
+impl Candidate {
+    fn has_every_word(&self, query: &str) -> bool {
+        self.names.iter().any(|name| has_every_word(name, query))
+    }
+}
+
+fn has_every_word(name: &str, query: &str) -> bool {
+    let name = name.to_lowercase();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| name.contains(word))
 }
 
 struct Matched {
@@ -124,17 +148,106 @@ fn nothing_typed(lists: &Lists) -> Vec<Group> {
 }
 
 fn matching(query: &str, lists: &Lists) -> Vec<Group> {
-    let mut matched: Vec<Matched> = [
-        best(query, labels::ACTIONS, action_candidates(lists)),
-        best(query, labels::PAGES, page_candidates()),
-        best(query, labels::SESSIONS, session_candidates(lists)),
-        best(query, labels::REPOS, repo_candidates(lists)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let candidates = [
+        (labels::ACTIONS, action_candidates(query, lists)),
+        (labels::PAGES, page_candidates()),
+        (labels::SESSIONS, session_candidates(lists)),
+        (labels::REPOS, repo_candidates(lists)),
+    ];
+    let words = words(query);
+    let one_word = query.split_whitespace().nth(1).is_none();
+    let named = candidates
+        .iter()
+        .flat_map(|(_, candidates)| candidates)
+        .any(|candidate| candidate.has_every_word(query));
+    let is_a_task = !one_word && !named;
+    let related = is_a_task
+        .then(|| related(&words, lists))
+        .filter(|group| !group.rows.is_empty());
+    let found = ranked(query, candidates)
+        .into_iter()
+        .filter_map(|group| without(group, related.as_ref()));
+    let mut groups: Vec<Group> = related.iter().cloned().chain(found).collect();
+    let first = lists.linked && (is_a_task || groups.is_empty());
+    let new_session = Group {
+        heading: labels::NEW_SESSION,
+        rows: vec![new_session_row(query.trim(), first, lists)],
+    };
+    let place = if first { 0 } else { groups.len() };
+    groups.insert(place, new_session);
+    groups
+}
+
+fn ranked(query: &str, candidates: [(&'static str, Vec<Candidate>); 4]) -> Vec<Group> {
+    let mut matched: Vec<Matched> = candidates
+        .into_iter()
+        .filter_map(|(heading, candidates)| best(query, heading, candidates))
+        .collect();
     matched.sort_by_key(|matched| (matched.group.waits(), std::cmp::Reverse(matched.score)));
     matched.into_iter().map(|matched| matched.group).collect()
+}
+
+fn without(group: Group, shown: Option<&Group>) -> Option<Group> {
+    let is_shown = |row: &Row| {
+        shown.is_some_and(|shown| shown.rows.iter().any(|other| other.pick == row.pick))
+    };
+    let rows: Vec<Row> = group
+        .rows
+        .into_iter()
+        .filter(|row| !is_shown(row))
+        .collect();
+    (!rows.is_empty()).then_some(Group {
+        heading: group.heading,
+        rows,
+    })
+}
+
+fn related(words: &BTreeSet<String>, lists: &Lists) -> Group {
+    let rows = by_urgency(lists)
+        .into_iter()
+        .filter(|summary| {
+            self::words(&sessions::title(summary))
+                .iter()
+                .any(|word| word.chars().count() >= SHORTEST_SHARED_WORD && words.contains(word))
+        })
+        .take(ROWS_PER_GROUP)
+        .map(|summary| session_row(summary, lists))
+        .collect();
+    Group {
+        heading: labels::RELATED,
+        rows,
+    }
+}
+
+fn words(text: &str) -> BTreeSet<String> {
+    text.split(|letter: char| !letter.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn new_session_row(prompt: &str, card: bool, lists: &Lists) -> Row {
+    let folder = lists.folder.filter(|_| lists.linked);
+    let detail = match folder {
+        _ if !lists.linked => labels::WAITING_FOR_TAKOD.to_string(),
+        Some(folder) => labels::in_folder(&sessions::folder_name(folder)),
+        None => labels::PICK_A_FOLDER.to_string(),
+    };
+    Row {
+        pick: Pick::NewSession(NewTask {
+            prompt: prompt.to_string(),
+            folder: lists.folder.map(Path::to_path_buf),
+        }),
+        mark: Mark::Icon(IconName::Plus),
+        title: labels::new_session_with(prompt),
+        detail: Some(detail),
+        badges: folder
+            .iter()
+            .map(|folder| folder.display().to_string())
+            .collect(),
+        waits: !lists.linked,
+        card,
+    }
 }
 
 fn best(query: &str, heading: &'static str, candidates: Vec<Candidate>) -> Option<Matched> {
@@ -174,15 +287,27 @@ fn actions_now(lists: &Lists) -> impl Iterator<Item = &'static PaletteAction> {
     registry::actions().filter(|action| action.when.is_now(lists.now))
 }
 
-fn action_candidates(lists: &Lists) -> Vec<Candidate> {
+fn action_candidates(query: &str, lists: &Lists) -> Vec<Candidate> {
     actions_now(lists)
         .map(|action| Candidate {
-            names: std::iter::once(&action.name)
-                .chain(action.keywords)
-                .map(|name| name.to_string())
-                .collect(),
+            names: names_of(action, query),
             row: action_row(action),
         })
+        .collect()
+}
+
+fn names_of(action: &PaletteAction, query: &str) -> Vec<String> {
+    let names: Vec<&str> = std::iter::once(&action.name)
+        .chain(action.keywords)
+        .copied()
+        .collect();
+    let joined = names.join(" ");
+    let spans_names =
+        !names.iter().any(|name| has_every_word(name, query)) && has_every_word(&joined, query);
+    names
+        .into_iter()
+        .map(str::to_string)
+        .chain(spans_names.then_some(joined))
         .collect()
 }
 
@@ -194,6 +319,7 @@ fn action_row(action: &'static PaletteAction) -> Row {
         detail: None,
         badges: Vec::new(),
         waits: false,
+        card: false,
     }
 }
 
@@ -215,19 +341,24 @@ fn page_row(page: Page) -> Row {
         detail: None,
         badges: Vec::new(),
         waits: false,
+        card: false,
     }
 }
 
 fn session_candidates(lists: &Lists) -> Vec<Candidate> {
-    let mut sessions: Vec<&SessionSummary> = lists.sessions.iter().collect();
-    sessions.sort_by_key(|summary| urgency(summary.state));
-    sessions
+    by_urgency(lists)
         .into_iter()
         .map(|summary| Candidate {
             names: vec![sessions::title(summary)],
             row: session_row(summary, lists),
         })
         .collect()
+}
+
+fn by_urgency<'a>(lists: &Lists<'a>) -> Vec<&'a SessionSummary> {
+    let mut sessions: Vec<&SessionSummary> = lists.sessions.iter().collect();
+    sessions.sort_by_key(|summary| urgency(summary.state));
+    sessions
 }
 
 fn repo_candidates(lists: &Lists) -> Vec<Candidate> {
@@ -256,6 +387,7 @@ fn repo_row(folder: &Path, lists: &Lists) -> Row {
         detail: Some(detail),
         badges: vec![folder.display().to_string()],
         waits: !lists.linked,
+        card: false,
     }
 }
 
@@ -289,6 +421,7 @@ fn session_row(summary: &SessionSummary, lists: &Lists) -> Row {
             .map(|folder| folder.display().to_string())
             .collect(),
         waits: false,
+        card: false,
     }
 }
 
@@ -316,6 +449,7 @@ mod tests {
             repos: &[],
             home: None,
             linked: true,
+            folder: None,
         };
         groups(query, &lists)
     }
@@ -417,7 +551,8 @@ mod tests {
 
     #[test]
     fn an_action_that_cant_run_now_isnt_found() {
-        assert!(listed("add a folder", &Now::default(), &[]).is_empty());
+        let hidden = listed("add a folder", &Now::default(), &[]);
+        assert_eq!(headings(&hidden), ["New session"]);
         let now = Now {
             session_open: true,
             arm_running: false,
@@ -462,6 +597,7 @@ mod tests {
             repos: &repos,
             home: Some(Path::new("/Users/example")),
             linked,
+            folder: Some(Path::new("/Users/example/code/api")),
         };
         groups(query, &lists)
     }
@@ -496,9 +632,83 @@ mod tests {
     fn repos_wait_for_takod_under_the_rows_that_can_run() {
         let sessions = [session("sync-client", SessionState::Done)];
         let groups = with_repos("sync", false, &sessions);
-        assert_eq!(headings(&groups), ["Sessions", "Repos"]);
+        assert_eq!(headings(&groups), ["Sessions", "Repos", "New session"]);
         let row = &groups[1].rows[0];
         assert!(row.waits);
+        assert_eq!(row.detail.as_deref(), Some("Waiting for takod…"));
+    }
+
+    const TASK: &str = "login sometimes fails on the first try";
+
+    #[test]
+    fn one_word_puts_new_session_last() {
+        let groups = with_repos("bots", true, &[]);
+        assert_eq!(headings(&groups), ["Pages", "New session"]);
+        let row = &groups[1].rows[0];
+        assert_eq!(row.title, "New session: “bots”");
+        assert_eq!(row.detail.as_deref(), Some("in api"));
+        assert!(!row.card);
+    }
+
+    #[test]
+    fn a_row_with_every_word_puts_new_session_last() {
+        let groups = with_repos("notes go", true, &[]);
+        assert_eq!(headings(&groups).last(), Some(&"New session"));
+        let groups = with_repos("dark theme", true, &[]);
+        assert_eq!(titles(&groups[0])[0], "Appearance: Dark");
+        assert_eq!(headings(&groups).last(), Some(&"New session"));
+    }
+
+    #[test]
+    fn a_task_puts_new_session_first() {
+        let groups = with_repos(TASK, true, &[]);
+        assert_eq!(headings(&groups), ["New session"]);
+        let row = &groups[0].rows[0];
+        assert!(row.card);
+        assert_eq!(
+            row.pick,
+            Pick::NewSession(NewTask {
+                prompt: TASK.to_string(),
+                folder: Some(PathBuf::from("/Users/example/code/api")),
+            })
+        );
+    }
+
+    #[test]
+    fn with_no_match_one_word_still_starts_a_session() {
+        let groups = with_repos("zzzz", true, &[]);
+        assert_eq!(headings(&groups), ["New session"]);
+        assert!(groups[0].rows[0].card);
+    }
+
+    #[test]
+    fn with_no_session_you_pick_a_folder() {
+        let groups = listed(TASK, &Now::default(), &[]);
+        let row = &groups[0].rows[0];
+        assert_eq!(row.detail.as_deref(), Some("Pick a folder"));
+        assert!(row.badges.is_empty());
+    }
+
+    #[test]
+    fn related_sessions_share_a_word_of_four_letters() {
+        let sessions = [
+            session("api-login", SessionState::Done),
+            session("the-first", SessionState::NeedsYou),
+            session("try-on", SessionState::Done),
+            session("log", SessionState::Done),
+        ];
+        let groups = with_repos(TASK, true, &sessions);
+        assert_eq!(headings(&groups), ["New session", "Related"]);
+        assert_eq!(titles(&groups[1]), ["the-first", "api-login"]);
+    }
+
+    #[test]
+    fn new_session_waits_for_takod_at_the_end() {
+        let sessions = [session("login", SessionState::Done)];
+        let groups = with_repos(TASK, false, &sessions);
+        assert_eq!(headings(&groups), ["Related", "New session"]);
+        let row = &groups[1].rows[0];
+        assert!(row.waits && !row.card && row.badges.is_empty());
         assert_eq!(row.detail.as_deref(), Some("Waiting for takod…"));
     }
 }

@@ -7,6 +7,7 @@ use gpui_component::ThemeMode;
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
@@ -264,6 +265,14 @@ fn sample_takod() -> Arc<FakeTakod> {
         }),
     );
     takod.set_reply(
+        method::REPO_LIST,
+        json!({"repos": [
+            {"repo": "github.com/acme/sync-service", "folders": [sample_folder("sync-service")]},
+            {"repo": "github.com/acme/web", "folders": [sample_folder("web")]},
+            {"repo": "github.com/acme/api", "folders": [sample_folder("api")]},
+        ]}),
+    );
+    takod.set_reply(
         method::AGENT_LIST,
         json!({"agents": [
             sample_agent("claude-code", "Claude Code"),
@@ -441,6 +450,14 @@ struct Screen {
     asks: bool,
     opens_log: bool,
     palette: Option<&'static str>,
+    palette_state: PaletteState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaletteState {
+    Open,
+    FolderGone,
+    TakodDown,
 }
 
 impl Screen {
@@ -453,6 +470,7 @@ impl Screen {
             asks: false,
             opens_log: false,
             palette: None,
+            palette_state: PaletteState::Open,
         }
     }
 
@@ -470,11 +488,13 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         asks,
         opens_log,
         palette,
+        palette_state,
     } = screen;
     let mut cx = headless_app();
     let takod = takod();
     takod.set_settings_file(appearance_setting(mode));
-    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod.clone(), true));
+    let fake = Arc::new(FakeConnector::new(takod.clone(), true));
+    let connector: Arc<dyn Connector> = fake.clone();
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
@@ -544,7 +564,25 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         cx.run_until_parked();
     }
     if let Some(text) = palette {
+        if palette_state == PaletteState::TakodDown {
+            fake.reachable.store(false, Ordering::SeqCst);
+            takod.close();
+            cx.run_until_parked();
+        }
         open_palette_with(text, window, &mut cx);
+        if palette_state == PaletteState::FolderGone {
+            let gone = RpcError::bad_folder(&sample_folder("sync-service"));
+            takod.fail_with(method::SESSION_OPEN, gone);
+            cx.update(|cx| {
+                window.update(cx, |workspace, _, cx| {
+                    if let Some(palette) = workspace.palette() {
+                        palette.update(cx, |palette, cx| palette.pick(cx));
+                    }
+                })
+            })
+            .expect("can't pick the row");
+            cx.run_until_parked();
+        }
     }
     let image = cx
         .capture_screenshot(window.into())
@@ -695,12 +733,15 @@ fn failed_arm_screen() {
     );
 }
 
-fn preview_palette(name: &str, text: &'static str) {
+const SAMPLE_TASK: &str = "login sometimes fails on the first try";
+
+fn preview_palette(name: &str, text: &'static str, palette_state: PaletteState) {
     preview_screen(
         name,
         &format!("scale/{name}.png"),
         Screen {
             palette: Some(text),
+            palette_state,
             ..Screen::session()
         },
     );
@@ -709,8 +750,11 @@ fn preview_palette(name: &str, text: &'static str) {
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn palette_screens() {
-    preview_palette("43-palette-empty", "");
-    preview_palette("44-palette-actions-files", "app");
+    preview_palette("6-palette", SAMPLE_TASK, PaletteState::Open);
+    preview_palette("43-palette-empty", "", PaletteState::Open);
+    preview_palette("44-palette-actions-files", "app", PaletteState::Open);
+    preview_palette("45-palette-error", SAMPLE_TASK, PaletteState::FolderGone);
+    preview_palette("47-palette-takod-down", "sync", PaletteState::TakodDown);
 }
 
 #[test]

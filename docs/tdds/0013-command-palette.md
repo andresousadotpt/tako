@@ -184,10 +184,10 @@ To add one, a feature:
 ### Start a session from the palette
 
 1. You type "login sometimes fails on the first try". The New session row shows your text and a folder chip, like `AP in api`.
-2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens the folder picker.
-3. **Tab** changes the chip. The list shows your repo folders, and the field filters them. Enter picks one, and Esc goes back with your text kept.
-4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first.
-5. If the arm can't start, the session opens with your text in the composer and the error under it.
+2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens macOS's folder picker.
+3. **Tab** changes the chip, once a mockup shows its list. See [Open](#open). The list shows your repo folders, and the field filters them. Enter picks one, and Esc goes back with your text kept.
+4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. `session.open` gives back the session that has only that folder, if there is one, so the arm starts there. See [Open](#open).
+5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you hadn't sent there stays, above the new text.
 
 Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the learning chip, "which you never read", and "Learn: Balanced" (#53). Tab then goes from the loop to the folder to the learning, so the footer's "Tab change loop" is true.
 
@@ -200,7 +200,7 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 | The app, on the UI thread | Actions, pages, sessions, repos | They're in memory. Ranking takes far less than one frame, so the rows change with the key press |
 | `takod`                   | File paths                      | It owns the disk. The list can be large, and a walk can take a second                           |
 
-**Matching.** Fuzzy: the letters must appear in order, so "sycl" finds "sync client". Every word in the query must match. Case doesn't count. An action also matches on its keywords, and a repo on its repo ID.
+**Matching.** Fuzzy: the letters must appear in order, so "sycl" finds "sync client". Every word in the query must match. Case doesn't count. An action also matches on its keywords, like "dark theme", and a repo on its repo ID.
 
 **The order in a group:**
 
@@ -211,8 +211,8 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 **The order of the groups:**
 
 - The group with the best row comes first. Files stay last, since they arrive later and mustn't push rows down.
-- **New session goes last** when the query is one word, or when some row has every word you typed. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
-- **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more.
+- **New session goes last** when the query is one word, or when some row has every word you typed, letter for letter. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
+- **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more. It also goes first when nothing else matches.
 - A group whose rows wait for `takod` goes under the ones that can run. ↑↓ skip its rows.
 - Each group shows at most 5 rows, and Files 10. A `/` at the start lists only loops.
 
@@ -222,14 +222,14 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 
 ### Keys
 
-| Key         | What it does                                                  |
-| ----------- | ------------------------------------------------------------- |
-| ↑ ↓         | Move. It goes around at the ends                              |
-| Enter       | Run the row                                                   |
-| ⌘↵          | Start the text as an urgent task (#45)                        |
-| Tab         | Change the New session row's chips                            |
-| Esc         | Go back from the folder list. Else clear the text. Else close |
-| ⌘K, ⌥ Space | Close                                                         |
+| Key         | What it does                                                   |
+| ----------- | -------------------------------------------------------------- |
+| ↑ ↓         | Move. It goes around at the ends                               |
+| Enter       | Run the row                                                    |
+| ⌘↵          | Start the text as an urgent task (#45)                         |
+| Tab         | Change the New session row's chips, once drawn ([Open](#open)) |
+| Esc         | Go back from the folder list. Else clear the text. Else close  |
+| ⌘K, ⌥ Space | Close                                                          |
 
 These keys mean other things in a text field, so the palette binds its own for the field inside its `CommandPalette` key context.
 
@@ -268,6 +268,7 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 
 - **Card:** `raised`, `border`, radius 12, and its own [shadow](0009-theme.md#color-roles). The selected row is `fill`, with its detail in `label`.
 - **Text:** rows in `body`, group headings in `section` `muted`, details in `detail` `muted`, and the footer in `small` `muted`. The mockup's lighter gray fails contrast ([TDD 0009](0009-theme.md#contrast)).
+- **New session first:** a taller row with your text, and a folder chip under it: `raised`, `border`, and fully round. In any other place it's a normal row, with the folder at the right.
 - **Chips:** the folder chip. The learning chip later is `tako_blue_text` on `ice_strong`.
 - **New in TDD 0009:** a `dim` color role for the overlay's background, a `search` text role for the 16 px field, and a `key_cap.rs` part for the `esc` box.
 
@@ -366,7 +367,10 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-None. What the user decided on 2026-12-21:
+- **The folder list that Tab opens has no mockup.** Tab does nothing until the user approves one.
+- **Does New session always make a new session?** Today `session.open` reuses the one that has only that folder. A new one each time needs a change in `takod`.
+
+What the user decided on 2026-12-21:
 
 - **The fuzzy library is `frizbee` 0.13.0,** pinned, inside `tako-search` only ([ADR 0021](../adrs/0021-fuzzy-search.md)).
 - **Both `make check-speed` measures join the [speed budget](../adrs/README.md#speed-budget)** in step 2.

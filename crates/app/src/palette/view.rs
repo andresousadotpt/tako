@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, BoxShadow, Context, Entity, EventEmitter, Hsla,
-    InteractiveElement, IntoElement, KeyBinding, KeyContext, ParentElement, Pixels, Render, Role,
-    ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Task, Window, actions, div,
-    point, px,
+    InteractiveElement, IntoElement, KeyBinding, KeyContext, ParentElement, PathPromptOptions,
+    Pixels, Render, Role, ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Task,
+    Window, actions, div, point, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::kbd::Kbd;
@@ -67,11 +67,12 @@ pub enum PaletteEvent {
     RunAction(ListedAction),
     OpenPage(Page),
     OpenSession(SessionId),
+    StartTask { session: SessionId, prompt: String },
 }
 
 #[derive(Clone, Copy)]
 enum Item {
-    Heading(&'static str),
+    Heading(&'static str, Pixels),
     Row(usize),
 }
 
@@ -182,7 +183,7 @@ impl PaletteView {
             .iter()
             .flat_map(|group| {
                 let rows = next_row.by_ref().take(group.rows.len()).map(Item::Row);
-                std::iter::once(Item::Heading(group.heading))
+                std::iter::once(Item::Heading(group.heading, row::heading_height(group)))
                     .chain(rows)
                     .collect::<Vec<Item>>()
             })
@@ -200,8 +201,21 @@ impl PaletteView {
                 repos: connection.repos(),
                 home: self.home.as_deref(),
                 linked: self.linked(cx),
+                folder: self.task_folder(cx).as_deref(),
             },
         )
+    }
+
+    fn task_folder(&self, cx: &App) -> Option<PathBuf> {
+        let connection = self.connection.read(cx);
+        let on_screen = self
+            .session
+            .as_ref()
+            .and_then(|session| connection.session(session));
+        on_screen
+            .into_iter()
+            .chain(connection.sessions())
+            .find_map(|summary| summary.folders.first().cloned())
     }
 
     fn now(&self, cx: &App) -> Now {
@@ -222,13 +236,13 @@ impl PaletteView {
     }
 
     fn refresh(&mut self, cx: &mut Context<PaletteView>) {
-        let picked = self.selected_row().map(|row| row.pick.clone());
+        let picked = self.selected_row().map(|row| row::row_id(&row.pick));
         self.groups = self.listed(cx);
         self.selected = self
             .groups
             .iter()
             .flat_map(|group| &group.rows)
-            .position(|row| !row.waits && Some(&row.pick) == picked.as_ref())
+            .position(|row| !row.waits && Some(row::row_id(&row.pick)) == picked)
             .or_else(|| self.first_row());
         cx.notify();
     }
@@ -257,7 +271,7 @@ impl PaletteView {
             .iter()
             .position(|item| matches!(item, Item::Row(index) if Some(*index) == self.selected))
             .unwrap_or_default();
-        let under_a_heading = row > 0 && matches!(items[row - 1], Item::Heading(_));
+        let under_a_heading = row > 0 && matches!(items[row - 1], Item::Heading(..));
         if under_a_heading {
             row - 1..row + 1
         } else {
@@ -265,7 +279,7 @@ impl PaletteView {
         }
     }
 
-    fn pick(&mut self, cx: &mut Context<PaletteView>) {
+    pub fn pick(&mut self, cx: &mut Context<PaletteView>) {
         let Some(pick) = self.selected_row().map(|row| row.pick.clone()) else {
             return;
         };
@@ -273,11 +287,61 @@ impl PaletteView {
             Pick::Action(action) => cx.emit(PaletteEvent::RunAction(action)),
             Pick::Page(page) => cx.emit(PaletteEvent::OpenPage(page)),
             Pick::Session(session) => cx.emit(PaletteEvent::OpenSession(session)),
-            Pick::Repo(folder) => self.open_folder(folder, cx),
+            Pick::Repo(folder) => self.open_folder(folder, None, cx),
+            Pick::NewSession(task) => match task.folder {
+                Some(folder) => self.open_folder(folder, Some(task.prompt), cx),
+                None => self.pick_task_folder(task.prompt, cx),
+            },
         }
     }
 
-    fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<PaletteView>) {
+    fn pick_task_folder(&mut self, prompt: String, cx: &mut Context<PaletteView>) {
+        if self.opening.is_some() {
+            return;
+        }
+        let picking = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(labels::TASK_FOLDER_PROMPT.into()),
+        });
+        self.opening = Some(cx.spawn(async move |palette, cx| {
+            let picked = match picking.await {
+                Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Ok(None),
+            };
+            palette
+                .update(cx, |palette, cx| {
+                    palette.task_folder_picked(prompt, picked, cx)
+                })
+                .ok();
+        }));
+    }
+
+    fn task_folder_picked(
+        &mut self,
+        prompt: String,
+        picked: Result<Option<PathBuf>, String>,
+        cx: &mut Context<PaletteView>,
+    ) {
+        self.opening = None;
+        match picked {
+            Ok(Some(folder)) => self.open_folder(folder, Some(prompt), cx),
+            Ok(None) => {}
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+            }
+        }
+    }
+
+    fn open_folder(
+        &mut self,
+        folder: PathBuf,
+        prompt: Option<String>,
+        cx: &mut Context<PaletteView>,
+    ) {
         if self.opening.is_some() {
             return;
         }
@@ -288,7 +352,9 @@ impl PaletteView {
         self.opening = Some(cx.spawn(async move |palette, cx| {
             let opened = opening.await;
             palette
-                .update(cx, |palette, cx| palette.opened(&folder, opened, cx))
+                .update(cx, |palette, cx| {
+                    palette.opened(&folder, prompt, opened, cx)
+                })
                 .ok();
         }));
     }
@@ -296,12 +362,16 @@ impl PaletteView {
     fn opened(
         &mut self,
         folder: &Path,
+        prompt: Option<String>,
         opened: Result<SessionId, CallError>,
         cx: &mut Context<PaletteView>,
     ) {
         self.opening = None;
         match opened {
-            Ok(session) => cx.emit(PaletteEvent::OpenSession(session)),
+            Ok(session) => cx.emit(match prompt {
+                Some(prompt) => PaletteEvent::StartTask { session, prompt },
+                None => PaletteEvent::OpenSession(session),
+            }),
             Err(error) => {
                 let folder = labels::home_path(folder, self.home.as_deref());
                 self.error = Some(labels::cant_open(&folder, &error));
@@ -323,8 +393,8 @@ impl PaletteView {
             .items()
             .iter()
             .map(|item| match item {
-                Item::Heading(_) => HEADING_HEIGHT,
-                Item::Row(_) => ROW_HEIGHT,
+                Item::Heading(_, height) => *height,
+                Item::Row(index) => self.row_at(*index).map_or(ROW_HEIGHT, row::height),
             })
             .collect();
         let error = self.error.as_ref().map_or(px(0.), |_| ERROR_HEIGHT);
@@ -375,7 +445,7 @@ impl PaletteView {
         let lines: Vec<AnyElement> = items[shown]
             .iter()
             .map(|item| match item {
-                Item::Heading(label) => row::heading(label, cx),
+                Item::Heading(label, height) => row::heading(label, *height, cx),
                 Item::Row(index) => self.render_row(*index, window, cx),
             })
             .collect();
@@ -467,6 +537,7 @@ impl PaletteView {
         let palette = cx.palette();
         let enter = self.selected_row().map(|row| enter_hint(&row.pick));
         div()
+            .debug_selector(|| "palette-footer".to_string())
             .flex()
             .flex_none()
             .items_center()
@@ -484,6 +555,7 @@ impl PaletteView {
 
 fn enter_hint(pick: &Pick) -> &'static str {
     match pick {
+        Pick::NewSession(_) => labels::START_HINT,
         Pick::Action(_) => labels::RUN_HINT,
         Pick::Page(_) | Pick::Session(_) | Pick::Repo(_) => labels::OPEN_HINT,
     }

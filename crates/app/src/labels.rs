@@ -48,6 +48,11 @@ pub const PALETTE_PLACEHOLDER: &str = "Search, or type a new task…";
 pub const MOVE_HINT: &str = "↑↓ move";
 pub const OPEN_HINT: &str = "↵ open";
 pub const RUN_HINT: &str = "↵ run";
+pub const START_HINT: &str = "↵ start";
+pub const ENTER_KEY: &str = "↵";
+pub const RELATED: &str = "Related";
+pub const PICK_A_FOLDER: &str = "Pick a folder";
+pub const TASK_FOLDER_PROMPT: &str = "Start the session here";
 pub const NEW_SESSION: &str = "New session";
 pub const NEW_SESSION_KEYS: &str = "⌘N";
 pub const SEARCH_SESSIONS: &str = "Search sessions";
@@ -213,6 +218,14 @@ pub fn cant_open(folder: &str, error: &CallError) -> String {
         }
         error => format!("tako can't open {folder}: {error}"),
     }
+}
+
+pub fn new_session_with(task: &str) -> String {
+    format!("{NEW_SESSION}: “{task}”")
+}
+
+pub fn in_folder(folder: &str) -> String {
+    format!("in {folder}")
 }
 
 pub fn go_to(page: &str) -> String {
