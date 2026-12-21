@@ -184,6 +184,9 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 | `set_session_mode`  | `session.set_mode`    |
 | `set_session_model` | `session.set_model`   |
 | `stop_session`      | `session.stop`        |
+| `change_plan`       | `task.change_plan`    |
+| `start_task`        | `task.start`          |
+| `close_compare`     | `task.close_compare`  |
 | `list_agents`       | `agent.list`          |
 | `start_arm`         | `arm.start`           |
 | `prompt_arm`        | `arm.prompt`          |
@@ -194,9 +197,11 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 | `answer_permission` | `permission.answer`   |
 | `add_rule`          | `permission_rule.add` |
 
+The three `task.*` calls are for the plan view and the compare view ([TDD 0014](0014-plan-compare.md#interfaces)). Nothing on screen uses them yet.
+
 `list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 
-`Connection::note` handles `session.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once. `session.state` updates the session's `state` and `waits_for` in the sidebar's list instead.
+`Connection::note` handles `session.changed`, `task.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once. `session.state` updates the session's `state` and `waits_for` in the sidebar's list instead.
 
 ### The screen
 

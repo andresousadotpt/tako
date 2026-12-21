@@ -16,6 +16,7 @@ use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{SessionAddFolderResult, SessionInfo};
 use tako_protocol::storage::{SettingsGetResult, SettingsSetParams};
+use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionSummary, Status,
@@ -284,6 +285,36 @@ impl Takod for FakeTakod {
         })
     }
 
+    fn change_plan(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        change: &PlanChange,
+    ) -> Result<Empty, CallError> {
+        let params = json!({"session": session, "task": task, "change": change});
+        self.answer(method::TASK_CHANGE_PLAN, params, || Ok(Empty {}))
+    }
+
+    fn start_task(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        revision: u32,
+    ) -> Result<Empty, CallError> {
+        let params = json!({"session": session, "task": task, "revision": revision});
+        self.answer(method::TASK_START, params, || Ok(Empty {}))
+    }
+
+    fn close_compare(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        compare: &CompareId,
+    ) -> Result<Empty, CallError> {
+        let params = json!({"session": session, "task": task, "compare": compare});
+        self.answer(method::TASK_CLOSE_COMPARE, params, || Ok(Empty {}))
+    }
+
     fn list_agents(&self) -> Result<AgentListResult, CallError> {
         self.answer(method::AGENT_LIST, Value::Null, || {
             Ok(AgentListResult::default())
@@ -367,6 +398,7 @@ mod tests {
     use std::sync::mpsc;
 
     use tako_protocol::ask::{ErrorSource, ShownError};
+    use tako_protocol::task::{PlanChangedReason, StepId};
 
     use super::*;
 
@@ -446,6 +478,42 @@ mod tests {
         assert_eq!(sent[0]["source"], json!({"kind": "arm", "arm": "codex-1"}));
         assert_eq!(sent[0]["folder"], Value::Null);
         assert_eq!(sent[1]["folder"], json!("/Users/example/repos/api"));
+    }
+
+    #[test]
+    fn records_what_you_change_in_a_task() {
+        let takod = FakeTakod::new();
+        let session = SessionId("retry".to_string());
+        let task = TaskId("task-1".to_string());
+        let change = PlanChange::Move {
+            step: StepId("s3".to_string()),
+            after: None,
+        };
+        takod.change_plan(&session, &task, &change).unwrap();
+        takod
+            .close_compare(&session, &task, &CompareId("c1".to_string()))
+            .unwrap();
+        takod.fail_with(
+            method::TASK_START,
+            RpcError::plan_changed(PlanChangedReason::Revision),
+        );
+        assert!(takod.start_task(&session, &task, 2).is_err());
+        assert_eq!(
+            takod.sent(method::TASK_CHANGE_PLAN),
+            [json!({
+                "session": "retry",
+                "task": "task-1",
+                "change": {"kind": "move", "step": "s3", "after": null},
+            })]
+        );
+        assert_eq!(
+            takod.sent(method::TASK_START),
+            [json!({"session": "retry", "task": "task-1", "revision": 2})]
+        );
+        assert_eq!(
+            takod.sent(method::TASK_CLOSE_COMPARE),
+            [json!({"session": "retry", "task": "task-1", "compare": "c1"})]
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ use tako_protocol::mode::ArmMode;
 use tako_protocol::model::{ArmModel, ModelSetting};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
+use tako_protocol::task::TaskChanged;
 use tako_protocol::types::SessionId;
 
 use crate::transcript::{Entry, Transcript};
@@ -163,6 +164,7 @@ impl LiveSessions {
     pub fn note(&mut self, method: &str, params: Option<Value>) -> bool {
         match method {
             method::SESSION_CHANGED => read(params).map(|info| self.apply_session(info)).is_some(),
+            method::TASK_CHANGED => read(params).is_some_and(|changed| self.task_changed(changed)),
             method::ARM_STARTED => read(params).is_some_and(|started| self.arm_started(started)),
             method::ARM_UPDATE => read(params).is_some_and(|update| self.arm_update(update)),
             method::ARM_TURN_STARTED => {
@@ -179,6 +181,16 @@ impl LiveSessions {
             method::PERMISSION_CLOSED => read::<PermissionClosed>(params)
                 .is_some_and(|closed| self.close(&closed.permission)),
             _ => false,
+        }
+    }
+
+    fn task_changed(&mut self, changed: TaskChanged) -> bool {
+        match self.sessions.get_mut(&changed.session) {
+            Some(live) => {
+                live.info.task = Some(changed.task);
+                true
+            }
+            None => false,
         }
     }
 
@@ -413,6 +425,7 @@ mod tests {
     use serde_json::json;
     use tako_protocol::model::ModelSource;
     use tako_protocol::storage::RepoId;
+    use tako_testkit::sample_task;
 
     use super::*;
 
@@ -564,6 +577,26 @@ mod tests {
         assert!(note(&mut live, method::SESSION_CHANGED, json!(changed)));
         assert_eq!(session(&live).info().mode, PermissionMode::FullAccess);
         assert_eq!(entries(&live), [Entry::Text("Hello.".to_string())]);
+    }
+
+    #[test]
+    fn task_changed_replaces_the_task_of_a_live_session_only() {
+        let changed = TaskChanged {
+            session: session_id(),
+            task: sample_task("plan-waiting"),
+        };
+        let mut live = LiveSessions::default();
+        assert!(!note(&mut live, method::TASK_CHANGED, json!(changed)));
+        live.apply_session(session_info(Vec::new()));
+        assert_eq!(session(&live).info().task, None);
+        assert!(note(&mut live, method::TASK_CHANGED, json!(changed)));
+        assert_eq!(session(&live).info().task, Some(changed.task));
+        let running = TaskChanged {
+            session: session_id(),
+            task: sample_task("plan-running"),
+        };
+        note(&mut live, method::TASK_CHANGED, json!(running));
+        assert_eq!(session(&live).info().task, Some(running.task));
     }
 
     #[test]

@@ -12,6 +12,7 @@ use crate::permission::{PermissionId, PermissionListResult};
 use crate::rule::PermissionRuleChangeParams;
 use crate::session::{SessionAddFolderResult, SessionInfo};
 use crate::storage::{SettingsGetResult, SettingsSetParams};
+use crate::task::{CompareId, PlanChange, TaskId};
 use crate::trust::RepoTrust;
 use crate::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, Status, StopAllResult,
@@ -53,6 +54,24 @@ pub trait Takod: Send + Sync {
         model: Option<ModelSetting>,
     ) -> Result<Empty, CallError>;
     fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError>;
+    fn change_plan(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        change: &PlanChange,
+    ) -> Result<Empty, CallError>;
+    fn start_task(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        revision: u32,
+    ) -> Result<Empty, CallError>;
+    fn close_compare(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        compare: &CompareId,
+    ) -> Result<Empty, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
@@ -141,6 +160,33 @@ impl Takod for Client {
 
     fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError> {
         Client::stop_session(self, session)
+    }
+
+    fn change_plan(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        change: &PlanChange,
+    ) -> Result<Empty, CallError> {
+        Client::change_plan(self, session, task, change)
+    }
+
+    fn start_task(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        revision: u32,
+    ) -> Result<Empty, CallError> {
+        Client::start_task(self, session, task, revision)
+    }
+
+    fn close_compare(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        compare: &CompareId,
+    ) -> Result<Empty, CallError> {
+        Client::close_compare(self, session, task, compare)
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {
