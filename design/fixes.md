@@ -11,6 +11,7 @@ New drawings. Nobody builds them until the user approves them.
 
 - **Ask an agent, [TDD 0010](../docs/tdds/0010-ask-an-agent.md).** Pick one for a long message: option A ([39](previews/fix-an-error/39-long-log-folded.png) and [40](previews/fix-an-error/40-long-log-opened.png)) or option B ([41](previews/fix-an-error/41-long-message-scrolls.png)). Then the [failed arm](previews/fix-an-error/42-failed-arm.png).
 - **Command palette, [TDD 0013](../docs/tdds/0013-command-palette.md).** Screens 43 to 49 in [Scale](previews/scale/README.md).
+- **Git, [TDD 0011](../docs/tdds/0011-git.md).** Screens 50 to 55 in [Ship a feature across repos](previews/ship-a-feature/README.md).
 
 ## Every screen
 
@@ -75,11 +76,9 @@ New drawings. Nobody builds them until the user approves them.
 1. **Trust this repo?** Lists what the repo would run (MCP server commands, bots, arms and their tools, rules). **Trust** or **Not now**. A second state shows the diff when those files change. See [0014](../docs/adrs/0014-trust-sandbox.md).
 2. **Update waits.** "Update ready. Installs when 3 arms finish", with **Stop and update now**.
 3. **Rate limit.** An arm paused: "Paused: Claude Code limit. Resumes at 14:00".
-4. **Push and PR approval** in a session: tako pushes, not the arm.
-5. **No agent found**, and **`gh` or `glab` missing or signed out** at "Open 3 PRs".
-6. **GitLab** version of [11-diff-story](previews/ship-a-feature/11-diff-story.png): "pull request (merge request)" once.
-7. **Crash report consent** for "Ask each time".
-8. **Bot setup:** permission mode, rules, MCP servers, trigger, and the webhook note "Needs your own tunnel".
-9. **Token panel** per session and arm.
-10. **About** window with the NVIDIA Parakeet credit.
-11. **First run:** the macOS "background item added" notice, and FileVault off.
+4. **No agent found.**
+5. **Crash report consent** for "Ask each time".
+6. **Bot setup:** permission mode, rules, MCP servers, trigger, and the webhook note "Needs your own tunnel".
+7. **Token panel** per session and arm.
+8. **About** window with the NVIDIA Parakeet credit.
+9. **First run:** the macOS "background item added" notice, and FileVault off.

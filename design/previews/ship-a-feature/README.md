@@ -11,3 +11,9 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 7. [2-compare.png](2-compare.png): your guess next to what the arms did
 8. [11-diff-story.png](11-diff-story.png): the diff as a story, your PR summary, and the merge order
 9. [12-editor.png](12-editor.png): the editor with ghost predictions, dictation, and open in terminal
+10. [50-review-card.png](50-review-card.png): edge case: you approve the push and the PRs. Waiting for approval
+11. [51-no-gh.png](51-no-gh.png): edge case: `gh` is missing. Waiting for approval
+12. [52-gh-signed-out.png](52-gh-signed-out.png): edge case: `gh` isn't signed in. Waiting for approval
+13. [53-diff-story-gitlab.png](53-diff-story-gitlab.png): edge case: the diff as a story, on GitLab. Waiting for approval
+14. [54-possible-secret.png](54-possible-secret.png): edge case: a possible secret stops the push. Waiting for approval
+15. [55-delete-session.png](55-delete-session.png): edge case: delete a session with changes. Waiting for approval
