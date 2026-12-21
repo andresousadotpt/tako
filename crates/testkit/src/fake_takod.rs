@@ -22,8 +22,8 @@ use tako_protocol::storage::{RepoListResult, SettingsGetResult, SettingsSetParam
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
 use tako_protocol::types::{
-    ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionSummary, Status,
-    StopAllResult,
+    ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, SessionState,
+    SessionSummary, Status, StopAllResult,
 };
 use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
@@ -48,6 +48,27 @@ struct State {
     trust_error: Option<RpcError>,
     replies: HashMap<&'static str, Result<Value, RpcError>>,
     sent: Vec<(&'static str, Value)>,
+}
+
+impl State {
+    fn session_with(&mut self, folders: &[PathBuf]) -> SessionId {
+        let open = self
+            .sessions
+            .iter()
+            .find(|summary| summary.folders == folders);
+        if let Some(open) = open {
+            return open.session.clone();
+        }
+        let session = SessionId(format!("opened-{}", self.sessions.len() + 1));
+        let opened = SessionSummary {
+            session: session.clone(),
+            folders: folders.to_vec(),
+            state: SessionState::Done,
+            waits_for: None,
+        };
+        self.sessions.insert(0, opened);
+        session
+    }
 }
 
 #[derive(Default)]
@@ -197,6 +218,15 @@ impl Takod for FakeTakod {
     fn list_repos(&self) -> Result<RepoListResult, CallError> {
         self.answer(method::REPO_LIST, Value::Null, || {
             Ok(RepoListResult::default())
+        })
+    }
+
+    fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
+        self.answer(method::SESSION_OPEN, json!({"folders": folders}), || {
+            Ok(SessionOpenResult {
+                session: self.state().session_with(folders),
+                shown: true,
+            })
         })
     }
 
@@ -565,6 +595,17 @@ mod tests {
         };
         takod.set_reply(method::REPO_LIST, &repos);
         assert_eq!(takod.list_repos().unwrap(), repos);
+    }
+
+    #[test]
+    fn opening_the_same_folders_twice_gives_the_same_session() {
+        let takod = FakeTakod::new();
+        let folders = [PathBuf::from("/Users/example/repos/api")];
+        let opened = takod.open_session(&folders).unwrap();
+        assert_eq!(takod.open_session(&folders).unwrap(), opened);
+        let sessions = takod.list_sessions().unwrap().sessions;
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].session, opened.session);
     }
 
     #[test]

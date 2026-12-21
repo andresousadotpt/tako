@@ -36,7 +36,7 @@ pub fn shell_list(terminals: &[Terminal], sessions: &[SessionSummary]) -> String
         .join("\n")
 }
 
-fn folder_name(folder: &Path) -> String {
+pub fn folder_name(folder: &Path) -> String {
     folder.file_name().map_or_else(
         || folder.display().to_string(),
         |name| name.to_string_lossy().into_owned(),

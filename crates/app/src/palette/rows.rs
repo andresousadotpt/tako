@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use gpui_kit_assets::IconName;
+use tako_protocol::storage::ListedRepo;
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_search::rank;
 
@@ -15,6 +17,9 @@ pub struct Lists<'a> {
     pub now: &'a Now,
     pub sessions: &'a [SessionSummary],
     pub asking: &'a BTreeMap<SessionId, String>,
+    pub repos: &'a [ListedRepo],
+    pub home: Option<&'a Path>,
+    pub linked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -37,6 +42,7 @@ pub enum Pick {
     Action(ListedAction),
     Page(Page),
     Session(SessionId),
+    Repo(PathBuf),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,12 +58,19 @@ pub struct Row {
     pub title: String,
     pub detail: Option<String>,
     pub badges: Vec<String>,
+    pub waits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     pub heading: &'static str,
     pub rows: Vec<Row>,
+}
+
+impl Group {
+    fn waits(&self) -> bool {
+        self.rows.iter().all(|row| row.waits)
+    }
 }
 
 struct Candidate {
@@ -115,11 +128,12 @@ fn matching(query: &str, lists: &Lists) -> Vec<Group> {
         best(query, labels::ACTIONS, action_candidates(lists)),
         best(query, labels::PAGES, page_candidates()),
         best(query, labels::SESSIONS, session_candidates(lists)),
+        best(query, labels::REPOS, repo_candidates(lists)),
     ]
     .into_iter()
     .flatten()
     .collect();
-    matched.sort_by_key(|matched| std::cmp::Reverse(matched.score));
+    matched.sort_by_key(|matched| (matched.group.waits(), std::cmp::Reverse(matched.score)));
     matched.into_iter().map(|matched| matched.group).collect()
 }
 
@@ -179,6 +193,7 @@ fn action_row(action: &'static PaletteAction) -> Row {
         title: action.name.to_string(),
         detail: None,
         badges: Vec::new(),
+        waits: false,
     }
 }
 
@@ -199,6 +214,7 @@ fn page_row(page: Page) -> Row {
         title: labels::go_to(page.label()),
         detail: None,
         badges: Vec::new(),
+        waits: false,
     }
 }
 
@@ -212,6 +228,35 @@ fn session_candidates(lists: &Lists) -> Vec<Candidate> {
             row: session_row(summary, lists),
         })
         .collect()
+}
+
+fn repo_candidates(lists: &Lists) -> Vec<Candidate> {
+    lists
+        .repos
+        .iter()
+        .flat_map(|repo| {
+            repo.folders.iter().map(|folder| Candidate {
+                names: vec![sessions::folder_name(folder), repo.repo.0.clone()],
+                row: repo_row(folder, lists),
+            })
+        })
+        .collect()
+}
+
+fn repo_row(folder: &Path, lists: &Lists) -> Row {
+    let detail = if lists.linked {
+        labels::home_path(folder, lists.home)
+    } else {
+        labels::WAITING_FOR_TAKOD.to_string()
+    };
+    Row {
+        pick: Pick::Repo(folder.to_path_buf()),
+        mark: Mark::Icon(IconName::GitBranch),
+        title: sessions::folder_name(folder),
+        detail: Some(detail),
+        badges: vec![folder.display().to_string()],
+        waits: !lists.linked,
+    }
 }
 
 fn urgency(state: SessionState) -> u8 {
@@ -243,14 +288,14 @@ fn session_row(summary: &SessionSummary, lists: &Lists) -> Row {
             .iter()
             .map(|folder| folder.display().to_string())
             .collect(),
+        waits: false,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use tako_protocol::agent::PermissionMode;
+    use tako_protocol::storage::RepoId;
 
     use super::*;
 
@@ -268,6 +313,9 @@ mod tests {
             now,
             sessions,
             asking: &BTreeMap::new(),
+            repos: &[],
+            home: None,
+            linked: true,
         };
         groups(query, &lists)
     }
@@ -390,5 +438,67 @@ mod tests {
         assert_eq!(row.title, "api, web");
         assert_eq!(row.detail.as_deref(), Some("Running"));
         assert_eq!(row.badges.len(), 2);
+    }
+
+    fn repo(id: &str, folders: &[&str]) -> ListedRepo {
+        ListedRepo {
+            repo: RepoId(id.to_string()),
+            folders: folders.iter().map(PathBuf::from).collect(),
+        }
+    }
+
+    fn with_repos(query: &str, linked: bool, sessions: &[SessionSummary]) -> Vec<Group> {
+        let repos = [
+            repo(
+                "github.com/acme/api",
+                &["/Users/example/code/api", "/Users/example/old/api"],
+            ),
+            repo("github.com/acme/sync-service", &["/srv/sync"]),
+        ];
+        let lists = Lists {
+            now: &Now::default(),
+            sessions,
+            asking: &BTreeMap::new(),
+            repos: &repos,
+            home: Some(Path::new("/Users/example")),
+            linked,
+        };
+        groups(query, &lists)
+    }
+
+    #[test]
+    fn a_repo_has_one_row_per_folder() {
+        let groups = with_repos("api", true, &[]);
+        assert_eq!(groups[0].heading, "Repos");
+        assert_eq!(titles(&groups[0]), ["api", "api"]);
+        let details: Vec<Option<&str>> = groups[0]
+            .rows
+            .iter()
+            .map(|row| row.detail.as_deref())
+            .collect();
+        assert_eq!(details, [Some("~/code/api"), Some("~/old/api")]);
+    }
+
+    #[test]
+    fn a_repo_matches_on_its_repo_id() {
+        let groups = with_repos("acme/sync-service", true, &[]);
+        assert_eq!(titles(&groups[0]), ["sync"]);
+        assert_eq!(groups[0].rows[0].detail.as_deref(), Some("/srv/sync"));
+    }
+
+    #[test]
+    fn nothing_typed_shows_no_repos() {
+        let groups = with_repos("", true, &[]);
+        assert!(!headings(&groups).contains(&"Repos"));
+    }
+
+    #[test]
+    fn repos_wait_for_takod_under_the_rows_that_can_run() {
+        let sessions = [session("sync-client", SessionState::Done)];
+        let groups = with_repos("sync", false, &sessions);
+        assert_eq!(headings(&groups), ["Sessions", "Repos"]);
+        let row = &groups[1].rows[0];
+        assert!(row.waits);
+        assert_eq!(row.detail.as_deref(), Some("Waiting for takod…"));
     }
 }

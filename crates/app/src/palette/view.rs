@@ -1,24 +1,28 @@
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, BoxShadow, Context, Entity, EventEmitter, Hsla,
     InteractiveElement, IntoElement, KeyBinding, KeyContext, ParentElement, Pixels, Render, Role,
-    ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Window, actions, div, point, px,
+    ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Task, Window, actions, div,
+    point, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::kbd::Kbd;
 use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit_assets::IconName;
+use tako_protocol::CallError;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels;
 use crate::link_state::LinkState;
+use crate::pages::Page;
 use crate::palette::list::RowScroll;
 use crate::palette::registry::Now;
 use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
-use crate::palette::rows::{self, Group, Lists, Pick, Row};
+use crate::palette::rows::{self, Group, ListedAction, Lists, Pick, Row};
 use crate::parts::button::shortcut_hint;
 use crate::parts::key_cap::key_cap;
 use crate::session_view::SessionView;
@@ -34,6 +38,7 @@ actions!(
 pub const WIDTH: Pixels = px(600.);
 pub const TOP: Pixels = px(150.);
 const FIELD_HEIGHT: Pixels = px(56.);
+const ERROR_HEIGHT: Pixels = px(29.);
 const FOOTER_HEIGHT: Pixels = px(36.);
 const LIST_PADDING: Pixels = px(8.);
 const LIST_ROOM: Pixels = px(453.);
@@ -59,7 +64,9 @@ pub fn bind_keys(cx: &mut App) {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PaletteEvent {
     Closed,
-    Picked(Pick),
+    RunAction(ListedAction),
+    OpenPage(Page),
+    OpenSession(SessionId),
 }
 
 #[derive(Clone, Copy)]
@@ -74,7 +81,10 @@ pub struct PaletteView {
     session: Option<SessionId>,
     field: Entity<InputState>,
     groups: Vec<Group>,
-    selected: usize,
+    selected: Option<usize>,
+    error: Option<String>,
+    home: Option<PathBuf>,
+    opening: Option<Task<()>>,
     scroll: RowScroll,
     _subscriptions: Vec<Subscription>,
 }
@@ -106,11 +116,15 @@ impl PaletteView {
             session,
             field,
             groups: Vec::new(),
-            selected: 0,
+            selected: None,
+            error: None,
+            home: std::env::home_dir(),
+            opening: None,
             scroll: RowScroll::default(),
             _subscriptions: subscriptions,
         };
         palette.groups = palette.listed(cx);
+        palette.selected = palette.first_row();
         palette
     }
 
@@ -132,15 +146,34 @@ impl PaletteView {
     }
 
     pub fn selected_row(&self) -> Option<&Row> {
-        self.row_at(self.selected)
+        self.row_at(self.selected?)
+    }
+
+    #[cfg(test)]
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
     }
 
     fn row_at(&self, index: usize) -> Option<&Row> {
         self.groups.iter().flat_map(|group| &group.rows).nth(index)
     }
 
-    fn row_count(&self) -> usize {
-        self.groups.iter().map(|group| group.rows.len()).sum()
+    fn rows_that_run(&self) -> Vec<usize> {
+        self.groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .enumerate()
+            .filter(|(_, row)| !row.waits)
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn first_row(&self) -> Option<usize> {
+        self.rows_that_run().first().copied()
+    }
+
+    fn linked(&self, cx: &App) -> bool {
+        self.connection.read(cx).state() == LinkState::Connected
     }
 
     fn items(&self) -> Vec<Item> {
@@ -164,15 +197,17 @@ impl PaletteView {
                 now: &self.now(cx),
                 sessions: connection.sessions(),
                 asking: &workspace::asking_lines(connection.sessions(), connection),
+                repos: connection.repos(),
+                home: self.home.as_deref(),
+                linked: self.linked(cx),
             },
         )
     }
 
     fn now(&self, cx: &App) -> Now {
-        let linked = self.connection.read(cx).state() == LinkState::Connected;
         let session_view = self.session_view.read(cx);
         Now {
-            session_open: linked && self.session.is_some(),
+            session_open: self.linked(cx) && self.session.is_some(),
             arm_running: session_view.can_stop_all(cx),
             modes: session_view.offered_modes(),
         }
@@ -180,7 +215,8 @@ impl PaletteView {
 
     fn query_changed(&mut self, cx: &mut Context<PaletteView>) {
         self.groups = self.listed(cx);
-        self.selected = 0;
+        self.selected = self.first_row();
+        self.error = None;
         self.scroll.to_the_top();
         cx.notify();
     }
@@ -192,25 +228,26 @@ impl PaletteView {
             .groups
             .iter()
             .flat_map(|group| &group.rows)
-            .position(|row| Some(&row.pick) == picked.as_ref())
-            .unwrap_or_default();
+            .position(|row| !row.waits && Some(&row.pick) == picked.as_ref())
+            .or_else(|| self.first_row());
         cx.notify();
     }
 
     fn select(&mut self, index: usize, cx: &mut Context<PaletteView>) {
-        if self.selected != index {
-            self.selected = index;
+        let runs = self.row_at(index).is_some_and(|row| !row.waits);
+        if runs && self.selected != Some(index) {
+            self.selected = Some(index);
             cx.notify();
         }
     }
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<PaletteView>) {
-        let rows = self.row_count();
-        if rows == 0 {
+        let rows = self.rows_that_run();
+        let Some(now) = rows.iter().position(|index| Some(*index) == self.selected) else {
             return;
-        }
-        let next = (self.selected as isize + step).rem_euclid(rows as isize);
-        self.select(next as usize, cx);
+        };
+        let next = (now as isize + step).rem_euclid(rows.len() as isize);
+        self.select(rows[next as usize], cx);
         self.scroll.reveal(self.items_of_selected());
     }
 
@@ -218,7 +255,7 @@ impl PaletteView {
         let items = self.items();
         let row = items
             .iter()
-            .position(|item| matches!(item, Item::Row(index) if *index == self.selected))
+            .position(|item| matches!(item, Item::Row(index) if Some(*index) == self.selected))
             .unwrap_or_default();
         let under_a_heading = row > 0 && matches!(items[row - 1], Item::Heading(_));
         if under_a_heading {
@@ -229,8 +266,47 @@ impl PaletteView {
     }
 
     fn pick(&mut self, cx: &mut Context<PaletteView>) {
-        if let Some(row) = self.selected_row() {
-            cx.emit(PaletteEvent::Picked(row.pick.clone()));
+        let Some(pick) = self.selected_row().map(|row| row.pick.clone()) else {
+            return;
+        };
+        match pick {
+            Pick::Action(action) => cx.emit(PaletteEvent::RunAction(action)),
+            Pick::Page(page) => cx.emit(PaletteEvent::OpenPage(page)),
+            Pick::Session(session) => cx.emit(PaletteEvent::OpenSession(session)),
+            Pick::Repo(folder) => self.open_folder(folder, cx),
+        }
+    }
+
+    fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<PaletteView>) {
+        if self.opening.is_some() {
+            return;
+        }
+        self.error = None;
+        let opening = self.connection.update(cx, |connection, cx| {
+            connection.open_session(folder.clone(), cx)
+        });
+        self.opening = Some(cx.spawn(async move |palette, cx| {
+            let opened = opening.await;
+            palette
+                .update(cx, |palette, cx| palette.opened(&folder, opened, cx))
+                .ok();
+        }));
+    }
+
+    fn opened(
+        &mut self,
+        folder: &Path,
+        opened: Result<SessionId, CallError>,
+        cx: &mut Context<PaletteView>,
+    ) {
+        self.opening = None;
+        match opened {
+            Ok(session) => cx.emit(PaletteEvent::OpenSession(session)),
+            Err(error) => {
+                let folder = labels::home_path(folder, self.home.as_deref());
+                self.error = Some(labels::cant_open(&folder, &error));
+                cx.notify();
+            }
         }
     }
 
@@ -251,7 +327,8 @@ impl PaletteView {
                 Item::Row(_) => ROW_HEIGHT,
             })
             .collect();
-        let taken = TOP + FIELD_HEIGHT + LIST_PADDING * 2. + FOOTER_HEIGHT + BELOW_THE_CARD;
+        let error = self.error.as_ref().map_or(px(0.), |_| ERROR_HEIGHT);
+        let taken = TOP + FIELD_HEIGHT + error + LIST_PADDING * 2. + FOOTER_HEIGHT + BELOW_THE_CARD;
         let free = window.viewport_size().height - taken;
         self.scroll
             .fit(heights, free.clamp(HEADING_HEIGHT + ROW_HEIGHT, LIST_ROOM));
@@ -276,6 +353,19 @@ impl PaletteView {
                     .text_role(TextRole::Search, cx),
             )
             .child(key_cap("esc", cx))
+    }
+
+    fn render_error(&self, error: String, cx: &Context<PaletteView>) -> impl IntoElement {
+        div()
+            .debug_selector(|| "palette-error".to_string())
+            .flex_none()
+            .h(ERROR_HEIGHT)
+            .px(px(18.))
+            .pt_3()
+            .truncate()
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(cx.palette().error))
+            .child(error)
     }
 
     fn render_list(&self, window: &Window, cx: &Context<PaletteView>) -> impl IntoElement {
@@ -320,13 +410,20 @@ impl PaletteView {
         let Some(row) = self.row_at(index) else {
             return div().into_any_element();
         };
-        row::row(row, index == self.selected, shortcut(&row.pick, window), cx)
-            .on_mouse_move(cx.listener(move |palette, _, _, cx| palette.select(index, cx)))
-            .on_click(cx.listener(move |palette, _, _, cx| {
-                palette.select(index, cx);
+        row::row(
+            row,
+            Some(index) == self.selected,
+            shortcut(&row.pick, window),
+            cx,
+        )
+        .on_mouse_move(cx.listener(move |palette, _, _, cx| palette.select(index, cx)))
+        .on_click(cx.listener(move |palette, _, _, cx| {
+            palette.select(index, cx);
+            if palette.selected == Some(index) {
                 palette.pick(cx);
-            }))
-            .into_any_element()
+            }
+        }))
+        .into_any_element()
     }
 
     fn render_scroll_bar(&self, cx: &Context<PaletteView>) -> impl IntoElement {
@@ -388,7 +485,7 @@ impl PaletteView {
 fn enter_hint(pick: &Pick) -> &'static str {
     match pick {
         Pick::Action(_) => labels::RUN_HINT,
-        Pick::Page(_) | Pick::Session(_) => labels::OPEN_HINT,
+        Pick::Page(_) | Pick::Session(_) | Pick::Repo(_) => labels::OPEN_HINT,
     }
 }
 
@@ -440,6 +537,7 @@ impl Render for PaletteView {
             .bg(hsla(palette.raised))
             .shadow(shadow(cx))
             .child(self.render_field(cx))
+            .children(self.error.clone().map(|error| self.render_error(error, cx)))
             .child(self.render_list(window, cx))
             .child(self.render_footer(cx))
     }

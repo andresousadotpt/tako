@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use serde_json::json;
-use tako_protocol::method;
 use tako_protocol::types::{SessionId, SessionState};
+use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 
 use super::{
@@ -74,6 +74,32 @@ fn composer_text(harness: &Harness, cx: &mut TestAppContext) -> String {
             workspace.session_view().read(cx).composer_text(cx)
         })
         .unwrap()
+}
+
+const SYNC_FOLDER: &str = "/Users/example/repos/sync-service";
+
+fn with_a_repo() -> std::sync::Arc<FakeTakod> {
+    let takod = two_sessions();
+    takod.set_reply(
+        method::REPO_LIST,
+        json!({"repos": [
+            {"repo": "github.com/acme/sync-service", "folders": [SYNC_FOLDER]},
+        ]}),
+    );
+    takod
+}
+
+fn error(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
+    read_palette(harness, cx, |palette, _| {
+        palette.error().map(str::to_string)
+    })
+}
+
+fn lose_takod(harness: &Harness, cx: &mut TestAppContext) {
+    harness.set_reachable(false);
+    harness.takod.close();
+    cx.run_until_parked();
+    assert_ne!(harness.state(cx), LinkState::Connected);
 }
 
 fn two_sessions() -> std::sync::Arc<FakeTakod> {
@@ -348,10 +374,7 @@ fn a_session_that_asks_says_what_it_asks(cx: &mut TestAppContext) {
 fn with_takod_down_the_rows_in_memory_still_work(cx: &mut TestAppContext) {
     let harness = Harness::start_with(cx, two_sessions(), true);
     harness.click("session-api", cx);
-    harness.set_reachable(false);
-    harness.takod.close();
-    cx.run_until_parked();
-    assert_ne!(harness.state(cx), LinkState::Connected);
+    lose_takod(&harness, cx);
     press(&harness, "cmd-k", cx);
     assert!(!titles(&harness, cx).contains(&"Add a folder".to_string()));
     type_text(&harness, "web", cx);
@@ -360,4 +383,96 @@ fn with_takod_down_the_rows_in_memory_still_work(cx: &mut TestAppContext) {
         harness.selection(cx),
         Selection::Session(SessionId("web".to_string()))
     );
+}
+
+#[gpui::test]
+fn a_repo_opens_a_session_in_its_folder(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, with_a_repo(), true);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "sync", cx);
+    assert_eq!(headings(&harness, cx), ["Repos"]);
+    press(&harness, "enter", cx);
+    assert_eq!(
+        harness.takod.sent(method::SESSION_OPEN),
+        [json!({"folders": [SYNC_FOLDER]})]
+    );
+    assert!(!is_open(&harness, cx));
+    assert_eq!(
+        harness.selection(cx),
+        Selection::Session(SessionId("opened-3".to_string()))
+    );
+    assert!(harness.is_on_screen("session-opened-3", cx));
+}
+
+#[gpui::test]
+fn a_folder_that_is_gone_keeps_the_palette_open_with_the_error(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, with_a_repo(), true);
+    harness.takod.fail_with(
+        method::SESSION_OPEN,
+        RpcError::bad_folder(std::path::Path::new(SYNC_FOLDER)),
+    );
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "sync", cx);
+    press(&harness, "enter", cx);
+    assert!(is_open(&harness, cx));
+    assert!(harness.is_on_screen("palette-error", cx));
+    assert_eq!(
+        error(&harness, cx),
+        Some(format!(
+            "tako can't open {SYNC_FOLDER}: the folder is gone."
+        ))
+    );
+    assert_eq!(
+        read_palette(&harness, cx, |palette, cx| palette.query(cx)),
+        "sync"
+    );
+    type_text(&harness, "-", cx);
+    assert_eq!(error(&harness, cx), None);
+}
+
+#[gpui::test]
+fn repos_wait_while_takod_is_down(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, with_a_repo(), true);
+    lose_takod(&harness, cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "sync", cx);
+    assert_eq!(titles(&harness, cx), ["sync-service"]);
+    assert_eq!(selected(&harness, cx), None);
+    press(&harness, "down enter", cx);
+    harness.click("palette-repo-/Users/example/repos/sync-service", cx);
+    assert!(is_open(&harness, cx));
+    assert_eq!(harness.calls_to(method::SESSION_OPEN), 0);
+}
+
+#[gpui::test]
+fn the_arrows_skip_rows_that_wait(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, with_a_repo(), true);
+    lose_takod(&harness, cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "s", cx);
+    let running = titles(&harness, cx).len() - 1;
+    let first = selected(&harness, cx);
+    for _ in 0..running {
+        press(&harness, "down", cx);
+        assert_ne!(selected(&harness, cx).as_deref(), Some("sync-service"));
+    }
+    assert_eq!(selected(&harness, cx), first);
+}
+
+#[gpui::test]
+fn a_new_folder_in_a_session_loads_the_repos_again(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    let before = harness.calls_to(method::REPO_LIST);
+    let mut changed = super::api_session(vec![]);
+    changed["folders"] = json!([API_FOLDER, WEB_FOLDER]);
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(changed.clone()));
+    cx.run_until_parked();
+    assert_eq!(harness.calls_to(method::REPO_LIST), before + 1);
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(changed));
+    cx.run_until_parked();
+    assert_eq!(harness.calls_to(method::REPO_LIST), before + 1);
 }

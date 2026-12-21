@@ -139,7 +139,7 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 | Actions            | Each [palette action](#add-an-action)            | The app's code                      | Runs it                                                               | -        |
 | Pages              | The sidebar's pages, like "Go to Notes"          | `Page::ALL`                         | Opens the page                                                        | -        |
 | Sessions           | Title, state, and repo badges                    | `session.list`, in the app's memory | Opens the session                                                     | -        |
-| Repos              | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory    | Opens an empty session in that folder                                 | -        |
+| Repos              | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory    | Opens the session with only that folder, or a new one                 | -        |
 | Files              | Path and repo badge                              | `file.find` in `takod`              | Opens the file in the editor                                          | #33      |
 | Loops              | `/debug`, with one line about it                 | The loop files                      | Puts the loop on the New session row                                  | #43, #45 |
 | Same task, urgent  | Your text, with the urgent loop                  | What you typed                      | Starts it in the urgent loop                                          | #45      |
@@ -213,6 +213,7 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 - The group with the best row comes first. Files stay last, since they arrive later and mustn't push rows down.
 - **New session goes last** when the query is one word, or when some row has every word you typed. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
 - **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more.
+- A group whose rows wait for `takod` goes under the ones that can run. ↑↓ skip its rows.
 - Each group shows at most 5 rows, and Files 10. A `/` at the start lists only loops.
 
 **With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now. With no sessions, the pages come after the actions.
@@ -242,7 +243,7 @@ These keys mean other things in a text field, so the palette binds its own for t
 | `repos[].repo`    | repo ID | Like `github.com/acme/api`                             |
 | `repos[].folders` | paths   | Each folder a session opened for it, newest first      |
 
-It reads the session files `takod` already holds, not the `folders` table. So it lists what the Repos page promises: a repo shows up when a session opens it. The Repos page can use it too. The app calls it on connect, and when a session opens or gets a folder. If a folder's remote changed, the folder shows only under its newest repo ID.
+It reads the session files `takod` already holds, not the `folders` table. So it lists what the Repos page promises: a repo shows up when a session opens it. The Repos page can use it too. The app calls it on connect, and when a session opens or its folders change (`session.changed`). If a folder's remote changed, the folder shows only under its newest repo ID.
 
 **`file.find`,** a new request:
 
@@ -272,17 +273,17 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 
 ### Empty and error states
 
-| When                           | What you see                                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| Nothing matches                | Only the New session row, with your text                                                          |
-| No sessions and no repos yet   | The actions and pages. New session says "Pick a folder"                                           |
-| The first file walk still runs | "Finding files…" in the Files group. The other groups work                                        |
-| `file.find` fails              | "tako can't search files: " and the error, in the Files group                                     |
-| A folder can't be read         | "tako can't read ~/code/web", under the files of the other folders                                |
-| A file you pick is gone        | The palette stays open and says "This file is gone"                                               |
-| The link to `takod` is down    | The rows tako has in memory. New session, repos, and files say "Waiting for takod…" and can't run |
-| `session.open` fails           | The palette stays open, with your text and the error under the field                              |
-| The shortcut isn't registered  | One line in the footer, with **Change shortcut**                                                  |
+| When                           | What you see                                                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Nothing matches                | Only the New session row, with your text                                                                                     |
+| No sessions and no repos yet   | The actions and pages. New session says "Pick a folder"                                                                      |
+| The first file walk still runs | "Finding files…" in the Files group. The other groups work                                                                   |
+| `file.find` fails              | "tako can't search files: " and the error, in the Files group                                                                |
+| A folder can't be read         | "tako can't read ~/code/web", under the files of the other folders                                                           |
+| A file you pick is gone        | The palette stays open and says "This file is gone"                                                                          |
+| The link to `takod` is down    | The rows tako has in memory. New session, repos, and files say "Waiting for takod…" and can't run                            |
+| `session.open` fails           | The palette stays open, with your text and the error under the field, like "tako can't open ~/code/api: the folder is gone." |
+| The shortcut isn't registered  | One line in the footer, with **Change shortcut**                                                                             |
 
 An error in the palette is a line in `error` text. **Ask an agent** isn't on it, since these are call errors ([TDD 0010](0010-ask-an-agent.md#open)).
 

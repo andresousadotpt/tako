@@ -24,6 +24,7 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::Action(action) => format!("palette-action-{}", action.0.name),
         Pick::Page(page) => format!("palette-{}", page.id()),
         Pick::Session(session) => format!("palette-session-{session}"),
+        Pick::Repo(folder) => format!("palette-repo-{}", folder.display()),
     }
 }
 
@@ -50,6 +51,11 @@ pub fn row(row: &Row, selected: bool, shortcut: Option<String>, cx: &App) -> Sta
     } else {
         palette.muted
     };
+    let text = if row.waits {
+        palette.faint
+    } else {
+        palette.text
+    };
     div()
         .id(SharedString::from(id))
         .debug_selector(move || selector)
@@ -64,14 +70,14 @@ pub fn row(row: &Row, selected: bool, shortcut: Option<String>, cx: &App) -> Sta
         .px_3()
         .rounded(px(6.))
         .when(selected, |line| line.bg(hsla(palette.fill)))
-        .child(mark(&row.mark, cx))
+        .child(mark(&row.mark, row.waits, cx))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .text_role(TextRole::Body, cx)
-                .text_color(hsla(palette.text))
+                .text_color(hsla(text))
                 .child(row.title.clone()),
         )
         .when(!row.badges.is_empty(), |line| {
@@ -99,7 +105,7 @@ pub fn row(row: &Row, selected: bool, shortcut: Option<String>, cx: &App) -> Sta
         }))
 }
 
-fn mark(mark: &Mark, cx: &App) -> Div {
+fn mark(mark: &Mark, waits: bool, cx: &App) -> Div {
     let slot = div()
         .flex()
         .flex_none()
@@ -107,6 +113,9 @@ fn mark(mark: &Mark, cx: &App) -> Div {
         .justify_center()
         .w(MARK_WIDTH);
     match mark {
+        Mark::Icon(name) if waits => {
+            slot.child(icon(*name, cx).text_color(hsla(cx.palette().faint)))
+        }
         Mark::Icon(name) => slot.child(icon(*name, cx)),
         Mark::Session(SessionState::NeedsYou) => slot.child(
             div()

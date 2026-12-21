@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::agent::{AgentListResult, PermissionMode};
@@ -16,7 +16,8 @@ use crate::storage::{RepoListResult, SettingsGetResult, SettingsSetParams};
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::trust::RepoTrust;
 use crate::types::{
-    ClientKind, Empty, HelloResult, SessionId, SessionListResult, Status, StopAllResult,
+    ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, Status,
+    StopAllResult,
 };
 use crate::worktree::WorktreeWatchResult;
 
@@ -34,6 +35,7 @@ pub trait Takod: Send + Sync {
     fn status(&self) -> Result<Status, CallError>;
     fn list_sessions(&self) -> Result<SessionListResult, CallError>;
     fn list_repos(&self) -> Result<RepoListResult, CallError>;
+    fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError>;
     fn stop_all(&self) -> Result<StopAllResult, CallError>;
     fn quit_when_idle(&self) -> Result<Empty, CallError>;
     fn get_settings(&self) -> Result<SettingsGetResult, CallError>;
@@ -121,6 +123,10 @@ impl Takod for Client {
 
     fn list_repos(&self) -> Result<RepoListResult, CallError> {
         Client::list_repos(self)
+    }
+
+    fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
+        Client::open_session(self, folders.to_vec())
     }
 
     fn stop_all(&self) -> Result<StopAllResult, CallError> {

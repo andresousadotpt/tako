@@ -15,8 +15,8 @@ use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::rule::PermissionRuleChangeParams;
-use tako_protocol::session::SessionAddFolderResult;
-use tako_protocol::storage::{SettingsChanged, SettingsSetParams};
+use tako_protocol::session::{SessionAddFolderResult, SessionInfo};
+use tako_protocol::storage::{ListedRepo, SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, SessionId, SessionStateChanged, SessionSummary,
@@ -58,6 +58,7 @@ pub struct Connection {
     state: LinkState,
     sessions: Vec<SessionSummary>,
     sessions_loaded: bool,
+    repos: Vec<ListedRepo>,
     status: Status,
     mismatch: Option<MismatchData>,
     stop_reason: Option<StopReason>,
@@ -81,6 +82,7 @@ impl Connection {
             state: LinkState::Connecting,
             sessions: Vec::new(),
             sessions_loaded: false,
+            repos: Vec::new(),
             status: Status::default(),
             mismatch: None,
             stop_reason: None,
@@ -102,6 +104,10 @@ impl Connection {
 
     pub fn sessions(&self) -> &[SessionSummary] {
         &self.sessions
+    }
+
+    pub fn repos(&self) -> &[ListedRepo] {
+        &self.repos
     }
 
     pub fn sessions_loaded(&self) -> bool {
@@ -254,6 +260,21 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<SessionStopResult, CallError>> {
         self.call(cx, move |takod| takod.stop_session(&session))
+    }
+
+    pub fn open_session(
+        &mut self,
+        folder: PathBuf,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionId, CallError>> {
+        let opening = self.call(cx, move |takod| takod.open_session(&[folder]));
+        cx.spawn(async move |this, cx| {
+            let opened = opening.await?;
+            if let Ok(refresh) = this.update(cx, |connection, cx| connection.refresh(cx)) {
+                refresh.await;
+            }
+            Ok(opened.session)
+        })
     }
 
     pub fn add_folder(
@@ -462,6 +483,7 @@ impl Connection {
     pub fn refresh(&mut self, cx: &mut Context<Connection>) -> Task<()> {
         let sessions = self.call(cx, |takod| takod.list_sessions());
         let status = self.call(cx, |takod| takod.status());
+        self.list_repos(cx);
         cx.spawn(async move |this, cx| {
             let sessions = sessions.await;
             let status = status.await;
@@ -478,6 +500,33 @@ impl Connection {
             })
             .ok();
         })
+    }
+
+    fn list_repos(&mut self, cx: &mut Context<Connection>) {
+        let listing = self.call(cx, |takod| takod.list_repos());
+        cx.spawn(async move |this, cx| {
+            let Ok(listed) = listing.await else {
+                return;
+            };
+            this.update(cx, |connection, cx| {
+                connection.repos = listed.repos;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn session_changed(&mut self, info: SessionInfo, cx: &mut Context<Connection>) {
+        let known = self
+            .live
+            .session(&info.session)
+            .is_some_and(|live| live.info().folders == info.folders);
+        if !known {
+            self.list_repos(cx);
+        }
+        self.live.apply_session(info);
+        cx.notify();
     }
 
     pub fn save_appearance(&mut self, appearance: Appearance, cx: &mut Context<Connection>) {
@@ -694,6 +743,11 @@ impl Connection {
             method::STOPPING => {
                 if let Some(stopping) = read_params::<Stopping>(notification.params) {
                     self.stop_reason = Some(stopping.reason);
+                }
+            }
+            method::SESSION_CHANGED => {
+                if let Some(info) = read_params::<SessionInfo>(notification.params) {
+                    self.session_changed(info, cx);
                 }
             }
             method::SESSION_STATE => {

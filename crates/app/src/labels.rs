@@ -13,6 +13,7 @@ use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::rule::RuleScope;
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::types::SessionId;
+use tako_protocol::{CallError, code};
 
 pub const NEW_ARM: &str = "+ Arm";
 pub const LOADING_SESSION: &str = "Loading the session…";
@@ -39,6 +40,8 @@ pub const RUNNING: &str = "Running";
 pub const DONE: &str = "Done";
 pub const SESSIONS: &str = "Sessions";
 pub const ACTIONS: &str = "Actions";
+pub const REPOS: &str = "Repos";
+pub const WAITING_FOR_TAKOD: &str = "Waiting for takod…";
 pub const PAGES: &str = "Pages";
 pub const COMMAND_PALETTE: &str = "Command palette";
 pub const PALETTE_PLACEHOLDER: &str = "Search, or type a new task…";
@@ -192,6 +195,24 @@ pub fn model_button(setting: Option<&ModelSetting>, yours: bool, agents: &[Agent
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+pub fn home_path(path: &Path, home: Option<&Path>) -> String {
+    let in_home = home.and_then(|home| path.strip_prefix(home).ok());
+    match in_home {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+pub fn cant_open(folder: &str, error: &CallError) -> String {
+    match error {
+        CallError::Rpc(error) if error.code == code::BAD_FOLDER => {
+            format!("tako can't open {folder}: the folder is gone.")
+        }
+        error => format!("tako can't open {folder}: {error}"),
+    }
 }
 
 pub fn go_to(page: &str) -> String {
@@ -877,5 +898,17 @@ mod tests {
             attach_command(&SessionId("api".to_string())),
             "tako attach api"
         );
+    }
+
+    #[test]
+    fn a_path_in_the_home_folder_starts_with_a_tilde() {
+        let home = Some(Path::new("/Users/example"));
+        assert_eq!(
+            home_path(Path::new("/Users/example/code/api"), home),
+            "~/code/api"
+        );
+        assert_eq!(home_path(Path::new("/Users/example"), home), "~");
+        assert_eq!(home_path(Path::new("/srv/api"), home), "/srv/api");
+        assert_eq!(home_path(Path::new("/srv/api"), None), "/srv/api");
     }
 }

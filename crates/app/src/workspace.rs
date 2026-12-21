@@ -19,7 +19,6 @@ use crate::link_state::{BannerAction, LinkState};
 use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
-use crate::palette::rows::Pick;
 use crate::palette::view::{PaletteEvent, PaletteView};
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
@@ -173,13 +172,9 @@ impl Workspace {
         self.close_palette(window, cx);
         match event {
             PaletteEvent::Closed => {}
-            PaletteEvent::Picked(Pick::Action(action)) => {
-                self.run_action((action.0.action)(), window, cx)
-            }
-            PaletteEvent::Picked(Pick::Page(page)) => {
-                self.go_to(Selection::Page(*page), window, cx)
-            }
-            PaletteEvent::Picked(Pick::Session(session)) => {
+            PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
+            PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
+            PaletteEvent::OpenSession(session) => {
                 self.go_to(Selection::Session(session.clone()), window, cx)
             }
         }
