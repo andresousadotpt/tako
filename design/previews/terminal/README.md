@@ -13,3 +13,5 @@ Exports of the page "12 Terminal" in [mockups.figcraft](../../mockups.figcraft).
 9. [127-open-in-terminal-dark.png](127-open-in-terminal-dark.png): the same in dark
 10. [128-arm-in-its-cli.png](128-arm-in-its-cli.png): the question before you close it, a CLI that ended with an error, an arm open in another terminal, **Attach** on the card, and the row in the command palette
 11. [128-arm-in-its-cli-dark.png](128-arm-in-its-cli-dark.png): the same in dark
+12. [129-composed-text-at-the-edge.png](129-composed-text-at-the-edge.png): text you compose with an input method that fits, moves left, has a part you convert, or is longer than the row
+13. [129-composed-text-at-the-edge-dark.png](129-composed-text-at-the-edge-dark.png): the same in dark
