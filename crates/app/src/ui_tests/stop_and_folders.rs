@@ -35,6 +35,15 @@ fn pick_folder(folder: Option<&str>, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+fn web_folder_added(harness: &Harness, cx: &mut TestAppContext) {
+    let mut changed = api_session(Vec::new());
+    changed["folders"] = json!([API_FOLDER, WEB_FOLDER]);
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(changed));
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn stop_on_a_card_stops_its_arm_and_the_card_shows_stopped(cx: &mut TestAppContext) {
     let harness = open_api_session(
@@ -165,14 +174,32 @@ fn add_folder_sends_the_picked_folder_and_its_badge_shows(cx: &mut TestAppContex
     );
     assert!(!harness.is_on_screen("folder-web", cx));
 
-    let mut changed = api_session(Vec::new());
-    changed["folders"] = json!([API_FOLDER, WEB_FOLDER]);
-    harness
-        .takod
-        .notify_app(method::SESSION_CHANGED, Some(changed));
-    cx.run_until_parked();
+    web_folder_added(&harness, cx);
     assert!(harness.is_on_screen("folder-web", cx));
     assert!(!harness.is_on_screen("header-error", cx));
+}
+
+#[gpui::test]
+fn an_added_folder_shows_in_the_sidebar_and_the_palette_at_once(cx: &mut TestAppContext) {
+    let harness = open_api_session(Vec::new(), cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-k");
+    cx.run_until_parked();
+    web_folder_added(&harness, cx);
+    let in_palette = window
+        .read_with(cx, |workspace, cx| {
+            let palette = workspace.palette().expect("the palette isn't open");
+            palette.read(cx).groups()[0].rows[0].title.clone()
+        })
+        .unwrap();
+    assert_eq!(in_palette, "api, web");
+
+    cx.simulate_keystrokes(window.into(), "cmd-k");
+    cx.run_until_parked();
+    harness.click("session-search", cx);
+    cx.simulate_input(window.into(), "web");
+    cx.run_until_parked();
+    assert!(harness.is_on_screen("session-api", cx));
 }
 
 #[gpui::test]

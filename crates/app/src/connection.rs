@@ -455,6 +455,16 @@ impl Connection {
         .detach();
     }
 
+    fn set_session_folders(&mut self, info: &SessionInfo) {
+        let listed = self
+            .sessions
+            .iter_mut()
+            .find(|summary| summary.session == info.session);
+        if let Some(summary) = listed {
+            summary.folders.clone_from(&info.folders);
+        }
+    }
+
     fn set_session_state(&mut self, changed: SessionStateChanged) {
         let listed = self
             .sessions
@@ -551,6 +561,7 @@ impl Connection {
         if !known {
             self.list_repos(cx);
         }
+        self.set_session_folders(&info);
         self.live.apply_session(info);
         cx.notify();
     }
