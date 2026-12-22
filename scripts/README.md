@@ -2,7 +2,8 @@
 
 What the `make` targets run. Start them with `make`, not by hand.
 
-| Script                           | Target                           | Job                                                                                                                                                                |
-| -------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [check-speed.sh](check-speed.sh) | `make check-speed`               | Check the release build against the [speed budget](../docs/adrs/README.md#speed-budget)                                                                            |
-| [copy-build.sh](copy-build.sh)   | `make run-takod`, `make run-app` | Copy programs from a build folder to a private folder, and sign them ad hoc with the Hardened Runtime ([TDD 0016](../docs/tdds/0016-terminal.md#the-private-copy)) |
+| Script                                 | Target                                  | Job                                                                                                                                                                |
+| -------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [check-speed.sh](check-speed.sh)       | `make check-speed`                      | Check the release build against the [speed budget](../docs/adrs/README.md#speed-budget)                                                                            |
+| [typing-samples.sh](typing-samples.sh) | `make check-speed`, `make check-typing` | Write the sample files the typing measure opens ([TDD 0012](../docs/tdds/0012-editor.md#speed))                                                                    |
+| [copy-build.sh](copy-build.sh)         | `make run-takod`, `make run-app`        | Copy programs from a build folder to a private folder, and sign them ad hoc with the Hardened Runtime ([TDD 0016](../docs/tdds/0016-terminal.md#the-private-copy)) |

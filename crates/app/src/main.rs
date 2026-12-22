@@ -94,13 +94,20 @@ fn main() -> ExitCode {
     let app = application().with_assets(assets::source());
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
+        if let Some(delay) = launch.quit_after {
+            quit_after(delay, cx);
+        }
         if launch.parts_sheet {
             parts::sheet::open(cx);
             cx.activate(true);
             return;
         }
+        if let Some(file) = launch.measure_typing {
+            measure::typing::start(file, connector, cx);
+            return;
+        }
         match launch.measure_start {
-            Some(measure) => measure::start(measure, connector, cx),
+            Some(measure) => measure::start::start(measure, connector, cx),
             None if launch.background => {
                 shell::start_in_background(connector, Rc::new(|cx: &mut App| cx.quit()), cx)
             }
@@ -109,9 +116,6 @@ fn main() -> ExitCode {
         shell::ask_before_macos_quits_tako(cx);
         if let Err(error) = tray::add(cx) {
             eprintln!("tako-app: can't add the menu bar item: {error}");
-        }
-        if let Some(delay) = launch.quit_after {
-            quit_after(delay, cx);
         }
         if !launch.background && launch.measure_start != Some(StartMeasure::NoDraw) {
             cx.activate(true);

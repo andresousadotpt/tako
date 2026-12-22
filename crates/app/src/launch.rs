@@ -1,10 +1,12 @@
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 const QUIT_AFTER: &str = "--quit-after";
 const BACKGROUND: &str = "--background";
 const MEASURE_START: &str = "--measure-start";
 const MEASURE_START_WINDOW: &str = "--measure-start-window";
+const MEASURE_TYPING: &str = "--measure-typing";
 const PARTS_SHEET: &str = "--parts-sheet";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,12 +20,14 @@ pub struct Launch {
     pub quit_after: Option<Duration>,
     pub background: bool,
     pub measure_start: Option<StartMeasure>,
+    pub measure_typing: Option<PathBuf>,
     pub parts_sheet: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LaunchError {
     MissingSeconds,
+    MissingFile,
     BadSeconds(String),
     DevBuildOnly(&'static str),
 }
@@ -34,6 +38,7 @@ impl fmt::Display for LaunchError {
             LaunchError::MissingSeconds => {
                 write!(formatter, "{QUIT_AFTER} needs a number of seconds")
             }
+            LaunchError::MissingFile => write!(formatter, "{MEASURE_TYPING} needs a file"),
             LaunchError::BadSeconds(value) => {
                 write!(formatter, "{QUIT_AFTER} needs whole seconds, not {value}")
             }
@@ -57,6 +62,7 @@ impl Launch {
                 BACKGROUND => launch.background = dev_only(BACKGROUND, dev_build)?,
                 MEASURE_START => launch.measure_start = Some(StartMeasure::NoDraw),
                 MEASURE_START_WINDOW => launch.measure_start = Some(StartMeasure::Window),
+                MEASURE_TYPING => launch.measure_typing = Some(read_file(args.next())?),
                 PARTS_SHEET => launch.parts_sheet = dev_only(PARTS_SHEET, dev_build)?,
                 _ => {}
             }
@@ -70,6 +76,10 @@ fn dev_only(flag: &'static str, dev_build: bool) -> Result<bool, LaunchError> {
         true => Ok(true),
         false => Err(LaunchError::DevBuildOnly(flag)),
     }
+}
+
+fn read_file(value: Option<String>) -> Result<PathBuf, LaunchError> {
+    value.map(PathBuf::from).ok_or(LaunchError::MissingFile)
 }
 
 fn read_seconds(value: Option<String>, dev_build: bool) -> Result<Duration, LaunchError> {
@@ -144,6 +154,16 @@ mod tests {
         assert_eq!(launch.measure_start, Some(StartMeasure::NoDraw));
         let launch = parse(&["--measure-start-window"], false).unwrap();
         assert_eq!(launch.measure_start, Some(StartMeasure::Window));
+    }
+
+    #[test]
+    fn measure_typing_needs_a_file_and_works_in_a_release_build() {
+        let launch = parse(&["--measure-typing", "/work/main.rs"], false).unwrap();
+        assert_eq!(launch.measure_typing, Some(PathBuf::from("/work/main.rs")));
+        assert_eq!(
+            parse(&["--measure-typing"], false),
+            Err(LaunchError::MissingFile)
+        );
     }
 
     #[test]

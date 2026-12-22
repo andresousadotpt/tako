@@ -240,7 +240,7 @@ pub fn window(cx: &App) -> Option<WindowHandle<Workspace>> {
     is_open.then_some(window)
 }
 
-fn window_options(cx: &App) -> WindowOptions {
+pub fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,

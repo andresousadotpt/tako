@@ -11,8 +11,10 @@ readonly REDACT_LIMIT_MS=2
 readonly PALETTE_ROWS_LIMIT_MS=2
 readonly FILE_PATHS_LIMIT_MS=16
 readonly DIFF_LIMIT_MS=20
+readonly TYPING_LIMIT_MS=16
 readonly IDLE_SECONDS=5
 readonly RUN_TIMEOUT=20
+readonly TYPING_TIMEOUT=60
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tako-speed.XXXXXX")
 export TAKO_HOME="$work/home"
@@ -65,6 +67,20 @@ check() {
         echo "    pass: median $middle $unit, target < $limit $unit"
     else
         echo "    FAIL: median $middle $unit, target < $limit $unit"
+        missed=1
+    fi
+}
+
+check_typing() {
+    local file=$1 name=$2
+    local measured middle
+    measured=$(perl -e 'alarm shift; exec @ARGV' "$TYPING_TIMEOUT" "$BIN/tako-app" --measure-typing "$SAMPLE_FOLDER/$file") || exit 1
+    middle=$(echo "$measured" | awk '{ print $1 }')
+    echo "Type in $name: $measured"
+    if awk -v middle="$middle" -v limit="$TYPING_LIMIT_MS" 'BEGIN { exit !(middle < limit) }'; then
+        echo "    pass: median $middle ms, target < $TYPING_LIMIT_MS ms"
+    else
+        echo "    FAIL: median $middle ms, target < $TYPING_LIMIT_MS ms"
         missed=1
     fi
 }
@@ -141,6 +157,11 @@ start_takod
 open_session >/dev/null
 start=$(start_times)
 check "Start ($START_FLAG)" ms "$START_LIMIT_MS" "$start"
+"$(dirname "$0")/typing-samples.sh" "$SAMPLE_FOLDER"
+check_typing lines-1000.rs "1,000 lines of Rust"
+check_typing lines-34000.rs "34,000 lines of Rust"
+check_typing lines-2000.md "2,000 lines of Markdown"
+check_typing one-long-line.rs "one line of 976 KB"
 start_app
 sleep "$IDLE_SECONDS"
 memory=$(memory_mb)

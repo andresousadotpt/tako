@@ -202,7 +202,7 @@ fn sample_summary(id: &str, folders: &[&str], state: SessionState) -> SessionSum
     }
 }
 
-fn sample_arm(arm: &str, agent: &str, in_turn: bool) -> Value {
+pub fn sample_arm(arm: &str, agent: &str, in_turn: bool) -> Value {
     json!({
         "arm": arm,
         "agent": agent,

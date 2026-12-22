@@ -1,18 +1,17 @@
-use std::process;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use futures::channel::oneshot;
 use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Task, WindowHandle};
+use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::connector::Connector;
 use crate::launch::StartMeasure;
 use crate::link_state::LinkState;
+use crate::measure::{Measured, fail};
 use crate::shell;
 use crate::workspace::{Selection, Workspace};
-
-type Measured = Result<(), String>;
 
 pub fn start(measure: StartMeasure, connector: Arc<dyn Connector>, cx: &mut App) {
     shell::set_up(connector, Rc::new(|cx: &mut App| cx.quit()), cx);
@@ -48,6 +47,16 @@ async fn first_frame(
         StartMeasure::NoDraw => cx.update(|cx| lay_out(window.into(), cx)),
         StartMeasure::Window => next_drawn_frame(window.into(), cx).await,
     }
+}
+
+pub async fn newest_session(cx: &mut AsyncApp) -> Measured<SessionId> {
+    sessions_loaded(cx).await?;
+    cx.update(|cx| {
+        let connection = shell::connection(cx).read(cx);
+        let newest = connection.sessions().first();
+        newest.map(|newest| newest.session.clone())
+    })
+    .ok_or_else(|| "takod has no session".to_string())
 }
 
 async fn sessions_loaded(cx: &mut AsyncApp) -> Measured {
@@ -104,7 +113,7 @@ fn lay_out(window: AnyWindowHandle, cx: &mut App) -> Measured {
     .map_err(|error| error.to_string())
 }
 
-async fn next_drawn_frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Measured {
+pub async fn next_drawn_frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Measured {
     let (sender, receiver) = oneshot::channel();
     cx.update_window(window, |_, window, _| {
         window.refresh();
@@ -127,12 +136,7 @@ fn report(measured: Measured, cx: &mut App) {
             println!("{} ms", since_start.as_millis());
             cx.quit();
         }
-        (Ok(()), None) => fail("can't read when the app started"),
-        (Err(error), _) => fail(&error),
+        (Ok(()), None) => fail("the start", "can't read when the app started"),
+        (Err(error), _) => fail("the start", &error),
     }
-}
-
-fn fail(error: &str) -> ! {
-    eprintln!("tako-app: can't measure the start: {error}");
-    process::exit(1);
 }

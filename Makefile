@@ -9,7 +9,7 @@ MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
 ARGS ?=
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-scroll check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-rust check-linux check-speed check-scroll check-typing check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -38,7 +38,7 @@ check-linux:
 	LIBSQLITE3_SYS_USE_PKG_CONFIG=1 cargo check --locked --target $(LINUX_TARGET) $(LINUX_CRATES)
 
 check-speed:
-	cargo build --release --locked -p tako-app -p takod -p tako
+	cargo build --release --locked -p tako-app -p takod -p tako --features tako-app/measure
 	cargo build --release --locked -p tako-redact --example speed
 	cargo build --release --locked -p tako-search --example palette-speed
 	cargo build --release --locked -p takod --example diff-speed
@@ -70,3 +70,6 @@ run-app:
 
 check-scroll:
 	cargo test --release --locked -p tako-app --bin tako-app scroll_speed -- --ignored --nocapture
+
+check-typing:
+	cargo test --release --locked -p tako-app --bin tako-app typing_speed -- --ignored --nocapture

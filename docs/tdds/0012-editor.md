@@ -592,13 +592,25 @@ language_servers:
 
 The target is under 16 ms from a key press to the screen. Two measures cover it:
 
-1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing`. It opens a real window like `--measure-start-window` does, opens a sample file, and types 500 keys through GPUI's own key path, 30 ms apart. GPUI counts the time from each key to the end of its frame (`Window::input_latency_snapshot`). The step fails when the 99th percentile is 16 ms or more.
-2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Also by hand: type and scroll in a real session with an arm at work.
+1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 16 ms or more. It prints the 99th percentile too. You decided on the median on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac.
+2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Here the 99th percentile it prints must be under 16 ms too. Also by hand: type and scroll in a real session with an arm at work.
 
-- **Sample files:** Rust with 1,000 and 34,000 lines, Markdown with 2,000 lines and soft wrap, and one line of 976 KB. The 1,000-line file runs again with a fake language server that sends problems on every edit, and a ghost prediction on every line, once steps 8 and 11 are in.
-- **The counter is behind GPUI's `profiler` feature.** A `measure` feature of `tako-app` turns it on for this build only. The app you install doesn't have it.
-- **What it can't see:** GPUI's count ends when the frame goes to macOS. The display adds up to one refresh.
-- **If a CI Mac is too slow or uneven,** CI uses the median, and the 99th percentile stays a release check.
+**The measure in a real window hasn't passed yet.** Both tries on 2026-12-22 stopped with an error, because macOS didn't draw a frame for each key. In the second, 118 of 500 keys got one. The numbers below are all without a window, so they don't prove the target.
+
+**`make check-typing`** measures the same keys and files with no window, in tako's whole window: the sidebar, the thread, and the editor. It leaves out the GPU and the screen. It isn't in CI. On an M4 Pro, right after a build (load 27 on 12 cores):
+
+| File                         | Key, median | Key, 99th percentile | Slowest key |
+| ---------------------------- | ----------- | -------------------- | ----------- |
+| Rust, 1,000 lines            | 1.1 ms      | 3.3 ms               | 3.5 ms      |
+| Rust, 34,000 lines, 999 KB   | 0.9 ms      | 6.5 ms               | 6.8 ms      |
+| Markdown, 2,000 lines, wraps | 2.7 ms      | 8.2 ms               | 8.5 ms      |
+| One line of 976 KB           | 0.8 ms      | 1.1 ms               | 1.4 ms      |
+
+- **Sample files:** `scripts/typing-samples.sh` writes them to a temp folder, and tako never saves them. Rust with 1,000 and 34,000 lines, Markdown with 2,000 lines and soft wrap, and one line of 976 KB. The 1,000-line file runs again with a fake language server that sends problems on every edit, and a ghost prediction on every line, once steps 8 and 11 are in.
+- **The journal is behind GPUI's `profiler` feature.** A `measure` feature of `tako-app` turns it on for this build only. The app you install doesn't have it.
+- **Why not GPUI's own key counter:** `Window::input_latency_snapshot` counts only the keys that run an action, like Enter. A letter goes into the text after GPUI's count of the key ends.
+- **Leave the Mac alone while it runs.** macOS draws no frames for a window that's covered, so the measure stops with an error that says how many keys got one.
+- **What it can't see:** the count ends when the frame goes to macOS. The display adds up to one refresh.
 
 Also measured, with no target yet: open to first frame, and the size the grammars add to the app. In a debug build, the libraries of the grammars and tree-sitter take 9.3 MB, 3.1 MB of it for TypeScript. The release size isn't measured yet.
 

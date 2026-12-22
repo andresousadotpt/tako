@@ -15,6 +15,7 @@ name = "tako-app"
 path = "src/main.rs"
 
 [features]
+measure = ["gpui/profiler"]
 tracy = ["tako-trace/tracy"]
 
 [dependencies]
