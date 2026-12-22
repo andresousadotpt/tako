@@ -1,16 +1,20 @@
-use std::path::Path;
-
 use gpui::SharedString;
 use tako_protocol::arm::ArmId;
 
-use crate::editor::file_store::{CantSave, WhyNot};
+use crate::editor::file_store::{CantOpen, CantSave, WhyNot};
+use crate::editor::languages;
 
 pub const EXPAND: &str = "Expand";
 pub const COLLAPSE: &str = "Collapse";
 pub const READ_ONLY: &str = "Read-only";
 pub const OUTSIDE_THE_FOLDERS: &str = "Read-only: outside this session's folders";
 pub const PLAIN_MODE: &str = "Plain mode, large file";
-pub const CANT_EDIT: &str = "tako can't edit this file";
+const CANT_EDIT: &str = "tako can't edit this file";
+const CANT_OPEN: &str = "tako can't open this file";
+const CANT_OPEN_A_FOLDER: &str = "tako can't open a folder";
+const ONLY_FILES: &str = "The editor opens only files.";
+const FOLDER: &str = "Folder";
+pub const SHOW_IN_FINDER: &str = "Show in Finder";
 pub const OPEN_IN_ANOTHER_APP: &str = "Open in another app";
 pub const OPEN_SYSTEM_SETTINGS: &str = "Open System Settings";
 pub const CUT: &str = "Cut";
@@ -61,10 +65,30 @@ pub fn kind_and_size(kind: &str, size: Option<u64>) -> SharedString {
         .into()
 }
 
-pub fn kind_of(path: &Path) -> String {
-    path.extension()
+pub fn kind_of(file: &CantOpen) -> String {
+    if file.reason == WhyNot::Folder {
+        return FOLDER.to_string();
+    }
+    let language = languages::language_of(&file.path);
+    if language != languages::PLAIN_TEXT {
+        return language.name.to_string();
+    }
+    file.path
+        .extension()
         .map(|extension| extension.to_string_lossy().to_uppercase())
         .unwrap_or_default()
+}
+
+pub fn what_tako_cant_do(reason: &WhyNot) -> &'static str {
+    match reason {
+        WhyNot::Binary | WhyNot::OtherEncoding | WhyNot::TooBig => CANT_EDIT,
+        WhyNot::Folder => CANT_OPEN_A_FOLDER,
+        WhyNot::NotAFile
+        | WhyNot::NotThere
+        | WhyNot::PermissionDenied
+        | WhyNot::BlockedByMacOs
+        | WhyNot::Failed(_) => CANT_OPEN,
+    }
 }
 
 pub fn why_not(reason: &WhyNot) -> SharedString {
@@ -72,11 +96,22 @@ pub fn why_not(reason: &WhyNot) -> SharedString {
         WhyNot::Binary => "It isn't text.",
         WhyNot::OtherEncoding => "Its text isn't UTF-8.",
         WhyNot::TooBig => "It's too big.",
-        WhyNot::NotAFile => return "It isn't a file.".into(),
-        WhyNot::NotThere => return "The file isn't there anymore.".into(),
-        WhyNot::Failed(error) => return format!("tako can't read it: {error}.").into(),
+        WhyNot::Folder => return ONLY_FILES.into(),
+        WhyNot::NotAFile => return format!("It's a pipe or a device. {ONLY_FILES}").into(),
+        WhyNot::NotThere => return "It isn't there anymore. It was moved or deleted.".into(),
+        WhyNot::PermissionDenied => {
+            return "Permission denied. Your Mac account can't read this file.".into();
+        }
+        WhyNot::BlockedByMacOs => {
+            return format!("macOS blocks this folder. {TURN_ON_TAKO}").into();
+        }
+        WhyNot::Failed(error) => return format!("macOS says: {error}.").into(),
     };
     format!("{why} {WHAT_TAKO_EDITS}").into()
+}
+
+pub fn cant_open(path: &str, reason: &WhyNot) -> SharedString {
+    format!("tako can't open {path}. {}", why_not(reason)).into()
 }
 
 pub fn cant_save(path: &str, error: &CantSave) -> SharedString {
@@ -180,9 +215,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_cant_open_shows_its_language_or_its_extension() {
+        let kind = |path: &str, reason: WhyNot| {
+            kind_of(&CantOpen {
+                path: path.into(),
+                place: None,
+                size: None,
+                reason,
+            })
+        };
+        assert_eq!(kind("lib/backoff.ts", WhyNot::NotThere), "TypeScript");
+        assert_eq!(kind("public/icon.png", WhyNot::Binary), "PNG");
+        assert_eq!(kind("bin/tool", WhyNot::Binary), "");
+        assert_eq!(kind("src/sync", WhyNot::Folder), "Folder");
+    }
+
+    #[test]
     fn a_file_with_no_extension_shows_only_its_size() {
-        let kind = kind_of(Path::new("bin/tool"));
-        assert_eq!(kind_and_size(&kind, Some(49_152)), "48 KB");
+        assert_eq!(kind_and_size("", Some(49_152)), "48 KB");
         assert_eq!(kind_and_size("PNG", Some(49_152)), "PNG · 48 KB");
         assert_eq!(kind_and_size("PNG", None), "PNG");
     }

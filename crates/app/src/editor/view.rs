@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use futures::future::join_all;
 use gpui::{
-    AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
+    AnyWindowHandle, App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled,
     Subscription, Task, Window, div, px,
 };
 use gpui_component::Rope;
@@ -24,6 +24,7 @@ use crate::editor::labels;
 use crate::editor::menu::OpenMenu;
 use crate::editor::on_disk::look_again;
 use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, shown_path};
+use crate::editor::system_settings::open_system_settings;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::ASK_AN_AGENT;
@@ -35,8 +36,6 @@ use crate::theme::{TakoTheme, hsla};
 pub const KEY_CONTEXT: &str = "FileEditor";
 pub(super) const ROW_HEIGHT: f32 = 22.;
 const GAP_AFTER_THE_LINE_NUMBER: f32 = 14.;
-const FILES_AND_FOLDERS: &str =
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenInEditor {
@@ -62,6 +61,12 @@ struct Opening {
     folders: SessionFolders,
     line: Option<u32>,
     direction: Direction,
+}
+
+struct Failure<'a> {
+    path: &'a Path,
+    place: Option<&'a Place>,
+    message: SharedString,
 }
 
 struct Writing {
@@ -177,6 +182,18 @@ impl EditorView {
         let shown = self.shown_file().map(|file| file.key.clone());
         if let Some(file) = shown.and_then(|key| self.files.get_mut(&key)) {
             file.save_error = Some(error);
+        }
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn fail_the_open(&mut self, reason: file_store::WhyNot, cx: &mut Context<EditorView>) {
+        let session = self.session.clone();
+        if let Some(Shown::CantOpen(file)) =
+            session.and_then(|session| self.shown.get_mut(&session))
+        {
+            file.reason = reason;
+            file.size = None;
         }
         cx.notify();
     }
@@ -513,12 +530,15 @@ impl EditorView {
 
     fn render_cant_open(&self, file: &CantOpen, cx: &Context<EditorView>) -> gpui::Div {
         let shown = Head {
-            kind: labels::kind_and_size(&labels::kind_of(&file.path), file.size),
+            kind: labels::kind_and_size(&labels::kind_of(file), file.size),
             ..self.head_of(file.place.as_ref(), &file.path, cx)
         };
-        div()
-            .child(self.render_head(shown, cx))
-            .child(cant_open(file, cx))
+        div().child(self.render_head(shown, cx)).child(cant_open(
+            file,
+            ask_button("ask-about-open", cx),
+            self.ask_error_about(&file.path),
+            cx,
+        ))
     }
 
     fn render_file(&self, file: &OpenFile, cx: &Context<EditorView>) -> gpui::Div {
@@ -598,53 +618,68 @@ impl EditorView {
         cx: &Context<EditorView>,
     ) -> impl IntoElement {
         let path = shown_path(file.disk.place.as_ref(), &file.disk.path);
-        let ask = button("ask-about-save", ASK_AN_AGENT, ButtonKind::Secondary, cx)
-            .debug_selector(|| "ask-about-save".to_string())
-            .on_click(cx.listener(|view, _, _, cx| view.ask_an_agent(cx)));
-        let settings = (*error == CantSave::BlockedByMacOs).then(|| {
-            button(
-                "open-system-settings",
-                labels::OPEN_SYSTEM_SETTINGS,
-                ButtonKind::Secondary,
-                cx,
-            )
-            .debug_selector(|| "open-system-settings".to_string())
-            .on_click(|_, _, cx| cx.open_url(FILES_AND_FOLDERS))
-        });
-        let ask_error = self
-            .ask_error
-            .as_ref()
-            .filter(|(about, _)| about == &file.disk.path);
+        let ask = ask_button("ask-about-save", cx);
+        let settings = (*error == CantSave::BlockedByMacOs).then(|| open_system_settings(cx));
         let shown = Banner {
             tone: Tone::Error,
             title: labels::cant_save(&path, error),
             detail: labels::after_a_failed_save(error),
-            ask_error: ask_error.map(|(_, error)| error.clone().into()),
+            ask_error: self.ask_error_about(&file.disk.path),
         };
         let buttons = [Some(ask), settings].into_iter().flatten().collect();
         banner(shown, buttons, cx).debug_selector(|| "save-failed".to_string())
     }
 
+    fn ask_error_about(&self, path: &Path) -> Option<SharedString> {
+        let (about, error) = self.ask_error.as_ref()?;
+        (about == path).then(|| error.clone().into())
+    }
+
+    fn what_failed(&self) -> Option<Failure<'_>> {
+        match self.shown_now()? {
+            Shown::File(key) => {
+                let file = self.files.get(key)?;
+                let error = file.save_error.as_ref()?;
+                let (path, place) = (&file.disk.path, file.disk.place.as_ref());
+                Some(Failure {
+                    path,
+                    place,
+                    message: labels::cant_save(&shown_path(place, path), error),
+                })
+            }
+            Shown::CantOpen(file) => {
+                let (path, place) = (&file.path, file.place.as_ref());
+                Some(Failure {
+                    path,
+                    place,
+                    message: labels::cant_open(&shown_path(place, path), &file.reason),
+                })
+            }
+        }
+    }
+
     fn ask_an_agent(&self, cx: &mut Context<EditorView>) {
-        let Some(file) = self.shown_file() else {
+        let Some(failure) = self.what_failed() else {
             return;
         };
-        let (Some(error), Some(place)) = (&file.save_error, &file.disk.place) else {
-            return;
-        };
-        let path = shown_path(Some(place), &file.disk.path);
         cx.emit(AskAnAgent {
             source: ErrorSource::File {
-                path: file.disk.path.clone(),
+                path: failure.path.to_path_buf(),
             },
             shown: ShownError {
-                message: labels::cant_save(&path, error).to_string(),
+                message: failure.message.to_string(),
                 output: String::new(),
                 at: crate::labels::in_your_time(&Timestamp::now().to_string(), &TimeZone::system()),
             },
-            folder: Some(place.folder.ask_from.clone()),
+            folder: failure.place.map(|place| place.folder.ask_from.clone()),
         });
     }
+}
+
+fn ask_button(id: &'static str, cx: &Context<EditorView>) -> Stateful<Div> {
+    button(id, ASK_AN_AGENT, ButtonKind::Secondary, cx)
+        .debug_selector(|| id.to_string())
+        .on_click(cx.listener(|view, _, _, cx| view.ask_an_agent(cx)))
 }
 
 impl Render for EditorView {

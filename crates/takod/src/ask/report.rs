@@ -22,6 +22,7 @@ pub fn fill(
     daemon: &Daemon,
     source: &ErrorSource,
     shown: &ShownError,
+    picked_folder: Option<&Path>,
 ) -> Result<ErrorReport, RpcError> {
     let at = OffsetDateTime::parse(&shown.at, &Rfc3339)
         .map_err(|_| RpcError::invalid_params("shown"))?;
@@ -43,7 +44,7 @@ pub fn fill(
     };
     match source {
         ErrorSource::Arm { arm } => arm_report(daemon, arm, empty),
-        ErrorSource::File { path } => file_report(daemon, path, empty),
+        ErrorSource::File { path } => file_report(daemon, path, picked_folder, empty),
         ErrorSource::Worktree { worktree, path } => {
             worktree_report(daemon, worktree, path.as_deref(), empty)
         }
@@ -210,11 +211,16 @@ fn inside_worktree(step: &str, worktree: &Path) -> String {
     step.replace(&format!("{}/", worktree.display()), "")
 }
 
-fn file_report(daemon: &Daemon, path: &Path, empty: ErrorReport) -> Result<ErrorReport, RpcError> {
+fn file_report(
+    daemon: &Daemon,
+    path: &Path,
+    picked_folder: Option<&Path>,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
     if !path.is_absolute() {
         return Err(RpcError::invalid_params("source"));
     }
-    if !path.is_file() {
+    if picked_folder.is_none() && !path.is_file() {
         return Err(RpcError::not_found("file", &path.display().to_string()));
     }
     let folder = repo_root(path, &daemon.config().home);
@@ -338,7 +344,7 @@ mod tests {
         }
 
         fn fill(&self, source: &ErrorSource) -> Result<ErrorReport, RpcError> {
-            fill(&self.daemon, source, &shown())
+            fill(&self.daemon, source, &shown(), None)
         }
     }
 
@@ -483,6 +489,17 @@ mod tests {
         let path = setup.folders.path().join("api/.tako/gone.yaml");
         let error = setup.fill(&ErrorSource::File { path }).unwrap_err();
         assert_eq!(error.code, code::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_missing_file_with_a_folder_gives_a_report() {
+        let setup = Setup::new();
+        let path = setup.folders.path().join("api/lib/gone.ts");
+        let source = ErrorSource::File { path: path.clone() };
+        let folder = setup.repo_folder();
+        let report = fill(&setup.daemon, &source, &shown(), Some(&folder)).unwrap();
+        assert_eq!(report.message, "fake stopped.");
+        assert_eq!(report.files, [path.display().to_string()]);
     }
 
     fn open_worktree(setup: &Setup) -> PathBuf {
@@ -660,7 +677,7 @@ mod tests {
         let source = ErrorSource::Arm {
             arm: ArmId("fake-1".to_string()),
         };
-        let error = fill(&setup.daemon, &source, &shown).unwrap_err();
+        let error = fill(&setup.daemon, &source, &shown, None).unwrap_err();
         assert_eq!(error.code, code::INVALID_PARAMS);
     }
 }

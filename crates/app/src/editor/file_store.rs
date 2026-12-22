@@ -40,8 +40,11 @@ pub enum WhyNot {
     Binary,
     OtherEncoding,
     TooBig,
+    Folder,
     NotAFile,
     NotThere,
+    PermissionDenied,
+    BlockedByMacOs,
     Failed(String),
 }
 
@@ -96,8 +99,14 @@ pub fn open(
             reason,
         })
     };
-    let path = fs::canonicalize(asked_path)
-        .map_err(|error| cant_open(asked_path, None, None, why_not(&error)))?;
+    let path = fs::canonicalize(asked_path).map_err(|error| {
+        cant_open(
+            asked_path,
+            folders.named_place(asked_path),
+            None,
+            why_not(&error),
+        )
+    })?;
     let place = folders.place_of(&path);
     let refuse = |size, reason| cant_open(&path, place.clone(), size, reason);
     let mut file = folder_and_name(&path)
@@ -106,6 +115,9 @@ pub fn open(
     let metadata = file
         .metadata()
         .map_err(|error| refuse(None, why_not(&error)))?;
+    if metadata.is_dir() {
+        return Err(refuse(None, WhyNot::Folder));
+    }
     if !metadata.is_file() {
         return Err(refuse(None, WhyNot::NotAFile));
     }
@@ -337,9 +349,13 @@ fn folder_and_name(path: &Path) -> io::Result<(Folder, &OsStr)> {
 }
 
 fn why_not(error: &io::Error) -> WhyNot {
-    match error.kind() {
-        io::ErrorKind::NotFound => WhyNot::NotThere,
-        io::ErrorKind::IsADirectory => WhyNot::NotAFile,
+    if error.kind() == io::ErrorKind::IsADirectory {
+        return WhyNot::Folder;
+    }
+    match error.raw_os_error() {
+        Some(libc::ENOENT | libc::ENOTDIR) => WhyNot::NotThere,
+        Some(libc::EACCES) => WhyNot::PermissionDenied,
+        Some(libc::EPERM) => WhyNot::BlockedByMacOs,
         _ => WhyNot::Failed(shown_error(error)),
     }
 }

@@ -347,6 +347,41 @@ fn a_file_that_is_not_text_says_so(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_file_that_is_gone_says_so_and_asks_an_agent(cx: &mut TestAppContext) {
+    let repo = Repo::open(&[("lib/gone.ts", None)], cx);
+    repo.click("path-0-0", cx);
+    assert!(repo.sees("cant-open", cx));
+    repo.click("ask-about-open", cx);
+    let asked = &repo.harness.takod.sent(method::ERROR_ASK)[0];
+    let path = repo.file("lib/gone.ts");
+    assert_eq!(asked["source"], json!({"kind": "file", "path": path}));
+    assert_eq!(asked["folder"], json!(repo.folder));
+    assert_eq!(
+        asked["shown"]["message"],
+        "tako can't open lib/gone.ts. It isn't there anymore. It was moved or deleted."
+    );
+}
+
+#[gpui::test]
+fn a_file_you_cant_read_offers_only_an_agent(cx: &mut TestAppContext) {
+    let repo = Repo::with_two_files(cx);
+    let path = repo.file("lib/net.ts");
+    fs::set_permissions(&path, PermissionsExt::from_mode(0o000)).unwrap();
+    repo.click("path-0-0", cx);
+    assert!(repo.sees("ask-about-open", cx));
+    assert!(!repo.sees("open-system-settings", cx));
+    assert!(!repo.sees("open-in-another-app", cx));
+}
+
+#[gpui::test]
+fn a_folder_shows_in_finder(cx: &mut TestAppContext) {
+    let repo = Repo::open(&[("lib", None)], cx);
+    repo.click("path-0-0", cx);
+    assert!(repo.sees("show-in-finder", cx));
+    assert!(!repo.sees("ask-about-open", cx));
+}
+
+#[gpui::test]
 fn expand_hides_the_thread_and_collapse_brings_it_back(cx: &mut TestAppContext) {
     let repo = Repo::with_two_files(cx);
     repo.click("path-0-0", cx);

@@ -57,11 +57,21 @@ impl SessionFolders {
     }
 
     pub fn names(&self, path: &Path) -> bool {
-        is_plain(path)
-            && self
-                .folders
-                .iter()
-                .any(|folder| path != folder.path && path.starts_with(&folder.path))
+        self.named_place(path).is_some()
+    }
+
+    pub fn named_place(&self, path: &Path) -> Option<Place> {
+        let holds_it = |folder: &&SessionFolder| is_plain(path) && path != folder.path;
+        self.folders
+            .iter()
+            .filter(holds_it)
+            .filter_map(|folder| {
+                Some(Place {
+                    folder: folder.clone(),
+                    path: path.strip_prefix(&folder.path).ok()?.to_path_buf(),
+                })
+            })
+            .min_by_key(depth)
     }
 
     pub fn place_of(&self, real_path: &Path) -> Option<Place> {
@@ -73,8 +83,12 @@ impl SessionFolders {
                 let folder = folder.clone();
                 Some(Place { folder, path })
             })
-            .min_by_key(|place| place.path.components().count())
+            .min_by_key(depth)
     }
+}
+
+fn depth(place: &Place) -> usize {
+    place.path.components().count()
 }
 
 fn real_folder(folder: &SessionFolder) -> Option<PathBuf> {
@@ -135,6 +149,16 @@ mod tests {
         for (path, is_named) in named {
             assert_eq!(folders.names(Path::new(path)), is_named, "{path}");
         }
+    }
+
+    #[test]
+    fn a_missing_file_has_a_place_by_its_name() {
+        let (repo, package) = (Path::new("/work/api"), Path::new("/work/api/packages/web"));
+        let folders = SessionFolders::with(&[(repo, false), (package, false)]);
+        let gone = folders.named_place(&package.join("gone.ts")).unwrap();
+        assert_eq!(gone.folder.path, package);
+        assert_eq!(gone.path, Path::new("gone.ts"));
+        assert_eq!(folders.named_place(Path::new("/work/other/a.ts")), None);
     }
 
     #[test]

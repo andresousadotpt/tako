@@ -1,10 +1,12 @@
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point};
 use gpui_component::input::Position;
 use tempfile::TempDir;
 
-use crate::editor::file_store::CantSave;
+use crate::editor::file_store::{CantSave, WhyNot};
 use crate::editor::question::Leaving;
 use crate::editor::view::OpenInEditor;
 
@@ -371,6 +373,32 @@ fn failed_save_screens() {
     });
     preview_editor("76-macos-blocks", LIMITS, WINDOW, |preview| {
         show_failed_save(preview, CantSave::BlockedByMacOs)
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn cant_read_screens() {
+    let drawn = "editor/113-cant-read-a-file";
+    preview_editor("113-not-there", drawn, WINDOW, |preview| {
+        preview.open("sync-service", "lib/backoff.ts", 1)
+    });
+    preview_editor("113-permission-denied", drawn, WINDOW, |preview| {
+        let path = preview.files.path("web", BANNER);
+        fs::set_permissions(path, Permissions::from_mode(0o000)).expect("can't lock the sample");
+        preview.open("web", BANNER, 1);
+    });
+    preview_editor("113-macos-blocks", drawn, WINDOW, |preview| {
+        preview.open("web", ICON, 1);
+        preview.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().clone();
+            editor.update(cx, |editor, cx| {
+                editor.fail_the_open(WhyNot::BlockedByMacOs, cx)
+            });
+        });
+    });
+    preview_editor("113-folder", drawn, WINDOW, |preview| {
+        preview.open("sync-service", "lib", 1)
     });
 }
 

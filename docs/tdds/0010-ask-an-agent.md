@@ -171,11 +171,11 @@ Later builds add `schedule`, `bot`, `push`, and `index`.
 
 **Errors:**
 
-| Code     | Name       | When                                                                       | `data`       |
-| -------- | ---------- | -------------------------------------------------------------------------- | ------------ |
-| `-32004` | Not found  | The source's arm, session, worktree, folder, or file doesn't exist anymore | `kind`, `id` |
-| `-32005` | Bad folder | The `folder` you picked is missing                                         | `path`       |
-| `-32022` | No folder  | New. The source has no folder with a repo, and no `folder` was sent        | `kind`       |
+| Code     | Name       | When                                                                                                                             | `data`       |
+| -------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `-32004` | Not found  | The source's arm, session, worktree, folder, or file doesn't exist anymore. A missing file is fine when the app sends a `folder` | `kind`, `id` |
+| `-32005` | Bad folder | The `folder` you picked is missing                                                                                               | `path`       |
+| `-32022` | No folder  | New. The source has no folder with a repo, and no `folder` was sent                                                              | `kind`       |
 
 **`session.get`** gets `first_message`: `{ text, removed }` or `null`.
 

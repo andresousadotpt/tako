@@ -75,7 +75,12 @@ fn seen_in(file: &DiskFile, opened: Result<(DiskFile, String), Box<CantOpen>>, n
         Ok(_) => Seen::NothingNew,
         Err(cant_open) => match cant_open.reason {
             WhyNot::Binary | WhyNot::OtherEncoding | WhyNot::TooBig => Seen::CantEdit(cant_open),
-            WhyNot::NotAFile | WhyNot::NotThere | WhyNot::Failed(_) => Seen::NothingNew,
+            WhyNot::Folder
+            | WhyNot::NotAFile
+            | WhyNot::NotThere
+            | WhyNot::PermissionDenied
+            | WhyNot::BlockedByMacOs
+            | WhyNot::Failed(_) => Seen::NothingNew,
         },
     }
 }

@@ -258,8 +258,32 @@ fn a_file_that_is_not_text_says_why() {
     assert_eq!(repo.reason(&binary), WhyNot::Binary);
     assert_eq!(repo.reason(&latin), WhyNot::OtherEncoding);
     assert_eq!(repo.reason(&big), WhyNot::TooBig);
-    assert_eq!(repo.reason(&repo.folder), WhyNot::NotAFile);
+    assert_eq!(repo.reason(&repo.folder), WhyNot::Folder);
     assert_eq!(repo.reason(&repo.folder.join("gone")), WhyNot::NotThere);
+    assert_eq!(repo.reason(&binary.join("gone")), WhyNot::NotThere);
+}
+
+#[test]
+fn a_file_you_cant_read_says_why() {
+    let repo = Repo::new();
+    let path = repo.write("local.json", b"{}");
+    fs::set_permissions(&path, PermissionsExt::from_mode(0o000)).unwrap();
+    assert_eq!(repo.reason(&path), WhyNot::PermissionDenied);
+    let blocked = io::Error::from_raw_os_error(libc::EPERM);
+    assert_eq!(why_not(&blocked), WhyNot::BlockedByMacOs);
+    let broken = io::Error::from_raw_os_error(libc::EIO);
+    assert_eq!(
+        why_not(&broken),
+        WhyNot::Failed("input/output error".to_string())
+    );
+}
+
+#[test]
+fn a_missing_file_keeps_its_place() {
+    let repo = Repo::new();
+    let gone = repo.folder.join("lib/gone.ts");
+    let cant_open = open(&gone, &repo.folders).unwrap_err();
+    assert_eq!(cant_open.place.unwrap().path, Path::new("lib/gone.ts"));
 }
 
 #[test]

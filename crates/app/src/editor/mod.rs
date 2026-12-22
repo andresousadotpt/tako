@@ -12,6 +12,7 @@ mod menu;
 mod on_disk;
 pub mod open_files;
 pub mod question;
+mod system_settings;
 mod text;
 pub mod view;
 mod who;

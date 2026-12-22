@@ -24,7 +24,12 @@ pub async fn ask(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ErrorAskR
     if let Some(folder) = &params.folder {
         check_folders(std::slice::from_ref(folder))?;
     }
-    let mut report = report::fill(&daemon, &params.source, &params.shown)?;
+    let mut report = report::fill(
+        &daemon,
+        &params.source,
+        &params.shown,
+        params.folder.as_deref(),
+    )?;
     if params.folder.is_some() {
         report.folder = params.folder;
     }

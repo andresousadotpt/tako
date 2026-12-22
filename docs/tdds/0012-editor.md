@@ -61,6 +61,7 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [91 The language server's states](../../design/previews/editor/91-language-server-states.png)         | The status line for a server that's off, missing, starting, running, or stopped                                             |
 | [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                                 |
 | [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                         | The × at the end of the head                                                                                                |
+| [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder                              |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -193,6 +194,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Folders        | `folders.rs`       | The session's folders and worktrees, and which of them holds a path                                |
 | Text           | `text.rs`          | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                            |
 | Menu           | `menu.rs`          | **Cut**, **Copy**, and **Paste**                                                                   |
+| Can't open     | `cant_open.rs`     | Why a file can't open, and its buttons                                                             |
 | Question       | `question.rs`      | The question about unsaved text                                                                    |
 | Disk edits     | `disk_edits.rs`    | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure             |
 | Disk look      | `disk_look.rs`     | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI |
@@ -233,12 +235,16 @@ One file shows at a time. ⌃- goes back to the one before. tako keeps every fil
 
 In a window under 1,180 px, the editor takes the thread's place too, and has no **Expand**.
 
-| The file                                               | What happens                                                                                                            |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| Up to 1 MB                                             | Everything on                                                                                                           |
-| Over 1 MB, or with a line over 10,000 bytes            | **Plain mode:** no highlighting, no language server, no ghost prediction. The status line says "Plain mode, large file" |
-| Over 20 MB, not UTF-8, or binary                       | Doesn't open. "tako can't edit this file", with the reason, like "It isn't text", and **Open in another app**           |
-| Outside the session's folders, like a library's source | Opens read-only. The status line says "Read-only: outside this session's folders"                                       |
+| The file                                                  | What happens                                                                                                            |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Up to 1 MB                                                | Everything on                                                                                                           |
+| Over 1 MB, or with a line over 10,000 bytes               | **Plain mode:** no highlighting, no language server, no ghost prediction. The status line says "Plain mode, large file" |
+| Over 20 MB, not UTF-8, or binary                          | Doesn't open. "tako can't edit this file", with the reason, like "It isn't text", and **Open in another app**           |
+| Outside the session's folders, like a library's source    | Opens read-only. The status line says "Read-only: outside this session's folders"                                       |
+| A folder                                                  | Doesn't open. "tako can't open a folder", with **Show in Finder**                                                       |
+| Not there anymore, permission denied, or blocked by macOS | Doesn't open. "tako can't open this file", with the reason. See [Errors](#errors)                                       |
+
+No error has **Try again**: click the path again to open the file again.
 
 **Highlighting** covers Rust, TypeScript, JavaScript, JSON, YAML, TOML, Markdown, Python, Go, Bash, HTML, and CSS. Other files open as plain text with everything else on. The grammars go in the app only, so `make check-linux` doesn't have to compile their C code (#105).
 
@@ -567,19 +573,23 @@ language_servers:
 
 ### Errors
 
-| What fails                                           | What you see                                                                                                                                                    |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read or save fails                                   | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved. **Ask an agent**                                                           |
-| macOS blocks the folder                              | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent** |
-| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**. For TypeScript: "TypeScript 7 isn't installed"                                                  |
-| The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                    |
-| The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                               |
-| A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                     |
-| The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                        |
-| A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                                                   |
-| No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                                         |
-| The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction" and why. After 3 in a row, tako stops asking until you open the next file                       |
-| `takod` is down                                      | You can edit and save. The status line says "Waiting for takod…". Then the app opens the files again                                                            |
+| What fails                                           | What you see                                                                                                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The file isn't there                                 | "tako can't open this file. It isn't there anymore. It was moved or deleted." with **Ask an agent** ([screen 113](../../design/previews/editor/113-cant-read-a-file.png)) |
+| You can't read the file                              | The same title. "Permission denied. Your Mac account can't read this file." with **Ask an agent**                                                                         |
+| macOS blocks the folder of a file you open           | The same title. "macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**                       |
+| Another read error                                   | The same title, with macOS's message and **Ask an agent**                                                                                                                 |
+| A save fails                                         | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved. **Ask an agent**                                                                     |
+| macOS blocks the folder of a file you save           | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**           |
+| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**. For TypeScript: "TypeScript 7 isn't installed"                                                            |
+| The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                              |
+| The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                                         |
+| A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                               |
+| The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                                  |
+| A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                                                             |
+| No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                                                   |
+| The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction" and why. After 3 in a row, tako stops asking until you open the next file                                 |
+| `takod` is down                                      | You can edit and save. The status line says "Waiting for takod…". Then the app opens the files again                                                                      |
 
 ## Options
 
