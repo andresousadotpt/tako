@@ -1,5 +1,6 @@
 mod effects;
 mod encode;
+mod links;
 mod owned;
 mod select;
 mod snapshot;
@@ -12,7 +13,7 @@ use std::mem;
 use std::ptr::{self, NonNull};
 
 use crate::core::{
-    BadSnapshot, Cell, CoreFailed, Request, Scroll, SelectStep, SnapshotError, TerminalCore,
+    BadSnapshot, Cell, CoreFailed, Link, Request, Scroll, SelectStep, SnapshotError, TerminalCore,
     UnsafePaste,
 };
 use crate::input::Input;
@@ -279,7 +280,7 @@ impl TerminalCore for GhosttyCore {
         self.take_select_step(step)
     }
 
-    fn link_at(&self, cell: Cell) -> Option<String> {
+    fn link_at(&self, cell: Cell) -> Option<Link> {
         self.find_link_at(cell)
     }
 

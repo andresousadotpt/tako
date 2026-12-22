@@ -565,13 +565,15 @@ Stack trace:
 | `core.rs`             | The `TerminalCore` trait, its requests, and its errors                                       |
 | `input.rs`            | Keys, mouse events, pastes, and focus changes                                                |
 | `screen.rs`           | The screen: rows of spans with one look each, the cursor, the modes, and the scroll position |
-| `text.rs`             | Clean a title, and check which links open                                                    |
+| `address.rs`          | The real address of a link, and which kinds open                                             |
+| `text.rs`             | Clean a title                                                                                |
 | `ghostty.rs`          | `GhosttyCore`: set up the library's terminal, feed it, and collect what programs ask for     |
 | `ghostty/sys.rs`      | The C functions, structs, and numbers of the library that tako uses                          |
 | `ghostty/owned.rs`    | Free each library object once                                                                |
 | `ghostty/effects.rs`  | The callbacks: answers, titles, sizes, and clipboard writes                                  |
 | `ghostty/encode.rs`   | Encode keys, the mouse, pastes, and focus                                                    |
-| `ghostty/select.rs`   | Select and copy text, and find links                                                         |
+| `ghostty/links.rs`    | Find the link at a cell                                                                      |
+| `ghostty/select.rs`   | Select and copy text                                                                         |
 | `ghostty/snapshot.rs` | Write and restore a terminal snapshot                                                        |
 | `ghostty/view.rs`     | Read the changed rows                                                                        |
 

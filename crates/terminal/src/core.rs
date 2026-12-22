@@ -1,5 +1,6 @@
 use std::fmt;
 use std::io::Read;
+use std::ops::Range;
 
 use crate::input::Input;
 use crate::screen::Screen;
@@ -15,7 +16,7 @@ pub trait TerminalCore: Sized {
     fn scroll(&mut self, by: Scroll);
     fn encode(&mut self, input: Input) -> Result<Vec<u8>, UnsafePaste>;
     fn select(&mut self, step: SelectStep) -> Option<String>;
-    fn link_at(&self, cell: Cell) -> Option<String>;
+    fn link_at(&self, cell: Cell) -> Option<Link>;
     fn snapshot(&mut self) -> Result<Vec<u8>, SnapshotError>;
     fn restore(
         snapshot: &mut dyn Read,
@@ -43,6 +44,27 @@ pub enum Scroll {
 pub struct Cell {
     pub column: u16,
     pub row: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub address: String,
+    pub opens: bool,
+    pub cells: Vec<LinkCells>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkCells {
+    pub row: u16,
+    pub columns: Range<u16>,
+}
+
+impl Link {
+    pub fn covers(&self, cell: Cell) -> bool {
+        self.cells
+            .iter()
+            .any(|cells| cells.row == cell.row && cells.columns.contains(&cell.column))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

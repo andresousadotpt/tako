@@ -63,10 +63,6 @@ fn each_struct_has_the_layout_of_the_library() {
     assert_same_layout!(types, "GhosttySelection", sys::Selection, {
         "start": start, "end": end, "rectangle": rectangle,
     });
-    assert_same_layout!(types, "GhosttyTerminalSelectWordOptions", sys::SelectWord, {
-        "size": size, "ref": at, "boundary_codepoints": boundaries,
-        "boundary_codepoints_len": boundaries_len,
-    });
     assert_same_layout!(types, "GhosttySelectionGestureBehaviors", sys::GestureBehaviors, {
         "single_click": single_click, "double_click": double_click, "triple_click": triple_click,
     });

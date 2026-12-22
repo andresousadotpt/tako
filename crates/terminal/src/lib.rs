@@ -1,3 +1,4 @@
+mod address;
 mod core;
 mod ghostty;
 mod input;
@@ -5,8 +6,8 @@ mod screen;
 mod text;
 
 pub use crate::core::{
-    BadSnapshot, Cell, CoreFailed, Request, Scroll, SelectBy, SelectStep, SnapshotError,
-    TerminalCore, UnsafePaste,
+    BadSnapshot, Cell, CoreFailed, Link, LinkCells, Request, Scroll, SelectBy, SelectStep,
+    SnapshotError, TerminalCore, UnsafePaste,
 };
 pub use ghostty::{GhosttyCore, library_version};
 pub use input::{Input, Key, KeyPress, Modifiers, MouseAction, MouseButton, MouseEvent};

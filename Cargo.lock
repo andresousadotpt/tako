@@ -7200,6 +7200,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tako-protocol",
+ "url",
 ]
 
 [[package]]

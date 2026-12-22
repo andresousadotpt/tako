@@ -2,6 +2,8 @@
 
 #[path = "contract/input.rs"]
 mod input;
+#[path = "contract/links.rs"]
+mod links;
 #[path = "contract/programs.rs"]
 mod programs;
 #[path = "contract/random.rs"]

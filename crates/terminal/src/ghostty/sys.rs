@@ -134,14 +134,6 @@ pub(super) struct Selection {
 }
 
 #[repr(C)]
-pub(super) struct SelectWord {
-    pub(super) size: usize,
-    pub(super) at: GridRef,
-    pub(super) boundaries: *const u32,
-    pub(super) boundaries_len: usize,
-}
-
-#[repr(C)]
 pub(super) struct GestureBehaviors {
     pub(super) single_click: c_int,
     pub(super) double_click: c_int,
@@ -312,6 +304,7 @@ pub(super) const SCROLL_DELTA: c_int = 2;
 pub(super) const ALTERNATE_SCREEN: c_int = 1;
 pub(super) const COMPRESS_FULL: c_int = 1;
 pub(super) const POINT_VIEWPORT: c_int = 1;
+pub(super) const POINT_SCREEN: c_int = 2;
 
 pub(super) const MODE_FOCUS: u16 = 1004;
 pub(super) const MODE_WHEEL_SENDS_ARROWS: u16 = 1007;
@@ -363,6 +356,7 @@ pub(super) mod cell_data {
     pub(crate) const UTF8: c_int = 9;
 }
 
+pub(super) const ROW_WRAPS: c_int = 1;
 pub(super) const CELL_WIDTH_KIND: c_int = 3;
 pub(super) const NARROW: c_int = 0;
 pub(super) const WIDE: c_int = 1;
@@ -512,11 +506,15 @@ unsafe extern "C" {
         len: usize,
         written: *mut usize,
     ) -> Code;
-    pub(super) fn ghostty_terminal_select_word(
-        terminal: *mut Terminal,
-        options: *const SelectWord,
-        out: *mut Selection,
+    pub(super) fn ghostty_grid_ref_graphemes(
+        at: *const GridRef,
+        buffer: *mut u32,
+        len: usize,
+        written: *mut usize,
     ) -> Code;
+    pub(super) fn ghostty_grid_ref_cell(at: *const GridRef, out: *mut u64) -> Code;
+    pub(super) fn ghostty_grid_ref_row(at: *const GridRef, out: *mut u64) -> Code;
+    pub(super) fn ghostty_row_get(row: u64, data: c_int, out: *mut c_void) -> Code;
 
     pub(super) fn ghostty_snapshot_encode(terminal: *mut Terminal, writer: Writer) -> Code;
     pub(super) fn ghostty_snapshot_decoder_new(

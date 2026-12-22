@@ -1,5 +1,4 @@
 use std::ffi::{c_int, c_void};
-use std::mem;
 use std::ptr;
 
 use super::GhosttyCore;
@@ -7,7 +6,6 @@ use super::owned::{Owned, check};
 use super::snapshot::write_to_vec;
 use super::sys::{self, formatter_option, gesture, terminal_data, terminal_option};
 use crate::core::{Cell, CoreFailed, SelectBy, SelectStep};
-use crate::text::{LINK_BOUNDARIES, find_link, may_open};
 
 pub(super) struct Selecting {
     gesture: *mut sys::Gesture,
@@ -142,37 +140,6 @@ impl GhosttyCore {
         self.text_of(&selection)
     }
 
-    pub(super) fn find_link_at(&self, cell: Cell) -> Option<String> {
-        let at = self.grid_ref(cell)?;
-        let address = set_link(&at);
-        if !address.is_empty() {
-            return String::from_utf8(address)
-                .ok()
-                .filter(|link| may_open(link));
-        }
-        let word = self.text_of(&self.word_at(at)?)?;
-        find_link(&word).map(str::to_string)
-    }
-
-    fn word_at(&self, at: sys::GridRef) -> Option<sys::Selection> {
-        let boundaries = LINK_BOUNDARIES.map(u32::from);
-        let options = sys::SelectWord {
-            size: mem::size_of::<sys::SelectWord>(),
-            at,
-            boundaries: boundaries.as_ptr(),
-            boundaries_len: boundaries.len(),
-        };
-        let mut word = empty_selection();
-        let code = unsafe {
-            sys::ghostty_terminal_select_word(
-                self.terminal.raw(),
-                &raw const options,
-                &raw mut word,
-            )
-        };
-        (code == sys::SUCCESS).then_some(word)
-    }
-
     fn text_of(&self, selection: &sys::Selection) -> Option<String> {
         let formatter = Owned::create(sys::ghostty_formatter_free, |out| unsafe {
             sys::ghostty_formatter_terminal_new(ptr::null(), out, self.terminal.raw())
@@ -194,18 +161,30 @@ impl GhosttyCore {
     }
 
     fn grid_ref(&self, cell: Cell) -> Option<sys::GridRef> {
+        self.grid_ref_at(
+            sys::POINT_VIEWPORT,
+            sys::Coordinate {
+                column: cell.column.min(self.size.columns - 1),
+                row: u32::from(cell.row.min(self.size.rows - 1)),
+            },
+        )
+    }
+
+    pub(super) fn grid_ref_at(
+        &self,
+        tag: c_int,
+        coordinate: sys::Coordinate,
+    ) -> Option<sys::GridRef> {
         let mut value = sys::PointValue { padding: [0; 2] };
-        value.coordinate = sys::Coordinate {
-            column: cell.column.min(self.size.columns - 1),
-            row: u32::from(cell.row.min(self.size.rows - 1)),
-        };
-        let point = sys::Point {
-            tag: sys::POINT_VIEWPORT,
-            value,
-        };
+        value.coordinate = coordinate;
         let mut at = empty_ref();
-        let code =
-            unsafe { sys::ghostty_terminal_grid_ref(self.terminal.raw(), point, &raw mut at) };
+        let code = unsafe {
+            sys::ghostty_terminal_grid_ref(
+                self.terminal.raw(),
+                sys::Point { tag, value },
+                &raw mut at,
+            )
+        };
         (code == sys::SUCCESS).then_some(at)
     }
 
@@ -216,12 +195,6 @@ impl GhosttyCore {
             y: (f64::from(cell.row) + 0.5) * f64::from(self.size.cell_height),
         }
     }
-}
-
-fn set_link(at: &sys::GridRef) -> Vec<u8> {
-    super::encode::to_vec(|buffer, len, written| unsafe {
-        sys::ghostty_grid_ref_hyperlink_uri(ptr::from_ref(at), buffer, len, written)
-    })
 }
 
 fn set_event<T>(event: &Owned<sys::GestureEvent>, option: c_int, value: &T) {

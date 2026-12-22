@@ -343,7 +343,7 @@ pub trait TerminalCore: Sized {
     fn scroll(&mut self, by: Scroll);
     fn encode(&mut self, input: Input) -> Result<Vec<u8>, UnsafePaste>;
     fn select(&mut self, step: SelectStep) -> Option<String>;
-    fn link_at(&self, cell: Cell) -> Option<String>;
+    fn link_at(&self, cell: Cell) -> Option<Link>;
     fn snapshot(&mut self) -> Result<Vec<u8>, SnapshotError>;
     fn restore(
         snapshot: &mut dyn Read,
@@ -358,6 +358,7 @@ pub trait TerminalCore: Sized {
 - **`Input`** is a key, a mouse event, a paste, or a focus change. The bytes depend on the modes the program set, so the core encodes them.
 - **`Screen`** holds the rows. Each row has a `revision` that goes up when the row changes, so the view knows which rows to shape again.
 - **`select`** starts, extends, copies, or clears a selection. Only a copy returns text.
+- **`Link`** holds the real address, if tako opens it, and the cells it covers. A link from OSC 8 wins over an address in the text.
 - **`restore`** calls `screen_ready` with the screen before it reads the scrollback.
 - **`SnapshotError`** says whether a long sequence isn't finished, or the library failed.
 - **`clear`** removes all but the cursor's line, and returns the bytes that do it. It returns nothing in the middle of a sequence, and changes nothing in a full-screen program.
@@ -409,7 +410,7 @@ tako uses **its own small binding** to the official prebuilt library.
 
 - **Select** with a drag, a double-click for a word, a triple-click for a line. A copy joins lines that only wrapped, and leaves out spaces at the end.
 - **A program that asks for the mouse gets it.** Hold ⇧ to select anyway.
-- **Links:** web addresses in the text, and links a program sets (OSC 8). Hold ⌘ over one to see its address. ⌘+click opens it. If tako doesn't open that kind of address, it says why: "tako only opens web and mail links" ([screen 74](../../design/previews/terminal/74-links-and-clipboard.png)).
+- **Links:** web and mail addresses in the text, and links a program sets (OSC 8). Hold ⌘ over one to see its address. ⌘+click opens it. If tako doesn't open that kind of address, it says why: "tako only opens web and mail links" ([screen 74](../../design/previews/terminal/74-links-and-clipboard.png)).
 
 **Accessibility:** the view has the terminal role. VoiceOver reads the rows on screen, and the cursor's line when it changes. Color is never the only sign in tako's own parts.
 
@@ -531,19 +532,27 @@ The app and `takod` for this step run from [the private copy](#the-private-copy)
 
 **Output is untrusted.** A log line or a file from the internet can hold escape sequences. libghostty-vt does nothing with a side effect unless tako asks for it:
 
-| Sequence                                               | What tako does                                                                                     |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Read the clipboard (OSC 52)                            | Never                                                                                              |
-| Write the clipboard (OSC 52)                           | Only from the terminal on screen with focus, only text, up to 1 MB. A small notice shows each time |
-| Set the title                                          | Shows up to 100 characters, with control characters removed                                        |
-| Report the title back                                  | Off. A log could otherwise type into your shell                                                    |
-| Set a link (OSC 8)                                     | Shows the real address before you click. Opens only `https`, `http`, and `mailto`                  |
-| Read a file or shared memory for an image              | Off                                                                                                |
-| Resize or move the window, notify, checksum the screen | Off                                                                                                |
+| Sequence                                               | What tako does                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Read the clipboard (OSC 52)                            | Never                                                                                                  |
+| Write the clipboard (OSC 52)                           | Only from the terminal on screen with focus, only text, up to 1 MB. A small notice shows each time     |
+| Set the title                                          | Shows up to 100 characters, with control characters removed                                            |
+| Report the title back                                  | Off. A log could otherwise type into your shell                                                        |
+| Set a link (OSC 8)                                     | Shows the [real address](#the-real-address) before you click. Opens only `https`, `http`, and `mailto` |
+| Read a file or shared memory for an image              | Off                                                                                                    |
+| Resize or move the window, notify, checksum the screen | Off                                                                                                    |
 
 - **A replay runs nothing again.** A snapshot holds state, not requests.
 - **A paste with line breaks can run a command.** When the program doesn't support bracketed paste, or the text holds the sequence that ends one, tako asks first. libghostty-vt finds both.
 - **A flood of questions** from a program can't block `takod`: when the writer's queue is full, it drops the answers.
+
+#### The real address
+
+A link's text can say anything, so the box shows where it goes. What opens is exactly what the box shows.
+
+- **A site name with letters outside ASCII** shows in its `xn--` form, so a look-alike letter can't pass for another.
+- **Any other character outside visible ASCII** shows as a code, like `%E2%80%AE`. So no character can hide, or change the direction of the text.
+- **A user name before the site** is left out: `https://example.com@evil.example/` shows and opens `https://evil.example/`.
 
 ### Tests
 
@@ -551,7 +560,7 @@ The app and `takod` for this step run from [the private copy](#the-private-copy)
 - **Binding:** the size and layout of each C struct against the library's own type list (`ghostty_type_json`). A wrong sha256 stops the build.
 - **Random bytes** into the core: half a second in `cargo test`, and 60 seconds per release with `cargo test -p tako-terminal random -- --ignored`. No crash.
 - **PTY,** with real processes: the environment and folder, exit codes and signals, a resize, the program in front, and what ends after SIGHUP, SIGTERM, and SIGKILL.
-- **Unit:** the environment list, title cleaning, which links open, key encoding with ⌥, and the paste question.
+- **Unit:** the environment list, title cleaning, real addresses, which links open, key encoding with ⌥, and the paste question.
 - **Socket,** with a small script as the shell:
     - Open, type, resize, exit with a code, and close.
     - Bytes read with the attach result reach the terminal.

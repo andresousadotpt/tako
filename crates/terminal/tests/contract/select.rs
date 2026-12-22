@@ -66,25 +66,3 @@ fn the_screen_shows_the_selection_until_it_is_cleared() {
     assert_eq!(screen_of(&mut core).rows[0].selected, None);
     assert_eq!(copy(&mut core), None);
 }
-
-#[test]
-fn a_web_address_in_the_text_is_a_link() {
-    let core = core_with(b"see (https://example.com/a?b=c), or file:///etc/passwd");
-    assert_eq!(
-        core.link_at(at(12, 0)).unwrap(),
-        "https://example.com/a?b=c"
-    );
-    assert_eq!(core.link_at(at(1, 0)), None);
-    assert_eq!(core.link_at(at(40, 0)), None);
-    assert_eq!(core.link_at(at(70, 20)), None);
-}
-
-#[test]
-fn a_link_set_by_a_program_shows_its_real_address() {
-    let core = core_with(
-        b"\x1b]8;;https://example.com/real\x1b\\https://bank.example\x1b]8;;\x1b\\ \
-          \x1b]8;;file:///etc/passwd\x1b\\notes\x1b]8;;\x1b\\",
-    );
-    assert_eq!(core.link_at(at(3, 0)).unwrap(), "https://example.com/real");
-    assert_eq!(core.link_at(at(22, 0)), None);
-}
