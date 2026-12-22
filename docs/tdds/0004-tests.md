@@ -289,10 +289,10 @@ Some things only a signed build, a real agent, or a real login shows. They never
 
 Two jobs in the workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label.
 
-| Job   | Runner         | Steps                                                                                                                                                                                      |
-| ----- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| macOS | `macos-15`     | `make check` (format, clippy, `cargo test --workspace --locked`, `cargo deny check`, Markdown). Then the end-to-end test. Then the other-user test. Then the speed step on a release build |
-| Linux | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                                                   |
+| Job   | Runner         | Steps                                                                                                                                                                                                     |
+| ----- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS | `macos-15`     | `make check` (format, clippy, `cargo test --workspace --locked --no-fail-fast`, `cargo deny check`, Markdown). Then the end-to-end test. Then the other-user test. Then the speed step on a release build |
+| Linux | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                                                                  |
 
 - **`macos-15`, not `macos-latest`.** macOS 15 is the oldest macOS tako runs on ([ADR 0008](../adrs/0008-release.md)). `macos-latest` points at macOS 26 today and moves without a change in the repo. It's an arm64 M1 with 3 CPUs and 7 GB.
 - **The end-to-end test** runs as its own step, `make test-e2e`, so its failure shows apart from the other tests. It runs only on macOS: the Linux job only checks the build until the Linux port starts ([Non-goals](#non-goals)). It needs no secret and no network, so it fits [ADR 0011](../adrs/0011-ci-security.md).

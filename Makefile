@@ -28,7 +28,7 @@ check-md: node_modules
 check-rust:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
-	cargo test --workspace --locked
+	cargo test --workspace --locked --no-fail-fast
 	cargo deny check
 
 test-e2e:
