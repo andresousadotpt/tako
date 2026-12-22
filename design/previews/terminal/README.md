@@ -11,3 +11,5 @@ Exports of the page "12 Terminal" in [mockups.figcraft](../../mockups.figcraft).
 7. [74-links-and-clipboard.png](74-links-and-clipboard.png): a link with its address, composed text, and the clipboard notice
 8. [127-open-in-terminal.png](127-open-in-terminal.png): the popover with several arms, an arm that works now, an agent with no CLI, and an arm open in another terminal
 9. [127-open-in-terminal-dark.png](127-open-in-terminal-dark.png): the same in dark
+10. [128-arm-in-its-cli.png](128-arm-in-its-cli.png): the question before you close it, a CLI that ended with an error, an arm open in another terminal, **Attach** on the card, and the row in the command palette
+11. [128-arm-in-its-cli-dark.png](128-arm-in-its-cli-dark.png): the same in dark
