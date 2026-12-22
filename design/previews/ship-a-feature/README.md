@@ -44,3 +44,4 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 40. [104-worktree-gone-and-too-many-files.png](104-worktree-gone-and-too-many-files.png): edge case: the right pane when a worktree is gone, and with more than 5,000 changed files
 41. [105-narrow-thread.png](105-narrow-thread.png): edge case: a narrow window, with the thread open
 42. [106-narrow-diff.png](106-narrow-diff.png): edge case: a narrow window, with the diff open
+43. [107-worktree-submodule-commits.png](107-worktree-submodule-commits.png): edge case: after a merge, a submodule in a worktree has commits that aren't pushed (waits for approval)

@@ -763,7 +763,7 @@ An arm that fails before it has a worktree isn't in the session file, so it has 
 
 ### Screens
 
-- **Starting again** ([screen 80](../../design/previews/fix-an-error/80-starting-again.png)): a gray box replaces the red one, its buttons go, and the session moves to Running. The box names the turn that failed only when `goes_on` is true.
+- **Starting again** ([screen 80](../../design/previews/fix-an-error/80-starting-again.png)): a gray box replaces the red one, its buttons go, and the session moves to Running. The box names the turn that failed only when `goes_on` is true. Else it says only "Same worktree, same model." ([screen 108](../../design/previews/fix-an-error/108-starting-again-between-turns.png)).
 - **Refused** ([screen 81](../../design/previews/fix-an-error/81-start-again-refused.png)): the first error stays, with the reason under it. When the worktree is gone, **Start again** goes away and **Ask an agent** stays.
 - **A new agent session** ([screen 82](../../design/previews/fix-an-error/82-new-agent-session.png)): your last prompt shows again under the line that says so.
 - **After `takod` restarted** ([screen 83](../../design/previews/fix-an-error/83-failed-arm-after-restart.png)): a gray line says why the transcript is empty.
