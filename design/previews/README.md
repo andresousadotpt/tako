@@ -16,3 +16,4 @@ PNG exports of [mockups.figcraft](../mockups.figcraft). One folder per page, so 
 - [scale](scale/README.md): page "11 Scale". The same screens with 128 repos and hundreds of sessions.
 - [terminal](terminal/README.md): page "12 Terminal". Your own shells in a session.
 - [editor](editor/README.md): page "13 Editor". The editor's other states, and the colors of code.
+- [repo-trust](repo-trust/README.md): page "14 Repo trust". You trust the config in a repo or in an arm's worktree before tako uses it.

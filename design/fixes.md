@@ -61,12 +61,11 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 
 ## New screens
 
-1. **Trust this repo?** Lists what the repo would run (MCP server commands, bots, arms and their tools, rules). **Trust** or **Not now**. A second state shows the diff when those files change. See [0014](../docs/adrs/0014-trust-sandbox.md).
-2. **Update waits.** "Update ready. Installs when 3 arms finish", with **Stop and update now**.
-3. **Rate limit.** An arm paused: "Paused: Claude Code limit. Resumes at 14:00".
-4. **No agent found.**
-5. **Crash report consent** for "Ask each time".
-6. **Bot setup:** permission mode, rules, MCP servers, trigger, and the webhook note "Needs your own tunnel".
-7. **Token panel** per session and arm.
-8. **About** window with the NVIDIA Parakeet credit.
-9. **First run:** the macOS "background item added" notice, and FileVault off.
+1. **Update waits.** "Update ready. Installs when 3 arms finish", with **Stop and update now**.
+2. **Rate limit.** An arm paused: "Paused: Claude Code limit. Resumes at 14:00".
+3. **No agent found.**
+4. **Crash report consent** for "Ask each time".
+5. **Bot setup:** permission mode, rules, MCP servers, trigger, and the webhook note "Needs your own tunnel".
+6. **Token panel** per session and arm.
+7. **About** window with the NVIDIA Parakeet credit.
+8. **First run:** the macOS "background item added" notice, and FileVault off.
