@@ -266,7 +266,7 @@ The socket mode and the `0700` folder stop other users from reaching the socket 
 1. Find the home folder: `TAKO_HOME`, or `~/.tako`. Create it, or set its mode to `0700`.
 2. Take the lock on `takod.lock`. If another `takod` holds it, log that and quit with code 0.
 3. Create the missing folders and files of `~/.tako` ([TDD 0003](0003-storage.md#first-run)), so a client that connects finds them.
-4. Remove a stale `takod.sock`. Bind the socket and set it to `0600`. The `0700` folder keeps other users out until the mode is set. A umask would change the mode of files every thread makes, tests included.
+4. Bind a new socket as `takod.new`, set it to `0600`, and rename it to `takod.sock`. Then listen. So `takod.sock` always has its final mode, and nobody can connect before that. The rename also replaces a stale `takod.sock`. A umask would change the mode of files every thread makes, tests included.
 
 **From the CLI** (#6). The client's `connect_or_start()` does this:
 

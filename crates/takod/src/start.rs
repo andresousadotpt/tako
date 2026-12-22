@@ -4,12 +4,14 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use tako_protocol::home;
-use tokio::net::UnixListener;
+use tokio::net::{UnixListener, UnixSocket};
 
 use crate::error::ServeError;
 
 pub const HOME_MODE: u32 = 0o700;
 pub const FILE_MODE: u32 = 0o600;
+const UNFINISHED_SOCKET: &str = "takod.new";
+const WAITING_CONNECTIONS: u32 = 1024;
 
 pub fn prepare_home(home: &Path) -> Result<(), ServeError> {
     let fail = |error| ServeError::Home(home.to_path_buf(), error);
@@ -44,10 +46,16 @@ pub fn bind_socket(home: &Path) -> Result<UnixListener, ServeError> {
         return Err(ServeError::SocketPathTooLong(path));
     }
     let fail = |error| ServeError::Socket(path.clone(), error);
-    remove_stale_socket(&path).map_err(fail)?;
-    let listener = UnixListener::bind(&path).map_err(fail)?;
-    fs::set_permissions(&path, Permissions::from_mode(FILE_MODE)).map_err(fail)?;
-    Ok(listener)
+    listen_at(&path, &home.join(UNFINISHED_SOCKET)).map_err(fail)
+}
+
+fn listen_at(path: &Path, unfinished: &Path) -> io::Result<UnixListener> {
+    remove_stale_socket(unfinished)?;
+    let socket = UnixSocket::new_stream()?;
+    socket.bind(unfinished)?;
+    fs::set_permissions(unfinished, Permissions::from_mode(FILE_MODE))?;
+    fs::rename(unfinished, path)?;
+    socket.listen(WAITING_CONNECTIONS)
 }
 
 pub fn remove_socket(home: &Path) {
@@ -63,7 +71,12 @@ fn remove_stale_socket(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::os::unix::fs::MetadataExt;
+    use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::Duration;
 
     use super::*;
 
@@ -106,14 +119,63 @@ mod tests {
         assert!(take_lock(home.path()).is_ok());
     }
 
+    fn io_runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .unwrap()
+    }
+
+    fn modes_seen_until(path: &Path, done: &AtomicBool) -> BTreeSet<u32> {
+        let mut seen = BTreeSet::new();
+        while !done.load(Ordering::Relaxed) {
+            seen.extend(fs::metadata(path).map(|socket| socket.mode() & 0o777));
+        }
+        seen
+    }
+
+    #[test]
+    fn the_socket_never_has_another_mode() {
+        const STARTS: usize = 2000;
+        let home = tempfile::tempdir().unwrap();
+        let path = home::socket_path(home.path());
+        let runtime = io_runtime();
+        let _guard = runtime.enter();
+        let done = AtomicBool::new(false);
+        let seen = thread::scope(|scope| {
+            let watcher = scope.spawn(|| modes_seen_until(&path, &done));
+            for _ in 0..STARTS {
+                drop(bind_socket(home.path()).unwrap());
+                remove_socket(home.path());
+            }
+            let _listener = bind_socket(home.path()).unwrap();
+            thread::sleep(Duration::from_millis(50));
+            done.store(true, Ordering::Relaxed);
+            watcher.join().unwrap()
+        });
+        assert_eq!(seen, BTreeSet::from([FILE_MODE]));
+    }
+
+    #[test]
+    fn a_start_replaces_the_sockets_a_crash_left() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home::socket_path(home.path());
+        let unfinished = home.path().join(UNFINISHED_SOCKET);
+        for stale in [&path, &unfinished] {
+            drop(std::os::unix::net::UnixListener::bind(stale).unwrap());
+        }
+        let runtime = io_runtime();
+        let _guard = runtime.enter();
+        let _listener = bind_socket(home.path()).unwrap();
+        assert!(UnixStream::connect(&path).is_ok());
+        assert!(!unfinished.exists());
+    }
+
     #[test]
     fn refuses_a_socket_path_over_103_bytes() {
         let parent = tempfile::tempdir().unwrap();
         let long_home = parent.path().join("a".repeat(home::MAX_SOCKET_PATH_BYTES));
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_io()
-            .build()
-            .unwrap();
+        let runtime = io_runtime();
         let _guard = runtime.enter();
         assert!(matches!(
             bind_socket(&long_home),
