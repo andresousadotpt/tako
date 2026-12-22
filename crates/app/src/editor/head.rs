@@ -3,8 +3,10 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::Icon;
+use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName;
 
+use crate::actions::CloseWindow;
 use crate::editor::labels;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -12,6 +14,11 @@ use crate::theme::{TakoTheme, hsla};
 
 const HEIGHT: f32 = 36.;
 const DOT: f32 = 6.;
+const CLOSE_BUTTON: f32 = 20.;
+const CLOSE_ICON: f32 = 14.;
+const GAP: f32 = 14.;
+const GAP_BEFORE_CLOSE: f32 = 7.;
+const SPACE_AFTER_CLOSE: f32 = 10.;
 
 pub struct Head {
     pub badge: Option<String>,
@@ -32,6 +39,7 @@ pub enum Pill {
 
 pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div {
     let palette = cx.palette();
+    let can_close = head.buttons.is_empty();
     div()
         .flex()
         .flex_none()
@@ -39,7 +47,8 @@ pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div
         .justify_between()
         .gap_4()
         .h(px(HEIGHT))
-        .px(px(14.))
+        .pl(px(14.))
+        .pr(px(if can_close { SPACE_AFTER_CLOSE } else { GAP }))
         .border_b_1()
         .border_color(hsla(palette.border))
         .bg(hsla(palette.subtle))
@@ -79,12 +88,13 @@ pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(if head.buttons.is_empty() { 14. } else { 6. }))
+                .gap(px(if can_close { GAP } else { 6. }))
                 .child(head.kind)
                 .children(
                     head.is_expanded
                         .map(|is_expanded| expand_button(is_expanded, on_expand, cx)),
                 )
+                .children(can_close.then(|| close_button(cx)))
                 .children(head.buttons),
         )
 }
@@ -141,4 +151,28 @@ fn expand_button(
         .on_click(move |_, _, cx| on_expand(cx))
         .child(Icon::new(icon).size(px(10.)))
         .child(label)
+}
+
+fn close_button(cx: &App) -> Stateful<Div> {
+    let palette = cx.palette();
+    let (fill, hover) = (hsla(palette.nav_highlight), hsla(palette.text));
+    div()
+        .id("close-editor")
+        .debug_selector(|| "close-editor".to_string())
+        .flex()
+        .items_center()
+        .justify_center()
+        .ml(px(GAP_BEFORE_CLOSE - GAP))
+        .size(px(CLOSE_BUTTON))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .hover(move |style| style.bg(fill).text_color(hover))
+        .tooltip(|window, cx| {
+            Tooltip::new(labels::CLOSE)
+                .action(&CloseWindow, None)
+                .gap(px(4.))
+                .build(window, cx)
+        })
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(CloseWindow), cx))
+        .child(Icon::new(IconName::X).size(px(CLOSE_ICON)))
 }

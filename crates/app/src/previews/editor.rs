@@ -231,6 +231,13 @@ impl Preview {
         self.cx.run_until_parked();
     }
 
+    fn expand(&mut self) {
+        self.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.toggle_expand(cx));
+        });
+    }
+
     fn compare(&mut self) {
         self.update(|workspace, _, cx| {
             let editor = workspace.session_view().read(cx).editor().clone();
@@ -238,13 +245,18 @@ impl Preview {
         });
     }
 
-    fn right_click(&mut self, x: f32, y: f32) {
-        let position = point(px(x), px(y));
+    fn point_at(&mut self, x: f32, y: f32) {
         self.picture();
         self.send(PlatformInput::MouseMove(MouseMoveEvent {
-            position,
+            position: point(px(x), px(y)),
             ..MouseMoveEvent::default()
         }));
+        self.a_second_later();
+    }
+
+    fn right_click(&mut self, x: f32, y: f32) {
+        let position = point(px(x), px(y));
+        self.point_at(x, y);
         self.send(PlatformInput::MouseDown(MouseDownEvent {
             button: MouseButton::Right,
             position,
@@ -278,7 +290,7 @@ impl Preview {
     }
 }
 
-fn preview_editor(name: &str, mockup: &str, window: (f32, f32), steps: fn(&mut Preview)) {
+fn preview_editor(name: &str, mockup: &str, window: (f32, f32), steps: impl Fn(&mut Preview)) {
     let folder = output_folder();
     let [light, dark] = [ThemeMode::Light, ThemeMode::Dark].map(|mode| {
         let mut preview = Preview::start(mode, window);
@@ -308,14 +320,32 @@ fn editor_screens() {
     preview_editor("12-editor-narrow", drawn, NARROW, Preview::open_unsaved_net);
     preview_editor("75-expanded", "editor/75-expanded", WINDOW, |preview| {
         preview.open_unsaved_net();
-        preview.update(|workspace, _, cx| {
-            let editor = workspace.session_view().read(cx).editor().clone();
-            editor.update(cx, |editor, cx| editor.toggle_expand(cx));
-        });
+        preview.expand();
     });
     preview_editor("88-menu", "editor/88-menu", WINDOW, |preview| {
         preview.open_unsaved_net();
         preview.right_click(1_020., 200.);
+    });
+}
+
+const CLOSE_BUTTON: (f32, f32) = (1_420., 66.);
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn close_button_screens() {
+    let drawn = "editor/112-close-the-editor";
+    let point_at_close = |preview: &mut Preview| {
+        let (x, y) = CLOSE_BUTTON;
+        preview.point_at(x, y);
+    };
+    preview_editor("112-close", drawn, WINDOW, |preview| {
+        preview.open_unsaved_net();
+        point_at_close(preview);
+    });
+    preview_editor("112-close-expanded", drawn, WINDOW, |preview| {
+        preview.open_unsaved_net();
+        preview.expand();
+        point_at_close(preview);
     });
 }
 

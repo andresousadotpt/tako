@@ -190,3 +190,37 @@ fn the_composer_still_works_next_to_the_editor(cx: &mut TestAppContext) {
     repo.press("cmd-w", cx);
     assert_eq!(repo.asks_about(cx), ["lib/net.ts"]);
 }
+
+#[gpui::test]
+fn the_close_button_closes_the_file_and_keeps_the_window(cx: &mut TestAppContext) {
+    let repo = Repo::with_two_files(cx);
+    repo.click("path-0-0", cx);
+    repo.click("close-editor", cx);
+    assert!(!repo.sees("editor", cx));
+    assert!(repo.sees("transcript", cx));
+    repo.click("path-0-0", cx);
+    repo.click("expand-editor", cx);
+    repo.click("close-editor", cx);
+    assert!(!repo.sees("editor", cx));
+    assert!(repo.sees("transcript", cx));
+}
+
+#[gpui::test]
+fn the_close_button_asks_about_unsaved_text_first(cx: &mut TestAppContext) {
+    let repo = Repo::with_two_files(cx);
+    repo.click("path-0-0", cx);
+    repo.type_text("mine ", cx);
+    repo.click("close-editor", cx);
+    assert_eq!(repo.asks_about(cx), ["lib/net.ts"]);
+    assert!(repo.sees("editor", cx));
+    assert_eq!(repo.on_disk("lib/net.ts"), "one\ntwo\nthree\n");
+}
+
+#[gpui::test]
+fn a_file_that_cant_open_has_a_close_button_too(cx: &mut TestAppContext) {
+    let repo = Repo::open(&[("gone.ts", None)], cx);
+    repo.click("path-0-0", cx);
+    assert!(repo.sees("cant-open", cx));
+    repo.click("close-editor", cx);
+    assert!(!repo.sees("editor", cx));
+}

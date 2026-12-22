@@ -271,6 +271,15 @@ fn compare_shows_both_texts_and_back_returns_to_yours(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn compare_has_no_close_button(cx: &mut TestAppContext) {
+    let repo = with_unsaved_text(cx);
+    repo.arm_writes_and_you_see("theirs\n", cx);
+    assert!(repo.sees("close-editor", cx));
+    repo.click("compare-texts", cx);
+    assert!(!repo.sees("close-editor", cx));
+}
+
+#[gpui::test]
 fn compare_ends_when_there_is_nothing_to_compare(cx: &mut TestAppContext) {
     let repo = with_unsaved_text(cx);
     repo.arm_writes_and_you_see("theirs\n", cx);

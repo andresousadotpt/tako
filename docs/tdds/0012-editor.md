@@ -60,6 +60,7 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                 | The change, **Accept and start**, and **Not now**                                                                           |
 | [91 The language server's states](../../design/previews/editor/91-language-server-states.png)         | The status line for a server that's off, missing, starting, running, or stopped                                             |
 | [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                                 |
+| [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                         | The × at the end of the head                                                                                                |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -224,7 +225,7 @@ A file opens from a path in the thread's tool calls, from Cmd+click, from a file
 **An arm writes the paths in the thread, so tako doesn't trust them.** Only a path inside the session's folders is a link. A path with `..` never is. If the path is a link on disk that leads outside, the file opens read-only.
 
 1. The app reads it on a background thread, with its hash, size, times, and mode.
-2. The editor takes the right pane in place of its tabs. **Expand** gives it the whole area next to the sidebar, under the session's top bar ([screen 75](../../design/previews/editor/75-expanded.png)). **Collapse** puts it back.
+2. The editor takes the right pane in place of its tabs. **Expand** gives it the whole area next to the sidebar, under the session's top bar ([screen 75](../../design/previews/editor/75-expanded.png)). **Collapse** puts it back. The × closes the file and brings the tabs back ([screen 112](../../design/previews/editor/112-close-the-editor.png)). Compare has no ×.
 3. The head shows the repo badge and the path. A file in an arm's worktree also shows the arm's name, since the same path can exist in two worktrees.
 4. The language server hears about it, if there is one for this language.
 
@@ -258,7 +259,7 @@ In a window under 1,180 px, the editor takes the thread's place too, and has no 
 - **A failed save** leaves the old file whole. The error band on [screen 76](../../design/previews/editor/76-limits-and-failed-save.png) says why, and your text stays. If the file on disk can't open as text anymore, this band says that it changed, and tako doesn't write over it.
 - **`\r\n` files stay that way.** The text uses `\n` while you edit, and gets `\r\n` back on save. A mixed file isn't changed. A byte order mark and a missing last line break stay too.
 - **A small gap remains:** tako checks the file once more right before step 4. An arm that writes between that check and the rename loses its write. macOS has no rename that checks the old content `[AI INFERRED]`. The arm's version stays in its tool call in the thread.
-- **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. When you quit, one question covers every unsaved file and lists them ([screen 77](../../design/previews/editor/77-changed-on-disk.png)). ⌘W closes the editor first, and the window only when no editor is open. **Stop all and quit**, a quit from the Dock, a logout, and deleting a session ask too.
+- **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. When you quit, one question covers every unsaved file and lists them ([screen 77](../../design/previews/editor/77-changed-on-disk.png)). ⌘W closes the editor first, and the window only when no editor is open. The × does the same as ⌘W. **Stop all and quit**, a quit from the Dock, a logout, and deleting a session ask too.
 - **Open in another app** opens only images, sounds, videos, and PDFs. An arm could write a file that runs when you open it, so tako shows every other file in Finder.
 
 ### A file that changes on disk
