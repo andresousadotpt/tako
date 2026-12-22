@@ -54,3 +54,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 50. [125-changes-cant-load-dark.png](125-changes-cant-load-dark.png): edge case: the same in dark
 51. [126-link-in-a-message.png](126-link-in-a-message.png): edge case: a link in the thread, and the box with its real address: a web link, a mail link, and one tako won't open
 52. [126-link-in-a-message-dark.png](126-link-in-a-message-dark.png): edge case: the same in dark
+53. [133-changes-cant-load-more.png](133-changes-cant-load-more.png): edge case: long git output, and a later load that fails while older changes are on screen
+54. [133-changes-cant-load-more-dark.png](133-changes-cant-load-more-dark.png): edge case: the same in dark
