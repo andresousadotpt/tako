@@ -49,3 +49,4 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 45. [110-folder-menu.png](110-folder-menu.png): edge case: the folder menu, with two folders in use
 46. [122-no-changes-yet.png](122-no-changes-yet.png): edge case: the right pane with no changed files, while an arm works, with no arms yet, and in a narrow window
 47. [122-no-changes-yet-dark.png](122-no-changes-yet-dark.png): edge case: the same in dark
+48. [123-folder-menu-row.png](123-folder-menu-row.png): edge case: the row you're on in the folder menu, checked or not, in light and dark
