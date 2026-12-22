@@ -218,6 +218,7 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 | `live.rs`      | Keep each worktree's last good snapshot and whether its reads fail now, and send `worktree.changed` to the connections that show the session |
 | `follow.rs`    | Pick which worktrees to follow, and read each one again after a hint, or every 2 seconds while its reads fail                                |
 | `file_diff.rs` | Read both texts of a changed file for the `diff` module, or say why there's no text                                                          |
+| `handoffs.rs`  | Make the handoff folder with its `.gitignore`, only inside the worktree                                                                      |
 | `place.rs`     | Check that a worktree is in the session's own folder, with no symlink on the way                                                             |
 | `record.rs`    | Find what git keeps about a worktree whose folder is gone                                                                                    |
 | `loss.rs`      | List what a removal would lose, or say that the repo's folder is gone                                                                        |

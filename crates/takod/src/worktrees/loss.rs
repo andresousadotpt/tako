@@ -5,6 +5,7 @@ use std::path::Path;
 
 use tako_protocol::session::{GoneRepo, SubmoduleCommits, UncommittedWorktree};
 
+use super::handoffs::is_handoff;
 use super::place::{self, Place};
 use super::reading::{self, MAX_FILES, OnDisk};
 use super::record::{self, Record};
@@ -60,7 +61,10 @@ fn in_the_worktree(git: &Git, removal: &Removal) -> Result<Loss, GitError> {
     let status = status::read_with_ignored(git, worktree)?;
     let checked_out = submodules::checked_out(git, worktree)?;
     let mut files = paths_not_committed(&status);
-    let mut ignored: Vec<String> = files_that_count(&status.ignored).cloned().collect();
+    let mut ignored: Vec<String> = files_that_count(&status.ignored)
+        .filter(|path| !is_handoff(path))
+        .cloned()
+        .collect();
     for submodule in &checked_out {
         let inside = status::read_with_ignored(git, &worktree.join(submodule))?;
         ignored.extend(files_that_count(&inside.ignored).map(|path| format!("{submodule}/{path}")));
@@ -285,6 +289,28 @@ mod tests {
         );
         let (before, after) = revision_after(&setup, || setup.write(".DS_Store", "changed\n"));
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn handoff_files_dont_count() {
+        let setup = TestWorktree::new();
+        setup.write(".tako/handoffs/story.yaml", "main: [README.md]\n");
+        assert_eq!(loss(&setup), Loss::Nothing);
+        setup.ignore(".env\n");
+        setup.write(".env", "TOKEN=example\n");
+        assert_eq!(work_in(&setup).ignored, [".env"]);
+        let (before, after) = revision_after(&setup, || {
+            setup.write(".tako/handoffs/story.yaml", "main: []\n");
+        });
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_handoff_file_git_doesnt_ignore_is_a_change_like_any_other() {
+        let setup = TestWorktree::new();
+        setup.write(".tako/handoffs/.gitignore", "*.yaml\n.gitignore\n");
+        setup.write(".tako/handoffs/writer-1.md", "## Summary\n");
+        assert_eq!(work_in(&setup).files, [".tako/handoffs/writer-1.md"]);
     }
 
     #[test]

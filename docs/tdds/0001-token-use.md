@@ -137,7 +137,7 @@ The launcher staggers only while you predict, when the result is hidden anyway. 
 3. Over 8,000 characters: save the whole message to `.tako/handoffs/{arm}-{n}.md`, cut the summary until it fits, and add the path under Files. Never cut Decisions.
 4. Put the handoff in part 3 of the next arms' prompts.
 
-`takod` adds `.tako/handoffs/` to the worktree's git exclude file before the first arm starts, so handoff files never reach a commit `[AI INFERRED]`.
+`takod` writes `.tako/handoffs/.gitignore` with `*` before the first arm starts in a worktree, so handoff files never reach a commit ([TDD 0011](0011-git.md#the-diff-story)).
 
 ### Usage meter
 

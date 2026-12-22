@@ -1,5 +1,6 @@
 pub mod file_diff;
 pub mod follow;
+mod handoffs;
 pub mod live;
 pub mod loss;
 pub mod place;
@@ -66,11 +67,18 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
     let path = new.worktree.to_string_lossy();
     let add = ["worktree", "add", "--lock", "-b", &new.branch, &path, &base];
     git.write(&new.folder, &add, CHECKOUT_LIMIT)?;
+    keep_handoffs_out_of_git(&new.worktree);
     Ok(Worktree {
         worktree: new.worktree.clone(),
         branch: new.branch.clone(),
         base,
     })
+}
+
+fn keep_handoffs_out_of_git(worktree: &Path) {
+    if let Err(error) = handoffs::keep_out_of_git(worktree) {
+        tracing::warn!(worktree = %worktree.display(), %error, "can't keep handoff files out of git");
+    }
 }
 
 fn make_parent(worktree: &Path) -> Result<(), GitError> {
