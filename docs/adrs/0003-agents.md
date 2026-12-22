@@ -138,7 +138,7 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | `lock`             | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours                                                                          |
 | `version_args`     | For a command: the arguments that print its version. The default is `["--version"]`                                                                                                          |
 | `attach`           | The command that opens an agent session in the agent's own CLI. Optional                                                                                                                     |
-| `attach_trusted`   | Args tako adds to `attach` when you trust the arm's repo. `{quoted_worktree}` is the worktree's real path, in quotes. Optional                                                               |
+| `attach_trusted`   | Args tako adds to `attach`, like one that says you trust the worktree. `{quoted_worktree}` is the worktree's real path, in quotes. Optional                                                  |
 | `attach_note`      | A line `tako attach` prints before it opens the agent's CLI. Optional                                                                                                                        |
 | `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)                                                                                     |
 | `mcp_add_http`     | The same for an http server, with `{url}`. Optional. See [TDD 0007](../tdds/0007-mcp.md#agents-own-configs)                                                                                  |
@@ -334,7 +334,7 @@ Left out, with the reason:
 
 Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, like `codex-acp` or `claude-agent-acp`. The profile hides the difference.
 
-- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. When you trust the arm's repo, tako adds the profile's `attach_trusted` args, so the CLI doesn't ask whether you trust the worktree. tako never writes the agent's config for it. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server ([0010](0010-agent-context.md)). Claude Code and Codex keep the system prompt the session got over ACP ([spike results](#spike-results)).
+- **`tako attach`** picks one arm and runs its profile's `attach` command in a terminal. If a profile has none, tako says so and keeps the arm in tako. You have to trust the arm's repo in tako first. Then tako adds the profile's `attach_trusted` args, so the CLI doesn't ask whether you trust the worktree. tako never writes the agent's config for it. While an arm is attached, tako locks it, so two programs never write one agent session. The agent's own CLI doesn't get tako's MCP server ([0010](0010-agent-context.md)), and tako's permission rules don't apply in it. `tako attach` says both. Claude Code and Codex keep the system prompt the session got over ACP ([spike results](#spike-results)).
 - **No ACP at all:** tako runs the agent's terminal UI in a PTY (a pseudo-terminal). You get raw output, with no structure and no permission prompts in tako's UI.
 - **tako's MCP server:** one server, built with `rmcp`, the official Rust SDK ([0010](0010-agent-context.md)). `takod` serves it over streamable HTTP on localhost. A stdio launcher, the [MCP relay](../tdds/0007-mcp.md#mcp-relay), covers agents without HTTP support.
 - **Telling agents about tako's data:** see [ADR 0010](0010-agent-context.md).
@@ -403,6 +403,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-22:** You decided that an arm opens in its CLI only after you trust its repo in tako ([#32](https://github.com/andresousadotpt/tako/issues/32)).
 - **2026-12-21:** You decided that a profile can have a name to show, in the new optional [`shown_name`](#shown-name) field. tako says "Claude Code", not `claude-code` ([#145](https://github.com/andresousadotpt/tako/issues/145)).
 - **2026-12-20:** You decided that a profile can list each model's efforts, in the new `efforts` field, so the model picker offers them on a fresh `takod` ([#121](https://github.com/andresousadotpt/tako/issues/121)).
 - **2026-12-20:** You decided how an attached arm skips the agent's folder trust question. Codex: when you trust the arm's repo, `tako attach` passes `-c projects={"<worktree>"={trust_level="trusted"}}`, through the new `attach_trusted` field. It holds for that one CLI session, and Codex writes no file. Claude Code has no flag or env var for it, and keeps its trust in `~/.claude.json`, which tako never writes. So the new `attach_note` field prints a note: Claude Code may ask once per repo, since a git worktree shares the trust of its main checkout ([#116](https://github.com/andresousadotpt/tako/issues/116)).

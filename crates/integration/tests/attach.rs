@@ -12,7 +12,9 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
 use tako_protocol::attach::ArmBusyData;
 use tako_protocol::mode::ArmMode;
+use tako_protocol::rule::NotTrustedData;
 use tako_protocol::session::{ArmState, SessionInfo};
+use tako_protocol::trust::{RepoTrustNotice, TrustState};
 use tako_protocol::types::ClientKind;
 use tako_protocol::{code, method};
 use tako_testkit::TempHome;
@@ -37,7 +39,7 @@ struct Attachable {
     worktree: PathBuf,
     record: PathBuf,
     _folders: TempDir,
-    _repo: TempDir,
+    repo: TempDir,
 }
 
 fn recording_cli(folder: &Path) -> (PathBuf, PathBuf) {
@@ -99,7 +101,7 @@ fn start_with(
         worktree: started.worktree,
         record,
         _folders: folders,
-        _repo: repo,
+        repo,
     }
 }
 
@@ -195,8 +197,7 @@ fn a_trusted_repo_opens_the_cli_with_the_trusted_args_and_the_note() {
     );
 }
 
-#[test]
-fn a_repo_you_dont_trust_opens_the_cli_without_the_trusted_args() {
+fn with_agent_settings() -> Attachable {
     let settings = [(".claude/settings.json", "{}\n")];
     let attachable = start_with(
         ONE_TURN_THEN_CLOSE,
@@ -205,15 +206,59 @@ fn a_repo_you_dont_trust_opens_the_cli_without_the_trusted_args() {
         &settings,
     );
     turn_ended(&attachable);
+    attachable
+}
+
+fn trust(attachable: &Attachable) {
+    let app = &attachable.arms.app;
+    let folder = attachable.repo.path();
+    let digest = app.get_repo_trust(folder).unwrap().digest;
+    app.set_repo_trust(folder, &digest).unwrap();
+}
+
+fn assert_refused_until_you_trust_it(attachable: &Attachable) {
+    let printed = tako_attach(attachable);
+    assert_eq!(printed.code, EXIT_FAILED);
+    assert_eq!(printed.output, "");
+    let folder = attachable.repo.path().display();
+    let why = format!(
+        "{folder} isn't trusted in tako. Its files can run commands in the CLI, so review the repo first. Open the session in tako to do that."
+    );
+    assert!(printed.errors.contains(&why), "{}", printed.errors);
+    assert!(!attachable.record.exists());
+    assert_eq!(state_of(attachable), ArmState::Running);
+}
+
+#[test]
+fn a_repo_you_dont_trust_keeps_the_arm_running_in_tako() {
+    let attachable = with_agent_settings();
+    let cli = attachable.arms.takod.connect_as(ClientKind::Cli);
+    let refused = rpc_error(cli.attach_arm(&attachable.arm));
+    assert_eq!(refused.code, code::NOT_TRUSTED);
+    let data: NotTrustedData = refused.data_as().unwrap();
+    assert_eq!(data.folder, attachable.repo.path());
+    assert_refused_until_you_trust_it(&attachable);
+    trust(&attachable);
     let printed = tako_attach(&attachable);
     assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
-    assert!(printed.output.contains("Pick Yes when the CLI asks."));
     let record = fs::read_to_string(&attachable.record).unwrap();
-    let worktree = fs::canonicalize(&attachable.worktree).unwrap();
-    assert_eq!(
-        record,
-        format!("--resume fake-session\n{}\n", worktree.display())
-    );
+    assert!(record.contains("trust_level=\"trusted\""), "{record}");
+}
+
+#[test]
+fn a_repo_whose_config_changed_needs_your_trust_again() {
+    let attachable = with_agent_settings();
+    trust(&attachable);
+    fs::write(
+        attachable.repo.path().join(".claude/settings.json"),
+        "{\"model\": \"sonnet\"}\n",
+    )
+    .unwrap();
+    attachable.arms.next_where(|notification| {
+        notification.method == method::REPO_TRUST_CHANGED
+            && params::<RepoTrustNotice>(notification).state == TrustState::Changed
+    });
+    assert_refused_until_you_trust_it(&attachable);
 }
 
 #[test]

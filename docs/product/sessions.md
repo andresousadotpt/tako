@@ -35,7 +35,9 @@ In the app, **Attach** on an arm copies this command, and **Open in terminal** (
 
 A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
 
-The agent's own CLI doesn't get tako's MCP server. Some agents, like Claude Code and Codex, keep tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.
+Trust the arm's repo in tako first. If you haven't, `tako attach` says so and leaves the arm in tako.
+
+The agent's own CLI doesn't get tako's MCP server, and tako's permission rules don't apply in it. Some agents, like Claude Code and Codex, keep tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.
 
 ## A task across repos
 

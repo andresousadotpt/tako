@@ -44,7 +44,7 @@ pub async fn attach(
     let (file, record) = arm_record(&daemon, &arm)?;
     let env = daemon.agents().env().await;
     let command = attach_command(&daemon, &record.agent, &env)?;
-    let trusted = trusts_the_repo(&daemon, &file, &record.repo).await;
+    refuse_an_untrusted_repo(&daemon, &file, &record).await?;
     arm_record(&daemon, &arm)?;
     daemon.arms().lock_for_attach(&arm, connection)?;
     match close_agent_session(&daemon, &record).await {
@@ -54,7 +54,6 @@ pub async fn attach(
             let session = FilledIn {
                 agent_session,
                 worktree: &record.worktree,
-                trusted,
             };
             Ok(filled(command, &session, &env))
         }
@@ -117,15 +116,37 @@ fn words_of(template: &str) -> Vec<String> {
     template.split_whitespace().map(str::to_string).collect()
 }
 
-async fn trusts_the_repo(daemon: &Arc<Daemon>, file: &SessionFile, repo: &RepoId) -> bool {
+async fn refuse_an_untrusted_repo(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    record: &ArmRecord,
+) -> Result<(), RpcError> {
+    let folders = checked_folders_of(daemon, file, &record.repo).await;
+    let untrusted = if folders.is_empty() {
+        file.folder_of(&record.repo).map(Path::to_path_buf)
+    } else {
+        match daemon.trust().not_trusted(&folders).into_iter().next() {
+            Some(folder) => Some(folder),
+            None => return Ok(()),
+        }
+    };
+    Err(RpcError::not_trusted(
+        untrusted.as_deref().unwrap_or(&record.worktree),
+    ))
+}
+
+async fn checked_folders_of(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    repo: &RepoId,
+) -> Vec<PathBuf> {
     let identified = identify_folders(daemon, file.folders.clone()).await;
     trust_methods::check_unchecked(daemon, &identified).await;
-    let folders: Vec<PathBuf> = identified
+    identified
         .into_iter()
         .filter(|(_, folder_repo)| folder_repo.as_ref() == Some(repo))
         .map(|(folder, _)| folder)
-        .collect();
-    !folders.is_empty() && daemon.trust().not_trusted(&folders).is_empty()
+        .collect()
 }
 
 fn not_on_path(agent: &str, program: &str) -> RpcError {
@@ -188,20 +209,14 @@ fn no_agent_session(arm: &ArmId) -> RpcError {
 struct FilledIn<'a> {
     agent_session: AgentSessionId,
     worktree: &'a Path,
-    trusted: bool,
 }
 
 fn filled(command: AttachCommand, session: &FilledIn, env: &AgentEnv) -> ArmAttachResult {
     let quoted_worktree = quoted_real_path(session.worktree);
-    let trusted_args = if session.trusted {
-        command.trusted_args.as_slice()
-    } else {
-        &[]
-    };
     let args = command
         .args
         .iter()
-        .chain(trusted_args)
+        .chain(&command.trusted_args)
         .map(|arg| {
             arg.replace(SESSION_PLACEHOLDER, session.agent_session.as_str())
                 .replace(QUOTED_WORKTREE_PLACEHOLDER, &quoted_worktree)
@@ -254,11 +269,10 @@ mod tests {
         }
     }
 
-    fn session(worktree: &Path, trusted: bool) -> FilledIn<'_> {
+    fn session(worktree: &Path) -> FilledIn<'_> {
         FilledIn {
             agent_session: AgentSessionId::parse("abc").unwrap(),
             worktree,
-            trusted,
         }
     }
 
@@ -270,17 +284,17 @@ mod tests {
 
     #[test]
     fn the_agent_session_id_fills_the_placeholder() {
-        let result = filled(command(), &session(Path::new("/work"), false), &env());
-        assert_eq!(result.args, ["resume", "abc"]);
+        let result = filled(command(), &session(Path::new("/work")), &env());
+        assert_eq!(result.args[..2], ["resume", "abc"]);
         assert_eq!(result.folder, Path::new("/work"));
         assert_eq!(result.env[PATH], "/bin");
         assert_eq!(result.note.as_deref(), Some("Pick Yes."));
     }
 
     #[test]
-    fn a_trusted_repo_adds_the_trusted_args_with_the_worktree_as_one_key() {
+    fn the_trusted_args_follow_with_the_worktree_as_one_key() {
         let worktree = Path::new("/Users/me/github.com/api.v2");
-        let result = filled(command(), &session(worktree, true), &env());
+        let result = filled(command(), &session(worktree), &env());
         assert_eq!(result.args[..3], ["resume", "abc", "-c"]);
         let projects = trusted_projects(&result.args[3]);
         assert_eq!(
@@ -292,7 +306,7 @@ mod tests {
     #[test]
     fn the_quoted_worktree_escapes_quotes_and_backslashes() {
         let worktree = Path::new("/work/a \"b\" \\c");
-        let result = filled(command(), &session(worktree, true), &env());
+        let result = filled(command(), &session(worktree), &env());
         let projects = trusted_projects(&result.args[3]);
         assert!(projects.contains_key("/work/a \"b\" \\c"));
     }

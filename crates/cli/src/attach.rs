@@ -1,12 +1,14 @@
 use std::ffi::OsString;
 use std::io;
+use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
 
-use tako_protocol::CallError;
 use tako_protocol::agent::{Agent, shown_name};
 use tako_protocol::attach::ArmAttachResult;
+use tako_protocol::rule::NotTrustedData;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::types::{Empty, SessionId};
+use tako_protocol::{CallError, code};
 
 use crate::Cli;
 use crate::connect::{connect, say_hello};
@@ -20,7 +22,7 @@ pub fn attach(cli: &mut Cli, session: OsString) -> Result<(), Failure> {
     let arms = client.get_session(&session)?.arms;
     let agents = client.list_agents()?.agents;
     let chosen = pick_arm(cli, &session, &arms, &agents)?;
-    let command = client.attach_arm(&chosen.arm)?;
+    let command = client.attach_arm(&chosen.arm).map_err(refusal)?;
     writeln!(cli.output, "{}", notice(shown_name(&agents, &chosen.agent)))?;
     if let Some(note) = &command.note {
         writeln!(cli.output, "{note}")?;
@@ -33,8 +35,27 @@ pub fn attach(cli: &mut Cli, session: OsString) -> Result<(), Failure> {
 
 pub fn notice(agent: &str) -> String {
     format!(
-        "{agent}'s CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako."
+        "tako's permission rules don't apply in the CLI. {agent} uses its own. The CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako."
     )
+}
+
+fn refusal(error: CallError) -> Failure {
+    match untrusted_folder(&error) {
+        Some(folder) => Failure::new(format!(
+            "{} isn't trusted in tako. Its files can run commands in the CLI, so review the repo first. Open the session in tako to do that.",
+            folder.display()
+        )),
+        None => error.into(),
+    }
+}
+
+fn untrusted_folder(error: &CallError) -> Option<PathBuf> {
+    match error {
+        CallError::Rpc(error) if error.code == code::NOT_TRUSTED => {
+            error.data_as::<NotTrustedData>().map(|data| data.folder)
+        }
+        _ => None,
+    }
 }
 
 fn pick_arm<'a>(

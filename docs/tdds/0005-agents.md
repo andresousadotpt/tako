@@ -479,13 +479,15 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 `tako attach <session>` moves one arm to its agent's own CLI (#24).
 
 1. The CLI calls `session.get` and lists the arms. You pick one. With one arm, the CLI picks it.
-2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, and with `-32009` when the command in `attach` isn't on your `PATH`. You can attach a failed arm, and that clears its failure.
+2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, with `-32009` when the command in `attach` isn't on your `PATH`, and with `-32015` when you haven't trusted the arm's repo. You can attach a failed arm, and that clears its failure.
 3. `takod` locks the arm, then closes its agent session: `session/close` and a stop of the agent process. It keeps `agent_session` in the session file. Two programs never hold one agent session.
 4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet, or with an ID that breaks [the rule](#sessions), gets `-32004`.
-    - **Trusted repo:** when you trust the arm's repo, `takod` adds the profile's `attach_trusted` args, split on spaces. `{quoted_worktree}` becomes the worktree's real path as a JSON string, so a `"` or `\` in it is escaped. For Codex, `-c projects={"<worktree>"={trust_level="trusted"}}` trusts the worktree for that one CLI session. tako checks the repo's trust first if it hasn't yet. A repo you don't trust gets no `attach_trusted` args, so the agent's CLI asks.
+    - **Trust args:** `takod` adds the profile's `attach_trusted` args, split on spaces. `{quoted_worktree}` becomes the worktree's real path as a JSON string, so a `"` or `\` in it is escaped. For Codex, `-c projects={"<worktree>"={trust_level="trusted"}}` trusts the worktree for that one CLI session.
     - **Note:** `takod` also returns the profile's `attach_note`, if it has one.
-5. The CLI prints "Claude Code's CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
+5. The CLI prints "tako's permission rules don't apply in the CLI. Claude Code uses its own. The CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
 6. When the command exits, the CLI calls `arm.detach`. `takod` unlocks the arm. The next `arm.prompt` starts the agent again, loads the agent session, and sets the session's mode, even one you changed while the arm was attached. The app also shows the turns you had in the CLI.
+
+**Trust first.** You have to trust the arm's repo in tako before the arm opens in its CLI ([TDD 0006](0006-gates.md#repo-trust)). A repo with no config needs no trust. tako checks the repo first if it hasn't yet. When it refuses, the arm stays as it is, and `tako attach` prints "<folder> isn't trusted in tako. Its files can run commands in the CLI, so review the repo first. Open the session in tako to do that."
 
 The lock belongs to the CLI's connection. If the CLI dies, the connection closes, and `takod` unlocks the arm. While it's locked, `arm.prompt` gets `-32010`, `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
 
