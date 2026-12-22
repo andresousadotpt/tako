@@ -44,6 +44,7 @@ gpui-component = { workspace = true, features = [
 ] }
 gpui-kit-assets.workspace = true
 gpui_platform.workspace = true
+imara-diff.workspace = true
 jiff.workspace = true
 libc.workspace = true
 png.workspace = true

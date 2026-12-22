@@ -66,9 +66,9 @@ async fn open_editor(
     let opening = cx.update(|cx| {
         cx.activate(true);
         let options = at_full_speed_without_focus(shell::window_options(cx));
-        cx.open_window(options, move |_, cx| {
+        cx.open_window(options, move |window, cx| {
             cx.new(|cx| {
-                let mut editor = EditorView::new(connection);
+                let mut editor = EditorView::new(connection, window, cx);
                 editor.show(Some(session), cx);
                 editor
             })

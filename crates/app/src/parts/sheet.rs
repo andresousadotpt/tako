@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::appearance;
-use crate::parts::banner::{Banner, error_banner};
+use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button, shortcut_hint};
 use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
@@ -252,7 +252,8 @@ fn tabs_and_file_headers(cx: &App) -> Div {
 }
 
 fn editor_parts(cx: &App) -> Div {
-    let banner = Banner {
+    let failed = Banner {
+        tone: Tone::Error,
         title: "tako can't save lib/net.ts: permission denied.".into(),
         detail: "Your text stays here, not saved.".into(),
         ask_error: None,
@@ -282,6 +283,17 @@ fn editor_parts(cx: &App) -> Div {
             },
             cx,
         ));
+    let changed = Banner {
+        tone: Tone::Question,
+        title: "Writer changed this file.".into(),
+        detail: "You have unsaved text.".into(),
+        ask_error: None,
+    };
+    let answers = vec![
+        button("sheet-compare", "Compare", ButtonKind::Primary, cx),
+        button("sheet-keep", "Keep mine", ButtonKind::Secondary, cx),
+        button("sheet-take", "Take theirs", ButtonKind::Secondary, cx),
+    ];
     let question = dialog_box("sheet-dialog", 400., cx)
         .child(title_line(cx).child("Save your text in 1 file?"))
         .child("If you don't save, you lose what you typed since the last save.");
@@ -292,7 +304,8 @@ fn editor_parts(cx: &App) -> Div {
             .child(
                 div()
                     .w(px(460.))
-                    .child(error_banner(banner, vec![ask], cx))
+                    .child(banner(failed, vec![ask], cx))
+                    .child(banner(changed, answers, cx))
                     .child(status_line(
                         "Ln 1, Col 1".into(),
                         Some("Plain mode, large file".into()),

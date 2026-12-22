@@ -276,3 +276,119 @@ fn an_error_has_no_code_and_no_capital() {
     let error = io::Error::from_raw_os_error(libc::ENOSPC);
     assert_eq!(shown_error(&error), "no space left on device");
 }
+
+fn old_file(path: &Path) -> (Folder, &OsStr, OldFile) {
+    let (folder, name) = folder_and_name(path).unwrap();
+    let mut file = folder.open_file(name, Access::ReadAndWrite).unwrap();
+    let old = OldFile {
+        before: file.metadata().unwrap(),
+        bytes: read_all(&mut file).unwrap(),
+        file,
+    };
+    (folder, name, old)
+}
+
+#[test]
+fn a_change_while_a_save_runs_stops_the_save() {
+    let repo = Repo::new();
+    let path = repo.write("net.ts", b"old\n");
+    let (folder, name, old) = old_file(&path);
+    fs::write(&path, "new\n").unwrap();
+    let written = write(&folder, name, old, b"mine\n");
+    assert_eq!(written, Err(CantSave::ChangedOnDisk));
+    assert_eq!(fs::read(&path).unwrap(), b"new\n");
+    assert_eq!(repo.names(), ["net.ts"]);
+}
+
+#[test]
+fn a_file_put_in_its_place_while_a_save_runs_stays() {
+    let repo = Repo::new();
+    let path = repo.write("net.ts", b"old\n");
+    let (folder, name, old) = old_file(&path);
+    let other = repo.write("other.ts", b"from the Writer\n");
+    fs::rename(&other, &path).unwrap();
+    let written = write(&folder, name, old, b"mine\n");
+    assert_eq!(written, Err(CantSave::ChangedOnDisk));
+    assert_eq!(fs::read(&path).unwrap(), b"from the Writer\n");
+}
+
+#[test]
+fn a_hard_link_that_changes_while_a_save_runs_stops_the_save() {
+    let repo = Repo::new();
+    let path = repo.write("a.txt", b"old\n");
+    fs::hard_link(&path, repo.folder.join("b.txt")).unwrap();
+    let (folder, name, old) = old_file(&path);
+    fs::write(&path, "new\n").unwrap();
+    let written = write(&folder, name, old, b"mine\n");
+    assert_eq!(written, Err(CantSave::ChangedOnDisk));
+    assert_eq!(fs::read(&path).unwrap(), b"new\n");
+    assert_eq!(repo.names(), ["a.txt", "b.txt"]);
+}
+
+#[test]
+fn keeping_your_text_writes_over_the_version_you_saw_only() {
+    let repo = Repo::new();
+    let path = repo.write("net.ts", b"old\r\n");
+    let (file, _) = repo.open(&path);
+    fs::write(&path, "from the Writer\n").unwrap();
+    let (theirs, _) = repo.open(&path);
+    fs::write(&path, "from the Writer, again\n").unwrap();
+    let over = file.over(&theirs);
+    assert_eq!(repo.save(&over, "mine\n"), Err(CantSave::ChangedOnDisk));
+    fs::write(&path, "from the Writer\n").unwrap();
+    repo.save(&over, "mine\n").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"mine\r\n");
+}
+
+#[test]
+fn a_deleted_file_comes_back_with_its_folder_and_its_mode() {
+    let repo = Repo::new();
+    fs::create_dir_all(repo.folder.join("src/lib")).unwrap();
+    let path = repo.write("src/lib/run.sh", b"old\n");
+    set_mode(&path, 0o751);
+    let (file, _) = repo.open(&path);
+    fs::remove_dir_all(repo.folder.join("src")).unwrap();
+    let saved = save_again(&file, "mine\n", &repo.folders).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"mine\n");
+    assert_eq!(mode(&path), 0o751);
+    repo.save(&saved, "next\n").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"next\n");
+}
+
+#[test]
+fn a_new_file_with_the_same_name_is_not_overwritten() {
+    let repo = Repo::new();
+    let path = repo.write("net.ts", b"old\n");
+    let (file, _) = repo.open(&path);
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, "from the Writer\n").unwrap();
+    let saved = save_again(&file, "mine\n", &repo.folders);
+    assert_eq!(saved, Err(CantSave::ChangedOnDisk));
+    assert_eq!(fs::read(&path).unwrap(), b"from the Writer\n");
+    assert_eq!(repo.names(), ["net.ts"]);
+}
+
+#[test]
+fn a_deleted_file_is_not_saved_through_a_link() {
+    let repo = Repo::new();
+    let outside = repo.root.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::create_dir(repo.folder.join("lib")).unwrap();
+    let path = repo.write("lib/net.ts", b"old\n");
+    let (file, _) = repo.open(&path);
+    fs::remove_dir_all(repo.folder.join("lib")).unwrap();
+    symlink(&outside, repo.folder.join("lib")).unwrap();
+    assert!(save_again(&file, "mine\n", &repo.folders).is_err());
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+}
+
+#[test]
+fn a_file_of_a_worktree_that_is_gone_says_so() {
+    let repo = Repo::new();
+    let path = repo.write("net.ts", b"old\n");
+    let (file, _) = repo.open(&path);
+    fs::remove_dir_all(&repo.folder).unwrap();
+    let saved = save_again(&file, "mine\n", &repo.folders);
+    assert_eq!(saved, Err(CantSave::Failed(FOLDER_GONE.to_string())));
+    assert!(!repo.folder.exists());
+}

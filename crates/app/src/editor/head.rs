@@ -17,10 +17,17 @@ pub struct Head {
     pub badge: Option<String>,
     pub path: SharedString,
     pub is_unsaved: bool,
-    pub is_read_only: bool,
+    pub pill: Option<Pill>,
     pub arm: Option<String>,
     pub kind: SharedString,
     pub is_expanded: Option<bool>,
+    pub buttons: Vec<Stateful<Div>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pill {
+    ReadOnly,
+    Compare,
 }
 
 pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div {
@@ -59,7 +66,7 @@ pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div
                         .child(head.path),
                 )
                 .children(head.is_unsaved.then(|| unsaved_dot(cx)))
-                .children(head.is_read_only.then(|| read_only(cx)))
+                .children(head.pill.map(|pill| pill.render(cx)))
                 .children(head.arm.map(|arm| {
                     div()
                         .debug_selector(|| "editor-arm".to_string())
@@ -72,12 +79,13 @@ pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(14.))
+                .gap(px(if head.buttons.is_empty() { 14. } else { 6. }))
                 .child(head.kind)
                 .children(
                     head.is_expanded
                         .map(|is_expanded| expand_button(is_expanded, on_expand, cx)),
-                ),
+                )
+                .children(head.buttons),
         )
 }
 
@@ -91,18 +99,24 @@ fn unsaved_dot(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn read_only(cx: &App) -> AnyElement {
-    div()
-        .debug_selector(|| "read-only".to_string())
-        .flex_none()
-        .px(px(6.))
-        .py(px(2.))
-        .rounded(px(4.))
-        .bg(hsla(cx.palette().fill))
-        .text_role(TextRole::Small, cx)
-        .text_color(hsla(cx.palette().label))
-        .child(labels::READ_ONLY)
-        .into_any_element()
+impl Pill {
+    fn render(self, cx: &App) -> AnyElement {
+        let (selector, label) = match self {
+            Pill::ReadOnly => ("read-only", labels::READ_ONLY),
+            Pill::Compare => ("comparing", labels::COMPARE),
+        };
+        div()
+            .debug_selector(|| selector.to_string())
+            .flex_none()
+            .px(px(6.))
+            .py(px(2.))
+            .rounded(px(4.))
+            .bg(hsla(cx.palette().fill))
+            .text_role(TextRole::Small, cx)
+            .text_color(hsla(cx.palette().label))
+            .child(label)
+            .into_any_element()
+    }
 }
 
 fn expand_button(

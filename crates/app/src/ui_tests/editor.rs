@@ -2,7 +2,7 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
+use gpui::{App, AppContext, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tako_protocol::diff::{FileDiff, NoText};
 use tako_protocol::method;
@@ -16,6 +16,7 @@ use crate::workspace::Selection;
 
 mod leaving;
 mod menu;
+mod on_disk;
 
 struct Repo {
     harness: Harness,
@@ -272,7 +273,8 @@ fn a_file_that_changed_on_disk_is_not_overwritten(cx: &mut TestAppContext) {
     fs::write(repo.file("lib/net.ts"), "from the Writer\n").unwrap();
     repo.press("cmd-s", cx);
     assert_eq!(repo.on_disk("lib/net.ts"), "from the Writer\n");
-    assert!(repo.sees("save-failed", cx));
+    assert!(repo.sees("disk-banner", cx));
+    assert!(!repo.sees("save-failed", cx));
     assert!(repo.sees("unsaved", cx));
     assert_eq!(repo.text(cx).as_deref(), Some("one\nmine two\nthree\n"));
 }

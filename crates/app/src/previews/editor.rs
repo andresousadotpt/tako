@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point};
 use gpui_component::input::Position;
 use tempfile::TempDir;
@@ -132,6 +134,7 @@ fn changes() -> String {
 struct Preview {
     cx: HeadlessAppContext,
     window: WindowHandle<Workspace>,
+    takod: Arc<FakeTakod>,
     files: Files,
 }
 
@@ -148,7 +151,7 @@ impl Preview {
         let takod = files.takod();
         takod.set_settings_file(settings);
         let mut cx = headless_app();
-        let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
+        let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(Arc::clone(&takod), true));
         cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
         cx.run_until_parked();
         let window = cx
@@ -158,7 +161,12 @@ impl Preview {
             })
             .expect("can't open the headless window");
         cx.run_until_parked();
-        let mut preview = Preview { cx, window, files };
+        let mut preview = Preview {
+            cx,
+            window,
+            takod,
+            files,
+        };
         preview.update(|workspace, _, cx| workspace.select(Screen::session().selection, cx));
         preview
     }
@@ -200,6 +208,34 @@ impl Preview {
     fn open_unsaved_net(&mut self) {
         self.open("sync-service", NET, 1);
         self.type_text(LAST_TYPED, ")");
+    }
+
+    fn a_second_later(&mut self) {
+        self.cx.advance_clock(Duration::from_secs(1));
+        self.cx.run_until_parked();
+    }
+
+    fn arm_edits_net(&mut self) {
+        let update = json!({
+            "arm": "writer",
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "edit-net",
+                "title": "Edit lib/net.ts",
+                "kind": "edit",
+                "status": "completed",
+                "locations": [{"path": self.files.path("sync-service", NET)}],
+            },
+        });
+        self.takod.notify_app(method::ARM_UPDATE, Some(update));
+        self.cx.run_until_parked();
+    }
+
+    fn compare(&mut self) {
+        self.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.compare(cx));
+        });
     }
 
     fn right_click(&mut self, x: f32, y: f32) {
@@ -306,9 +342,6 @@ fn failed_save_screens() {
     preview_editor("76-macos-blocks", LIMITS, WINDOW, |preview| {
         show_failed_save(preview, CantSave::BlockedByMacOs)
     });
-    preview_editor("76-changed-on-disk", LIMITS, WINDOW, |preview| {
-        show_failed_save(preview, CantSave::ChangedOnDisk)
-    });
 }
 
 fn show_failed_save(preview: &mut Preview, error: CantSave) {
@@ -319,10 +352,53 @@ fn show_failed_save(preview: &mut Preview, error: CantSave) {
     });
 }
 
+const CHANGED: &str = "editor/77-changed-on-disk";
+const DRAWN_CALL: &str = "Math.min(200 * 2 ** i, MAX_DELAY)";
+const BEFORE_THE_CHANGE: Position = Position {
+    line: 14,
+    character: 18,
+};
+
+fn change_the_open_file(preview: &mut Preview) {
+    let text = |delay: &str| NET_TEXT.replace(DRAWN_CALL, delay);
+    preview
+        .files
+        .write("sync-service", NET, text("i)").as_bytes());
+    preview.open("sync-service", NET, 15);
+    preview.type_text(BEFORE_THE_CHANGE, "200 * 2 ** ");
+    preview
+        .files
+        .write("sync-service", NET, text("backoff(i))").as_bytes());
+    preview.arm_edits_net();
+    preview.a_second_later();
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn changed_on_disk_screens() {
+    preview_editor("77-changed", CHANGED, WINDOW, change_the_open_file);
+    preview_editor("77-compare", CHANGED, WINDOW, |preview| {
+        change_the_open_file(preview);
+        preview.compare();
+    });
+    preview_editor("77-deleted", CHANGED, WINDOW, |preview| {
+        preview.open_unsaved_net();
+        fs::remove_file(preview.files.path("sync-service", NET)).expect("can't delete the sample");
+        preview.a_second_later();
+    });
+    preview_editor("77-changed-narrow", CHANGED, NARROW, change_the_open_file);
+    preview_editor("77-lit-lines", CHANGED, WINDOW, |preview| {
+        preview.open("sync-service", NET, 1);
+        let text = NET_TEXT.replace("tries = 3", "tries = 5");
+        preview.files.write("sync-service", NET, text.as_bytes());
+        preview.a_second_later();
+    });
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn save_question_screens() {
-    let drawn = "editor/77-changed-on-disk";
+    let drawn = CHANGED;
     preview_editor("77-save-question", drawn, WINDOW, |preview| {
         preview.open_unsaved_net();
         preview.open("web", BANNER, 1);

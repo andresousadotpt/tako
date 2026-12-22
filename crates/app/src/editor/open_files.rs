@@ -1,17 +1,20 @@
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures::lock::Mutex;
-use gpui::{AppContext, Context, Entity, SharedString, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, SharedString, Subscription, Window};
 use gpui_component::Rope;
-use gpui_component::input::{EditorState, InputEvent};
+use gpui_component::input::{EditorState, InputEvent, LineDecorationCollection};
 use tako_protocol::types::SessionId;
 
+use crate::editor::compare::Compare;
+use crate::editor::disk_look::{DiskText, Stamp};
 use crate::editor::file_store::{CantSave, DiskFile};
 use crate::editor::folders::{Place, SessionFolders};
 use crate::editor::languages::{self, Language, TextMode};
 use crate::editor::view::EditorView;
+use crate::editor::who::Moment;
 use crate::labels;
 
 const KEPT_WITH_NO_UNSAVED_TEXT: usize = 10;
@@ -29,6 +32,12 @@ pub struct UnsavedFile {
     pub path: SharedString,
 }
 
+pub enum Conflict {
+    Changed(Box<DiskText>),
+    NotText,
+    Deleted,
+}
+
 pub struct OpenFile {
     pub key: FileKey,
     pub disk: DiskFile,
@@ -36,9 +45,14 @@ pub struct OpenFile {
     pub language: Language,
     pub mode: TextMode,
     pub text: Entity<EditorState>,
-    pub is_unsaved: bool,
     pub save_error: Option<CantSave>,
-    pub saving: Arc<Mutex<()>>,
+    pub conflict: Option<Conflict>,
+    pub compare: Option<Compare>,
+    pub looked_at: Option<Stamp>,
+    pub matched_the_disk: Moment,
+    pub turn: Arc<Mutex<()>>,
+    pub lit_lines: Option<LineDecorationCollection>,
+    has_your_text: bool,
     saved: Rope,
     _subscriptions: [Subscription; 2],
 }
@@ -49,6 +63,7 @@ impl OpenFile {
         disk: DiskFile,
         text: String,
         folders: SessionFolders,
+        now: Moment,
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) -> OpenFile {
@@ -90,11 +105,24 @@ impl OpenFile {
             language,
             mode,
             text: state,
-            is_unsaved: false,
             save_error: None,
-            saving: Arc::default(),
+            conflict: None,
+            compare: None,
+            looked_at: None,
+            matched_the_disk: now,
+            turn: Arc::default(),
+            lit_lines: None,
+            has_your_text: false,
             saved,
             _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn grammar(&self) -> &'static str {
+        if self.mode.is_plain {
+            languages::PLAIN_TEXT.grammar
+        } else {
+            self.language.grammar
         }
     }
 
@@ -113,19 +141,45 @@ impl OpenFile {
         }
     }
 
-    pub fn compare_with_saved(&mut self, now: &Rope) {
-        self.is_unsaved = *now != self.saved;
+    pub fn has_your_text(&self) -> bool {
+        self.has_your_text
     }
 
-    pub fn was_saved(&mut self, disk: DiskFile, saved: Rope, now: &Rope) {
+    pub fn is_unsaved(&self) -> bool {
+        self.has_your_text || (self.conflict.is_some() && !self.is_read_only())
+    }
+
+    pub fn is_deleted(&self) -> bool {
+        matches!(self.conflict, Some(Conflict::Deleted))
+    }
+
+    pub fn theirs(&self) -> Option<&DiskText> {
+        match &self.conflict {
+            Some(Conflict::Changed(theirs)) => Some(theirs),
+            Some(Conflict::NotText | Conflict::Deleted) | None => None,
+        }
+    }
+
+    pub fn now(&self, cx: &App) -> Rope {
+        self.text.read(cx).text().clone()
+    }
+
+    pub fn compare_with_saved(&mut self, now: &Rope) {
+        self.has_your_text = *now != self.saved;
+    }
+
+    pub fn matches(&mut self, disk: DiskFile, saved: Rope, at: Moment, now: &Rope) {
         self.disk = disk;
         self.saved = saved;
+        self.matched_the_disk = at;
         self.save_error = None;
+        self.conflict = None;
+        self.compare = None;
         self.compare_with_saved(now);
     }
 }
 
-pub fn shown_path(place: Option<&Place>, path: &std::path::Path) -> SharedString {
+pub fn shown_path(place: Option<&Place>, path: &Path) -> SharedString {
     match place {
         Some(place) => place.path.display().to_string().into(),
         None => labels::home_path(path, env::home_dir().as_deref()).into(),
@@ -169,7 +223,13 @@ impl OpenFiles {
     }
 
     pub fn unsaved(&self) -> impl Iterator<Item = &OpenFile> {
-        self.oldest_first.iter().filter(|file| file.is_unsaved)
+        self.oldest_first.iter().filter(|file| file.is_unsaved())
+    }
+
+    pub fn unsaved_at(&self, session: &SessionId, path: &Path) -> Option<FileKey> {
+        self.unsaved()
+            .find(|file| &file.key.session == session && file.disk.was_asked_as(path))
+            .map(|file| file.key.clone())
     }
 
     #[cfg(test)]
@@ -179,10 +239,10 @@ impl OpenFiles {
     }
 
     fn drop_the_oldest(&mut self) {
-        let clean = self.oldest_first.iter().filter(|file| !file.is_unsaved);
+        let clean = self.oldest_first.iter().filter(|file| !file.is_unsaved());
         let mut to_drop = clean.count().saturating_sub(KEPT_WITH_NO_UNSAVED_TEXT);
         self.oldest_first.retain(|file| {
-            let is_dropped = to_drop > 0 && !file.is_unsaved;
+            let is_dropped = to_drop > 0 && !file.is_unsaved();
             to_drop -= usize::from(is_dropped);
             !is_dropped
         });

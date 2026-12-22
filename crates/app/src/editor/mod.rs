@@ -1,12 +1,17 @@
 mod another_app;
 mod cant_open;
+mod compare;
+mod disk_edits;
+mod disk_look;
 pub mod file_store;
 pub mod folders;
 mod head;
 mod labels;
 mod languages;
 mod menu;
+mod on_disk;
 pub mod open_files;
 pub mod question;
 mod text;
 pub mod view;
+mod who;

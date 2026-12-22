@@ -145,7 +145,7 @@ impl SessionView {
         let mode_select = cx.new(|cx| SelectState::new(mode_options.clone(), None, window, cx));
         let side_pane = cx.new(|cx| SidePane::new(connection.clone(), cx));
         let story = side_pane.read(cx).story().clone();
-        let editor = cx.new(|_| EditorView::new(connection.clone()));
+        let editor = cx.new(|cx| EditorView::new(connection.clone(), window, cx));
         let subscriptions = vec![
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),

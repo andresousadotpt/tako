@@ -100,7 +100,7 @@ fn a_save_that_fails_stops_the_quit_and_shows_the_file(cx: &mut TestAppContext) 
     quit(&repo, cx);
     repo.click("save-and-leave", cx);
     assert_eq!(repo.harness.quits.get(), 0);
-    assert!(repo.sees("save-failed", cx));
+    assert!(repo.sees("disk-banner", cx));
     assert_eq!(repo.text(cx).as_deref(), Some("one\nmine two\nthree\n"));
     assert_eq!(repo.on_disk("lib/net.ts"), "from the Writer\n");
     assert_eq!(repo.on_disk("lib/time.ts"), "mine sleep\n");

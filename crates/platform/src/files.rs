@@ -14,6 +14,7 @@ const FOLLOW_NO_LINK: c_int = libc::O_NOFOLLOW_ANY;
 const FOLLOW_NO_LINK: c_int = libc::O_NOFOLLOW;
 
 const ONLY_YOU: mode_t = 0o600;
+const NEW_FOLDER: mode_t = 0o777;
 const PERMISSION_BITS: u32 = 0o7777;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +47,35 @@ impl Folder {
 
     pub fn create_file(&self, name: &OsStr) -> io::Result<File> {
         self.open_at(name, libc::O_RDWR | libc::O_CREAT | libc::O_EXCL)
+    }
+
+    pub fn open_folder(&self, name: &OsStr) -> io::Result<Folder> {
+        Ok(Folder {
+            folder: self.open_at(name, libc::O_RDONLY | libc::O_DIRECTORY)?,
+        })
+    }
+
+    pub fn create_folder(&self, name: &OsStr) -> io::Result<()> {
+        let name = c_string(name)?;
+        done(unsafe { libc::mkdirat(self.folder.as_raw_fd(), name.as_ptr(), NEW_FOLDER) })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn rename_to_a_free_name(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (c_string(from)?, c_string(to)?);
+        let folder = self.folder.as_raw_fd();
+        let only_if_free = libc::RENAME_EXCL;
+        done(unsafe {
+            libc::renameatx_np(folder, from.as_ptr(), folder, to.as_ptr(), only_if_free)
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn rename_to_a_free_name(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        let (old, new) = (c_string(from)?, c_string(to)?);
+        let folder = self.folder.as_raw_fd();
+        done(unsafe { libc::linkat(folder, old.as_ptr(), folder, new.as_ptr(), 0) })?;
+        self.remove(from)
     }
 
     pub fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
@@ -193,6 +223,37 @@ mod tests {
         assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "b");
         opened.remove(OsStr::new("a.txt")).unwrap();
         assert!(!folder.join("a.txt").exists());
+    }
+
+    #[test]
+    fn a_rename_to_a_free_name_never_replaces_a_file() {
+        let (_root, folder) = sample();
+        fs::write(folder.join("a.txt"), "a").unwrap();
+        fs::write(folder.join("b.txt"), "b").unwrap();
+        symlink("gone", folder.join("link")).unwrap();
+        let opened = Folder::open(&folder).unwrap();
+        for taken in ["b.txt", "link"] {
+            let error = opened
+                .rename_to_a_free_name(OsStr::new("a.txt"), OsStr::new(taken))
+                .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        }
+        assert_eq!(fs::read_to_string(folder.join("b.txt")).unwrap(), "b");
+        opened
+            .rename_to_a_free_name(OsStr::new("a.txt"), OsStr::new("c.txt"))
+            .unwrap();
+        assert_eq!(fs::read_to_string(folder.join("c.txt")).unwrap(), "a");
+        assert!(!folder.join("a.txt").exists());
+    }
+
+    #[test]
+    fn a_new_folder_opens_and_a_link_to_a_folder_does_not() {
+        let (_root, folder) = sample();
+        let opened = Folder::open(&folder).unwrap();
+        opened.create_folder(OsStr::new("lib")).unwrap();
+        symlink("lib", folder.join("link")).unwrap();
+        assert!(opened.open_folder(OsStr::new("lib")).is_ok());
+        assert!(opened.open_folder(OsStr::new("link")).is_err());
     }
 
     #[test]

@@ -7090,6 +7090,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui_platform",
  "gpui_platform_apple",
+ "imara-diff",
  "jiff 0.2.46",
  "libc",
  "png",

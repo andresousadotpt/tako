@@ -103,6 +103,8 @@ pub const TEXT_PAIRS: &[TextPair] = &[
     pair("soon on background", |p| p.soon, |p| p.background),
     pair("soon on sidebar", |p| p.soon, |p| p.sidebar),
     pair("soon on soon_badge", |p| p.soon, |p| p.soon_badge),
+    pair("text on soon_badge", |p| p.text, |p| p.soon_badge),
+    pair("text_soft on soon_badge", |p| p.text_soft, |p| p.soon_badge),
     pair("success on background", |p| p.success, |p| p.background),
     pair("success on sidebar", |p| p.success, |p| p.sidebar),
     pair("success on subtle", |p| p.success, |p| p.subtle),

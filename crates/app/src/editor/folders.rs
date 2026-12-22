@@ -22,6 +22,12 @@ pub struct Place {
     pub path: PathBuf,
 }
 
+impl Place {
+    pub fn real_folder(&self) -> Option<PathBuf> {
+        real_folder(&self.folder)
+    }
+}
+
 impl SessionFolders {
     pub fn of(info: &SessionInfo) -> SessionFolders {
         let worktrees = info.arms.iter().map(|arm| {

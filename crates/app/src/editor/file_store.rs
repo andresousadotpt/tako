@@ -1,8 +1,8 @@
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Component, Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -13,6 +13,8 @@ use crate::editor::text::{Format, NotText, Text};
 
 const BIGGEST_FILE: u64 = 20 * 1024 * 1024;
 const ATTEMPTS_AT_A_NAME: u32 = 100;
+const PERMISSION_BITS: u32 = 0o777;
+const FOLDER_GONE: &str = "its worktree or folder is gone";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskFile {
@@ -22,6 +24,7 @@ pub struct DiskFile {
     asked_path: PathBuf,
     hash: blake3::Hash,
     format: Format,
+    permissions: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +59,28 @@ pub enum CantSave {
 impl DiskFile {
     pub fn has_the_text_of(&self, other: &DiskFile) -> bool {
         (self.hash, &self.place) == (other.hash, &other.place)
+    }
+
+    pub fn has_the_bytes_of(&self, other: &DiskFile) -> bool {
+        self.hash == other.hash
+    }
+
+    pub fn was_asked_as(&self, path: &Path) -> bool {
+        self.path == path || self.asked_path == path
+    }
+
+    pub fn asked_like(self, other: &DiskFile) -> DiskFile {
+        DiskFile {
+            asked_path: other.asked_path.clone(),
+            ..self
+        }
+    }
+
+    pub fn over(&self, theirs: &DiskFile) -> DiskFile {
+        DiskFile {
+            hash: theirs.hash,
+            ..self.clone()
+        }
     }
 }
 
@@ -104,6 +129,7 @@ pub fn open(
         asked_path: asked_path.to_path_buf(),
         hash,
         format,
+        permissions: metadata.permissions().mode() & PERMISSION_BITS,
     };
     Ok((opened, text))
 }
@@ -118,7 +144,8 @@ pub fn save(file: &DiskFile, text: &str, folders: &SessionFolders) -> Result<Dis
     let mut old = folder
         .open_file(name, Access::ReadAndWrite)
         .map_err(|error| why_the_save_fails(&error, &folder, name))?;
-    if !old.metadata()?.is_file() {
+    let before = old.metadata()?;
+    if !before.is_file() {
         return Err(CantSave::ChangedOnDisk);
     }
     let old_bytes = read_all(&mut old)?;
@@ -136,23 +163,92 @@ pub fn save(file: &DiskFile, text: &str, folders: &SessionFolders) -> Result<Dis
     if hash_on_disk != file.hash {
         return Err(CantSave::ChangedOnDisk);
     }
-    write(&folder, name, &mut old, &old_bytes, &new_bytes)?;
+    let old = OldFile {
+        file: old,
+        before,
+        bytes: old_bytes,
+    };
+    write(&folder, name, old, &new_bytes)?;
     Ok(saved)
+}
+
+pub fn save_again(
+    file: &DiskFile,
+    text: &str,
+    folders: &SessionFolders,
+) -> Result<DiskFile, CantSave> {
+    let place = file.place.as_ref().ok_or(CantSave::OutsideTheSession)?;
+    let name = file.path.file_name().ok_or(CantSave::OutsideTheSession)?;
+    let folder = folder_made_again(place)?;
+    let bytes = file.format.bytes_of(text);
+    let (temporary_name, mut temporary) = create_temporary(&folder)?;
+    let written = temporary
+        .write_all(&bytes)
+        .and_then(|()| temporary.set_permissions(PermissionsExt::from_mode(file.permissions)))
+        .and_then(|()| temporary.sync_all())
+        .and_then(|()| folder.rename_to_a_free_name(&temporary_name, name));
+    if let Err(error) = written {
+        folder.remove(&temporary_name).ok();
+        return Err(match error.kind() {
+            io::ErrorKind::AlreadyExists => CantSave::ChangedOnDisk,
+            _ => error.into(),
+        });
+    }
+    folder.flush().ok();
+    Ok(DiskFile {
+        place: folders.place_of(&file.path),
+        size: bytes.len() as u64,
+        hash: blake3::hash(&bytes),
+        ..file.clone()
+    })
+}
+
+fn folder_made_again(place: &Place) -> Result<Folder, CantSave> {
+    let root = place
+        .real_folder()
+        .ok_or_else(|| CantSave::Failed(FOLDER_GONE.to_string()))?;
+    let mut folder = Folder::open(&root)?;
+    let parents = place.path.parent().into_iter().flat_map(Path::components);
+    for parent in parents {
+        let Component::Normal(name) = parent else {
+            return Err(CantSave::OutsideTheSession);
+        };
+        folder = match folder.open_folder(name) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                folder.create_folder(name)?;
+                folder.open_folder(name)?
+            }
+            opened => opened?,
+        };
+    }
+    Ok(folder)
+}
+
+struct OldFile {
+    file: File,
+    before: Metadata,
+    bytes: Vec<u8>,
 }
 
 fn write(
     folder: &Folder,
     name: &OsStr,
-    old: &mut File,
-    old_bytes: &[u8],
+    mut old: OldFile,
     new_bytes: &[u8],
 ) -> Result<(), CantSave> {
     let (temporary_name, temporary) = create_temporary(folder)?;
-    let has_other_names = old.metadata()?.nlink() > 1;
-    let written = if has_other_names || files::copy_permissions(old, &temporary).is_err() {
-        write_in_place(&temporary_name, temporary, old, old_bytes, new_bytes)
+    let has_other_names = old.before.nlink() > 1;
+    let written = if has_other_names || files::copy_permissions(&old.file, &temporary).is_err() {
+        write_in_place(
+            folder,
+            name,
+            &temporary_name,
+            temporary,
+            &mut old,
+            new_bytes,
+        )
     } else {
-        write_and_rename(folder, name, &temporary_name, temporary, old, new_bytes)
+        write_and_rename(folder, name, &temporary_name, temporary, &old, new_bytes)
     };
     if !matches!(written, Err(CantSave::StoppedHalfway { .. })) {
         folder.remove(&temporary_name).ok();
@@ -167,29 +263,29 @@ fn write_and_rename(
     name: &OsStr,
     temporary_name: &OsStr,
     mut temporary: File,
-    old: &File,
+    old: &OldFile,
     new_bytes: &[u8],
 ) -> Result<(), CantSave> {
     temporary.write_all(new_bytes)?;
     temporary.sync_all()?;
-    if !is_still_there(folder, name, old)? {
-        return Err(CantSave::ChangedOnDisk);
-    }
+    stop_if_changed(folder, name, old)?;
     folder.rename(temporary_name, name)?;
     Ok(())
 }
 
 fn write_in_place(
+    folder: &Folder,
+    name: &OsStr,
     copys_name: &OsStr,
     mut copy_of_the_old: File,
-    file: &mut File,
-    old_bytes: &[u8],
+    old: &mut OldFile,
     new_bytes: &[u8],
 ) -> Result<(), CantSave> {
-    copy_of_the_old.write_all(old_bytes)?;
+    copy_of_the_old.write_all(&old.bytes)?;
     copy_of_the_old.sync_all()?;
-    if let Err(error) = replace_content(file, new_bytes) {
-        replace_content(file, old_bytes).map_err(|_| CantSave::StoppedHalfway {
+    stop_if_changed(folder, name, old)?;
+    if let Err(error) = replace_content(&mut old.file, new_bytes) {
+        replace_content(&mut old.file, &old.bytes).map_err(|_| CantSave::StoppedHalfway {
             old_text_is_in: copys_name.to_string_lossy().into_owned(),
         })?;
         return Err(error.into());
@@ -204,12 +300,12 @@ fn replace_content(file: &mut File, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-fn is_still_there(folder: &Folder, name: &OsStr, old: &File) -> io::Result<bool> {
+fn stop_if_changed(folder: &Folder, name: &OsStr, old: &OldFile) -> Result<(), CantSave> {
     let now = folder.open_file(name, Access::Read)?.metadata()?;
-    let old = old.metadata()?;
-    Ok((now.dev(), now.ino()) == (old.dev(), old.ino())
-        && now.len() == old.len()
-        && now.modified()? == old.modified()?)
+    let is_the_same = (now.dev(), now.ino()) == (old.before.dev(), old.before.ino())
+        && now.len() == old.before.len()
+        && now.modified()? == old.before.modified()?;
+    is_the_same.then_some(()).ok_or(CantSave::ChangedOnDisk)
 }
 
 fn create_temporary(folder: &Folder) -> io::Result<(OsString, File)> {

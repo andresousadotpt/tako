@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use gpui::SharedString;
+use tako_protocol::arm::ArmId;
 
 use crate::editor::file_store::{CantSave, WhyNot};
 
@@ -15,6 +16,16 @@ pub const OPEN_SYSTEM_SETTINGS: &str = "Open System Settings";
 pub const CUT: &str = "Cut";
 pub const COPY: &str = "Copy";
 pub const PASTE: &str = "Paste";
+pub const COMPARE: &str = "Compare";
+pub const KEEP_MINE: &str = "Keep mine";
+pub const TAKE_THEIRS: &str = "Take theirs";
+pub const BACK: &str = "Back";
+pub const CLOSE: &str = "Close";
+pub const SAVE_IT_AGAIN: &str = "Save it again";
+pub const YOU_HAVE_UNSAVED_TEXT: &str = "You have unsaved text.";
+pub const DELETED_ON_DISK: &str = "This file was deleted on disk.";
+pub const THE_ONLY_COPY: &str = "The text here is the only copy.";
+pub const YOURS_NOT_SAVED: &str = "Yours, not saved";
 pub const SAVE: &str = "Save";
 pub const DONT_SAVE: &str = "Don't save";
 pub const YOU_LOSE_WHAT_YOU_TYPED: &str =
@@ -92,6 +103,28 @@ pub fn after_a_failed_save(error: &CantSave) -> SharedString {
     }
 }
 
+pub fn changed_on_disk(arm: Option<&ArmId>) -> SharedString {
+    match arm {
+        Some(arm) => format!("{arm} changed this file.").into(),
+        None => "This file changed on disk.".into(),
+    }
+}
+
+pub fn on_disk(arm: Option<&ArmId>) -> SharedString {
+    match arm {
+        Some(arm) => format!("On disk, from {arm}").into(),
+        None => "On disk".into(),
+    }
+}
+
+pub fn lines_that_differ(lines: usize) -> SharedString {
+    let differ = match lines {
+        1 => "1 line differs".to_string(),
+        lines => format!("{lines} lines differ"),
+    };
+    format!("{differ}. Both sides are read-only here.").into()
+}
+
 pub fn save_your_text(files: usize) -> String {
     match files {
         1 => "Save your text in 1 file?".to_string(),
@@ -127,6 +160,23 @@ mod tests {
         let title = "tako can't save lib/net.ts: no space left on device.";
         assert_eq!(cant_save("lib/net.ts", &full), title);
         assert_eq!(after_a_failed_save(&full), YOUR_TEXT_STAYS);
+    }
+
+    #[test]
+    fn a_change_on_disk_names_the_arm_when_tako_knows_it() {
+        let writer = ArmId("Writer".to_string());
+        assert_eq!(changed_on_disk(Some(&writer)), "Writer changed this file.");
+        assert_eq!(changed_on_disk(None), "This file changed on disk.");
+        assert_eq!(on_disk(Some(&writer)), "On disk, from Writer");
+        assert_eq!(on_disk(None), "On disk");
+    }
+
+    #[test]
+    fn compare_counts_the_lines() {
+        let one = "1 line differs. Both sides are read-only here.";
+        assert_eq!(lines_that_differ(1), one);
+        let more = "12 lines differ. Both sides are read-only here.";
+        assert_eq!(lines_that_differ(12), more);
     }
 
     #[test]

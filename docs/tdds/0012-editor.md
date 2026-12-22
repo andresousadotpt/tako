@@ -184,21 +184,25 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File               | Job                                                                                     |
-| -------------- | ------------------ | --------------------------------------------------------------------------------------- |
-| Editor view    | `view.rs`          | The head, the text, the banner, and the status line. In the right pane, or expanded     |
-| Open files     | `open_files.rs`    | One entry per open file: its text, its state on disk, and where you were                |
-| File store     | `file_store.rs`    | Read, check, and save a file. No UI                                                     |
-| Folders        | `folders.rs`       | The session's folders and worktrees, and which of them holds a path                     |
-| Text           | `text.rs`          | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                 |
-| Menu           | `menu.rs`          | **Cut**, **Copy**, and **Paste**                                                        |
-| Question       | `question.rs`      | The question about unsaved text                                                         |
-| Disk edits     | `disk_edits.rs`    | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure  |
-| Languages      | `languages.rs`     | Path to language, highlighting on or off, soft wrap on or off. Pure                     |
-| Language link  | `language_link.rs` | Send edits to `takod`. Fill the library's hover and definition hooks and its problems   |
-| Finished lines | `finished_line.rs` | Decide when you finished a line. Pure                                                   |
-| Ghost row      | `ghost_row.rs`     | The spacer, the gray line, and its chip                                                 |
-| Syntax themes  | `../theme/syntax/` | Read the built-in themes and yours, check them, and give the library the one you picked |
+| Part           | File               | Job                                                                                                |
+| -------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| Editor view    | `view.rs`          | The head, the text, the banner, and the status line. In the right pane, or expanded                |
+| Open files     | `open_files.rs`    | One entry per open file: its text, its state on disk, and where you were                           |
+| File store     | `file_store.rs`    | Read, check, and save a file. No UI                                                                |
+| Folders        | `folders.rs`       | The session's folders and worktrees, and which of them holds a path                                |
+| Text           | `text.rs`          | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                            |
+| Menu           | `menu.rs`          | **Cut**, **Copy**, and **Paste**                                                                   |
+| Question       | `question.rs`      | The question about unsaved text                                                                    |
+| Disk edits     | `disk_edits.rs`    | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure             |
+| Disk look      | `disk_look.rs`     | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI |
+| On disk        | `on_disk.rs`       | Look every second, take new text, and show the banner and its buttons                              |
+| Who changed it | `who.rs`           | The arm whose tool call changed the file. No UI                                                    |
+| Compare        | `compare.rs`       | The disk on the left and your text on the right                                                    |
+| Languages      | `languages.rs`     | Path to language, highlighting on or off, soft wrap on or off. Pure                                |
+| Language link  | `language_link.rs` | Send edits to `takod`. Fill the library's hover and definition hooks and its problems              |
+| Finished lines | `finished_line.rs` | Decide when you finished a line. Pure                                                              |
+| Ghost row      | `ghost_row.rs`     | The spacer, the gray line, and its chip                                                            |
+| Syntax themes  | `../theme/syntax/` | Read the built-in themes and yours, check them, and give the library the one you picked            |
 
 **In `takod`:**
 
@@ -251,9 +255,9 @@ In a window under 1,180 px, the editor takes the thread's place too, and has no 
 4. Rename it over the old one. Keep the new hash, so tako knows this change was yours.
 
 - **A file with hard links** gets written in place, since a rename would cut the link. So does a file whose owner tako can't keep. A stop halfway could break such a file, so a copy of the old text stays next to it until the write is done.
-- **A failed save** leaves the old file whole. The error band on [screen 76](../../design/previews/editor/76-limits-and-failed-save.png) says why, and your text stays. Until step 5 builds the banner, a file that changed or was deleted on disk shows this band too, and tako never writes over it.
+- **A failed save** leaves the old file whole. The error band on [screen 76](../../design/previews/editor/76-limits-and-failed-save.png) says why, and your text stays. If the file on disk can't open as text anymore, this band says that it changed, and tako doesn't write over it.
 - **`\r\n` files stay that way.** The text uses `\n` while you edit, and gets `\r\n` back on save. A mixed file isn't changed. A byte order mark and a missing last line break stay too.
-- **A small gap remains:** an arm that writes between steps 2 and 4 loses its write. macOS has no rename that checks the old content `[AI INFERRED]`. The arm's version stays in its tool call in the thread.
+- **A small gap remains:** tako checks the file once more right before step 4. An arm that writes between that check and the rename loses its write. macOS has no rename that checks the old content `[AI INFERRED]`. The arm's version stays in its tool call in the thread.
 - **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. When you quit, one question covers every unsaved file and lists them ([screen 77](../../design/previews/editor/77-changed-on-disk.png)). ⌘W closes the editor first, and the window only when no editor is open. **Stop all and quit**, a quit from the Dock, a logout, and deleting a session ask too.
 - **Open in another app** opens only images, sounds, videos, and PDFs. An arm could write a file that runs when you open it, so tako shows every other file in Finder.
 
@@ -261,20 +265,32 @@ In a window under 1,180 px, the editor takes the thread's place too, and has no 
 
 The app looks at the open file with one `stat`: every second while it's on screen, when the window comes to the front, and before a save. If the file's ID, size, or times changed, it reads the file and compares the hash.
 
-| Your text | The disk          | What happens                                                                                                      |
-| --------- | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Saved     | Changed           | The editor takes the new text at once. Your caret, scroll, and undo stay. The changed lines light up for a second |
-| Unsaved   | Changed           | Your text stays. A banner shows, and ⌘S waits for your answer                                                     |
-| Unsaved   | Same as your text | Counts as saved                                                                                                   |
-| Any       | Deleted           | "This file was deleted on disk. The text here is the only copy.", with **Save it again** and **Close**            |
+| Your text | The disk                    | What happens                                                                                                      |
+| --------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Saved     | Changed                     | The editor takes the new text at once. Your caret, scroll, and undo stay. The changed lines light up for a second |
+| Unsaved   | Changed                     | Your text stays. A banner shows, and ⌘S waits for your answer                                                     |
+| Unsaved   | Same as your text           | Counts as saved                                                                                                   |
+| Any       | Deleted                     | "This file was deleted on disk. The text here is the only copy.", with **Save it again** and **Close**            |
+| Unsaved   | Back to the text you opened | The banner goes away. Your text stays unsaved                                                                     |
 
-The banner says "**Writer changed this file.** You have unsaved text." It names the arm when a tool call in this worktree lists the file. If not, it says "This file changed on disk." [Screen 77](../../design/previews/editor/77-changed-on-disk.png) shows it.
+The banner says "**Writer changed this file.** You have unsaved text." It names the arm when an edit, delete, or move in this worktree lists the file, and it came after your text last matched the disk. If not, it says "This file changed on disk." [Screen 77](../../design/previews/editor/77-changed-on-disk.png) shows it.
 
-- **Compare** is the main button. It shows the disk on the left and your text on the right, in gpui-component's `Diff` view. Both are read-only. **Back** goes back to your text.
-- **Keep mine** saves your text over the new file.
+- **Compare** is the main button. It shows the disk on the left and your text on the right, in gpui-component's `Diff` view, with 4 lines around each change. Both are read-only. **Back** goes back to your text.
+- **Keep mine** saves your text over the version the banner told you about. If the file changed again, nothing is written, and the banner stays for the newer version.
 - **Take theirs** replaces your text. Undo brings it back.
 
-**How new text goes in:** `disk_edits` finds the changed lines, and the app applies them as edits, last one first. The library's own ways to replace the text lose undo or your place.
+**A save never answers for you.** While the banner about a change shows, ⌘S and **Save** in the question about unsaved text write nothing.
+
+**While tako waits for your answer, the text counts as unsaved,** even if you typed nothing or took it back. So closing or quitting asks first.
+
+**When the file was deleted:**
+
+- **Save it again** makes the file, and its folder if that's gone too. Once this banner shows, ⌘S does the same.
+- **Close** asks about unsaved text first, if you typed any.
+- **A new file with the same name** shows the banner about a change. Neither text replaces the other until you choose.
+- **A read-only file** has only **Close**.
+
+**How new text goes in:** `disk_edits` finds the changed lines. The app replaces the text from the first changed line to the last in one edit, so one undo takes it back, and then puts your carets and scroll where they were. The library has no public call for several edits in one undo step, and its own ways to replace the whole text lose undo or your place.
 
 **While an arm works in this worktree,** the head says "Writer is on it", as in TDD 0011. You can still type and save.
 
@@ -632,7 +648,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 ### Tests
 
 - **Unit:**
-    - `file_store`: `\r\n`, a byte order mark, no last line break, a link, a link that leaves the session's folders, a hard link, a mode, a read-only folder, and a change between open and save.
+    - `file_store`: `\r\n`, a byte order mark, no last line break, a link, a link that leaves the session's folders, a hard link, a mode, a read-only folder, a change between open and save, and a change right before the rename.
     - `disk_edits`: random texts. The edits turn one into the other, and a caret in an unchanged line stays in it.
     - `finished_line`: Enter, arrow, click, undo, paste, and a blank line.
     - Byte to UTF-16 columns, with an emoji and an accent.
@@ -642,7 +658,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 - **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A changed `rust-toolchain.toml` stops a running server. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
 - **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
-- **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text. Tab on your line and on another. Quit with unsaved text.
+- **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text.
 - **On a real Mac,** in `make test-mac`, with the real servers: Cmd+click in a small Rust and a small TypeScript project. With the repo's own code off, a `build.rs` and a content mapper that each write a file must not run. With it on, they must. Each new server version runs this again.
 
 ## Plan

@@ -5,14 +5,25 @@ use crate::theme::{TakoTheme, hsla};
 
 const HEIGHT: f32 = 48.;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Error,
+    Question,
+}
+
 pub struct Banner {
+    pub tone: Tone,
     pub title: SharedString,
     pub detail: SharedString,
     pub ask_error: Option<SharedString>,
 }
 
-pub fn error_banner(banner: Banner, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
+pub fn banner(banner: Banner, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
     let palette = cx.palette();
+    let (fill, line, title) = match banner.tone {
+        Tone::Error => (palette.error_box, palette.error_border, palette.error),
+        Tone::Question => (palette.soon_badge, palette.border, palette.text),
+    };
     div()
         .flex()
         .flex_none()
@@ -23,8 +34,8 @@ pub fn error_banner(banner: Banner, buttons: Vec<Stateful<Div>>, cx: &App) -> Di
         .pl(px(14.))
         .pr_3()
         .border_b_1()
-        .border_color(hsla(palette.error_border))
-        .bg(hsla(palette.error_box))
+        .border_color(hsla(line))
+        .bg(hsla(fill))
         .child(
             div()
                 .flex()
@@ -37,7 +48,7 @@ pub fn error_banner(banner: Banner, buttons: Vec<Stateful<Div>>, cx: &App) -> Di
                 .child(
                     div()
                         .text_role(TextRole::Label, cx)
-                        .text_color(hsla(palette.error))
+                        .text_color(hsla(title))
                         .child(banner.title),
                 )
                 .child(banner.detail)
