@@ -15,3 +15,9 @@ Exports of the page "12 Terminal" in [mockups.figcraft](../../mockups.figcraft).
 11. [128-arm-in-its-cli-dark.png](128-arm-in-its-cli-dark.png): the same in dark
 12. [129-composed-text-at-the-edge.png](129-composed-text-at-the-edge.png): text you compose with an input method that fits, moves left, has a part you convert, or is longer than the row
 13. [129-composed-text-at-the-edge-dark.png](129-composed-text-at-the-edge-dark.png): the same in dark
+14. [130-arm-cant-open.png](130-arm-cant-open.png): the popover when you haven't trusted the repo, with no agent session yet, a prompt that waits, a CLI that isn't on your `PATH`, 50 terminals open, or System Integrity Protection off
+15. [130-arm-cant-open-dark.png](130-arm-cant-open-dark.png): the same in dark
+16. [131-after-the-click.png](131-after-the-click.png): the popover while the CLI opens and after an error, and the button in the header with no arm
+17. [131-after-the-click-dark.png](131-after-the-click-dark.png): the same in dark
+18. [132-cli-ends.png](132-cli-ends.png): a CLI that a signal ended, or that ended with code 0, and `takod` that crashes or must restart while a CLI is open
+19. [132-cli-ends-dark.png](132-cli-ends-dark.png): the same in dark

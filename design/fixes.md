@@ -5,6 +5,18 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
+## Waiting for approval
+
+New and changed drawings. Nobody builds them until the user approves them.
+
+| #   | Screen                                                                                                                                                     | Plan                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 12  | [Editor](previews/ship-a-feature/12-editor.png): the popover of screen 127                                                                                 | [#32](https://github.com/andresousadotpt/tako/issues/32) |
+| 127 | [Open in terminal](previews/terminal/127-open-in-terminal.png), [in dark](previews/terminal/127-open-in-terminal-dark.png): the command and the MCP server | [#32](https://github.com/andresousadotpt/tako/issues/32) |
+| 130 | [An arm that can't open](previews/terminal/130-arm-cant-open.png), [in dark](previews/terminal/130-arm-cant-open-dark.png)                                 | [#32](https://github.com/andresousadotpt/tako/issues/32) |
+| 131 | [After the click](previews/terminal/131-after-the-click.png), [in dark](previews/terminal/131-after-the-click-dark.png)                                    | [#32](https://github.com/andresousadotpt/tako/issues/32) |
+| 132 | [When a CLI ends](previews/terminal/132-cli-ends.png), [in dark](previews/terminal/132-cli-ends-dark.png)                                                  | [#32](https://github.com/andresousadotpt/tako/issues/32) |
+
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).
@@ -15,7 +27,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 ## Ship a feature
 
 - **Must fix, [12-editor](previews/ship-a-feature/12-editor.png).** Dictation shows words while you talk. Parakeet doesn't stream. Show recording (a waveform and the time), then "Transcribing…", then the text.
-- **Should fix, attach popover.** `tako attach` opens one arm, so let the user pick the arm. Add the state "This agent can't open in a terminal". See [0003](../docs/adrs/0003-agents.md).
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
 - **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
 

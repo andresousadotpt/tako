@@ -33,7 +33,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92                                                | [repos-and-settings](previews/repos-and-settings/README.md)       |
 | 10 Progress                      | 20                                                                                         | [progress](previews/progress/README.md)                           |
 | 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111                                                         | [scale](previews/scale/README.md)                                 |
-| 12 Terminal                      | 68–74, 127–129                                                                             | [terminal](previews/terminal/README.md)                           |
+| 12 Terminal                      | 68–74, 127–132                                                                             | [terminal](previews/terminal/README.md)                           |
 | 13 Editor                        | 75–79, 88–91, 112–121, 124                                                                 | [editor](previews/editor/README.md)                               |
 
 ## Screens
@@ -168,6 +168,9 @@ The file has one page per journey. On each page, the screens go left to right in
 | 127 | [Open in terminal](previews/terminal/127-open-in-terminal.png)                                           | Screens 12, 123             | In light and dark. A row for each arm, with the arm you picked in the thread checked. An arm that can't open says why             |
 | 128 | [An arm in its CLI](previews/terminal/128-arm-in-its-cli.png)                                            | Screens 71, 73, 111         | In light and dark. Close it while the CLI runs, an error, an arm open in another terminal, **Attach**, and the row in the palette |
 | 129 | [Composed text at the right edge](previews/terminal/129-composed-text-at-the-edge.png)                   | Screen 74                   | In light and dark. The text moves left, so its end and the cursor show. The part you convert has a thicker line                   |
+| 130 | [An arm that can't open](previews/terminal/130-arm-cant-open.png)                                        | Screen 127                  | In light and dark. One line says why, and what to do. **Review** shows for a repo you haven't trusted                             |
+| 131 | [After the click](previews/terminal/131-after-the-click.png)                                             | Screens 125, 127            | In light and dark. The button says "Opening…", an error stays in the popover, and the button in the header is off with no arm     |
+| 132 | [When a CLI ends](previews/terminal/132-cli-ends.png)                                                    | Screens 71, 73, 128         | In light and dark. A signal, code 0, and `takod` that crashes or must restart, with and without shells                            |
 
 ## Brain map
 
