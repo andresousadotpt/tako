@@ -5,6 +5,7 @@ use tako_protocol::session::{
     UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::RepoId;
+use tako_protocol::types::TerminalId;
 
 use crate::parts::repo_badge::repo_name;
 
@@ -24,7 +25,7 @@ const IN_THE_OTHER_REPOS: &str = " in the other repos";
 const BRANCHES_IN_THE_OTHER_REPOS: &str =
     "In the other repos, tako keeps a branch with commits that aren't merged, and tells you which.";
 const IGNORED_TOO: &str = "Files git ignores, like .env, are deleted too.";
-const YOUR_FOLDERS_STAY: &str = "Your own repo folders stay as they are.";
+pub const YOUR_FOLDERS_STAY: &str = "Your own repo folders stay as they are.";
 const PUSH_THEM: &str = "To keep them, push them from each submodule first.";
 const PUSH_IT: &str = "To keep it, push it from the submodule first.";
 const NOT_IN_A_KEPT_BRANCH: &str = "Commits in submodules aren't in it.";
@@ -37,6 +38,13 @@ pub struct Question {
     pub detail: String,
     pub confirm: &'static str,
     pub confirms: Confirms,
+    pub kind: QuestionKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuestionKind {
+    LoseWork,
+    StopTerminals,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +65,7 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
     Count(String),
+    Folder(String),
     NotFound,
 }
 
@@ -64,29 +73,49 @@ pub enum Note {
 pub struct Confirms {
     pub discard: Vec<ConfirmedWorktree>,
     pub delete_anyway: Vec<PathBuf>,
+    pub end_terminals: Vec<TerminalId>,
 }
 
 impl Confirms {
     pub fn add_to(self, params: &mut SessionDeleteParams) {
         params.discard.extend(self.discard);
         params.delete_anyway.extend(self.delete_anyway);
+        params.end_terminals.extend(self.end_terminals);
     }
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct RepoFolders(Vec<(RepoId, PathBuf)>);
+pub struct RepoFolders {
+    repos: Vec<(RepoId, PathBuf)>,
+    worktrees: Vec<(RepoId, PathBuf)>,
+}
 
 impl RepoFolders {
     pub fn of(info: &SessionInfo) -> RepoFolders {
-        let folders = info
+        let repos = info
             .repos
             .iter()
             .map(|listed| (listed.repo.clone(), listed.folder.clone()));
-        RepoFolders(folders.collect())
+        let worktrees = info
+            .arms
+            .iter()
+            .map(|arm| (arm.repo.clone(), arm.worktree.clone()));
+        RepoFolders {
+            repos: repos.collect(),
+            worktrees: worktrees.collect(),
+        }
     }
 
-    fn badge(&self, repo: &RepoId) -> String {
-        self.0
+    pub fn badge_of_folder(&self, folder: &Path) -> String {
+        self.worktrees
+            .iter()
+            .chain(&self.repos)
+            .find(|(_, known)| folder.starts_with(known))
+            .map_or_else(|| shown(folder), |(repo, _)| self.badge(repo))
+    }
+
+    pub fn badge(&self, repo: &RepoId) -> String {
+        self.repos
             .iter()
             .find(|(listed, _)| listed == repo)
             .map_or_else(|| repo.0.clone(), |(_, folder)| shown(folder))
@@ -133,9 +162,10 @@ fn about_gone(gone: &GoneRepo, home: Option<&Path>) -> Question {
         detail: own_copy(&name),
         confirm: DELETE_ANYWAY,
         confirms: Confirms {
-            discard: Vec::new(),
             delete_anyway: vec![gone.folder.clone()],
+            ..Confirms::default()
         },
+        kind: QuestionKind::LoseWork,
     }
 }
 
@@ -148,7 +178,9 @@ fn about_both(gone: &GoneRepo, work: &Work, home: Option<&Path>) -> Question {
         confirms: Confirms {
             discard: work.confirmed.clone(),
             delete_anyway: vec![gone.folder.clone()],
+            ..Confirms::default()
         },
+        kind: QuestionKind::LoseWork,
     }
 }
 
@@ -173,8 +205,9 @@ fn about_work(work: &Work) -> Question {
         confirm,
         confirms: Confirms {
             discard: work.confirmed.clone(),
-            delete_anyway: Vec::new(),
+            ..Confirms::default()
         },
+        kind: QuestionKind::LoseWork,
     }
 }
 
@@ -387,10 +420,13 @@ mod tests {
     use super::*;
 
     fn folders() -> RepoFolders {
-        RepoFolders(vec![
-            (repo("sync-service"), PathBuf::from("/code/sync-service")),
-            (RepoId("local/3f2a".to_string()), PathBuf::from("/code/api")),
-        ])
+        RepoFolders {
+            repos: vec![
+                (repo("sync-service"), PathBuf::from("/code/sync-service")),
+                (RepoId("local/3f2a".to_string()), PathBuf::from("/code/api")),
+            ],
+            worktrees: vec![(repo("web"), PathBuf::from("/worktrees/web/writer-1"))],
+        }
     }
 
     fn repo(name: &str) -> RepoId {
@@ -628,6 +664,14 @@ mod tests {
         assert!(all[0].parts[0].why.starts_with("web's folder is gone"));
         assert!(all[1].parts[0].why.starts_with("infra's folder is gone"));
         assert_eq!(all[0].confirms.discard, []);
+    }
+
+    #[test]
+    fn a_folder_has_the_badge_of_its_repo() {
+        let badge = |folder: &str| folders().badge_of_folder(Path::new(folder));
+        assert_eq!(badge("/code/sync-service/src"), "/code/sync-service");
+        assert_eq!(badge("/worktrees/web/writer-1"), "github.com/acme/web");
+        assert_eq!(badge("/code/notes"), "/code/notes");
     }
 
     #[test]

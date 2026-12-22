@@ -133,6 +133,7 @@ fn controls(cx: &App) -> Div {
                         cx,
                     ))
                     .child(button("sheet-primary", "Button", ButtonKind::Primary, cx))
+                    .child(button("sheet-danger", "Button", ButtonKind::Danger, cx))
                     .child(button("sheet-disabled", "Button", ButtonKind::Disabled, cx))
                     .child(
                         button("sheet-ghost", "New session", ButtonKind::Ghost, cx)

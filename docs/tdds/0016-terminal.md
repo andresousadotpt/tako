@@ -310,7 +310,7 @@ The questions are on [screen 73](../../design/previews/terminal/73-questions.png
 | **You close a terminal**   | It ends. If a program runs in front of the shell, like `npm`, the app asks first and names it                                                                                                                                                                                                                       |
 | **Cmd+Q**                  | They go on, with no question                                                                                                                                                                                                                                                                                        |
 | **Stop all and quit**      | They all end                                                                                                                                                                                                                                                                                                        |
-| **You delete the session** | They end. `session.delete` first returns `-32031` with the running ones. The app lists them, you confirm, and it sends `end_terminals` with the IDs you saw                                                                                                                                                         |
+| **You delete the session** | They end. `session.delete` first returns `-32031` with the running ones. The app lists them, you confirm, and it sends `end_terminals` with the IDs you saw. If files would be lost too, the app asks about those next, and nothing ends until you confirmed both                                                   |
 | **A pull request merges**  | `takod` keeps a worktree while a shell that started there runs. The session's line about it names the terminal                                                                                                                                                                                                      |
 | **The app crashes**        | They go on                                                                                                                                                                                                                                                                                                          |
 | **`takod` restarts**       | They end. The app asks first and lists them, in its own dialog ([TDD 0002](0002-takod.md#protocol-version))                                                                                                                                                                                                         |
@@ -428,12 +428,12 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 
 ### Errors
 
-| Code     | Name               | When                                                                                               | `data`              |
-| -------- | ------------------ | -------------------------------------------------------------------------------------------------- | ------------------- |
-| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left                             | `command`, `reason` |
-| `-32031` | Terminals running  | `session.delete` would end shells                                                                  | `terminals`         |
-| `-32032` | Too many terminals | The 51st terminal                                                                                  | `limit`             |
-| `-32033` | Only the app       | Another program calls a `terminal.*` method, or a development app that isn't the private copy does |                     |
+| Code     | Name               | When                                                                                               | `data`                                                                                 |
+| -------- | ------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left                             | `command`, `reason`                                                                    |
+| `-32031` | Terminals running  | `session.delete` would end shells                                                                  | `terminals`, and `changes_committed`: whether every change in the session is committed |
+| `-32032` | Too many terminals | The 51st terminal                                                                                  | `limit`                                                                                |
+| `-32033` | Only the app       | Another program calls a `terminal.*` method, or a development app that isn't the private copy does |                                                                                        |
 
 Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist, `-32005` for a folder outside the session, and the codes of `arm.attach`.
 
@@ -533,7 +533,7 @@ CI fails when the median is 16 ms or more, because its Mac is a virtual machine.
     - Attach, print, close the connection, print more, attach again: the screen is right.
     - A client that stops reading: memory stays under the limit, `takod.status` answers in under 50 ms, and the script goes on after 2 seconds.
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
-    - **Stop all and quit,** `session.delete` with a running shell, and 51 terminals.
+    - **Stop all and quit,** `session.delete` with a running shell and with a change that isn't committed too, and 51 terminals.
     - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. `make test-e2e` does it with the real `takod` in a private copy. A program with a copy of the channel can't type.
 - **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, and composed text.
 

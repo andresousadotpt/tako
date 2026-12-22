@@ -1,17 +1,48 @@
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, Context, FontWeight, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, deferred, div,
-    point, px, relative,
+    AnyElement, App, BoxShadow, ClickEvent, Context, Div, FontWeight, Hsla, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Stateful, StatefulInteractiveElement, Styled,
+    deferred, div, point, px, relative,
 };
 
-use super::question::{KEEP_SESSION, NOT_FOUND, Note, Part, Question, Row};
+use super::question::{KEEP_SESSION, NOT_FOUND, Note, Part, Question, QuestionKind, Row};
 use super::{Asking, DeleteSession};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
-const WIDTH: f32 = 480.;
+struct Look {
+    width: f32,
+    gap: f32,
+    over_buttons: f32,
+    row_height: f32,
+    badge: BadgeSize,
+    has_lines: bool,
+}
+
+impl QuestionKind {
+    fn look(self) -> Look {
+        match self {
+            QuestionKind::LoseWork => Look {
+                width: 480.,
+                gap: 14.,
+                over_buttons: 0.,
+                row_height: 32.,
+                badge: BadgeSize::Large,
+                has_lines: false,
+            },
+            QuestionKind::StopTerminals => Look {
+                width: 460.,
+                gap: 12.,
+                over_buttons: 6.,
+                row_height: 34.,
+                badge: BadgeSize::Medium,
+                has_lines: true,
+            },
+        }
+    }
+}
+
 const LOWEST_TOP: f32 = 245. / 900.;
 const PRIORITY: usize = 300;
 const LONGEST_LIST: f32 = 256.;
@@ -36,6 +67,7 @@ pub fn render(asking: &Asking, question: &Question, cx: &Context<DeleteSession>)
 
 fn dialog(asking: &Asking, question: &Question, cx: &Context<DeleteSession>) -> impl IntoElement {
     let palette = cx.palette();
+    let look = question.kind.look();
     div()
         .flex_none()
         .id("delete-session-question")
@@ -48,8 +80,8 @@ fn dialog(asking: &Asking, question: &Question, cx: &Context<DeleteSession>) -> 
         }))
         .flex()
         .flex_col()
-        .gap(px(14.))
-        .w(px(WIDTH))
+        .gap(px(look.gap))
+        .w(px(look.width))
         .px_5()
         .pt_5()
         .pb_4()
@@ -76,7 +108,7 @@ fn dialog(asking: &Asking, question: &Question, cx: &Context<DeleteSession>) -> 
         )
         .children(question.parts.iter().enumerate().flat_map(|(index, part)| {
             let line = (index > 0).then(|| divider(cx));
-            line.into_iter().chain(part_lines(index, part, cx))
+            line.into_iter().chain(part_lines(index, part, &look, cx))
         }))
         .child(
             div()
@@ -85,7 +117,7 @@ fn dialog(asking: &Asking, question: &Question, cx: &Context<DeleteSession>) -> 
                 .text_color(hsla(palette.muted))
                 .child(question.detail.clone()),
         )
-        .child(buttons(question.confirm, cx))
+        .child(buttons(question, cx).mt(px(look.over_buttons)))
 }
 
 fn divider(cx: &App) -> AnyElement {
@@ -96,10 +128,10 @@ fn divider(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn part_lines(index: usize, part: &Part, cx: &App) -> Vec<AnyElement> {
+fn part_lines(index: usize, part: &Part, look: &Look, cx: &App) -> Vec<AnyElement> {
     let mut lines = vec![
         div().child(part.why.clone()).into_any_element(),
-        rows(index, &part.rows, cx).into_any_element(),
+        rows(index, &part.rows, look, cx).into_any_element(),
     ];
     lines.extend(
         part.also
@@ -109,7 +141,7 @@ fn part_lines(index: usize, part: &Part, cx: &App) -> Vec<AnyElement> {
     lines
 }
 
-fn rows(part: usize, rows: &[Row], cx: &App) -> impl IntoElement {
+fn rows(part: usize, rows: &[Row], look: &Look, cx: &App) -> impl IntoElement {
     let palette = cx.palette();
     div()
         .id(("delete-session-rows", part))
@@ -121,21 +153,28 @@ fn rows(part: usize, rows: &[Row], cx: &App) -> impl IntoElement {
         .border_1()
         .border_color(hsla(palette.border))
         .bg(hsla(palette.background))
-        .children(rows.iter().map(|listed| row(listed, cx)))
+        .children(rows.iter().enumerate().map(|(index, listed)| {
+            let row = row(listed, look, cx);
+            if look.has_lines && index > 0 {
+                row.border_t_1().border_color(hsla(palette.border))
+            } else {
+                row
+            }
+        }))
 }
 
-fn row(row: &Row, cx: &App) -> impl IntoElement {
+fn row(row: &Row, look: &Look, cx: &App) -> Div {
     let palette = cx.palette();
     div()
         .flex()
         .flex_none()
         .items_center()
         .gap_2()
-        .h(px(32.))
+        .h(px(look.row_height))
         .px_3()
         .text_role(TextRole::Mono, cx)
         .text_color(hsla(palette.text))
-        .child(repo_badge(&row.badge, BadgeSize::Large, cx))
+        .child(repo_badge(&row.badge, look.badge, cx))
         .child(
             div()
                 .flex()
@@ -150,37 +189,50 @@ fn row(row: &Row, cx: &App) -> impl IntoElement {
                 })),
         )
         .children(row.note.as_ref().map(|note| {
-            let (text, color) = match note {
-                Note::Count(count) => (count.clone(), palette.muted),
-                Note::NotFound => (NOT_FOUND.to_string(), palette.error),
+            let (text, color, role) = match note {
+                Note::Count(count) => (count.clone(), palette.muted, TextRole::MonoSmall),
+                Note::Folder(name) => (name.clone(), palette.muted, TextRole::Detail),
+                Note::NotFound => (NOT_FOUND.to_string(), palette.error, TextRole::MonoSmall),
             };
             div()
                 .flex_none()
-                .text_role(TextRole::MonoSmall, cx)
+                .text_role(role, cx)
                 .text_color(hsla(color))
                 .child(text)
         }))
 }
 
-fn buttons(confirm: &'static str, cx: &Context<DeleteSession>) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_end()
-        .gap_2()
-        .child(
-            button("delete-session-confirm", confirm, ButtonKind::Secondary, cx)
-                .debug_selector(|| "delete-session-confirm".to_string())
-                .text_color(hsla(cx.palette().error))
-                .on_click(cx.listener(|delete, event: &ClickEvent, window, cx| {
-                    if event.click_count() == 1 {
-                        delete.confirm(window, cx);
-                    }
-                })),
-        )
-        .child(
-            button("delete-session-keep", KEEP_SESSION, ButtonKind::Primary, cx)
-                .debug_selector(|| "delete-session-keep".to_string())
-                .on_click(cx.listener(|delete, _, window, cx| delete.keep(window, cx))),
-        )
+fn buttons(question: &Question, cx: &Context<DeleteSession>) -> Div {
+    let row = div().flex().items_center().justify_end().gap_2();
+    match question.kind {
+        QuestionKind::LoseWork => row
+            .child(
+                confirm_button(question.confirm, ButtonKind::Secondary, cx)
+                    .text_color(hsla(cx.palette().error)),
+            )
+            .child(keep_button(ButtonKind::Primary, cx)),
+        QuestionKind::StopTerminals => row
+            .child(keep_button(ButtonKind::Secondary, cx))
+            .child(confirm_button(question.confirm, ButtonKind::Danger, cx)),
+    }
+}
+
+fn confirm_button(
+    label: &'static str,
+    kind: ButtonKind,
+    cx: &Context<DeleteSession>,
+) -> Stateful<Div> {
+    button("delete-session-confirm", label, kind, cx)
+        .debug_selector(|| "delete-session-confirm".to_string())
+        .on_click(cx.listener(|delete, event: &ClickEvent, window, cx| {
+            if event.click_count() == 1 {
+                delete.confirm(window, cx);
+            }
+        }))
+}
+
+fn keep_button(kind: ButtonKind, cx: &Context<DeleteSession>) -> Stateful<Div> {
+    button("delete-session-keep", KEEP_SESSION, kind, cx)
+        .debug_selector(|| "delete-session-keep".to_string())
+        .on_click(cx.listener(|delete, _, window, cx| delete.keep(window, cx)))
 }

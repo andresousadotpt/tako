@@ -7,6 +7,7 @@ use tako_protocol::session::{
     GoneRepo, KeptBranch, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
     UncommittedWorktree,
 };
+use tako_protocol::terminal::TerminalsRunningData;
 use tako_protocol::types::SessionId;
 
 use crate::arm_methods;
@@ -36,9 +37,10 @@ pub async fn delete(
     let file = daemon.session_file(&params.session)?;
     refuse_a_name_with_a_path(&file.session)?;
     refuse_busy(&daemon, &file)?;
-    refuse_running_terminals(&daemon, &params)?;
-    refuse_to_lose_work(&daemon, &file, &params).await?;
-    let taken = take_out_if_idle(&daemon, &params)?;
+    let lost = what_would_be_lost(&daemon, &file).await?;
+    refuse_running_terminals(&daemon, &params, &lost)?;
+    refuse_to_lose_work(&lost, &params)?;
+    let taken = take_out_if_idle(&daemon, &params, &lost)?;
     match delete_everything(&daemon, &taken.file, &params).await {
         Ok(kept_branches) => {
             daemon.session_deleted(&params.session);
@@ -61,10 +63,14 @@ fn refuse_a_name_with_a_path(session: &SessionId) -> Result<(), RpcError> {
     }
 }
 
-fn take_out_if_idle(daemon: &Daemon, params: &SessionDeleteParams) -> Result<TakenOut, RpcError> {
+fn take_out_if_idle(
+    daemon: &Daemon,
+    params: &SessionDeleteParams,
+    lost: &UncommittedChangesData,
+) -> Result<TakenOut, RpcError> {
     let session = &params.session;
     refuse_busy(daemon, &daemon.session_file(session)?)?;
-    refuse_running_terminals(daemon, params)?;
+    refuse_running_terminals(daemon, params, lost)?;
     daemon
         .take_out_session(session)
         .ok_or_else(|| RpcError::not_found("session", &session.0))
@@ -87,7 +93,11 @@ fn refuse_busy(daemon: &Daemon, file: &SessionFile) -> Result<(), RpcError> {
     working.map_or(Ok(()), |arm| Err(arm_busy(&arm, false)))
 }
 
-fn refuse_running_terminals(daemon: &Daemon, params: &SessionDeleteParams) -> Result<(), RpcError> {
+fn refuse_running_terminals(
+    daemon: &Daemon,
+    params: &SessionDeleteParams,
+    lost: &UncommittedChangesData,
+) -> Result<(), RpcError> {
     let running = daemon.terminals().running_in(&params.session);
     let is_confirmed = running
         .iter()
@@ -95,22 +105,27 @@ fn refuse_running_terminals(daemon: &Daemon, params: &SessionDeleteParams) -> Re
     if is_confirmed {
         Ok(())
     } else {
-        Err(RpcError::terminals_running(running))
+        Err(RpcError::terminals_running(TerminalsRunningData {
+            terminals: running,
+            changes_committed: is_all_committed(lost),
+        }))
     }
 }
 
-async fn refuse_to_lose_work(
-    daemon: &Daemon,
-    file: &SessionFile,
+fn is_all_committed(lost: &UncommittedChangesData) -> bool {
+    lost.gone.is_empty() && lost.worktrees.iter().all(|work| work.files.is_empty())
+}
+
+fn refuse_to_lose_work(
+    lost: &UncommittedChangesData,
     params: &SessionDeleteParams,
 ) -> Result<(), RpcError> {
-    let lost = what_would_be_lost(daemon, file).await?;
     let is_confirmed = lost.worktrees.iter().all(|work| is_discarded(work, params))
         && lost.gone.iter().all(|gone| is_given_up(gone, params));
     if is_confirmed {
         Ok(())
     } else {
-        Err(RpcError::uncommitted_changes(lost))
+        Err(RpcError::uncommitted_changes(lost.clone()))
     }
 }
 
@@ -150,7 +165,7 @@ async fn delete_everything(
 ) -> Result<Vec<KeptBranch>, RpcError> {
     arm_methods::stop_arms_of(daemon, &file.session).await;
     terminal_methods::end_every_one_of(daemon, &file.session).await;
-    refuse_to_lose_work(daemon, file, params).await?;
+    refuse_to_lose_work(&what_would_be_lost(daemon, file).await?, params)?;
     let mut kept = Vec::new();
     for target in live::targets(file) {
         let removal = removal_of(daemon, file, &target);

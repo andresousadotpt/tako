@@ -5,6 +5,8 @@ use tako_protocol::session::{
     GoneRepo, KeptBranch, SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::RepoId;
+use tako_protocol::terminal::{Terminal, TerminalsRunningData};
+use tako_protocol::types::TerminalId;
 
 use super::*;
 
@@ -157,6 +159,28 @@ fn with_a_gone_folder_and_ignored_files() -> Arc<FakeTakod> {
     )
 }
 
+fn with_running_shells() -> Arc<FakeTakod> {
+    let shell = |id: &str, folder: &str, title: &str| Terminal {
+        terminal: TerminalId(id.to_string()),
+        session: SessionId(SAMPLE_SESSION.to_string()),
+        folder: sample_folder(folder),
+        arm: None,
+        title: title.to_string(),
+        program: None,
+        exit: None,
+    };
+    let takod = takod_with(SAMPLE_SESSION, false);
+    let running = TerminalsRunningData {
+        terminals: vec![
+            shell("t1", "web", "npm run dev"),
+            shell("t2", "sync-service", "pnpm test"),
+        ],
+        changes_committed: true,
+    };
+    takod.fail_with(method::SESSION_DELETE, RpcError::terminals_running(running));
+    takod
+}
+
 fn with_a_kept_branch() -> Arc<FakeTakod> {
     let takod = takod_with(SAMPLE_SESSION, false);
     let kept = KeptBranch {
@@ -220,6 +244,10 @@ fn render_deleting(mode: ThemeMode, takod: Arc<FakeTakod>, shown: Shown) -> Pict
 }
 
 fn preview_deleting(name: &str, takod: fn() -> Arc<FakeTakod>, shown: Shown) {
+    preview_beside(name, &format!("ship-a-feature/{name}.png"), takod, shown);
+}
+
+fn preview_beside(name: &str, mockup: &str, takod: fn() -> Arc<FakeTakod>, shown: Shown) {
     let folder = output_folder();
     let light = render_deleting(ThemeMode::Light, takod(), shown);
     let dark = render_deleting(ThemeMode::Dark, takod(), shown);
@@ -227,7 +255,7 @@ fn preview_deleting(name: &str, takod: fn() -> Arc<FakeTakod>, shown: Shown) {
     write_png(&dark, &folder.join(format!("{name}-dark.png")));
     let mockup = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(MOCKUPS)
-        .join(format!("ship-a-feature/{name}.png"));
+        .join(mockup);
     if mockup.is_file() {
         write_png(
             &side_by_side(&read_png(&mockup), &half_size(&light)),
@@ -299,6 +327,17 @@ fn delete_question_screens_with_submodule_commits() {
     preview_deleting(
         "99-delete-changes-and-submodules",
         with_changes_and_submodule_commits,
+        Shown::AfterDelete,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn delete_question_screen_with_running_shells() {
+    preview_beside(
+        "73-delete-with-shells",
+        "terminal/73-questions.png",
+        with_running_shells,
         Shown::AfterDelete,
     );
 }

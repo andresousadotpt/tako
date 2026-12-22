@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
 use gpui::{Pixels, Point, VisualTestContext};
@@ -8,12 +9,14 @@ use tako_protocol::session::{
     GoneRepo, SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::{SessionId, SessionState};
+use tako_protocol::terminal::{Terminal, TerminalsRunningData};
+use tako_protocol::types::{SessionId, SessionState, TerminalId};
 use tako_protocol::{RpcError, code, method};
 use tako_testkit::FakeTakod;
 
 use super::{API_FOLDER, Harness, WEB_FOLDER, session, type_in_composer};
 use crate::delete_session::question::Question;
+use crate::link_state::LinkState;
 use crate::workspace::Selection;
 
 const API_WORKTREE: &str = "/Users/example/.tako/worktrees/github.com/acme/api/api/codex-1";
@@ -76,6 +79,23 @@ fn gone(name: &str, folder: &str) -> GoneRepo {
 fn would_lose(takod: &Arc<FakeTakod>, worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) {
     let lost = UncommittedChangesData { worktrees, gone };
     takod.fail_with(method::SESSION_DELETE, RpcError::uncommitted_changes(lost));
+}
+
+fn still_run(takod: &Arc<FakeTakod>, terminals: &[&str], changes_committed: bool) {
+    let terminals = terminals.iter().map(|id| Terminal {
+        terminal: TerminalId(id.to_string()),
+        session: SessionId("api".to_string()),
+        folder: PathBuf::from(API_WORKTREE),
+        arm: None,
+        title: format!("run {id}"),
+        program: None,
+        exit: None,
+    });
+    let running = TerminalsRunningData {
+        terminals: terminals.collect(),
+        changes_committed,
+    };
+    takod.fail_with(method::SESSION_DELETE, RpcError::terminals_running(running));
 }
 
 fn deletes(harness: &Harness, kept: Value) {
@@ -154,6 +174,10 @@ impl Harness {
 
 fn sent(discard: Value, delete_anyway: Value) -> Value {
     json!({"session": "api", "discard": discard, "delete_anyway": delete_anyway, "end_terminals": []})
+}
+
+fn sent_with_terminals(discard: Value, end_terminals: Value) -> Value {
+    json!({"session": "api", "discard": discard, "delete_anyway": [], "end_terminals": end_terminals})
 }
 
 fn seen(revision: u64) -> Value {
@@ -303,6 +327,80 @@ fn only_ignored_files_ask_too_and_confirm_the_revision(cx: &mut TestAppContext) 
     deletes(&harness, json!([]));
     harness.click("delete-session-confirm", cx);
     assert_eq!(harness.deletes_sent()[1], sent(seen(7), json!([])));
+}
+
+#[gpui::test]
+fn running_shells_ask_and_confirm_their_ids(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    still_run(&harness.takod, &["t1", "t2"], true);
+    harness.delete_from_the_menu(cx);
+    let question = harness.question(cx).expect("the app didn't ask");
+    assert_eq!(question.confirm, "Stop them and delete");
+    assert_eq!(question.parts[0].rows[0].path, "run t1");
+    assert_eq!(question.parts[0].rows[0].badge, API_FOLDER);
+    harness.click("delete-session-keep", cx);
+    assert_eq!(harness.deletes_sent().len(), 1);
+    assert!(harness.is_on_screen("session-api", cx));
+
+    harness.delete_from_the_menu(cx);
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(
+        harness.deletes_sent()[2],
+        sent_with_terminals(json!([]), json!(["t1", "t2"]))
+    );
+    assert!(!harness.is_on_screen("session-api", cx));
+}
+
+#[gpui::test]
+fn shells_and_files_ask_one_after_the_other(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    still_run(&harness.takod, &["t1"], false);
+    harness.delete_from_the_menu(cx);
+    let first = harness.question(cx).expect("the app didn't ask");
+    assert_eq!(first.confirm, "Stop it and delete");
+    assert_eq!(first.detail, "Your own repo folders stay as they are.");
+
+    would_lose(&harness.takod, vec![changes(7, &["a.ts"], &[])], Vec::new());
+    harness.click("delete-session-confirm", cx);
+    let second = harness
+        .question(cx)
+        .expect("the app didn't ask about files");
+    assert_eq!(second.confirm, "Delete and lose changes");
+
+    still_run(&harness.takod, &["t1", "t2"], false);
+    harness.click("delete-session-confirm", cx);
+    let third = harness.question(cx).expect("the app didn't ask again");
+    assert_eq!(third.confirm, "Stop them and delete");
+
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(
+        harness.deletes_sent(),
+        [
+            sent_with_terminals(json!([]), json!([])),
+            sent_with_terminals(json!([]), json!(["t1"])),
+            sent_with_terminals(seen(7), json!(["t1"])),
+            sent_with_terminals(seen(7), json!(["t1", "t2"])),
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_new_takod_gets_no_old_terminal_ids(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    still_run(&harness.takod, &["t1"], true);
+    harness.delete_from_the_menu(cx);
+    harness.takod.close();
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    assert_eq!(harness.state(cx), LinkState::Connected);
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(
+        harness.deletes_sent()[1],
+        sent_with_terminals(json!([]), json!([]))
+    );
 }
 
 #[gpui::test]

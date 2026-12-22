@@ -12,6 +12,8 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::code;
 use tako_protocol::session::{ConfirmedWorktree, SessionRepo};
 use tako_protocol::storage::RepoId;
+#[cfg(target_os = "macos")]
+use tako_protocol::types::TerminalId;
 
 use super::*;
 use crate::agents::env::AgentEnv;
@@ -366,47 +368,106 @@ async fn a_change_right_before_the_removal_stops_it() {
 }
 
 #[cfg(target_os = "macos")]
+struct WithAShell {
+    two: TwoRepos,
+    terminal: TerminalId,
+    _shell: tempfile::TempDir,
+}
+
+#[cfg(target_os = "macos")]
+impl WithAShell {
+    async fn that_runs(script: &str) -> WithAShell {
+        let shell = tempfile::tempdir().unwrap();
+        let program = shell.path().join("test-shell");
+        let waits = "echo > ready\nwhile :; do sleep 0.05; done\n";
+        fs::write(&program, format!("#!/bin/sh\n{script}\n{waits}")).unwrap();
+        set_mode(&program, 0o700);
+        let two = TwoRepos::with(|config| {
+            config.account = Some(Account {
+                name: "example".to_string(),
+                home: shell.path().to_path_buf(),
+                shell: program,
+                temp_folder: None,
+                ssh_agent: None,
+                locale: "en_US.UTF-8".to_string(),
+            });
+        });
+        let size = json!({"columns": 80, "rows": 24, "cell_width": 8, "cell_height": 16});
+        let start = json!({"kind": "shell", "folder": two.api_worktree()});
+        let open = json!({"session": "api", "size": size, "start": start});
+        let terminal = terminal_methods::open(Arc::clone(&two.daemon), Some(open))
+            .await
+            .unwrap()
+            .terminal;
+        let ready = two.api_worktree().join("ready");
+        while !ready.is_file() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        fs::remove_file(ready).unwrap();
+        WithAShell {
+            two,
+            terminal,
+            _shell: shell,
+        }
+    }
+
+    async fn delete(
+        &self,
+        discard: &[ConfirmedWorktree],
+        end: &[TerminalId],
+    ) -> Result<SessionDeleteResult, RpcError> {
+        let params = json!({"session": "api", "discard": discard, "delete_anyway": [], "end_terminals": end});
+        delete(Arc::clone(&self.two.daemon), Some(params)).await
+    }
+
+    async fn asked_about_the_shell(&self, discard: &[ConfirmedWorktree]) -> bool {
+        let error = self.delete(discard, &[]).await.unwrap_err();
+        assert_eq!(error.code, code::TERMINALS_RUNNING);
+        self.assert_nothing_is_lost();
+        let asked: TerminalsRunningData = error.data_as().unwrap();
+        assert_eq!(asked.terminals[0].terminal, self.terminal);
+        asked.changes_committed
+    }
+
+    fn assert_nothing_is_lost(&self) {
+        assert_eq!(self.two.daemon.terminals().running().len(), 1);
+        assert!(self.two.api_worktree().is_dir());
+        self.two.assert_session_stays();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_shell_and_a_change_are_both_asked_about_before_anything_is_lost() {
+    let setup = WithAShell::that_runs("").await;
+    assert!(setup.asked_about_the_shell(&[]).await);
+    let notes = setup.two.api_worktree().join("notes.txt");
+    fs::write(&notes, "mine\n").unwrap();
+    assert!(!setup.asked_about_the_shell(&[]).await);
+
+    let end = [setup.terminal.clone()];
+    let error = setup.delete(&[], &end).await.unwrap_err();
+    assert_eq!(error.code, code::UNCOMMITTED_CHANGES);
+    setup.assert_nothing_is_lost();
+    assert!(notes.is_file());
+
+    let changes = confirm(&error.data_as().unwrap());
+    assert!(!setup.asked_about_the_shell(&changes).await);
+    setup.delete(&changes, &end).await.unwrap();
+    setup.two.assert_session_is_gone();
+    assert!(setup.two.daemon.terminals().running().is_empty());
+}
+
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn a_file_a_shell_writes_as_it_ends_is_asked_about() {
-    let shell = tempfile::tempdir().unwrap();
-    let script = shell.path().join("test-shell");
-    let writes_at_the_end = "#!/bin/sh\ntrap 'echo mine > late.txt; exit' HUP\necho > ready\nwhile :; do sleep 0.05; done\n";
-    fs::write(&script, writes_at_the_end).unwrap();
-    set_mode(&script, 0o700);
-    let two = TwoRepos::with(|config| {
-        config.account = Some(Account {
-            name: "example".to_string(),
-            home: shell.path().to_path_buf(),
-            shell: script,
-            temp_folder: None,
-            ssh_agent: None,
-            locale: "en_US.UTF-8".to_string(),
-        });
-    });
-    let size = json!({"columns": 80, "rows": 24, "cell_width": 8, "cell_height": 16});
-    let start = json!({"kind": "shell", "folder": two.api_worktree()});
-    let open = json!({"session": "api", "size": size, "start": start});
-    let terminal = terminal_methods::open(Arc::clone(&two.daemon), Some(open))
-        .await
-        .unwrap();
-    let ready = two.api_worktree().join("ready");
-    while !ready.is_file() {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    fs::remove_file(ready).unwrap();
-
-    let params = json!({
-        "session": "api",
-        "discard": [],
-        "delete_anyway": [],
-        "end_terminals": [terminal.terminal],
-    });
-    let error = delete(Arc::clone(&two.daemon), Some(params))
-        .await
-        .unwrap_err();
+    let setup = WithAShell::that_runs("trap 'echo mine > late.txt; exit' HUP").await;
+    let end = [setup.terminal.clone()];
+    let error = setup.delete(&[], &end).await.unwrap_err();
     assert_eq!(error.code, code::UNCOMMITTED_CHANGES);
     let asked: UncommittedChangesData = error.data_as().unwrap();
     assert_eq!(asked.worktrees[0].files, ["late.txt"]);
+    let two = &setup.two;
     assert!(two.api_worktree().join("late.txt").is_file());
     two.assert_session_stays();
     assert!(two.daemon.terminals().running().is_empty());

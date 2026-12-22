@@ -1,6 +1,7 @@
 mod dialog;
 mod notice;
 pub mod question;
+mod terminals;
 
 use std::collections::{BTreeSet, VecDeque};
 use std::env;
@@ -13,10 +14,12 @@ use gpui_kit_assets::IconName;
 use tako_protocol::session::{
     ArmState, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
 };
+use tako_protocol::terminal::TerminalsRunningData;
 use tako_protocol::types::{SessionId, SessionState};
 use tako_protocol::{CallError, code};
 
 use self::question::{KeptLine, Question, RepoFolders, kept_lines, questions, title};
+use self::terminals::about_terminals;
 use crate::actions::DeleteShownSession;
 use crate::connection::Connection;
 use crate::palette::registry::{PaletteAction, When};
@@ -40,10 +43,68 @@ struct Named {
     folders: RepoFolders,
 }
 
+#[derive(Clone)]
+struct Confirmed {
+    params: SessionDeleteParams,
+    takod: u64,
+}
+
+impl Confirmed {
+    fn still_true_for(mut self, takod: u64) -> Confirmed {
+        if self.takod != takod {
+            self.params.end_terminals.clear();
+            self.takod = takod;
+        }
+        self
+    }
+}
+
+enum Unconfirmed {
+    Terminals(TerminalsRunningData),
+    Work(UncommittedChangesData),
+}
+
+impl Unconfirmed {
+    fn of(error: &CallError) -> Option<Unconfirmed> {
+        let CallError::Rpc(error) = error else {
+            return None;
+        };
+        match error.code {
+            code::TERMINALS_RUNNING => {
+                let running: TerminalsRunningData = error.data_as()?;
+                (!running.terminals.is_empty()).then_some(Unconfirmed::Terminals(running))
+            }
+            code::UNCOMMITTED_CHANGES => {
+                let lost: UncommittedChangesData = error.data_as()?;
+                let has_work = !lost.worktrees.is_empty() || !lost.gone.is_empty();
+                has_work.then_some(Unconfirmed::Work(lost))
+            }
+            _ => None,
+        }
+    }
+
+    fn forget_in(&self, params: &mut SessionDeleteParams) {
+        match self {
+            Unconfirmed::Terminals(_) => params.end_terminals.clear(),
+            Unconfirmed::Work(_) => {
+                params.discard.clear();
+                params.delete_anyway.clear();
+            }
+        }
+    }
+
+    fn questions(self, folders: &RepoFolders) -> Vec<Question> {
+        match self {
+            Unconfirmed::Terminals(running) => vec![about_terminals(&running, folders)],
+            Unconfirmed::Work(lost) => questions(lost, folders, env::home_dir().as_deref()),
+        }
+    }
+}
+
 pub struct Asking {
     named: Named,
     questions: VecDeque<Question>,
-    confirmed: SessionDeleteParams,
+    confirmed: Confirmed,
     focus: FocusHandle,
     focus_before: Option<FocusHandle>,
 }
@@ -74,12 +135,15 @@ pub fn has_a_busy_arm(connection: &Connection, session: &SessionId) -> bool {
     }
 }
 
-fn nothing_confirmed(session: SessionId) -> SessionDeleteParams {
-    SessionDeleteParams {
-        session,
-        discard: Vec::new(),
-        delete_anyway: Vec::new(),
-        end_terminals: Vec::new(),
+fn nothing_confirmed(session: SessionId, takod: u64) -> Confirmed {
+    Confirmed {
+        params: SessionDeleteParams {
+            session,
+            discard: Vec::new(),
+            delete_anyway: Vec::new(),
+            end_terminals: Vec::new(),
+        },
+        takod,
     }
 }
 
@@ -118,7 +182,8 @@ impl DeleteSession {
             let _ = loading.await;
             this.update_in(cx, |delete, window, cx| {
                 let named = delete.named(&session, cx);
-                delete.send(nothing_confirmed(session), named, window, cx);
+                let takod = delete.connection.read(cx).generation();
+                delete.send(nothing_confirmed(session, takod), named, window, cx);
             })
             .ok();
         })
@@ -139,20 +204,21 @@ impl DeleteSession {
 
     fn send(
         &mut self,
-        params: SessionDeleteParams,
+        confirmed: Confirmed,
         named: Named,
         window: &Window,
         cx: &mut Context<DeleteSession>,
     ) {
-        let session = params.session.clone();
-        self.deleting.insert(session.clone());
+        let confirmed = confirmed.still_true_for(self.connection.read(cx).generation());
+        let params = confirmed.params.clone();
+        self.deleting.insert(params.session.clone());
         let sending = self
             .connection
             .update(cx, |connection, cx| connection.delete_session(params, cx));
         cx.spawn_in(window, async move |this, cx| {
             let answer = sending.await;
             this.update_in(cx, |delete, window, cx| {
-                delete.answered(session, named, answer, window, cx)
+                delete.answered(confirmed, named, answer, window, cx)
             })
             .ok();
         })
@@ -161,12 +227,13 @@ impl DeleteSession {
 
     fn answered(
         &mut self,
-        session: SessionId,
+        confirmed: Confirmed,
         named: Named,
         answer: Result<SessionDeleteResult, CallError>,
         window: &mut Window,
         cx: &mut Context<DeleteSession>,
     ) {
+        let session = confirmed.params.session.clone();
         self.deleting.remove(&session);
         match answer {
             Ok(deleted) => {
@@ -176,8 +243,8 @@ impl DeleteSession {
                 }
                 cx.emit(SessionDeleted(session));
             }
-            Err(error) => match lost_work(&error) {
-                Some(lost) => self.ask(session, named, lost, window, cx),
+            Err(error) => match Unconfirmed::of(&error) {
+                Some(unconfirmed) => self.ask(confirmed, named, unconfirmed, window, cx),
                 None => eprintln!("tako-app: can't delete the session {session}: {error}"),
             },
         }
@@ -186,23 +253,24 @@ impl DeleteSession {
 
     fn ask(
         &mut self,
-        session: SessionId,
+        mut confirmed: Confirmed,
         named: Named,
-        lost: UncommittedChangesData,
+        unconfirmed: Unconfirmed,
         window: &mut Window,
         cx: &mut Context<DeleteSession>,
     ) {
         if self.asking.is_some() {
             return;
         }
-        let questions = questions(lost, &named.folders, env::home_dir().as_deref());
+        unconfirmed.forget_in(&mut confirmed.params);
+        let questions = unconfirmed.questions(&named.folders);
         let focus = cx.focus_handle();
         let focus_before = window.focused(cx);
         focus.focus(window, cx);
         self.asking = Some(Asking {
             named,
             questions: questions.into(),
-            confirmed: nothing_confirmed(session),
+            confirmed,
             focus,
             focus_before,
         });
@@ -213,7 +281,7 @@ impl DeleteSession {
             return;
         };
         if let Some(question) = asking.questions.pop_front() {
-            question.confirms.add_to(&mut asking.confirmed);
+            question.confirms.add_to(&mut asking.confirmed.params);
         }
         if asking.questions.is_empty()
             && let Some(answered) = self.close(window, cx)
@@ -240,18 +308,6 @@ impl DeleteSession {
         self.kept.clear();
         cx.notify();
     }
-}
-
-fn lost_work(error: &CallError) -> Option<UncommittedChangesData> {
-    let CallError::Rpc(error) = error else {
-        return None;
-    };
-    if error.code != code::UNCOMMITTED_CHANGES {
-        return None;
-    }
-    let lost: UncommittedChangesData = error.data_as()?;
-    let has_work = !lost.worktrees.is_empty() || !lost.gone.is_empty();
-    has_work.then_some(lost)
 }
 
 impl Render for DeleteSession {

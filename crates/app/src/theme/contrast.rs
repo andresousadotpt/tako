@@ -64,6 +64,7 @@ pub const TEXT_PAIRS: &[TextPair] = &[
     pair("error on raised", |p| p.error, |p| p.raised),
     pair("muted on ice", |p| p.muted, |p| p.ice),
     pair("primary_text on primary", |p| p.primary_text, |p| p.primary),
+    pair("primary_text on error", |p| p.primary_text, |p| p.error),
     pair(
         "on_tako_blue on tako_blue",
         |p| p.on_tako_blue,

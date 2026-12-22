@@ -64,7 +64,7 @@ use tako_protocol::terminal::{
     AppCheckCode, CantStartShellData, GridSize, Rgb, SNAPSHOT_VERSION, Terminal,
     TerminalAttachParams, TerminalAttachResult, TerminalChanged, TerminalColors, TerminalExit,
     TerminalExited, TerminalListParams, TerminalListResult, TerminalOpenParams, TerminalParams,
-    TerminalResizeParams, TerminalStart,
+    TerminalResizeParams, TerminalStart, TerminalsRunningData,
 };
 use tako_protocol::trust::{
     DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
@@ -1786,7 +1786,10 @@ fn terminal_messages() -> Vec<(&'static str, String)> {
         ),
         (
             "error-terminals-running",
-            error(RpcError::terminals_running(vec![terminal()])),
+            error(RpcError::terminals_running(TerminalsRunningData {
+                terminals: vec![terminal()],
+                changes_committed: true,
+            })),
         ),
         (
             "error-too-many-terminals",

@@ -121,6 +121,7 @@ pub struct CantStartShellData {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalsRunningData {
     pub terminals: Vec<Terminal>,
+    pub changes_committed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,10 +144,9 @@ impl RpcError {
         RpcError::new(code::CANT_START_SHELL, message).with_data(data)
     }
 
-    pub fn terminals_running(terminals: Vec<Terminal>) -> RpcError {
+    pub fn terminals_running(data: TerminalsRunningData) -> RpcError {
         let message = "This session has terminals that still run.";
-        RpcError::new(code::TERMINALS_RUNNING, message)
-            .with_data(TerminalsRunningData { terminals })
+        RpcError::new(code::TERMINALS_RUNNING, message).with_data(data)
     }
 
     pub fn too_many_terminals(limit: usize) -> RpcError {

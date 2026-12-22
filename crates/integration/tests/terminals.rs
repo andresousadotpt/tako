@@ -218,6 +218,7 @@ fn deleting_a_session_asks_about_running_shells_and_then_ends_them() {
     let data: TerminalsRunningData = error.data_as().unwrap();
     assert_eq!(data.terminals.len(), 1);
     assert_eq!(data.terminals[0].terminal, seen.terminal);
+    assert!(data.changes_committed);
     let new = setup.open();
     let error = rpc_error(delete(&setup, std::slice::from_ref(&seen.terminal)));
     assert_eq!(
