@@ -15,6 +15,7 @@ mod labels;
 mod launch;
 mod link_state;
 mod main_area;
+mod markdown;
 mod measure;
 mod menus;
 mod message_card;

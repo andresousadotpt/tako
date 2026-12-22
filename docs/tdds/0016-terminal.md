@@ -562,6 +562,8 @@ A link's text can say anything, so the box shows where it goes. What opens is ex
 - **A user name before the site** is left out: `https://example.com@evil.example/` shows and opens `https://evil.example/`.
 - **A click checks again.** If the output changed the link since you pressed the button, nothing opens.
 
+[Links in messages](0008-session-view.md#links-in-messages) use the same check, `address_to_open` in `tako-terminal`.
+
 ### Tests
 
 - **Contract tests** for `TerminalCore`: recorded output of `zsh`, `vim`, `less`, and a build gives the expected rows, cursor, and modes. Cutting the output at any byte gives the same screen. A restored snapshot gives the same screen as the original, also with later output.

@@ -5,15 +5,16 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Bounds, Context, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels,
-    Point, ScrollEvent, ScrollHandle, SharedString, Size, StatefulInteractiveElement,
-    StyleRefinement, Styled, div, point, px,
+    Point, ScrollEvent, ScrollHandle, Size, StatefulInteractiveElement, StyleRefinement, Styled,
+    div, point, px,
 };
 use gpui_component::Sizable;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextViewStyle;
 
 use crate::labels;
+use crate::markdown::markdown;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -309,12 +310,12 @@ fn lines(log: &Log, hidden: usize, state: &LogState, cx: &Context<SessionView>) 
 }
 
 fn line(index: usize, text: &str, fence: &str, color: Hsla) -> AnyElement {
-    let text = SharedString::from(format!("{fence}\n{text}\n{fence}"));
+    let text = format!("{fence}\n{text}\n{fence}");
     div()
         .flex_none()
         .min_h(LINE_HEIGHT)
         .child(
-            TextView::markdown(("log-line", index), text)
+            markdown(("log-line", index), text)
                 .style(TextViewStyle::default().code_block(bare().text_color(color)))
                 .selectable(true),
         )

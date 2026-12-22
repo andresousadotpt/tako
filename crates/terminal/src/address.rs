@@ -25,7 +25,7 @@ pub(crate) fn read_address(bytes: &[u8]) -> Address {
     }
 }
 
-fn address_to_open(address: &str) -> Option<String> {
+pub fn address_to_open(address: &str) -> Option<String> {
     if address.chars().any(char::is_control) {
         return None;
     }

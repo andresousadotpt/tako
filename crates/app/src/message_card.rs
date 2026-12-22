@@ -2,11 +2,12 @@ use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
     ScrollHandle, SharedString, StatefulInteractiveElement, Styled, div, px, rems,
 };
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextViewStyle;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::types::SessionId;
 
 use crate::labels;
+use crate::markdown::markdown;
 use crate::message_log::{self, Log, LogState};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -49,7 +50,7 @@ pub fn render(
         .unwrap_or((message.text.as_str(), ""));
     let (facts, log) = facts_and_log(body);
     let palette = cx.palette();
-    let facts = TextView::markdown(
+    let facts = markdown(
         ElementId::Name(SharedString::from(format!("first-message-{session}"))),
         facts,
     )

@@ -3,10 +3,9 @@ use std::path::PathBuf;
 use agent_client_protocol_schema::v1::ToolCallLocation;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
-    SharedString, StatefulInteractiveElement, Styled, WeakEntity, div, px,
+    StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 use gpui_component::ActiveTheme;
-use gpui_component::text::TextView;
 use tako_app::live_sessions::Ending;
 use tako_app::transcript::{Entry, ToolContent, ToolEntry};
 use tako_protocol::arm::ArmId;
@@ -16,6 +15,7 @@ use crate::arm_ending;
 use crate::connection::Connection;
 use crate::editor::folders::SessionFolders;
 use crate::labels;
+use crate::markdown::markdown;
 use crate::path_link::PathLinks;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -55,7 +55,7 @@ impl Rows {
             .is_some_and(|view| view.read(cx).is_open(index));
         let element = match row {
             Row::Entry(Entry::You(text)) => you(text, cx),
-            Row::Entry(Entry::Text(text)) => markdown(index, text, cx),
+            Row::Entry(Entry::Text(text)) => arm_text(index, text, cx),
             Row::Entry(Entry::Thought(text)) => self.thought(index, text, open, cx),
             Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm, open, cx),
             Row::Entry(Entry::Notice(text)) => notice(text, cx),
@@ -293,9 +293,9 @@ fn you(text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn markdown(index: usize, text: String, cx: &App) -> AnyElement {
+fn arm_text(index: usize, text: String, cx: &App) -> AnyElement {
     let id = ElementId::NamedInteger("text".into(), index as u64);
-    TextView::markdown(id, SharedString::from(text))
+    markdown(id, text)
         .selectable(true)
         .text_role(TextRole::Message, cx)
         .text_color(hsla(cx.palette().text))
