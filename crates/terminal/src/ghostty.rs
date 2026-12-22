@@ -18,7 +18,7 @@ use crate::core::{
 };
 use crate::input::Input;
 use crate::screen::{Modes, Screen};
-use crate::text::clean_title;
+use crate::text::clean_name;
 use crate::{GridSize, Rgb, TerminalColors};
 use effects::Effects;
 use encode::Encoders;
@@ -143,7 +143,7 @@ impl GhosttyCore {
     fn title(&self) -> String {
         let title = self.get(terminal_data::TITLE, sys::Bytes::EMPTY);
         let bytes = title.map_or(&[][..], |title| unsafe { effects::borrow(title) });
-        clean_title(&String::from_utf8_lossy(bytes))
+        clean_name(&String::from_utf8_lossy(bytes))
     }
 
     fn effects(&mut self) -> &mut Effects {

@@ -566,7 +566,7 @@ Stack trace:
 | `input.rs`            | Keys, mouse events, pastes, and focus changes                                                |
 | `screen.rs`           | The screen: rows of spans with one look each, the cursor, the modes, and the scroll position |
 | `address.rs`          | The real address of a link, and which kinds open                                             |
-| `text.rs`             | Clean a title                                                                                |
+| `text.rs`             | Clean a title or a program's name                                                            |
 | `ghostty.rs`          | `GhosttyCore`: set up the library's terminal, feed it, and collect what programs ask for     |
 | `ghostty/sys.rs`      | The C functions, structs, and numbers of the library that tako uses                          |
 | `ghostty/owned.rs`    | Free each library object once                                                                |

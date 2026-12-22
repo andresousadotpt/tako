@@ -435,7 +435,7 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 | `session.delete`      | New: `end_terminals`, the IDs you saw                                                          | As in TDD 0011                                          |
 
 - **A size** is 1 to 2,000 columns and rows. Any other gets `-32602`.
-- **`program`** is what runs in front at the moment you ask. No notification says when it changes, so the app asks for the list again before it closes a terminal. It's the name macOS has for the process, so `npm` shows as `node`.
+- **`program`** is what runs in front at the moment you ask. No notification says when it changes, so the app asks for the list again before it closes a terminal. It's the name macOS has for the process, so `npm` shows as `node`. A program can pick that name itself, so `takod` cleans it like a title.
 - **`terminal.clear`** removes the scrollback and all but the cursor's line, for ⇧⌘K. It clears `takod`'s core, so the old text doesn't come back on the next attach.
 
 **Notifications:** `terminal.changed` carries the session and its whole list. `terminal.exited` carries `terminal` and `exit`. A program that sets its title many times sends at most 10 changes a second. `takod.status` keeps `shells` and `terminals` for running ones only. All of this raises `PROTOCOL`.
@@ -535,15 +535,15 @@ The app and `takod` for this step run from [the private copy](#the-private-copy)
 
 **Output is untrusted.** A log line or a file from the internet can hold escape sequences. libghostty-vt does nothing with a side effect unless tako asks for it:
 
-| Sequence                                               | What tako does                                                                                         |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Read the clipboard (OSC 52)                            | Never                                                                                                  |
-| Write the clipboard (OSC 52)                           | Only from the terminal on screen with focus, only text, up to 1 MB. A small notice shows each time     |
-| Set the title                                          | Shows up to 100 characters, with control characters removed                                            |
-| Report the title back                                  | Off. A log could otherwise type into your shell                                                        |
-| Set a link (OSC 8)                                     | Shows the [real address](#the-real-address) before you click. Opens only `https`, `http`, and `mailto` |
-| Read a file or shared memory for an image              | Off                                                                                                    |
-| Resize or move the window, notify, checksum the screen | Off                                                                                                    |
+| Sequence                                               | What tako does                                                                                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Read the clipboard (OSC 52)                            | Never                                                                                                        |
+| Write the clipboard (OSC 52)                           | Only from the terminal on screen with focus, only text, up to 1 MB. A small notice shows each time           |
+| Set the title                                          | Shows up to 100 characters. Characters that control the terminal or change the direction of text are removed |
+| Report the title back                                  | Off. A log could otherwise type into your shell                                                              |
+| Set a link (OSC 8)                                     | Shows the [real address](#the-real-address) before you click. Opens only `https`, `http`, and `mailto`       |
+| Read a file or shared memory for an image              | Off                                                                                                          |
+| Resize or move the window, notify, checksum the screen | Off                                                                                                          |
 
 - **A replay runs nothing again.** A snapshot holds state, not requests.
 - **A paste with line breaks can run a command.** When the program doesn't support bracketed paste, or the text holds the sequence that ends one, tako asks first. libghostty-vt finds both.

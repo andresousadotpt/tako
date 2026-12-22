@@ -3,10 +3,12 @@
 use std::fs;
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use tako_integration::arms::rpc_error;
 use tako_integration::next_notification_named;
+use tako_integration::signed_apps::copy;
 use tako_integration::terminals::{SIZE, TerminalSetup, wait_until};
 use tako_protocol::session::{SessionDeleteParams, SessionDeleteResult};
 use tako_protocol::terminal::{
@@ -16,6 +18,7 @@ use tako_protocol::terminal::{
 use tako_protocol::types::{ClientKind, SessionId, StopReason, TerminalId};
 use tako_protocol::{CallError, code, method};
 
+const FAKE_APP: &str = env!("CARGO_BIN_EXE_fake-app");
 const WAITS: &str = "echo $$ > pid; while :; do sleep 0.1; done";
 const IGNORES_SIGNALS: &str = "trap '' HUP TERM; echo $$ > pid; while :; do sleep 0.1; done";
 
@@ -85,6 +88,25 @@ fn a_title_reaches_the_app_and_its_control_characters_dont() {
         let title = &changed.terminals[0].title;
         assert!(!title.contains('\t'));
         title.starts_with("npm") && title.ends_with("run dev")
+    });
+}
+
+#[test]
+fn a_program_with_odd_characters_in_its_name_gets_a_clean_one() {
+    let setup = TerminalSetup::with_shell("read line < go; set -m; ./vi* wait");
+    let made = std::process::Command::new("/usr/bin/mkfifo")
+        .arg(setup.file("go"))
+        .status();
+    assert!(made.unwrap().success());
+    copy(
+        Path::new(FAKE_APP),
+        &setup.file("vi\u{202e}m\u{1b}[2J\u{61c}"),
+    );
+    setup.open();
+    assert_eq!(setup.terminals()[0].program, None);
+    fs::write(setup.file("go"), "\n").unwrap();
+    wait_until("the program's name", || {
+        setup.terminals()[0].program.as_deref() == Some("vim[2J")
     });
 }
 

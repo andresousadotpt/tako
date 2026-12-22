@@ -33,6 +33,7 @@ fn main() -> ExitCode {
         ["share", socket] => share_with_a_child(Path::new(socket)),
         ["children", socket] => count_sockets_of_children(Path::new(socket)),
         ["say", file, line] => say(&PathBuf::from("/dev/fd").join(file), line),
+        ["wait"] => thread::sleep(LONGEST_LIFE),
         _ => return ExitCode::from(2),
     }
     ExitCode::SUCCESS

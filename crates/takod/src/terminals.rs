@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tako_platform::pty::Pty;
 use tako_protocol::terminal::{Terminal, TerminalColors};
 use tako_protocol::types::{RunningTerminal, SessionId, TerminalId};
+use tako_terminal::clean_name;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
@@ -236,11 +237,16 @@ fn number(terminal: &TerminalId) -> Option<u64> {
     terminal.0.parse().ok()
 }
 
+fn program_in_front(entry: &Entry) -> Option<String> {
+    let name = entry.handle.pty.program_in_front()?;
+    Some(clean_name(&name)).filter(|name| !name.trim().is_empty())
+}
+
 fn terminal(number: u64, entry: &Entry) -> Terminal {
     let shown = entry.handle.shown();
     let program = match shown.exit {
         Some(_) => None,
-        None => entry.handle.pty.program_in_front(),
+        None => program_in_front(entry),
     };
     Terminal {
         terminal: id(number),
