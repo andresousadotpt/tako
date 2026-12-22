@@ -147,10 +147,8 @@ impl StoryView {
         &self.list
     }
 
-    pub fn has_no_changes(&self, cx: &App) -> bool {
-        let live = self.connection.read(cx).live_sessions();
-        let is_listed = |session| live.worktrees_are_listed(session);
-        self.list.is_empty() && self.session.as_ref().is_some_and(is_listed)
+    pub fn has_no_changes(&self) -> bool {
+        self.list.is_empty() && self.listing == Some(Listing::Listed)
     }
 
     pub fn scroll_to(
@@ -334,7 +332,8 @@ impl StoryView {
         let live = self.connection.read(cx).live_sessions();
         let session = self.session.as_ref();
         let listing = session.and_then(|session| live.worktree_listing(session));
-        if listing == self.listing.as_ref() {
+        let waits_for_a_new_list = listing.is_none() && self.listing == Some(Listing::Listed);
+        if waits_for_a_new_list || listing == self.listing.as_ref() {
             return;
         }
         self.listing = listing.cloned();

@@ -437,6 +437,12 @@ fn no_answer() -> Arc<FakeTakod> {
     takod
 }
 
+fn no_answer_yet() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.close_on(method::WORKTREE_WATCH);
+    takod
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn unlisted_changes_screens() {
@@ -453,6 +459,8 @@ fn unlisted_changes_screens() {
     preview_pane("125-files", mockup, git_cant_read_sync, FILES);
     preview_pane("125-no-details", mockup, no_answer, DIFF);
     preview_pane("125-trying-again", mockup, git_cant_read_sync, trying_again);
+    preview_pane("125-first-load-diff", mockup, no_answer_yet, DIFF);
+    preview_pane("125-first-load-files", mockup, no_answer_yet, FILES);
     preview_pane("125-narrow", mockup, git_cant_read_sync, narrow);
     preview_pane("125-long-output", mockup, git_says_a_lot, DIFF);
 }

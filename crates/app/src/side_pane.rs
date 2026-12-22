@@ -215,7 +215,7 @@ impl SidePane {
     }
 
     fn changes(&self, cx: &Context<SidePane>) -> AnyElement {
-        let has_no_changes = self.story.read(cx).has_no_changes(cx);
+        let has_no_changes = self.story.read(cx).has_no_changes();
         match self.tab {
             Tab::Story if has_no_changes => self.no_changes(cx),
             Tab::Files if has_no_changes => no_changed_files(cx),

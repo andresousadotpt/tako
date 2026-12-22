@@ -77,10 +77,10 @@ pub fn unlisted_changes(
     cx: &App,
 ) -> Option<AnyElement> {
     let view = story.read(cx);
-    match view.listing()? {
-        Listing::Listed => None,
-        Listing::TryingAgain => Some(loading(cx)),
-        Listing::Failed(cant) => {
+    match view.listing() {
+        Some(Listing::Listed) => None,
+        Some(Listing::TryingAgain) | None => Some(loading(cx)),
+        Some(Listing::Failed(cant)) => {
             let reason = Reason::of(&cant.why, info);
             let ask_error = view.changes_ask_error().map(str::to_string);
             Some(failed(reason, ask_error, story, cx))

@@ -9,8 +9,8 @@ use super::*;
 const GIT_SAYS: &str = "fatal: unable to read tree 8f3c1a2e";
 const TRY_AGAIN: &str = "changes-try-again";
 const ASK: &str = "changes-ask-an-agent";
-const FAILED: &str = "changes-failed";
-const LOADING: &str = "changes-loading";
+pub const FAILED: &str = "changes-failed";
+pub const LOADING: &str = "changes-loading";
 
 fn git_failed(output: &str) -> RpcError {
     RpcError::git_failed(GitFailedData {
@@ -21,11 +21,11 @@ fn git_failed(output: &str) -> RpcError {
     })
 }
 
-fn changed_file() -> Value {
+pub fn changed_file() -> Value {
     json!({"worktrees": [worktree(API, "reader", &[change("a.ts", 2)])]})
 }
 
-fn cant_list(cx: &mut TestAppContext) -> Harness {
+pub fn cant_list(cx: &mut TestAppContext) -> Harness {
     let takod = takod_with(&[]);
     takod.set_diff(Path::new(API), "a.ts", diff(2, 1));
     takod.fail_with(method::WORKTREE_WATCH, git_failed(GIT_SAYS));
@@ -36,7 +36,7 @@ fn asked(harness: &Harness) -> Vec<Value> {
     harness.takod.sent(method::ERROR_ASK)
 }
 
-fn assert_on_screen(harness: &Harness, shown: &[&'static str], cx: &mut TestAppContext) {
+pub fn assert_on_screen(harness: &Harness, shown: &[&'static str], cx: &mut TestAppContext) {
     for part in [FAILED, LOADING, "no-changes", "no-changed-files"] {
         let is_shown = harness.is_on_screen(part, cx);
         assert_eq!(is_shown, shown.contains(&part), "{part}");
