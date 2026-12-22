@@ -1,4 +1,9 @@
-use gpui::{Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px};
+use std::sync::Arc;
+
+use gpui::{
+    Bounds, Image, ImageFormat, ImageSource, Modifiers, MouseButton, Pixels, TestAppContext,
+    VisualTestContext, point, px,
+};
 use serde_json::json;
 use tako_protocol::method;
 use tako_testkit::FakeTakod;
@@ -7,6 +12,7 @@ use super::{API_FOLDER, Harness, api_session, listed_arm, open_api_session, read
 
 const WEB_LINK: &str = "[report](https://example.com/a)";
 const FILE_LINK: &str = "[report](file:///Applications/Example.app)";
+const IMAGE: &str = "![A red dot](data:image/png,dot)";
 const BUTTONS: [MouseButton; 2] = [MouseButton::Left, MouseButton::Middle];
 const FROM_THE_LEFT: Pixels = px(12.);
 const HALF_A_LINE: Pixels = px(8.);
@@ -60,6 +66,12 @@ impl Harness {
     }
 }
 
+fn image_loads(cx: &mut TestAppContext) -> bool {
+    let image = Image::from_bytes(ImageFormat::Png, b"dot".to_vec());
+    let source = ImageSource::from(Arc::new(image));
+    cx.read(|cx| source.is_asset_cached(cx))
+}
+
 fn first_line(bounds: Bounds<Pixels>) -> Pixels {
     bounds.top() + HALF_A_LINE
 }
@@ -94,4 +106,16 @@ fn links_in_the_first_message_are_plain_text(cx: &mut TestAppContext) {
             }
         }
     }
+}
+
+#[gpui::test]
+fn images_dont_load_in_any_message(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.arm_says(IMAGE, cx);
+    assert!(!image_loads(cx));
+    let text = format!("**It failed.**\n\n{IMAGE}\n\nLog (last 1 lines):\n```text\n{IMAGE}\n```\n");
+    let harness = Harness::with_a_first_message(&text, cx);
+    assert!(harness.is_on_screen("message-facts", cx));
+    assert!(harness.is_on_screen("log-lines", cx));
+    assert!(!image_loads(cx));
 }

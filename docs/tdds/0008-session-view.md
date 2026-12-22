@@ -95,7 +95,7 @@ Facts this design starts from, read on 2026-12-20:
 | New session page  | `new_session/`           | The page behind **New session**: its top bar, the title, and the composer. `folder_menu.rs` is the menu of its folder chip. `layout.rs` places the title and the composer, also in a session with no arms |
 | Composer          | `composer.rs`            | The parts both composers draw: the card, the text field, the note, a chip, the send button, and an error line                                                                                             |
 | Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, or a folded thought or tool call                                                                                                                     |
-| Markdown          | `markdown.rs`            | Rendered Markdown, for the transcript and the message card. It decides which [links](#links-in-messages) open                                                                                             |
+| Markdown          | `markdown.rs`            | Rendered Markdown, for the transcript and the message card. It decides which [links](#links-in-messages) open, and shows [no images](#images-in-messages)                                                 |
 | Arm ending        | `arm_ending.rs`          | The end of a transcript: a failure with **Start again** and **Ask an agent**, "Starting again…", and the line for a new agent session                                                                     |
 | Message card      | `message_card.rs`        | The first message tako wrote for an error, on top of the composer ([TDD 0010](0010-ask-an-agent.md#the-composer))                                                                                         |
 | Arm chip          | `arm_chip.rs`            | One arm: its state dot, name, repo badge, and a dot for an open prompt                                                                                                                                    |
@@ -268,6 +268,14 @@ An arm writes its messages, so tako doesn't trust their links. One function, `ma
 - **Only `https`, `http`, and `mailto` links open.** This covers a link in Markdown, a bare address, an `<a href>`, and an image with a link. A click on any other link does nothing, like `file:`, another app's address, or a path.
 - **What opens is the [real address](0016-terminal.md#the-real-address),** from the same check as in the terminal: no user name before the site, and `xn--` names.
 - **A click, a middle click, and the keyboard** open a link. A right click doesn't.
+
+### Images in messages
+
+Messages don't show images yet. In place of each image, `markdown` shows the broken-image icon and the image's description, the same as for a web image that can't load.
+
+- **Every kind of image:** a web address, a `data:` image, a `file:` address, a path, an SVG, an `<img>`, and an image inside a link.
+- **tako loads and decodes none of them.** It reads no file and sends no request for an image.
+- **A link around an image** follows the rule in [Links in messages](#links-in-messages).
 
 ### The New session page
 
@@ -453,12 +461,14 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - The session view writes no file. Rules go through `permission_rule.add`, so `takod` keeps the trust record right ([TDD 0006](0006-gates.md#always-allow)).
     - Nothing new leaves your Mac.
     - A link in a message can open only a web or mail address. See [Links in messages](#links-in-messages).
+    - Messages don't show images yet. See [Images in messages](#images-in-messages).
 - **Tests:**
     - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.
     - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Hovering or clicking a chip opens its context card. **Stop** sends `arm.stop`, and the card shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command. Type in one session, pick another, and check that its composer is empty, that Enter sends only the shown session's text, and that the first text is back when you return.
     - **UI, links in messages:** web and mail links open at their real address, with a click, a middle click, and the keyboard. No other link opens. Text in the message card has no links.
+    - **UI, images in messages:** no kind of image is loaded or decoded, in the transcript, the message card, or its log. Each one takes the same space as a web image that can't load.
     - **UI, New session page:** send, and check `session.open` and `arm.start`. The composer keeps its height and its gap to the title, and in a wide window it moves only to the side. Press Enter twice, and one session opens. Make each call fail, and your text stays. Check and uncheck folders with the menu, the keyboard, and macOS's picker. The border follows the arrow keys and the mouse, and a checked row stays checked. Check the dates, and the paths of two folders with the same name. Look at another session, and your text is still there. With no folder, type, press Enter, pick one, and press Enter again.
     - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `repo.branch` on a branch, on none, and for a missing folder, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`. The same two in a fake agent's error and stderr reach the app as `[REDACTED]` in `arm.failed`, and so they do in a refused mode change, a failed reconnect, a failed `mcp_add`, and a failed adapter install. A stored value of two lines that the 20-line limit cuts stays hidden.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode changes, and `tako attach` from the copied command opens the arm.

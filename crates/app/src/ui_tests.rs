@@ -38,7 +38,7 @@ mod delete_session;
 mod editor;
 mod failed_arm;
 mod long_log;
-mod message_links;
+mod messages;
 mod new_session;
 mod palette;
 mod restart;

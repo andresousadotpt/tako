@@ -277,7 +277,7 @@ Like screen 23, the message shows as a card on top of the composer, and you add 
 4. Enter sends the message and your notes as one prompt: tako's text, a blank line, then your notes. With no notes, it sends tako's text alone. `arm.start` gets that prompt.
 5. `takod` clears `first_message` when the session's first `arm.start` succeeds, and writes the session file. The card goes away.
 
-**The message card** renders `first_message.text` with `TextView::markdown`, like agent text in the transcript:
+**The message card** renders `first_message.text` with `markdown`, like agent text in the transcript, so it shows [no images](0008-session-view.md#images-in-messages):
 
 - The first line, the headline, in `heading`.
 - Each fact on its own line in `body`, in `text_soft`, 22 px per line.

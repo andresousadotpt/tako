@@ -1,9 +1,21 @@
-use gpui::{App, ClickEvent, ElementId, SharedString, Window};
+use gpui::{
+    App, ClickEvent, ElementId, ImageCacheError, ImageSource, SharedString, SharedUri, Window,
+};
 use gpui_component::text::TextView;
 use tako_terminal::address_to_open;
 
+const NO_IMAGES_YET: &str = "messages don't show images yet";
+
 pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
-    TextView::markdown(id, text).on_link_click(open_web_and_mail_links)
+    TextView::markdown(id, text)
+        .on_link_click(open_web_and_mail_links)
+        .image_source(no_image)
+}
+
+fn no_image(_: &SharedUri) -> ImageSource {
+    ImageSource::from(|_: &mut Window, _: &mut App| {
+        Some(Err(ImageCacheError::Asset(NO_IMAGES_YET.into())))
+    })
 }
 
 fn open_web_and_mail_links(
@@ -21,9 +33,12 @@ fn open_web_and_mail_links(
 #[cfg(test)]
 mod tests {
     use gpui::{
-        Context, IntoElement, Modifiers, MouseButton, ParentElement, Render, Styled,
-        TestAppContext, VisualTestContext, div, point, px,
+        Bounds, Context, Image, ImageFormat, InteractiveElement, IntoElement, Modifiers,
+        MouseButton, ParentElement, Pixels, Render, Styled, TestAppContext, VisualTestContext, div,
+        point, px,
     };
+
+    use std::sync::Arc;
 
     use super::*;
 
@@ -140,5 +155,109 @@ mod tests {
         assert_eq!(press_enter_on("ssh://example.com"), None);
         let opened = press_enter_on("https://example.com/a");
         assert_eq!(opened.as_deref(), Some("https://example.com/a"));
+    }
+
+    const WEB_IMAGE: &str = "![A red dot](https://example.com/dot.png)";
+    const DOT: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>";
+
+    struct Drawn(fn(&'static str) -> TextView, &'static str);
+
+    impl Render for Drawn {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Drawn>) -> impl IntoElement {
+            div().flex().items_start().child(
+                div()
+                    .debug_selector(|| "message".to_string())
+                    .child(self.0(self.1)),
+            )
+        }
+    }
+
+    fn as_a_message(text: &'static str) -> TextView {
+        markdown("message", text)
+    }
+
+    fn as_the_library_does(text: &'static str) -> TextView {
+        TextView::markdown("message", text)
+    }
+
+    fn at(address: &'static str) -> ImageSource {
+        SharedUri::from(address).into()
+    }
+
+    fn inside_the_text(format: ImageFormat, bytes: &str) -> ImageSource {
+        Arc::new(Image::from_bytes(format, bytes.into())).into()
+    }
+
+    fn every_kind_of_image() -> Vec<(&'static str, ImageSource)> {
+        vec![
+            (WEB_IMAGE, at("https://example.com/dot.png")),
+            (
+                "![A red dot](file:///tmp/dot.png)",
+                at("file:///tmp/dot.png"),
+            ),
+            ("![A red dot](/tmp/dot.png)", at("/tmp/dot.png")),
+            ("![A red dot](images/dot.svg)", at("images/dot.svg")),
+            ("![A red dot](/tmp/dot.gif)", at("/tmp/dot.gif")),
+            (
+                "![A red dot](data:image/png,dot)",
+                inside_the_text(ImageFormat::Png, "dot"),
+            ),
+            (
+                "![A red dot](data:image/gif;base64,Z2lm)",
+                inside_the_text(ImageFormat::Gif, "gif"),
+            ),
+            (
+                "![A red dot](data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiLz4=)",
+                inside_the_text(ImageFormat::Svg, DOT),
+            ),
+            (
+                "<img src=\"https://example.com/tag.png\" alt=\"A red dot\">",
+                at("https://example.com/tag.png"),
+            ),
+            (
+                "<img src=\"data:image/png,tag\" alt=\"A red dot\">",
+                inside_the_text(ImageFormat::Png, "tag"),
+            ),
+            (
+                "[![A red dot](data:image/png,link)](https://example.com/a)",
+                inside_the_text(ImageFormat::Png, "link"),
+            ),
+        ]
+    }
+
+    fn draw(
+        view: fn(&'static str) -> TextView,
+        text: &'static str,
+        cx: &mut TestAppContext,
+    ) -> Bounds<Pixels> {
+        cx.update(|cx| {
+            if !cx.has_global::<gpui_component::Theme>() {
+                gpui_component::init(cx);
+            }
+        });
+        let window = cx.add_window(|_, _| Drawn(view, text));
+        let mut window = VisualTestContext::from_window(window.into(), cx);
+        window.run_until_parked();
+        window
+            .debug_bounds("message")
+            .expect("the message isn't on screen")
+    }
+
+    #[gpui::test]
+    fn no_image_in_a_message_is_loaded(cx: &mut TestAppContext) {
+        for (text, image) in every_kind_of_image() {
+            draw(as_a_message, text, cx);
+            assert!(!cx.read(|cx| image.is_asset_cached(cx)), "{text}");
+            draw(as_the_library_does, text, cx);
+            assert!(cx.read(|cx| image.is_asset_cached(cx)), "{text}");
+        }
+    }
+
+    #[gpui::test]
+    fn every_image_looks_like_one_that_cant_load(cx: &mut TestAppContext) {
+        let broken = draw(as_the_library_does, WEB_IMAGE, cx);
+        for (text, _) in every_kind_of_image() {
+            assert_eq!(draw(as_a_message, text, cx), broken, "{text}");
+        }
     }
 }
