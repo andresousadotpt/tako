@@ -142,7 +142,7 @@ M1 is the first milestone, M1 Foundation.
 
 `state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`. `waits_for` says why a session needs you: `permission`, `plan`, `compare`, `failed`, or `null`.
 
-`shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, and `title`, so a client can show which shells a restart ends.
+`shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, `folder`, and `title`, so a client can show which shells a restart ends.
 
 No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name` is 1 to 64 letters, digits, `-`, `_`, or `.`, like `linear-token` in `${keychain:linear-token}`. A `value` can't be empty. On Linux, `takod` has no secret store yet, so the `secret.*` methods get `-32006`.
 

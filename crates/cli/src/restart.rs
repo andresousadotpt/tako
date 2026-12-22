@@ -168,6 +168,7 @@ mod tests {
             .map(|(number, title)| RunningTerminal {
                 terminal: TerminalId(number.to_string()),
                 session: SessionId("1".to_string()),
+                folder: None,
                 title: title.to_string(),
             })
             .collect();

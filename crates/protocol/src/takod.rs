@@ -16,10 +16,11 @@ use crate::session::{
 };
 use crate::storage::{RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams};
 use crate::task::{CompareId, PlanChange, TaskId};
+use crate::terminal::{GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams};
 use crate::trust::RepoTrust;
 use crate::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, Status,
-    StopAllResult,
+    StopAllResult, TerminalId,
 };
 use crate::worktree::WorktreeWatchResult;
 
@@ -112,6 +113,12 @@ pub trait Takod: Send + Sync {
         option: &str,
     ) -> Result<Empty, CallError>;
     fn add_rule(&self, change: &PermissionRuleChangeParams) -> Result<Empty, CallError>;
+    fn open_terminal(&self, params: &TerminalOpenParams) -> Result<Terminal, CallError>;
+    fn list_terminals(&self, session: &SessionId) -> Result<TerminalListResult, CallError>;
+    fn resize_terminal(&self, terminal: &TerminalId, size: GridSize) -> Result<Empty, CallError>;
+    fn set_terminal_colors(&self, colors: &TerminalColors) -> Result<Empty, CallError>;
+    fn clear_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError>;
+    fn close_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError>;
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError>;
     fn listen(&self, listener: Listener);
 }
@@ -299,6 +306,30 @@ impl Takod for Client {
 
     fn add_rule(&self, change: &PermissionRuleChangeParams) -> Result<Empty, CallError> {
         Client::add_permission_rule(self, change)
+    }
+
+    fn open_terminal(&self, params: &TerminalOpenParams) -> Result<Terminal, CallError> {
+        Client::open_terminal(self, params)
+    }
+
+    fn list_terminals(&self, session: &SessionId) -> Result<TerminalListResult, CallError> {
+        Client::list_terminals(self, session)
+    }
+
+    fn resize_terminal(&self, terminal: &TerminalId, size: GridSize) -> Result<Empty, CallError> {
+        Client::resize_terminal(self, terminal, size)
+    }
+
+    fn set_terminal_colors(&self, colors: &TerminalColors) -> Result<Empty, CallError> {
+        Client::set_terminal_colors(self, colors)
+    }
+
+    fn clear_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
+        Client::clear_terminal(self, terminal)
+    }
+
+    fn close_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
+        Client::close_terminal(self, terminal)
     }
 
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {

@@ -439,9 +439,10 @@ impl EditorView {
     ) {
         self.ask_error = error.and_then(|(source, error)| match source {
             ErrorSource::File { path } => Some((path.clone(), error.clone())),
-            ErrorSource::Arm { .. } | ErrorSource::Worktree { .. } | ErrorSource::Delete { .. } => {
-                None
-            }
+            ErrorSource::Arm { .. }
+            | ErrorSource::Worktree { .. }
+            | ErrorSource::Terminal { .. }
+            | ErrorSource::Delete { .. } => None,
         });
         cx.notify();
     }

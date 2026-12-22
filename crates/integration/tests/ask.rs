@@ -328,3 +328,30 @@ fn a_delete_that_failed_opens_a_session_with_no_secret() {
     };
     assert_eq!(asking.refused(&params).code, code::NOT_FOUND);
 }
+
+#[test]
+fn a_shell_that_cant_start_opens_a_session_in_its_folder() {
+    let asking = open("exit 9", "unused");
+    let mut params = ErrorAskParams {
+        source: ErrorSource::Terminal {
+            session: asking.arms.session.clone(),
+            folder: asking.repo.path().to_path_buf(),
+        },
+        shown: shown("Can't start /bin/gone: no such file", ""),
+        folder: None,
+    };
+    let (asked, _) = asking.ask(params.clone());
+    let info = asking.arms.app.get_session(&asked.session).unwrap();
+    assert_eq!(info.folders, [asking.repo.path()]);
+    let text = info.first_message.unwrap().text;
+    assert!(
+        text.contains("Error: Can't start /bin/gone: no such file\n"),
+        "{text}"
+    );
+
+    params.source = ErrorSource::Terminal {
+        session: asking.arms.session.clone(),
+        folder: asking.home.path().to_path_buf(),
+    };
+    assert_eq!(asking.refused(&params).code, code::NOT_FOUND);
+}

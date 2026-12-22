@@ -48,6 +48,8 @@ pub struct TerminalId(pub String);
 pub struct RunningTerminal {
     pub terminal: TerminalId,
     pub session: SessionId,
+    #[serde(default)]
+    pub folder: Option<PathBuf>,
     pub title: String,
 }
 

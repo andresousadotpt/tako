@@ -81,11 +81,13 @@ mod tests {
             RunningTerminal {
                 terminal: TerminalId("t1".to_string()),
                 session: SessionId("1".to_string()),
+                folder: None,
                 title: "npm run dev".to_string(),
             },
             RunningTerminal {
                 terminal: TerminalId("t2".to_string()),
                 session: SessionId("9".to_string()),
+                folder: None,
                 title: "cargo watch".to_string(),
             },
         ];

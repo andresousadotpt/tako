@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"takod.status_changed","params":{"arms":0,"bots":0,"draining":false,"sessions":1,"shells":1,"terminals":[{"session":"api","terminal":"1","title":"npm run dev"}]}}
+{"jsonrpc":"2.0","method":"takod.status_changed","params":{"arms":0,"bots":0,"draining":false,"sessions":1,"shells":1,"terminals":[{"folder":"/Users/example/repos/api","session":"api","terminal":"1","title":"npm run dev"}]}}

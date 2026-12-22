@@ -22,10 +22,13 @@ use tako_protocol::storage::{
     RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
 };
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
+use tako_protocol::terminal::{
+    GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams, TerminalStart,
+};
 use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, SessionState,
-    SessionSummary, Status, StopAllResult,
+    SessionSummary, Status, StopAllResult, TerminalId,
 };
 use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
@@ -511,6 +514,48 @@ impl Takod for FakeTakod {
 
     fn add_rule(&self, change: &PermissionRuleChangeParams) -> Result<Empty, CallError> {
         self.answer(method::PERMISSION_RULE_ADD, json!(change), || Ok(Empty {}))
+    }
+
+    fn open_terminal(&self, params: &TerminalOpenParams) -> Result<Terminal, CallError> {
+        self.answer(method::TERMINAL_OPEN, json!(params), || {
+            let TerminalStart::Shell { folder } = &params.start;
+            Ok(Terminal {
+                terminal: TerminalId("1".to_string()),
+                session: params.session.clone(),
+                folder: folder.clone(),
+                arm: None,
+                title: "zsh".to_string(),
+                program: None,
+                exit: None,
+            })
+        })
+    }
+
+    fn list_terminals(&self, session: &SessionId) -> Result<TerminalListResult, CallError> {
+        self.answer(method::TERMINAL_LIST, json!({"session": session}), || {
+            Ok(TerminalListResult {
+                terminals: Vec::new(),
+            })
+        })
+    }
+
+    fn resize_terminal(&self, terminal: &TerminalId, size: GridSize) -> Result<Empty, CallError> {
+        let params = json!({"terminal": terminal, "size": size});
+        self.answer(method::TERMINAL_RESIZE, params, || Ok(Empty {}))
+    }
+
+    fn set_terminal_colors(&self, colors: &TerminalColors) -> Result<Empty, CallError> {
+        self.answer(method::TERMINAL_SET_COLORS, json!(colors), || Ok(Empty {}))
+    }
+
+    fn clear_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
+        let params = json!({"terminal": terminal});
+        self.answer(method::TERMINAL_CLEAR, params, || Ok(Empty {}))
+    }
+
+    fn close_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
+        let params = json!({"terminal": terminal});
+        self.answer(method::TERMINAL_CLOSE, params, || Ok(Empty {}))
     }
 
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {

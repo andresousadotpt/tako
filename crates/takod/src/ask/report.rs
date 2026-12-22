@@ -50,6 +50,9 @@ pub fn fill(
         ErrorSource::Delete { session, repo } => {
             delete_report(daemon, session, repo.as_ref(), empty)
         }
+        ErrorSource::Terminal { session, folder } => {
+            terminal_report(daemon, session, folder, empty)
+        }
     }
 }
 
@@ -155,6 +158,41 @@ fn delete_report(
     })
 }
 
+fn terminal_report(
+    daemon: &Daemon,
+    session: &SessionId,
+    folder: &Path,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let file = daemon.session_file(session)?;
+    let record = file.arms.iter().find(|record| record.worktree == folder);
+    let is_the_sessions = file.folders.iter().any(|known| known == folder);
+    if record.is_none() && !is_the_sessions {
+        return Err(RpcError::not_found("folder", &folder.display().to_string()));
+    }
+    let repo = record.map(|record| record.repo.clone()).or_else(|| {
+        let listed = file.repos.iter().find(|entry| entry.folder == folder);
+        listed.map(|entry| entry.repo.clone())
+    });
+    let opens_in = match record {
+        Some(record) => folder_on_disk(&file, &record.repo),
+        None => Some(folder.to_path_buf()).filter(|folder| folder.is_dir()),
+    };
+    let name = folder.file_name().unwrap_or(folder.as_os_str()).display();
+    Ok(ErrorReport {
+        headline: format!("A terminal in “{name}” failed."),
+        what: format!(
+            "a terminal in {} in the session {session}",
+            folder.display()
+        ),
+        folder: opens_in,
+        repo,
+        branch: record.map(|record| record.branch.clone()),
+        versions: versions(None),
+        ..empty
+    })
+}
+
 fn stays_inside(path: &str) -> bool {
     !path.is_empty()
         && Path::new(path)
@@ -255,7 +293,6 @@ mod tests {
 
     use serde_json::json;
     use tako_protocol::code;
-    use tako_protocol::types::SessionId;
 
     use super::*;
     use crate::agents::env::AgentEnv;
@@ -515,6 +552,50 @@ mod tests {
             assert_eq!(report.folder, Some(setup.repo_folder()));
             assert_eq!(report.repo, named);
             assert_eq!(report.output, "exit 9");
+        }
+    }
+
+    #[test]
+    fn a_terminal_opens_in_its_folder() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        let folder = setup.repo_folder();
+        let report = setup
+            .fill(&ErrorSource::Terminal {
+                session,
+                folder: folder.clone(),
+            })
+            .unwrap();
+        assert_eq!(report.headline, "A terminal in “api” failed.");
+        assert_eq!(report.repo, Some(repo()));
+        assert_eq!(report.branch, None);
+        assert_eq!(report.folder, Some(folder));
+    }
+
+    #[test]
+    fn a_terminal_in_a_worktree_opens_in_the_repos_folder() {
+        let setup = Setup::new();
+        let worktree = open_worktree(&setup);
+        let report = setup
+            .fill(&ErrorSource::Terminal {
+                session: SessionId("api".to_string()),
+                folder: worktree,
+            })
+            .unwrap();
+        assert_eq!(report.folder, Some(setup.repo_folder()));
+        assert_eq!(report.branch.as_deref(), Some("tako/api/fake-1"));
+    }
+
+    #[test]
+    fn a_terminal_outside_the_session_is_not_found() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        for folder in [setup.folders.path().to_path_buf(), PathBuf::from("/etc")] {
+            let source = ErrorSource::Terminal {
+                session: session.clone(),
+                folder,
+            };
+            assert_eq!(setup.fill(&source).unwrap_err().code, code::NOT_FOUND);
         }
     }
 

@@ -26,6 +26,10 @@ pub enum ErrorSource {
         session: SessionId,
         repo: Option<RepoId>,
     },
+    Terminal {
+        session: SessionId,
+        folder: PathBuf,
+    },
 }
 
 impl ErrorSource {
@@ -35,6 +39,7 @@ impl ErrorSource {
             ErrorSource::File { .. } => "file",
             ErrorSource::Worktree { .. } => "worktree",
             ErrorSource::Delete { .. } => "delete",
+            ErrorSource::Terminal { .. } => "terminal",
         }
     }
 }

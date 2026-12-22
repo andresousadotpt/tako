@@ -52,7 +52,7 @@ Read in the code at commit `9e1ee88`:
 | The link to `takod`: "takod stopped", "tako can't run in the background"  | The banner                                                  | No: it needs `takod`  |
 | `file.failed`: a file in `~/.tako` that doesn't parse                     | Nowhere: the app doesn't handle it yet                      | No: no screen yet     |
 
-The [right pane](0011-git.md#errors) has the button on two more errors: a diff that didn't load, and a worktree that is gone. So does the error of [a delete that failed](0011-git.md#removing-worktrees).
+The [right pane](0011-git.md#errors) has the button on two more errors: a diff that didn't load, and a worktree that is gone. The [Terminal tab](0016-terminal.md#errors) has it on a shell that can't start, and after a `takod` crash that ended your shells. So does the error of [a delete that failed](0011-git.md#removing-worktrees).
 
 Errors that get the button later, each with the screen that shows it:
 
@@ -144,12 +144,13 @@ Without `new`, `session.open` with the same folders reuses the newest session, b
 
 `ErrorSource` in this build:
 
-| `kind`     | Fields             | What `takod` adds                                                                                      |
-| ---------- | ------------------ | ------------------------------------------------------------------------------------------------------ |
-| `arm`      | `arm`              | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made  |
-| `file`     | `path`             | The file, its folder, and the line and column from `file.failed`                                       |
-| `worktree` | `worktree`, `path` | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version |
-| `delete`   | `session`, `repo`  | The session, and the repo and folder where the delete failed                                           |
+| `kind`     | Fields              | What `takod` adds                                                                                      |
+| ---------- | ------------------- | ------------------------------------------------------------------------------------------------------ |
+| `arm`      | `arm`               | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made  |
+| `file`     | `path`              | The file, its folder, and the line and column from `file.failed`                                       |
+| `worktree` | `worktree`, `path`  | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version |
+| `terminal` | `session`, `folder` | The session, the terminal's folder and its repo, and the branch when the folder is an arm's worktree   |
+| `delete`   | `session`, `repo`   | The session, and the repo and folder where the delete failed                                           |
 
 Later builds add `schedule`, `bot`, `push`, and `index`.
 
@@ -157,6 +158,7 @@ Later builds add `schedule`, `bot`, `push`, and `index`.
 - **The agent's version** is the last one the status check of `agent.list` found. The app calls `agent.list` each time it shows a session. `error.ask` never starts the agent to ask.
 - **The file's line and column** come from the same checks as `tako check`, run again on that file.
 - **A worktree with a `path`** is a diff that didn't load, and `path` is the file. With no `path`, the worktree's folder is gone. The worktree must be one a session's arm has, or you get `-32004`. A `path` that is absolute or has `..` gets `-32602`. `takod` never reads the file: it can be deleted, and the error is git's.
+- **A terminal** is a shell that didn't start, or shells a `takod` crash ended. The folder must be one of the session's, or the worktree of one of its arms, or you get `-32004`. The message never holds the text of a terminal.
 - **A delete** that failed names the repo it stopped in. With no `repo`, the session opens in the first of its folders that is on your disk.
 
 `ShownError`:
@@ -169,11 +171,11 @@ Later builds add `schedule`, `bot`, `push`, and `index`.
 
 **Errors:**
 
-| Code     | Name       | When                                                                | `data`       |
-| -------- | ---------- | ------------------------------------------------------------------- | ------------ |
-| `-32004` | Not found  | The source's arm, session, worktree, or file doesn't exist anymore  | `kind`, `id` |
-| `-32005` | Bad folder | The `folder` you picked is missing                                  | `path`       |
-| `-32022` | No folder  | New. The source has no folder with a repo, and no `folder` was sent | `kind`       |
+| Code     | Name       | When                                                                       | `data`       |
+| -------- | ---------- | -------------------------------------------------------------------------- | ------------ |
+| `-32004` | Not found  | The source's arm, session, worktree, folder, or file doesn't exist anymore | `kind`, `id` |
+| `-32005` | Bad folder | The `folder` you picked is missing                                         | `path`       |
+| `-32022` | No folder  | New. The source has no folder with a repo, and no `folder` was sent        | `kind`       |
 
 **`session.get`** gets `first_message`: `{ text, removed }` or `null`.
 
@@ -190,6 +192,7 @@ The session opens where the error happened. `error.ask` needs a folder with a re
 | `arm`                | The session folder of the arm's repo. Not the worktree: it belongs to the failed arm, and tako removes it when its branch merges or you delete the session |
 | `file` in a repo     | The repo's root: the folder that holds `.tako/` or `.agents/`                                                                                              |
 | `worktree`           | The session folder of the worktree's repo, like `arm`                                                                                                      |
+| `terminal`           | The terminal's folder. For an arm's worktree, the session folder of its repo                                                                               |
 | `delete`             | The session folder of the repo where the delete failed                                                                                                     |
 | `file` in `~/.tako`  | None: `-32022`                                                                                                                                             |
 | Later: schedule, bot | The repo folder of a repo schedule or bot. None for a global one                                                                                           |
@@ -350,7 +353,7 @@ The empty state and the composer change while the session has a first message, l
 - **Tests:**
     - **Unit, redact:** `redact_counted` counts each secret once, two secrets next to each other as two, a Keychain value and a gitleaks match in one place as one, and a text with none as 0. `redact` returns the same text as before.
     - **Unit, template:** each source renders the examples above, from a fixed report. A missing fact leaves its line out. The output keeps its last 40 lines and 8 KB. A secret the cut would split is gone. A `[REDACTED]` that was there before counts in `removed`. A path in your home starts with `~`. `at` prints in its own offset.
-    - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder. An arm that failed before its worktree gives no branch. A worktree source works for a deleted file and a gone worktree. It refuses a worktree no session has, and a path that leaves the worktree. A delete source gives the folder of the repo that failed.
+    - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder. An arm that failed before its worktree gives no branch. A worktree source works for a deleted file and a gone worktree. It refuses a worktree no session has, and a path that leaves the worktree. A delete source gives the folder of the repo that failed. A terminal source gives its folder, or the repo's folder for a worktree. It refuses a folder outside the session.
     - **Socket:** with the fake agent and `MemorySecretStore`. An arm fails with a sample token and a store value in its stderr. `error.ask` with that arm returns a session and `removed: 2`. `session.get` holds `first_message` with both as `[REDACTED]`, and the session has no arms. The session file holds no secret. `arm.start` clears `first_message`. A gone arm gives `-32004`. A file source in the tako home gives `-32022`, and again with `folder` opens the session. A diff or a delete that failed gives a message with no secret. A restart of `takod` keeps `first_message`.
     - **UI, with `FakeTakod`:** push `arm.failed`, and the transcript shows the error line. Click **Ask an agent**: the app sends `error.ask` with the arm and the shown text. Answer with a session, send `app.show_session`, and reply to `session.get` with a `first_message`. The message card shows the text, the empty state says "Ask an agent" and "✓ 1 secret removed before you see it", and no `arm.start` was sent. Type a note and press Enter: `arm.start` gets the message, a blank line, and the note. With no note, it gets the message alone. Answer `-32022`: the folder picker opens, and the second `error.ask` has `folder`. A canceled pick sends nothing. A long log starts folded and opens at its end. It scrolls by whole lines, and the agent gets all of it, folded or not. The notes and the send button stay in view in short windows.
     - **Visual:** see the last plan step.

@@ -147,6 +147,7 @@ impl Terminals {
                 shown.exit.is_none().then(|| RunningTerminal {
                     terminal: id(*number),
                     session: entry.session.clone(),
+                    folder: Some(entry.folder.clone()),
                     title: shown.title,
                 })
             })

@@ -111,6 +111,7 @@ fn status() -> Status {
         terminals: vec![RunningTerminal {
             terminal: TerminalId("1".to_string()),
             session: session(),
+            folder: Some(PathBuf::from("/Users/example/repos/api")),
             title: "npm run dev".to_string(),
         }],
         draining: false,
@@ -1285,6 +1286,16 @@ fn ask_messages() -> Vec<(&'static str, String)> {
                 ErrorSource::Delete {
                     session: session(),
                     repo: Some(changed_worktree().repo),
+                },
+                None,
+            ),
+        ),
+        (
+            "error-ask-terminal-request",
+            error_ask(
+                ErrorSource::Terminal {
+                    session: session(),
+                    folder: PathBuf::from("/Users/example/repos/api"),
                 },
                 None,
             ),
