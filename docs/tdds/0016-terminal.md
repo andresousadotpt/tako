@@ -173,31 +173,48 @@ So the app proves itself once per connection, with a code:
 
 Everything else gets `-32033`:
 
-| Trick                                                   | Why it fails                                                                                              |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Connect, then become the app                            | The token's version changes, and the new program never saw the code                                       |
-| Start the app with the socket, and answer in its place  | The answer comes with another token                                                                       |
-| Make the app print a request to the socket              | `takod` refuses a socket that is the app's input, output, or errors                                       |
-| Send a request early, so it waits behind the app's code | `takod` refuses every byte that came before the check was done                                            |
-| Use a copy of the app's own connection                  | The token names the program with the copy                                                                 |
-| Start the app with a library of your own inside it      | A signed app loads only code that Apple or tako signed. `takod` refuses an app that could load other code |
-| Any case where macOS gives no token                     | No token, no terminal                                                                                     |
+| Trick                                                   | Why it fails                                                                                                            |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Connect, then become the app                            | The token's version changes, and the new program never saw the code                                                     |
+| Start the app with the socket, and answer in its place  | The answer comes with another token                                                                                     |
+| Make the app print a request to the socket              | `takod` refuses a socket that is the app's input, output, or errors                                                     |
+| Send a request early, so it waits behind the app's code | `takod` refuses every byte that came before the check was done                                                          |
+| Use a copy of the app's own connection                  | The token names the program with the copy                                                                               |
+| Start the app with a library of your own inside it      | The app runs with the Hardened Runtime, which keeps it out. `takod` refuses [an app without it](#other-code-in-the-app) |
+| Any case where macOS gives no token                     | No token, no terminal                                                                                                   |
 
-One case is left. If a program had a copy of the app's checked connection, and the app used it right after, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that.
+One case is left. If a program had a copy of the app's checked connection, and the app used it right after, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that. macOS leaves a few microseconds open: a program that the app starts just as it connects can get a copy.
 
 **Which program is the app** depends on the build:
 
 - **A signed build** has the team ID in it, from `TAKO_TEAM_ID` when it's built. The caller's signature must have tako's bundle ID and that team. The signed `tako` CLI has another ID, so an arm can't use it.
-- **A development build** has no signature to check. The caller's program must be the `tako-app` file next to `takod`. That's weaker, in two ways:
-    - A program that can write to that folder can replace the file.
-    - **`DYLD_INSERT_LIBRARIES` works.** Any program that runs as you, also a command of an arm, can start `tako-app` with its own library inside. `takod` lets it in, so it can open a shell outside the sandbox. A test with a harmless library showed it. `takod` can't see it in a way that holds, because that code can hide itself in its own process. Only the Hardened Runtime stops it, and Cargo's build doesn't turn that on.
+- **A development build** is signed ad hoc, which needs no certificate. The caller's program must be the `tako-app` file next to `takod`, and pass the check for [other code](#other-code-in-the-app). `make run-app` signs the app after each build. A plain `cargo run` gives an unsigned app. It works, but it gets `-32033`, and the message says to use `make run-app`.
 - **A release build with no team ID** refuses every program, so its terminals stay off. The check for development builds is compiled only with debug assertions, and no feature turns it on. A build that has both a team ID and that check stops with an error.
 
-**No other code in a signed app.** `DYLD_INSERT_LIBRARIES` puts a library into a program when it starts, and a debugger can change a running one. That code would run as the app, with the app's token. The Hardened Runtime stops both, so `takod` asks macOS about the process of the token. It must run with the Hardened Runtime, with no debugger, and without these entitlements. The signed app may never have one of them:
+#### Other code in the app
+
+`DYLD_INSERT_LIBRARIES` puts a library into a program when it starts, and a debugger can change a running one. That code would run as the app, with the app's token. The Hardened Runtime stops both, so `takod` asks macOS about the process of the token, in signed and development builds. It must run with the Hardened Runtime, with no debugger, and without these entitlements. The app may never have one of them:
 
 - `com.apple.security.get-task-allow`: a debugger may attach.
 - `com.apple.security.cs.allow-dyld-environment-variables`: `DYLD_INSERT_LIBRARIES` works.
 - `com.apple.security.cs.disable-library-validation`: a library from anyone loads.
+
+So you can't attach a debugger to an app from `make run-app`. Use `cargo run`, without terminals.
+
+#### What a development build doesn't protect
+
+**An ad hoc signature doesn't prove who built the app.** Anyone can make one, also an arm. It only turns the Hardened Runtime on. The place of the file is all that says "this is the app":
+
+| What an arm's sandboxed command does                                | Result                                                  |
+| ------------------------------------------------------------------- | ------------------------------------------------------- |
+| Starts your app with its own library                                | Refused. The library doesn't load                       |
+| Signs its own copy ad hoc, and starts it from another folder        | Refused. It isn't the file next to `takod`              |
+| **Puts its own program, signed ad hoc, in the place of `tako-app`** | **Gets in.** It can open a shell outside the sandbox    |
+| Changes tako's code, and you build and run it                       | **Gets in.** Its code is then in the app, or in `takod` |
+
+For the third row, the command must be able to write to the build folder. An arm's sandbox lets it write to its own worktree. So the risk is real when you run tako from a worktree where an arm works, for example to try what the arm built. Your own clone is outside every arm's worktree. An agent's process or MCP server that runs outside the sandbox can write there too, but it can already start a shell itself.
+
+A real signature alone doesn't close it: a program that can replace `tako-app` can replace `takod` too. To be safe, run a development build only from a folder that no arm can write to, with code you have read. In a signed release, another program in the app's place is refused, because the signature names tako's team.
 
 ### Where terminals live
 
@@ -397,12 +414,12 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 
 ### Errors
 
-| Code     | Name               | When                                                                   | `data`              |
-| -------- | ------------------ | ---------------------------------------------------------------------- | ------------------- |
-| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left | `command`, `reason` |
-| `-32031` | Terminals running  | `session.delete` would end shells                                      | `terminals`         |
-| `-32032` | Too many terminals | The 51st terminal                                                      | `limit`             |
-| `-32033` | Only the app       | Another program calls a `terminal.*` method                            |                     |
+| Code     | Name               | When                                                                             | `data`              |
+| -------- | ------------------ | -------------------------------------------------------------------------------- | ------------------- |
+| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left           | `command`, `reason` |
+| `-32031` | Terminals running  | `session.delete` would end shells                                                | `terminals`         |
+| `-32032` | Too many terminals | The 51st terminal                                                                | `limit`             |
+| `-32033` | Only the app       | Another program calls a `terminal.*` method, or an unsigned development app does |                     |
 
 Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist, `-32005` for a folder outside the session, and the codes of `arm.attach`.
 
@@ -503,7 +520,7 @@ CI fails when the median is 16 ms or more, because its Mac is a virtual machine.
     - A client that stops reading: memory stays under the limit, `takod.status` answers in under 50 ms, and the script goes on after 2 seconds.
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell, and 51 terminals.
-    - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the signed app. A program with a copy of the channel can't type.
+    - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. A program with a copy of the channel can't type.
 - **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, and composed text.
 
 ## Plan

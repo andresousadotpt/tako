@@ -30,11 +30,13 @@ Run `takod` and the app from the build, with their own tako home:
 ```sh
 export TAKO_HOME=~/.tako-dev
 cargo run -p takod &
-cargo run -p tako-app
+make run-app
 cargo run -p tako -- ~/repos/api
 ```
 
 - `TAKO_HOME` keeps your real `~/.tako` out of it. With it set, the app doesn't start `takod`, so you start it first.
+- `make run-app` builds the app, signs it ad hoc, and starts it. `takod` gives terminals only to a signed app. With `cargo run -p tako-app`, the rest of the app works, and you can attach a debugger.
+- Run a build only from a folder that no arm can write to. An arm that can replace `tako-app` there can open a shell outside its sandbox. See [TDD 0016](docs/tdds/0016-terminal.md#what-a-development-build-doesnt-protect).
 - The last line opens a folder in the app through the `tako` CLI.
 
 ## Before you build

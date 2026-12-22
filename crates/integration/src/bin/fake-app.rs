@@ -28,6 +28,7 @@ fn main() -> ExitCode {
     });
     match args.as_slice() {
         ["use", socket] => use_terminals(Path::new(socket)),
+        ["ask", socket] => print_refusal(Path::new(socket)),
         ["queue", socket] => queue_behind_the_answer(Path::new(socket)),
         ["share", socket] => share_with_a_child(Path::new(socket)),
         ["children", socket] => count_sockets_of_children(Path::new(socket)),
@@ -47,6 +48,15 @@ fn use_terminals(socket: &Path) {
             Err(CallError::Rpc(error)) => println!("{}", error.code),
             Err(error) => println!("{error}"),
         }
+    }
+}
+
+fn print_refusal(socket: &Path) {
+    let client = Client::connect(socket).unwrap();
+    client.hello(ClientKind::App).unwrap();
+    match client.call_as_app::<Value>(TERMINAL_REQUEST, &json!({})) {
+        Err(CallError::Rpc(error)) => println!("{}", error.message),
+        other => println!("{other:?}"),
     }
 }
 
@@ -81,6 +91,7 @@ fn share_with_a_child(socket: &Path) {
 }
 
 fn count_sockets_of_children(socket: &Path) {
+    print_sockets_of_child_with(Stdio::null());
     let client = Client::connect(socket).unwrap();
     client.hello(ClientKind::App).unwrap();
     print_sockets_of_child_with(Stdio::null());

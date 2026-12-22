@@ -39,9 +39,8 @@ impl TerminalSetup {
         let home = new_folder(folders.path(), "home");
         let folder = new_folder(folders.path(), "api");
         let shell = write_script(folders.path(), script);
-        let this_program = std::env::current_exe().expect("this test has no path");
         let takod = TestTakod::start_with(|config| {
-            config.app_rule = AppRule::Program(this_program);
+            config.app_rule = AppRule::ThisProcess;
             config.account = Some(Account {
                 name: "example".to_string(),
                 home,

@@ -428,7 +428,7 @@ To run the app without touching launchd, start `takod` yourself on a temp home, 
 ```sh
 export TAKO_HOME="$(mktemp -d)"
 cargo run -p takod &
-cargo run -p tako-app -- --quit-after 10 --background
+make run-app ARGS="--quit-after 10 --background"
 kill %1
 ```
 
@@ -617,5 +617,6 @@ make check
 - **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
 - **`make previews`** renders the parts sheet and screens 1, 6, 8, 23, 37 to 40, 42 to 45, and 47 offscreen, in light and dark, and next to their mockups, as PNGs in `target/previews/`. A person compares them. It needs Metal, so run it outside a sandbox that hides the GPU ([TDD 0009](../docs/tdds/0009-theme.md#visual-check)).
+- **`make run-app`** builds the development app, signs it with [scripts/sign-app.sh](../scripts/sign-app.sh), and starts it with the flags in `ARGS`. Each `cargo build` brings back the unsigned file, so terminals need this target ([TDD 0016](../docs/tdds/0016-terminal.md#the-app-check)).
 - **`make check-speed`** builds release and checks the [speed budget](../docs/adrs/README.md#speed-budget) with `scripts/check-speed.sh`: redaction, start, the CLI to a session, and memory. It starts its own `takod` on a temp home. It opens the app's window once, for the CLI and memory. `tako-app --measure-start` and `--measure-start-window` print the start time and quit.
 - **CI** runs the same checks on each PR with the `run-ci` label. See [.github/](../.github/about.md#pr-checks).

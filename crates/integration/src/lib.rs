@@ -3,6 +3,8 @@ pub mod git;
 pub mod one_agent;
 pub mod program;
 pub mod remote_mcp;
+#[cfg(target_os = "macos")]
+pub mod signed_apps;
 #[cfg(debug_assertions)]
 pub mod terminals;
 

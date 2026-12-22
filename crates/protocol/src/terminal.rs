@@ -133,6 +133,11 @@ impl RpcError {
         RpcError::new(code::ONLY_THE_APP, "Only the tako app can use terminals.")
     }
 
+    pub fn app_not_signed() -> RpcError {
+        let message = "This development app isn't signed the right way, so it can't use terminals. Start it with `make run-app`.";
+        RpcError::new(code::ONLY_THE_APP, message)
+    }
+
     pub fn cant_start_shell(data: CantStartShellData) -> RpcError {
         let message = format!("Can't start {}: {}.", data.command.display(), data.reason);
         RpcError::new(code::CANT_START_SHELL, message).with_data(data)

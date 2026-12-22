@@ -9,7 +9,10 @@ use tako_platform::caller::{AuditToken, SocketEnd, waiting_bytes};
 use tako_protocol::RpcError;
 
 #[cfg(debug_assertions)]
-mod unsigned;
+mod development;
+mod refusal;
+
+use refusal::Refusal;
 
 const CODE_BYTES: usize = 32;
 const TEAM_ID_CHARACTERS: usize = 10;
@@ -22,7 +25,9 @@ pub enum AppRule {
         requirement: String,
     },
     #[cfg(debug_assertions)]
-    Program(std::path::PathBuf),
+    Development(std::path::PathBuf),
+    #[cfg(debug_assertions)]
+    ThisProcess,
     NoProgram,
 }
 
@@ -49,7 +54,7 @@ impl AppRule {
 
     #[cfg(debug_assertions)]
     fn without_signature() -> AppRule {
-        unsigned::app_next_to_takod()
+        development::app_next_to_takod()
     }
 
     #[cfg(not(debug_assertions))]
@@ -57,21 +62,25 @@ impl AppRule {
         AppRule::NoProgram
     }
 
-    fn check(&self, caller: &AuditToken) -> io::Result<()> {
+    fn check(&self, caller: &AuditToken) -> Result<(), Refusal> {
         match self {
             AppRule::Signed { requirement } => {
                 caller.meets(requirement)?;
                 if caller.runs_only_signed_code()? {
                     Ok(())
                 } else {
-                    Err(refusal(
+                    Err(Refusal::because(
                         "the app's process can hold code from another program",
                     ))
                 }
             }
             #[cfg(debug_assertions)]
-            AppRule::Program(app) => unsigned::is_program(caller, app),
-            AppRule::NoProgram => Err(refusal("this build has no app that may use terminals")),
+            AppRule::Development(app) => development::check_app(caller, app),
+            #[cfg(debug_assertions)]
+            AppRule::ThisProcess => development::check_this_process(caller),
+            AppRule::NoProgram => Err(Refusal::because(
+                "this build has no app that may use terminals",
+            )),
         }
     }
 }
@@ -110,7 +119,7 @@ impl AppGate {
         let rule = self.rule.clone();
         tokio::task::spawn_blocking(move || check_program(&rule, &caller, caller_end))
             .await
-            .map_err(io::Error::other)
+            .map_err(|error| Refusal::from(io::Error::other(error)))
             .flatten()
             .map_err(|error| refuse_caller(&caller, error))?;
         let code = new_code().map_err(refuse)?;
@@ -129,11 +138,14 @@ impl AppGate {
     ) -> Result<(), RpcError> {
         let Stage::CodeSent { caller, code } = mem::replace(&mut self.stage, Stage::NotChecked)
         else {
-            return Err(refuse(refusal("no code was sent")));
+            return Err(refuse(Refusal::because("no code was sent")));
         };
         require_same_caller(socket, &caller)?;
         if !bool::from(code.as_bytes().ct_eq(answer.as_bytes())) {
-            return Err(refuse_caller(&caller, refusal("the code is wrong")));
+            return Err(refuse_caller(
+                &caller,
+                Refusal::because("the code is wrong"),
+            ));
         }
         let waiting = waiting_bytes(socket).map_err(refuse)?;
         self.bytes_sent_too_early = bytes_read_ahead.saturating_add(waiting);
@@ -147,13 +159,13 @@ impl AppGate {
         SentBefore(was_early): SentBefore,
     ) -> Result<AuditToken, RpcError> {
         let Stage::IsApp(caller) = &self.stage else {
-            return Err(refuse(refusal("the caller isn't checked yet")));
+            return Err(refuse(Refusal::because("the caller isn't checked yet")));
         };
         require_same_caller(socket, caller)?;
         if was_early {
             return Err(refuse_caller(
                 caller,
-                refusal("the request came before the check was done"),
+                Refusal::because("the request came before the check was done"),
             ));
         }
         Ok(*caller)
@@ -163,10 +175,16 @@ impl AppGate {
 #[derive(Debug, Clone, Copy)]
 pub struct SentBefore(bool);
 
-fn check_program(rule: &AppRule, caller: &AuditToken, caller_end: SocketEnd) -> io::Result<()> {
+fn check_program(
+    rule: &AppRule,
+    caller: &AuditToken,
+    caller_end: SocketEnd,
+) -> Result<(), Refusal> {
     rule.check(caller)?;
     if caller.has_as_standard_stream(caller_end)? {
-        return Err(refusal("the connection is the app's input or output"));
+        return Err(Refusal::because(
+            "the connection is the app's input or output",
+        ));
     }
     Ok(())
 }
@@ -176,7 +194,10 @@ fn require_same_caller(socket: BorrowedFd<'_>, expected: &AuditToken) -> Result<
     if caller == *expected {
         Ok(())
     } else {
-        Err(refuse_caller(&caller, refusal("the caller changed")))
+        Err(refuse_caller(
+            &caller,
+            Refusal::because("the caller changed"),
+        ))
     }
 }
 
@@ -186,18 +207,15 @@ fn new_code() -> io::Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn refusal(reason: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, reason)
+fn refuse(refusal: impl Into<Refusal>) -> RpcError {
+    let refusal = refusal.into();
+    tracing::warn!(%refusal, "refused a terminal request");
+    refusal.answer()
 }
 
-fn refuse(error: io::Error) -> RpcError {
-    tracing::warn!(%error, "refused a terminal request");
-    RpcError::only_the_app()
-}
-
-fn refuse_caller(caller: &AuditToken, error: io::Error) -> RpcError {
-    tracing::warn!(process = caller.process_id(), %error, "refused a terminal request");
-    RpcError::only_the_app()
+fn refuse_caller(caller: &AuditToken, refusal: Refusal) -> RpcError {
+    tracing::warn!(process = caller.process_id(), %refusal, "refused a terminal request");
+    refusal.answer()
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -220,7 +238,7 @@ mod tests {
     }
 
     fn gate_for_this_program() -> AppGate {
-        AppGate::new(AppRule::Program(std::env::current_exe().unwrap()))
+        AppGate::new(AppRule::ThisProcess)
     }
 
     fn connection_with_one_byte() -> (UnixStream, UnixStream) {
@@ -274,8 +292,8 @@ mod tests {
     fn another_program_and_a_build_with_no_app_get_no_code() {
         let (ours, _theirs) = connection_with_one_byte();
         for rule in [
-            AppRule::Program(PathBuf::from("/bin/cat")),
-            AppRule::Program(PathBuf::from("/no/such/program")),
+            AppRule::Development(PathBuf::from("/bin/cat")),
+            AppRule::Development(PathBuf::from("/no/such/program")),
             AppRule::signed_by("ABCDE12345"),
             AppRule::NoProgram,
         ] {

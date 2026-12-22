@@ -33,6 +33,7 @@ tako.app/Contents/
 ```
 
 - **Entitlements:** the app has `com.apple.security.device.audio-input` and an `NSMicrophoneUsageDescription`, so [dictation](0007-dictation.md) can use the microphone under the Hardened Runtime.
+- **Never these entitlements:** `com.apple.security.get-task-allow`, `com.apple.security.cs.allow-dyld-environment-variables`, and `com.apple.security.cs.disable-library-validation`. Each lets other code into the app, so `takod` refuses its terminals ([TDD 0016](../tdds/0016-terminal.md#the-app-check)).
 - **Signing:** sign `tako Notifier.app` first, then the outer app. No `--deep`. Both use the Hardened Runtime and are notarized together.
 - **Runs on** macOS 15 and later, Apple Silicon only. `SMAppService` needs macOS 13, so 15 leaves room.
 
