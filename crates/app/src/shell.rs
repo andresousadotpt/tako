@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_kit_assets::IconName;
 use tako_platform::quit_event;
-use tako_protocol::types::{RunningTerminal, SessionId};
+use tako_protocol::types::SessionId;
 
 use crate::actions::{CloseWindow, InstallCli, Quit, StopAllAndQuit};
 use crate::connection::{Connection, ConnectionEvent};
@@ -18,10 +18,8 @@ use crate::editor::question::Leaving;
 use crate::install_cli::{self, InstallError, Installed};
 use crate::palette::registry::{PaletteAction, When};
 use crate::workspace::{Selection, Workspace};
-use crate::{actions, appearance, bundle, menus, sessions, theme};
+use crate::{actions, appearance, bundle, menus, theme};
 
-const RESTART: &str = "Restart";
-const NOT_NOW: &str = "Not now";
 const OK: &str = "OK";
 const SMALLEST_WIDTH: f32 = 900.;
 
@@ -260,7 +258,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
 fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
     match event {
         ConnectionEvent::ShowSession { request, session } => show_session(request, session, cx),
-        ConnectionEvent::AskToRestart(terminals) => ask_to_restart(terminals, cx),
+        ConnectionEvent::AskToRestart => main_window(cx).detach(),
     }
 }
 
@@ -279,28 +277,6 @@ fn show_session(request: u64, session: SessionId, cx: &mut App) {
                 connection(cx).update(cx, |connection, cx| connection.respond_shown(request, cx))
             });
         }
-    })
-    .detach();
-}
-
-fn ask_to_restart(terminals: Vec<RunningTerminal>, cx: &mut App) {
-    let shells = sessions::shell_list(&terminals, connection(cx).read(cx).sessions());
-    let detail = format!("These shells will end:\n{shells}");
-    cx.spawn(async move |cx| {
-        let answer = ask(
-            PromptLevel::Warning,
-            "Restart takod?",
-            Some(detail),
-            &[RESTART, NOT_NOW],
-            cx,
-        )
-        .await;
-        cx.update(|cx| {
-            connection(cx).update(cx, |connection, cx| match answer {
-                Some(0) => connection.restart(cx),
-                _ => connection.postpone_restart(cx),
-            })
-        });
     })
     .detach();
 }

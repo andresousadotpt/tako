@@ -41,7 +41,7 @@ impl TerminalTab {
 
     pub(super) fn detach(&mut self) {
         self.attachment = None;
-        self.asking = None;
+        self.forget_the_paste();
         self.told_size = None;
         self.resizing = None;
     }

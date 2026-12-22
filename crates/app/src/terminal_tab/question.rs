@@ -3,7 +3,9 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div,
 };
 
-use super::TerminalTab;
+use tako_app::terminal::TerminalKey;
+
+use super::{ItemKey, TerminalTab};
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::dialog_rows;
@@ -13,6 +15,7 @@ use crate::theme::{TakoTheme, hsla};
 
 pub enum Question {
     Paste { text: String },
+    Close { key: TerminalKey, program: String },
 }
 
 pub struct Asking {
@@ -26,6 +29,24 @@ impl TerminalTab {
         self.wants_focus = Some(focus.clone());
         self.asking = Some(Asking { question, focus });
         cx.notify();
+    }
+
+    pub(super) fn forget_the_paste(&mut self) {
+        let is_a_paste = |asking: &mut Asking| matches!(asking.question, Question::Paste { .. });
+        self.asking.take_if(is_a_paste);
+    }
+
+    pub(super) fn forget_the_question_about_a_gone_terminal(
+        &mut self,
+        cx: &mut Context<TerminalTab>,
+    ) {
+        let Some(Question::Close { key, .. }) = self.asking.as_ref().map(|asking| &asking.question)
+        else {
+            return;
+        };
+        if self.running(key, cx).is_none() {
+            self.answer_no(cx);
+        }
     }
 
     pub(super) fn answer_no(&mut self, cx: &mut Context<TerminalTab>) {
@@ -44,6 +65,7 @@ impl TerminalTab {
                     attachment.view.update(cx, |view, _| view.paste(text, true));
                 }
             }
+            Question::Close { key, .. } => self.close(&ItemKey::Terminal(key), cx),
         }
         self.focus_terminal(cx);
         cx.notify();
@@ -57,6 +79,7 @@ impl TerminalTab {
         let asking = self.asking.as_ref()?;
         let shown = match &asking.question {
             Question::Paste { text } => self.paste_question(text, cx),
+            Question::Close { program, .. } => close_question(program, cx),
         };
         let tab = cx.weak_entity();
         let on_escape = move |_: &mut Window, cx: &mut gpui::App| {
@@ -85,6 +108,28 @@ impl TerminalTab {
                     .on_click(cx.listener(|tab, _, _, cx| tab.answer_yes(cx))),
             ],
         }
+    }
+}
+
+fn close_question(program: &str, cx: &Context<TerminalTab>) -> QuestionDialog {
+    QuestionDialog {
+        id: "close-question",
+        title: labels::CLOSE_TERMINAL.into(),
+        text: labels::closing_stops(program).into(),
+        rows: None,
+        buttons: vec![
+            button("keep-open", labels::KEEP_OPEN, ButtonKind::Secondary, cx)
+                .debug_selector(|| "keep-open".to_string())
+                .on_click(cx.listener(|tab, _, _, cx| tab.answer_no(cx))),
+            button(
+                "close-and-stop",
+                labels::CLOSE_AND_STOP,
+                ButtonKind::Danger,
+                cx,
+            )
+            .debug_selector(|| "close-and-stop".to_string())
+            .on_click(cx.listener(|tab, _, _, cx| tab.answer_yes(cx))),
+        ],
     }
 }
 

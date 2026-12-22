@@ -16,6 +16,7 @@ use tako_protocol::terminal::TerminalExit;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
+use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
 
 pub const THREAD: &str = "Thread";
@@ -28,6 +29,17 @@ pub const NO_TERMINAL_MEANS: &str =
 pub const LOST_TERMINAL: &str = "Lost the terminal.";
 pub const CLOSE: &str = "Close";
 pub const ENDED: &str = "ended";
+pub const ANOTHER_FOLDER: &str = "Another folder";
+pub const PLUS_NEW: &str = "+ New";
+pub const SESSION_FOLDERS: &str = "Session folders";
+pub const WORKTREES_OF_THE_ARMS: &str = "Worktrees of the arms";
+pub const CLOSE_TERMINAL: &str = "Close this terminal?";
+pub const KEEP_OPEN: &str = "Keep open";
+pub const CLOSE_AND_STOP: &str = "Close and stop it";
+pub const RESTART_TAKOD: &str = "Restart takod?";
+pub const RESTART_ENDS_SHELLS: &str = "These shells will end. Arms that work now finish first.";
+pub const NOT_NOW: &str = "Not now";
+pub const RESTART: &str = "Restart";
 pub const PASTE: &str = "Paste";
 pub const PASTE_RUNS_LINES: &str = "This program can run each line as soon as you paste it.";
 pub const FILES: &str = "Files";
@@ -126,6 +138,14 @@ pub const ADD_FOLDER_PROMPT: &str = "Add to the session";
 pub const ATTACH: &str = "Attach";
 pub const ATTACH_COPIED: &str = "Copied. Run it in a terminal, then pick the arm.";
 pub const CANT_ATTACH: &str = "This agent can't open in a terminal";
+
+pub fn more_terminals(hidden: usize) -> String {
+    format!("{hidden} more {CHEVRON}")
+}
+
+pub fn closing_stops(program: &str) -> String {
+    format!("{program} still runs in it. Closing the terminal stops it.")
+}
 
 pub fn new_terminal_in(folder: &str) -> String {
     format!("New terminal in {folder}")

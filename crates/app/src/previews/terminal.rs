@@ -5,10 +5,13 @@ use gpui::{
     ClipboardItem, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     PlatformInput, Point, ScrollDelta, ScrollEvent, Size, point,
 };
+use tako_protocol::PROTOCOL;
 use tako_protocol::terminal::CantStartShellData;
+use tako_protocol::types::{MismatchData, RunningTerminal, Status, TerminalId};
 
 use super::right_pane::compared;
 use super::*;
+use crate::appearance::{self, Appearance};
 use crate::side_pane::Tab;
 
 mod outputs;
@@ -23,6 +26,7 @@ const PANEL_LEFT: f32 = 944.;
 const PANEL_WINDOW_WIDTH: f32 = PANEL_LEFT + PANEL.width;
 const TOP_BAR: f32 = 48.;
 const TAB_BAR: f32 = 40.;
+const CROSS_IN_A_WHOLE_WINDOW: f32 = 939.;
 
 const PANEL_WITH_TABS: Frame = Frame {
     window: size_of(PANEL_WINDOW_WIDTH, TOP_BAR + PANEL.height),
@@ -41,15 +45,19 @@ const WHOLE_WINDOW: Frame = Frame {
     window: size_of(SCREEN_WIDTH, SCREEN_HEIGHT),
     crop: None,
 };
-const AROUND_A_DIALOG: Frame = Frame {
-    window: size_of(SCREEN_WIDTH, SCREEN_HEIGHT),
-    crop: Some(area(
-        (SCREEN_WIDTH - PANEL.width) / 2.,
-        (SCREEN_HEIGHT - PANEL.height) / 2.,
-        PANEL.width,
-        PANEL.height,
-    )),
-};
+const DIALOG_TOP: f32 = 245.;
+
+const fn around_a_dialog(drawn_top: f32) -> Frame {
+    Frame {
+        window: size_of(SCREEN_WIDTH, SCREEN_HEIGHT),
+        crop: Some(area(
+            (SCREEN_WIDTH - PANEL.width) / 2.,
+            DIALOG_TOP - drawn_top,
+            PANEL.width,
+            PANEL.height,
+        )),
+    }
+}
 
 const TOP_LEFT: Area = area(48., 148., PANEL.width, PANEL.height);
 const TOP_RIGHT: Area = area(728., 148., PANEL.width, PANEL.height);
@@ -91,7 +99,7 @@ struct Mockup {
 struct Setup {
     terminals: Vec<Value>,
     output: &'static str,
-    prepare: fn(&Stage),
+    prepare: fn(&FakeTakod),
     act: fn(&mut Stage),
 }
 
@@ -109,11 +117,13 @@ impl Stage {
         let takod = compared();
         takod.set_settings_file(appearance_setting(mode));
         takod.set_reply(method::TERMINAL_LIST, json!({"terminals": setup.terminals}));
+        (setup.prepare)(&takod);
         let connector = Arc::new(FakeConnector::new(Arc::clone(&takod), true));
         connector.set_output("1", setup.output);
         let shell_connector: Arc<dyn Connector> = connector.clone();
         cx.update(|cx| shell::set_up(shell_connector, Rc::new(|_| {}), cx));
         cx.run_until_parked();
+        cx.update(|cx| appearance::choose(chosen(mode), cx));
         let window_size = size(px(frame.window.width), px(frame.window.height));
         let window = cx
             .open_window(window_size, |window, cx| {
@@ -127,7 +137,6 @@ impl Stage {
             takod,
             connector,
         };
-        (setup.prepare)(&stage);
         stage.show_the_terminal();
         (setup.act)(&mut stage);
         stage
@@ -265,6 +274,14 @@ fn render_terminal(mode: ThemeMode, frame: Frame, setup: &Setup) -> Picture {
     }
 }
 
+fn chosen(mode: ThemeMode) -> Appearance {
+    if mode.is_dark() {
+        Appearance::Dark
+    } else {
+        Appearance::Light
+    }
+}
+
 fn preview_terminal(name: &str, mockup: Mockup, frame: Frame, setup: &Setup) {
     let folder = output_folder();
     let light = render_terminal(ThemeMode::Light, frame, setup);
@@ -304,12 +321,21 @@ fn failed_terminal(id: &str, folder: &str, title: &str) -> Value {
     terminal
 }
 
-fn nothing(_: &Stage) {}
+fn nothing(_: &FakeTakod) {}
 
 fn no_act(_: &mut Stage) {}
 
+const fn in_the_pane(left: f32, top: f32) -> Point<f32> {
+    Point {
+        x: PANEL_LEFT + left,
+        y: TOP_BAR + TAB_BAR + top,
+    }
+}
+
+const FIRST_TERMINAL: Point<f32> = in_the_pane(60., 18.);
+
 fn pick_the_first(stage: &mut Stage) {
-    stage.click(point(PANEL_LEFT + 60., TOP_BAR + TAB_BAR + 18.));
+    stage.click(FIRST_TERMINAL);
 }
 
 const OPEN_AND_SWITCH: &str = "terminal/70-open-and-switch.png";
@@ -349,6 +375,77 @@ fn terminal_screens() {
         PANEL_WITH_TABS,
         &empty,
     );
+}
+
+fn six_terminals() -> Vec<Value> {
+    let mut in_a_worktree = sample_terminal("5", "sync-service", "zsh");
+    in_a_worktree["folder"] = sample_arm("writer", "codex", true)["worktree"].clone();
+    vec![
+        sample_terminal("1", "web", "npm run dev"),
+        sample_terminal("2", "sync-service", "pnpm test"),
+        failed_terminal("3", "sync-service", "zsh"),
+        sample_terminal("4", "api", "cargo watch -x test"),
+        in_a_worktree,
+        sample_terminal("6", "web", "zsh"),
+    ]
+}
+
+fn fifty_terminals() -> Vec<Value> {
+    (1..=50)
+        .map(|id| match id {
+            1 => sample_terminal("1", "web", "npm run dev"),
+            2 => sample_terminal("2", "sync-service", "pnpm test"),
+            other => sample_terminal(&other.to_string(), "sync-service", "zsh"),
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn several_terminal_screens() {
+    let folders = Setup {
+        terminals: vec![sample_terminal("1", "sync-service", "zsh")],
+        output: "sync-service tako/retry % ",
+        prepare: nothing,
+        act: |stage| {
+            stage.click(in_the_pane(123., 18.));
+            stage.point_at(in_the_pane(300., 83.));
+        },
+    };
+    let drawn = |area| part_of(OPEN_AND_SWITCH, area);
+    preview_terminal("70-folders", drawn(TOP_RIGHT), PANEL_WITH_TABS, &folders);
+    let list = Setup {
+        terminals: six_terminals(),
+        output: outputs::DEV_SERVER,
+        prepare: nothing,
+        act: |stage| {
+            pick_the_first(stage);
+            stage.click(in_the_pane(530., 18.));
+            stage.point_at(in_the_pane(490., 208.));
+        },
+    };
+    preview_terminal("70-list", drawn(BOTTOM_LEFT), PANEL_WITH_TABS, &list);
+    let hovered = Setup {
+        act: |stage| {
+            pick_the_first(stage);
+            stage.point_at(in_the_pane(200., 18.));
+        },
+        ..list
+    };
+    preview_terminal("70-hovered", drawn(BOTTOM_LEFT), PANEL_WITH_TABS, &hovered);
+    let limit = Setup {
+        terminals: fifty_terminals(),
+        output: outputs::DEV_SERVER,
+        prepare: |takod| {
+            takod.fail_with(method::TERMINAL_OPEN, RpcError::too_many_terminals(50));
+        },
+        act: |stage| {
+            pick_the_first(stage);
+            stage.click(in_the_pane(598., 18.));
+            stage.click(in_the_pane(450., 83.));
+        },
+    };
+    preview_terminal("70-limit", drawn(BOTTOM_RIGHT), PANEL_WITH_TABS, &limit);
 }
 
 #[test]
@@ -402,12 +499,12 @@ fn terminal_end_screens() {
     let cant_start = Setup {
         terminals: Vec::new(),
         output: "",
-        prepare: |stage| {
+        prepare: |takod| {
             let failed = RpcError::cant_start_shell(CantStartShellData {
                 command: PathBuf::from("/bin/zsh"),
                 reason: "permission denied".to_string(),
             });
-            stage.takod.fail_with(method::TERMINAL_OPEN, failed);
+            takod.fail_with(method::TERMINAL_OPEN, failed);
         },
         act: |stage| stage.click(point(PANEL_LEFT + 100., TOP_BAR + 184.)),
     };
@@ -474,6 +571,33 @@ fn lost_terminal_screens() {
     );
 }
 
+fn an_old_takod_with_two_shells(takod: &FakeTakod) {
+    let shell = |session: &str, folder: &str, title: &str| RunningTerminal {
+        terminal: TerminalId(title.to_string()),
+        session: SessionId(session.to_string()),
+        folder: Some(sample_folder(folder)),
+        title: title.to_string(),
+    };
+    takod.fail_hello_with(RpcError::protocol_mismatch(
+        PROTOCOL,
+        MismatchData {
+            takod_protocol: PROTOCOL - 1,
+            takod_version: "0.1.0".to_string(),
+            arms: 0,
+            bots: 0,
+            shells: 2,
+        },
+    ));
+    takod.set_status(Status {
+        shells: 2,
+        terminals: vec![
+            shell("sync-service", "web", "npm run dev"),
+            shell("api", "api", "cargo watch"),
+        ],
+        ..Status::default()
+    });
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn terminal_question_screens() {
@@ -492,7 +616,33 @@ fn terminal_question_screens() {
     preview_terminal(
         "73-paste",
         part_of(QUESTIONS, BOTTOM_LEFT),
-        AROUND_A_DIALOG,
+        around_a_dialog(49.),
         &paste,
+    );
+    let mut running = sample_terminal("1", "web", "zsh");
+    running["program"] = json!("npm run dev");
+    let close = Setup {
+        terminals: vec![running],
+        output: "web % npm run dev",
+        prepare: nothing,
+        act: |stage| stage.click(point(CROSS_IN_A_WHOLE_WINDOW, TOP_BAR + TAB_BAR + 18.)),
+    };
+    preview_terminal(
+        "73-close",
+        part_of(QUESTIONS, TOP_LEFT),
+        around_a_dialog(107.),
+        &close,
+    );
+    let restart = Setup {
+        terminals: Vec::new(),
+        output: "",
+        prepare: an_old_takod_with_two_shells,
+        act: no_act,
+    };
+    preview_terminal(
+        "73-restart",
+        part_of(QUESTIONS, BOTTOM_RIGHT),
+        around_a_dialog(65.),
+        &restart,
     );
 }

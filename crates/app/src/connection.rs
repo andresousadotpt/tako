@@ -56,7 +56,7 @@ const YOUR_MODEL: &str = "model";
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConnectionEvent {
     ShowSession { request: u64, session: SessionId },
-    AskToRestart(Vec<RunningTerminal>),
+    AskToRestart,
 }
 
 enum Attempt {
@@ -75,6 +75,7 @@ pub struct Connection {
     known_folders: RepoListResult,
     status: Status,
     mismatch: Option<MismatchData>,
+    shells_a_restart_ends: Vec<RunningTerminal>,
     stop_reason: Option<StopReason>,
     restart_after_stop: bool,
     appearance_shown: Value,
@@ -105,6 +106,7 @@ impl Connection {
             known_folders: RepoListResult::default(),
             status: Status::default(),
             mismatch: None,
+            shells_a_restart_ends: Vec::new(),
             stop_reason: None,
             restart_after_stop: false,
             appearance_shown: Value::Null,
@@ -624,6 +626,10 @@ impl Connection {
         self.call(cx, |takod| takod.quit_when_idle()).detach();
     }
 
+    pub fn shells_a_restart_ends(&self) -> &[RunningTerminal] {
+        &self.shells_a_restart_ends
+    }
+
     pub fn postpone_restart(&mut self, cx: &mut Context<Connection>) {
         self.set_state(LinkState::RestartPostponed, cx);
     }
@@ -839,8 +845,9 @@ impl Connection {
         if terminals.is_empty() {
             self.restart(cx);
         } else {
+            self.shells_a_restart_ends = terminals;
             self.set_state(LinkState::WaitingForRestartAnswer, cx);
-            cx.emit(ConnectionEvent::AskToRestart(terminals));
+            cx.emit(ConnectionEvent::AskToRestart);
         }
     }
 

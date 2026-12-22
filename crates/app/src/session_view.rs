@@ -360,7 +360,6 @@ impl SessionView {
         .detach();
     }
 
-    #[cfg(test)]
     pub fn side_pane(&self) -> &Entity<SidePane> {
         &self.side_pane
     }

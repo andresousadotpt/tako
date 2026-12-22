@@ -17,6 +17,7 @@ use crate::workspace::Selection;
 mod leaving;
 mod menu;
 mod on_disk;
+mod shells;
 
 struct Repo {
     harness: Harness,

@@ -1,6 +1,8 @@
 mod bands;
+mod fit;
 mod keys;
 mod link;
+mod menu;
 mod places;
 mod question;
 mod row;
@@ -25,7 +27,8 @@ use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
 use self::link::Attachment;
-use self::question::Asking;
+use self::menu::{ButtonPlaces, MenuKind, OpenMenu};
+use self::question::{Asking, Question};
 pub use self::view::KEY_CONTEXT;
 use self::view::TerminalView;
 use crate::actions::ClearTerminal;
@@ -33,6 +36,7 @@ use crate::connection::Connection;
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::parts::button::{ButtonKind, button};
+use crate::parts::dropdown::CHEVRON;
 use crate::session_view::AskAnAgent;
 use crate::sessions::folder_name;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -81,6 +85,9 @@ pub struct TerminalTab {
     told_size: Option<(TerminalKey, GridSize)>,
     resizing: Option<Task<()>>,
     asking: Option<Asking>,
+    menu: Option<OpenMenu>,
+    button_places: ButtonPlaces,
+    hovered: Option<ItemKey>,
     ask_error: Option<String>,
     is_opening: bool,
     next_number: u32,
@@ -103,6 +110,9 @@ impl TerminalTab {
             told_size: None,
             resizing: None,
             asking: None,
+            menu: None,
+            button_places: ButtonPlaces::default(),
+            hovered: None,
             ask_error: None,
             is_opening: false,
             next_number: 0,
@@ -126,7 +136,7 @@ impl TerminalTab {
         if self.session == session {
             return;
         }
-        self.detach();
+        self.leave();
         self.session = session;
         self.ask_error = None;
         self.sync(cx);
@@ -140,8 +150,19 @@ impl TerminalTab {
         if is_shown {
             self.sync(cx);
         } else {
-            self.detach();
+            self.leave();
         }
+    }
+
+    fn leave(&mut self) {
+        self.detach();
+        self.asking = None;
+        self.menu = None;
+        self.hovered = None;
+    }
+
+    pub fn is_asking(&self) -> bool {
+        self.asking.is_some()
     }
 
     pub fn focus_terminal(&mut self, cx: &mut Context<TerminalTab>) {
@@ -167,6 +188,7 @@ impl TerminalTab {
 
     fn sync(&mut self, cx: &mut Context<TerminalTab>) {
         self.list(cx);
+        self.forget_the_question_about_a_gone_terminal(cx);
         self.follow_picked(cx);
         cx.notify();
     }
@@ -326,6 +348,58 @@ impl TerminalTab {
         }
     }
 
+    fn close_or_ask(&mut self, item: &ItemKey, cx: &mut Context<TerminalTab>) {
+        let (ItemKey::Terminal(key), Some(session)) = (item, self.session.clone()) else {
+            return self.close(item, cx);
+        };
+        if self.running(key, cx).is_none() {
+            return self.close(item, cx);
+        }
+        let key = key.clone();
+        let listing = self.connection.update(cx, |connection, cx| {
+            connection.list_terminals(session.clone(), cx)
+        });
+        cx.spawn(async move |tab, cx| {
+            let listed = listing.await;
+            tab.update(cx, |tab, cx| {
+                if tab.is_shown && tab.session.as_ref() == Some(&session) {
+                    tab.close_or_ask_about(key, listed, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn close_or_ask_about(
+        &mut self,
+        key: TerminalKey,
+        listed: Result<(), CallError>,
+        cx: &mut Context<TerminalTab>,
+    ) {
+        if let Err(error) = listed {
+            self.change_room(|room| room.notice = Some(error.to_string()));
+            return cx.notify();
+        }
+        let program = self
+            .running(&key, cx)
+            .and_then(|listed| listed.terminal.program.clone());
+        match program {
+            Some(program) => self.ask(Question::Close { key, program }, cx),
+            None => self.close(&ItemKey::Terminal(key), cx),
+        }
+    }
+
+    fn running<'a>(
+        &self,
+        key: &TerminalKey,
+        cx: &'a Context<TerminalTab>,
+    ) -> Option<&'a ListedTerminal> {
+        self.terminals(cx)
+            .iter()
+            .find(|listed| &listed.key == key && listed.runs())
+    }
+
     fn close(&mut self, item: &ItemKey, cx: &mut Context<TerminalTab>) {
         let Some(session) = self.session.clone() else {
             return;
@@ -444,6 +518,7 @@ impl TerminalTab {
                     .gap_2()
                     .pt(px(26.))
                     .child(self.first_button(folder, cx))
+                    .children(self.has_other_folders(cx).then(|| self.other_folders(cx)))
             }))
             .into_any_element()
     }
@@ -458,6 +533,17 @@ impl TerminalTab {
         button("new-terminal", label, kind, cx)
             .debug_selector(|| "new-terminal".to_string())
             .on_click(cx.listener(move |tab, _, _, cx| tab.open(folder.clone(), cx)))
+    }
+
+    fn other_folders(&self, cx: &Context<TerminalTab>) -> impl IntoElement {
+        let label = format!("{} {CHEVRON}", labels::ANOTHER_FOLDER);
+        button("another-folder", label, ButtonKind::Secondary, cx)
+            .debug_selector(|| "another-folder".to_string())
+            .relative()
+            .on_click(
+                cx.listener(|tab, _, window, cx| tab.open_menu(MenuKind::OtherFolders, window, cx)),
+            )
+            .child(self.remember_place(MenuKind::OtherFolders))
     }
 
     fn body(&self, cx: &Context<TerminalTab>) -> AnyElement {
@@ -515,6 +601,7 @@ impl Render for TerminalTab {
             tab.child(self.no_terminal(cx))
         };
         tab.children(self.band(cx))
+            .children(self.menu(window, cx).into_iter().flatten())
             .children(self.question(window, cx))
     }
 }

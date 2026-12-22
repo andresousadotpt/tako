@@ -25,6 +25,7 @@ use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::view::{PaletteEvent, PaletteView};
+use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
@@ -60,6 +61,7 @@ pub struct Workspace {
     new_session_view: Entity<NewSessionView>,
     session_menu: Entity<SessionMenu>,
     delete_session: Entity<DeleteSession>,
+    restart_question: Entity<RestartQuestion>,
     save_question: Entity<SaveQuestion>,
     search: Entity<InputState>,
     focus_handle: FocusHandle,
@@ -82,6 +84,8 @@ impl Workspace {
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), cx));
         let save_question = cx.new(|_| SaveQuestion::default());
+        let restart_question = cx
+            .new(|cx| RestartQuestion::new(connection.clone(), save_question.clone(), window, cx));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
         focus_handle.focus(window, cx);
         let subscriptions = vec![
@@ -135,6 +139,7 @@ impl Workspace {
             new_session_view,
             session_menu,
             delete_session,
+            restart_question,
             save_question,
             search,
             focus_handle,
@@ -335,13 +340,24 @@ impl Workspace {
         }
     }
 
+    fn has_a_question(&self, cx: &Context<Workspace>) -> bool {
+        let pane = self.session_view.read(cx).side_pane().read(cx);
+        self.delete_session.read(cx).has_dialog()
+            || self.save_question.read(cx).is_asking()
+            || self.restart_question.read(cx).is_asking()
+            || pane.terminal().read(cx).is_asking()
+    }
+
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.delete_session.read(cx).has_dialog() || self.save_question.read(cx).is_asking() {
+        if self.has_a_question(cx) {
             return;
         }
         self.session_menu.update(cx, |menu, cx| {
             menu.close(window, cx);
         });
+        let pane = self.session_view.read(cx).side_pane().clone();
+        let terminal = pane.read(cx).terminal().clone();
+        terminal.update(cx, |tab, cx| tab.close_menu(window, cx));
         let had_focus = window.focused(cx);
         let shown = self.selection.clone();
         let connection = self.connection.clone();
@@ -758,6 +774,7 @@ impl Render for Workspace {
             ))
             .child(self.session_menu.clone())
             .child(self.delete_session.clone())
+            .child(self.restart_question.clone())
             .child(self.save_question.clone())
             .children(
                 self.palette

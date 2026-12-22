@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use tako_protocol::types::{RunningTerminal, SessionId, SessionSummary};
+use tako_protocol::types::{SessionId, SessionSummary};
 
 pub fn title(summary: &SessionSummary) -> String {
     let names: Vec<String> = summary
@@ -22,20 +22,6 @@ pub fn title_of(session: &SessionId, sessions: &[SessionSummary]) -> String {
         .map_or_else(|| session.to_string(), title)
 }
 
-pub fn shell_list(terminals: &[RunningTerminal], sessions: &[SessionSummary]) -> String {
-    terminals
-        .iter()
-        .map(|terminal| {
-            format!(
-                "{} in {}",
-                terminal.title,
-                title_of(&terminal.session, sessions)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 pub fn folder_name(folder: &Path) -> String {
     folder.file_name().map_or_else(
         || folder.display().to_string(),
@@ -47,7 +33,7 @@ pub fn folder_name(folder: &Path) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use tako_protocol::types::{SessionState, TerminalId};
+    use tako_protocol::types::SessionState;
 
     use super::*;
 
@@ -72,28 +58,5 @@ mod tests {
     #[test]
     fn a_session_with_no_folders_shows_its_id() {
         assert_eq!(title(&summary("7", &[])), "7");
-    }
-
-    #[test]
-    fn the_shell_list_names_each_shell_and_its_session() {
-        let sessions = [summary("1", &["/Users/example/repos/api"])];
-        let terminals = [
-            RunningTerminal {
-                terminal: TerminalId("t1".to_string()),
-                session: SessionId("1".to_string()),
-                folder: None,
-                title: "npm run dev".to_string(),
-            },
-            RunningTerminal {
-                terminal: TerminalId("t2".to_string()),
-                session: SessionId("9".to_string()),
-                folder: None,
-                title: "cargo watch".to_string(),
-            },
-        ];
-        assert_eq!(
-            shell_list(&terminals, &sessions),
-            "npm run dev in api\ncargo watch in 9"
-        );
     }
 }

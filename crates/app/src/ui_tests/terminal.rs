@@ -20,6 +20,7 @@ mod attached;
 mod errors;
 #[cfg(debug_assertions)]
 mod real_shell;
+mod several;
 
 const WORKTREE: &str = "/w/api";
 const LONGEST_WAIT: Duration = Duration::from_secs(10);

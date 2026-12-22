@@ -40,6 +40,7 @@ mod failed_arm;
 mod long_log;
 mod new_session;
 mod palette;
+mod restart;
 mod side_pane;
 mod start_again;
 mod stop_and_folders;
@@ -408,41 +409,6 @@ fn a_mismatch_with_no_shells_restarts_takod_without_asking(cx: &mut TestAppConte
         harness.state(cx),
         LinkState::Restarting { arms: 3, bots: 0 }
     );
-}
-
-#[gpui::test]
-fn a_mismatch_with_shells_asks_first_and_not_now_waits(cx: &mut TestAppContext) {
-    let takod = FakeTakod::new();
-    takod.fail_hello_with(mismatch(0));
-    takod.set_status(shell_status());
-    let harness = Harness::start_with(cx, takod, true);
-    let (message, detail) = cx.pending_prompt().expect("the app didn't ask");
-    assert_eq!(message, "Restart takod?");
-    assert!(detail.contains("npm run dev"), "{detail}");
-
-    cx.simulate_prompt_answer("Not now");
-    cx.run_until_parked();
-    assert_eq!(harness.state(cx), LinkState::RestartPostponed);
-    assert_eq!(harness.calls_to(method::QUIT_WHEN_IDLE), 0);
-
-    harness.click("banner-action", cx);
-    assert_eq!(harness.calls_to(method::QUIT_WHEN_IDLE), 1);
-}
-
-#[gpui::test]
-fn a_mismatch_with_shells_restarts_when_you_say_restart(cx: &mut TestAppContext) {
-    let takod = FakeTakod::new();
-    takod.fail_hello_with(mismatch(0));
-    takod.set_status(shell_status());
-    let harness = Harness::start_with(cx, takod, true);
-    cx.simulate_prompt_answer("Restart");
-    cx.run_until_parked();
-    assert_eq!(harness.calls_to(method::QUIT_WHEN_IDLE), 1);
-
-    harness.takod.close();
-    cx.run_until_parked();
-    assert_eq!(harness.connector.starts.load(Ordering::SeqCst), 0);
-    assert_eq!(harness.calls_to(method::HELLO), 2);
 }
 
 fn appearance_file(value: &str) -> serde_json::Map<String, serde_json::Value> {

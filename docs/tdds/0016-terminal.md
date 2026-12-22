@@ -234,9 +234,11 @@ Two more limits:
 
 Every session screen has a **Terminal** tab in its right pane, also next to **Story**.
 
-- **A row under the tabs** has the session's terminals, each with its repo badge and its title ([screen 68](../../design/previews/terminal/68-terminal.png)). **×** closes one. When they don't all fit, an item like "2 more ⌄" opens the whole list.
+- **A row under the tabs** has the session's terminals, each with its repo badge and its title ([screen 68](../../design/previews/terminal/68-terminal.png)). **×** closes one. It shows on the one you see and under the pointer. When they don't all fit, an item like "2 more ⌄" opens the whole list. The one you see always stays in the row. A title longer than 200 px ends with "…".
 - **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others.
 - **+ New** lists the session's folders and the worktrees of the arms.
+- **Esc or a click outside** closes a menu, and the keys go to the terminal again.
+- **An open file covers the pane** ([TDD 0012](0012-editor.md#open-a-file)). The terminal counts as hidden until you close the file.
 
 - **Open in terminal ⌘T** opens the arm's CLI in a tako terminal. **Copy** gives you the `tako attach` command for your own app. tako doesn't start another app, because that needs a macOS permission for each one.
 - **While an arm is in its CLI,** its chip says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako." **Show the terminal** on the card goes to its terminal. The composer is off, with "Exit the CLI to use this arm in tako" ([screen 72](../../design/previews/terminal/72-agent-cli.png)).
