@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tako_integration::git::{git, new_repo};
 use tako_integration::{TestTakod, WAIT};
@@ -228,6 +228,27 @@ fn lists_the_repos_of_every_session_newest_first() {
             listed("github.com/acme/web", &[web.path()]),
         ],
     );
+}
+
+#[test]
+fn says_when_you_last_used_each_folder_also_outside_a_repo() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let api = api_clone();
+    let notes = tempfile::tempdir().unwrap();
+    let folders = vec![api.path().to_path_buf(), notes.path().to_path_buf()];
+    let before = seconds_now();
+    client.open_session(folders.clone()).unwrap();
+    let last_used = client.list_repos().unwrap().last_used;
+    assert_eq!(last_used.len(), folders.len());
+    for folder in folders {
+        assert!((before..=seconds_now()).contains(&last_used[&folder]));
+    }
+}
+
+fn seconds_now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    now.as_secs()
 }
 
 #[test]

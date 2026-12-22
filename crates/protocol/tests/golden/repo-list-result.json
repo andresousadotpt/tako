@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"repos":[{"folders":["/Users/example/repos/api","/Users/example/work/api"],"repo":"github.com/acme/api"}]}}
+{"id":1,"jsonrpc":"2.0","result":{"last_used":{"/Users/example/repos/api":1784000000,"/Users/example/work/api":1783000000},"repos":[{"folders":["/Users/example/repos/api","/Users/example/work/api"],"repo":"github.com/acme/api"}]}}

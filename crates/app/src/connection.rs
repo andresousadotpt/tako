@@ -19,7 +19,9 @@ use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
-use tako_protocol::storage::{ListedRepo, RepoBranchResult, SettingsChanged, SettingsSetParams};
+use tako_protocol::storage::{
+    ListedRepo, RepoBranchResult, RepoListResult, SettingsChanged, SettingsSetParams,
+};
 use tako_protocol::syntax_themes;
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
@@ -65,7 +67,7 @@ pub struct Connection {
     state: LinkState,
     sessions: Vec<SessionSummary>,
     sessions_loaded: bool,
-    repos: Vec<ListedRepo>,
+    known_folders: RepoListResult,
     status: Status,
     mismatch: Option<MismatchData>,
     stop_reason: Option<StopReason>,
@@ -91,7 +93,7 @@ impl Connection {
             state: LinkState::Connecting,
             sessions: Vec::new(),
             sessions_loaded: false,
-            repos: Vec::new(),
+            known_folders: RepoListResult::default(),
             status: Status::default(),
             mismatch: None,
             stop_reason: None,
@@ -118,7 +120,11 @@ impl Connection {
     }
 
     pub fn repos(&self) -> &[ListedRepo] {
-        &self.repos
+        &self.known_folders.repos
+    }
+
+    pub fn known_folders(&self) -> &RepoListResult {
+        &self.known_folders
     }
 
     pub fn sessions_loaded(&self) -> bool {
@@ -646,7 +652,7 @@ impl Connection {
         })
     }
 
-    fn list_repos(&mut self, cx: &mut Context<Connection>) {
+    pub fn list_repos(&mut self, cx: &mut Context<Connection>) {
         let listing = self.call(cx, |takod| takod.list_repos());
         cx.spawn(async move |this, cx| {
             let Ok(listed) = listing.await else {
@@ -654,7 +660,7 @@ impl Connection {
             };
             this.update(cx, |connection, cx| {
                 repo_badge::use_repos(&listed.repos, cx);
-                connection.repos = listed.repos;
+                connection.known_folders = listed;
                 cx.notify();
             })
             .ok();

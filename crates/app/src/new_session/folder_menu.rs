@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
@@ -8,12 +9,15 @@ use gpui::{
     actions, div, point, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
-use tako_protocol::storage::{ListedRepo, RepoId};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use tako_protocol::storage::{ListedRepo, RepoId, RepoListResult};
 
 use crate::labels;
 use crate::palette::rows::{self, Pick, Row};
 use crate::parts::button::shortcut_hint;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::sessions::folder_name;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -24,14 +28,15 @@ actions!(
 
 const WIDTH: Pixels = px(340.);
 const LIST_ROOM: Pixels = px(254.);
-const NO_MARK_WIDTH: Pixels = px(1.);
+const CHECK_WIDTH: Pixels = px(11.);
+const DETAIL_WIDTH: Pixels = px(200.);
 const CHECK: &str = "✓";
 const KEY_CONTEXT: &str = "FolderMenu";
 pub const FIELD_CONTEXT: Option<&str> = Some("FolderMenu > Input");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FolderMenuEvent {
-    Picked(PathBuf),
+    Toggled(PathBuf),
     ChooseAnother,
     Closed,
 }
@@ -40,7 +45,8 @@ impl EventEmitter<FolderMenuEvent> for FolderMenu {}
 
 pub struct FolderMenu {
     field: Entity<InputState>,
-    repos: Vec<ListedRepo>,
+    known: RepoListResult,
+    home: Option<PathBuf>,
     in_use: Vec<PathBuf>,
     selected: usize,
     scroll: ScrollHandle,
@@ -49,7 +55,7 @@ pub struct FolderMenu {
 
 impl FolderMenu {
     pub fn new(
-        repos: &[ListedRepo],
+        known: RepoListResult,
         in_use: &[PathBuf],
         window: &mut Window,
         cx: &mut Context<FolderMenu>,
@@ -60,14 +66,15 @@ impl FolderMenu {
                 menu.select(0, cx);
             }
         });
-        let repos = with_folders_in_use(repos, in_use);
-        let selected = rows::folder_rows("", &repos, None)
+        let known = newest_first(known, in_use);
+        let selected = rows::folder_rows("", &known.repos, None)
             .iter()
             .position(|row| in_use.first().map(PathBuf::as_path) == folder_of(row))
             .unwrap_or_default();
         FolderMenu {
             field,
-            repos,
+            known,
+            home: std::env::home_dir(),
             in_use: in_use.to_vec(),
             selected,
             scroll: ScrollHandle::new(),
@@ -75,12 +82,39 @@ impl FolderMenu {
         }
     }
 
+    pub fn check(&mut self, folders: Vec<PathBuf>, cx: &mut Context<FolderMenu>) {
+        self.in_use = folders;
+        cx.notify();
+    }
+
     fn rows(&self, cx: &App) -> Vec<Row> {
-        rows::folder_rows(&self.field.read(cx).value(), &self.repos, None)
+        rows::folder_rows(&self.field.read(cx).value(), &self.known.repos, None)
     }
 
     fn is_checked(&self, folder: &Path) -> bool {
-        matches!(self.in_use.as_slice(), [only] if only == folder)
+        self.in_use.iter().any(|used| used == folder)
+    }
+
+    fn shares_its_name(&self, folder: &Path) -> bool {
+        let name = folder_name(folder);
+        self.known
+            .repos
+            .iter()
+            .flat_map(|repo| &repo.folders)
+            .any(|other| other != folder && folder_name(other) == name)
+    }
+
+    fn detail(&self, folder: &Path) -> Option<String> {
+        if self.shares_its_name(folder) {
+            return Some(labels::home_path(folder, self.home.as_deref()));
+        }
+        let seconds = i64::try_from(*self.known.last_used.get(folder)?).ok()?;
+        let last_used = Timestamp::from_second(seconds).ok()?;
+        Some(labels::last_used(
+            last_used,
+            Timestamp::now(),
+            &TimeZone::system(),
+        ))
     }
 
     fn select(&mut self, index: usize, cx: &mut Context<FolderMenu>) {
@@ -102,7 +136,7 @@ impl FolderMenu {
 
     fn pick_selected(&self, cx: &mut Context<FolderMenu>) {
         cx.emit(match self.rows(cx).get(self.selected).and_then(folder_of) {
-            Some(folder) => FolderMenuEvent::Picked(folder.to_path_buf()),
+            Some(folder) => FolderMenuEvent::Toggled(folder.to_path_buf()),
             None => FolderMenuEvent::ChooseAnother,
         });
     }
@@ -145,16 +179,18 @@ impl FolderMenu {
         let line = self
             .line(index, folder_line_id(folder).into(), cx)
             .aria_label(row.title.clone())
-            .child(if checked {
+            .when(checked, |line| line.bg(hsla(palette.fill)))
+            .child(
                 div()
-                    .debug_selector(|| "folder-in-use".to_string())
                     .flex_none()
+                    .w(CHECK_WIDTH)
                     .text_role(TextRole::Button, cx)
                     .text_color(hsla(palette.tako_blue_text))
-                    .child(CHECK)
-            } else {
-                div().flex_none().w(NO_MARK_WIDTH)
-            })
+                    .when(checked, |mark| {
+                        mark.debug_selector(|| format!("checked-{path}"))
+                            .child(CHECK)
+                    }),
+            )
             .child(repo_badge(&path, BadgeSize::Large, cx))
             .child(
                 div()
@@ -164,7 +200,17 @@ impl FolderMenu {
                     .text_role(name_role, cx)
                     .text_color(hsla(palette.text))
                     .child(row.title.clone()),
-            );
+            )
+            .children(self.detail(folder).map(|detail| {
+                div()
+                    .debug_selector(|| format!("folder-detail-{detail}"))
+                    .flex_none()
+                    .max_w(DETAIL_WIDTH)
+                    .truncate()
+                    .text_role(TextRole::Small, cx)
+                    .text_color(hsla(palette.muted))
+                    .child(detail.clone())
+            }));
         Some(line.into_any_element())
     }
 
@@ -267,40 +313,86 @@ fn folder_of(row: &Row) -> Option<&Path> {
     }
 }
 
-fn with_folders_in_use(repos: &[ListedRepo], in_use: &[PathBuf]) -> Vec<ListedRepo> {
-    let is_listed = |folder: &PathBuf| repos.iter().any(|repo| repo.folders.contains(folder));
-    in_use
+fn newest_first(known: RepoListResult, in_use: &[PathBuf]) -> RepoListResult {
+    let is_known = |folder: &PathBuf| known.repos.iter().any(|repo| repo.folders.contains(folder));
+    let only_picked = in_use
         .iter()
-        .filter(|folder| !is_listed(folder))
-        .map(|folder| ListedRepo {
-            repo: RepoId(folder.display().to_string()),
-            folders: vec![folder.clone()],
+        .filter(|folder| !is_known(folder))
+        .map(|folder| one_folder(RepoId(folder.display().to_string()), folder));
+    let mut from_sessions: Vec<ListedRepo> = known
+        .repos
+        .iter()
+        .flat_map(|repo| {
+            repo.folders
+                .iter()
+                .map(|folder| one_folder(repo.repo.clone(), folder))
         })
-        .chain(repos.iter().cloned())
-        .collect()
+        .collect();
+    from_sessions.sort_by_key(|repo| Reverse(known.last_used.get(&repo.folders[0])));
+    RepoListResult {
+        repos: only_picked.chain(from_sessions).collect(),
+        last_used: known.last_used,
+    }
+}
+
+fn one_folder(repo: RepoId, folder: &Path) -> ListedRepo {
+    ListedRepo {
+        repo,
+        folders: vec![folder.to_path_buf()],
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
-    fn repo(id: &str, folder: &str) -> ListedRepo {
+    fn repo(id: &str, folders: &[&str]) -> ListedRepo {
         ListedRepo {
             repo: RepoId(id.to_string()),
-            folders: vec![PathBuf::from(folder)],
+            folders: folders.iter().map(PathBuf::from).collect(),
         }
     }
 
+    fn folders(listed: &RepoListResult) -> Vec<&Path> {
+        listed
+            .repos
+            .iter()
+            .flat_map(|repo| &repo.folders)
+            .map(PathBuf::as_path)
+            .collect()
+    }
+
     #[test]
-    fn a_folder_in_use_that_isnt_in_a_known_repo_comes_first() {
-        let repos = [repo("github.com/acme/api", "/work/api")];
+    fn a_folder_you_just_picked_comes_before_the_known_ones() {
+        let known = RepoListResult {
+            repos: vec![repo("github.com/acme/api", &["/work/api"])],
+            ..RepoListResult::default()
+        };
         let in_use = [PathBuf::from("/work/notes"), PathBuf::from("/work/api")];
         assert_eq!(
-            with_folders_in_use(&repos, &in_use),
-            [
-                repo("/work/notes", "/work/notes"),
-                repo("github.com/acme/api", "/work/api"),
-            ]
+            folders(&newest_first(known, &in_use)),
+            [Path::new("/work/notes"), Path::new("/work/api")]
+        );
+    }
+
+    #[test]
+    fn the_folder_you_used_last_comes_first_whatever_its_repo() {
+        let known = RepoListResult {
+            repos: vec![
+                repo("github.com/acme/api", &["/work/api", "/old/api"]),
+                repo("github.com/acme/web", &["/work/web"]),
+            ],
+            last_used: BTreeMap::from([
+                (PathBuf::from("/work/api"), 30),
+                (PathBuf::from("/old/api"), 10),
+                (PathBuf::from("/work/web"), 20),
+            ]),
+        };
+        assert_eq!(
+            folders(&newest_first(known, &[])),
+            ["/work/api", "/work/web", "/old/api"].map(Path::new)
         );
     }
 }

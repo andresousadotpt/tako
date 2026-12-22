@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -298,6 +299,10 @@ fn storage_messages() -> Vec<(&'static str, String)> {
                         PathBuf::from("/Users/example/work/api"),
                     ],
                 }],
+                last_used: BTreeMap::from([
+                    (PathBuf::from("/Users/example/repos/api"), 1_784_000_000),
+                    (PathBuf::from("/Users/example/work/api"), 1_783_000_000),
+                ]),
             }),
         ),
         (

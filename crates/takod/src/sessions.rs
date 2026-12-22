@@ -3,9 +3,11 @@ pub mod name;
 pub mod state;
 
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
@@ -75,6 +77,27 @@ impl Sessions {
 
     pub fn newest_first(&self) -> &[SessionFile] {
         &self.newest_first
+    }
+
+    pub fn last_used(&self) -> BTreeMap<PathBuf, u64> {
+        let mut last_used = BTreeMap::new();
+        for file in &self.newest_first {
+            let Some(changed) = self.changed_at(&file.session) else {
+                continue;
+            };
+            for folder in &file.folders {
+                let newest = last_used.entry(folder.clone()).or_insert(changed);
+                *newest = changed.max(*newest);
+            }
+        }
+        last_used
+    }
+
+    fn changed_at(&self, session: &SessionId) -> Option<u64> {
+        let changed = fs::metadata(file::path(&self.folder, session))
+            .and_then(|metadata| metadata.modified())
+            .ok()?;
+        Some(changed.duration_since(UNIX_EPOCH).ok()?.as_secs())
     }
 
     pub fn count(&self) -> u32 {
@@ -255,6 +278,8 @@ pub fn check_folders(folders: &[PathBuf]) -> Result<(), RpcError> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tako_protocol::code;
     use tako_protocol::types::BadFolderData;
 
@@ -372,6 +397,40 @@ mod tests {
             loaded.folders(&api.session),
             Some(folders(&["/repos/api", "/repos/web"]))
         );
+    }
+
+    fn set_changed_at(home: &Path, session: &SessionId, seconds: u64) {
+        let path = file::path(&home.join(SESSIONS), session);
+        let changed = UNIX_EPOCH + Duration::from_secs(seconds);
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(changed).unwrap();
+    }
+
+    #[test]
+    fn a_folder_was_last_used_when_its_newest_session_file_changed() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let old = open(&mut sessions, &["/repos/api", "/repos/web"]);
+        let new = open(&mut sessions, &["/repos/api"]);
+        set_changed_at(home.path(), &old.session, 1_000);
+        set_changed_at(home.path(), &new.session, 2_000);
+        let expected = BTreeMap::from([
+            (PathBuf::from("/repos/api"), 2_000),
+            (PathBuf::from("/repos/web"), 1_000),
+        ]);
+        assert_eq!(sessions.last_used(), expected);
+
+        set_changed_at(home.path(), &old.session, 3_000);
+        assert_eq!(sessions.last_used()[Path::new("/repos/api")], 3_000);
+    }
+
+    #[test]
+    fn a_session_with_no_file_has_no_last_used_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let opened = open(&mut sessions, &["/repos/api"]);
+        sessions.delete_file(&opened.session).unwrap();
+        assert!(sessions.last_used().is_empty());
     }
 
     #[test]

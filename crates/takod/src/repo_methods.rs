@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::session::SessionRepo;
-use tako_protocol::storage::{ListedRepo, RepoBranchResult, RepoListResult};
+use tako_protocol::storage::{ListedRepo, RepoBranchResult};
 
 use crate::daemon::Daemon;
 use crate::params::field;
@@ -32,7 +32,7 @@ pub async fn branch(
     })
 }
 
-pub fn list(newest_first: &[SessionFile]) -> RepoListResult {
+pub fn list(newest_first: &[SessionFile]) -> Vec<ListedRepo> {
     let mut listed_folders = HashSet::new();
     let mut repos: Vec<ListedRepo> = Vec::new();
     for entry in newest_first.iter().flat_map(current_repos) {
@@ -47,7 +47,7 @@ pub fn list(newest_first: &[SessionFile]) -> RepoListResult {
             }),
         }
     }
-    RepoListResult { repos }
+    repos
 }
 
 fn current_repos(file: &SessionFile) -> impl Iterator<Item = &SessionRepo> {
@@ -85,7 +85,6 @@ mod tests {
 
     fn listed(files: &[SessionFile]) -> Vec<(String, Vec<PathBuf>)> {
         list(files)
-            .repos
             .into_iter()
             .map(|listed| (listed.repo.0, listed.folders))
             .collect()
@@ -129,6 +128,6 @@ mod tests {
 
     #[test]
     fn no_sessions_give_no_repos() {
-        assert!(list(&[]).repos.is_empty());
+        assert!(list(&[]).is_empty());
     }
 }

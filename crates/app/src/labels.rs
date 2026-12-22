@@ -304,6 +304,22 @@ pub fn no_folder_matches(query: &str) -> String {
     format!("No folder matches “{query}”")
 }
 
+pub fn last_used(then: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+    let day = |time: Timestamp| time.to_zoned(zone.clone()).date();
+    let days = (day(now) - day(then)).get_days();
+    match days {
+        ..=0 => "today".to_string(),
+        1 => "yesterday".to_string(),
+        2..7 => format!("{days} days ago"),
+        7..14 => "last week".to_string(),
+        14..30 => format!("{} weeks ago", days / 7),
+        30..60 => "last month".to_string(),
+        60..365 => format!("{} months ago", days / 30),
+        365..730 => "last year".to_string(),
+        _ => format!("{} years ago", days / 365),
+    }
+}
+
 pub fn in_folder(folder: &str) -> String {
     format!("in {folder}")
 }
@@ -1073,6 +1089,24 @@ mod tests {
             cant_start_again("The worktree is gone."),
             "Can't start again. The worktree is gone."
         );
+    }
+
+    #[test]
+    fn the_day_you_last_used_a_folder_is_a_day_on_your_calendar() {
+        let zone = TimeZone::fixed(jiff::tz::offset(1));
+        let now: Timestamp = "2026-07-28T00:30:00+01:00".parse().unwrap();
+        let shown = |then: &str| last_used(then.parse().unwrap(), now, &zone);
+        assert_eq!(shown("2026-07-28T00:10:00+01:00"), "today");
+        assert_eq!(shown("2026-07-28T09:00:00+01:00"), "today");
+        assert_eq!(shown("2026-07-27T23:50:00+01:00"), "yesterday");
+        assert_eq!(shown("2026-07-26T12:00:00+01:00"), "2 days ago");
+        assert_eq!(shown("2026-07-22T12:00:00+01:00"), "6 days ago");
+        assert_eq!(shown("2026-07-21T12:00:00+01:00"), "last week");
+        assert_eq!(shown("2026-07-14T12:00:00+01:00"), "2 weeks ago");
+        assert_eq!(shown("2026-06-28T12:00:00+01:00"), "last month");
+        assert_eq!(shown("2026-05-29T12:00:00+01:00"), "2 months ago");
+        assert_eq!(shown("2025-07-28T12:00:00+01:00"), "last year");
+        assert_eq!(shown("2024-07-28T12:00:00+01:00"), "2 years ago");
     }
 
     #[test]

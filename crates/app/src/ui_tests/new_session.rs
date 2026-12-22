@@ -267,35 +267,46 @@ fn unsent_text_and_its_folder_wait_while_you_look_at_a_session(cx: &mut TestAppC
     assert_eq!(folders(&harness, cx), ["api"]);
 }
 
+const API_ROW: &str = "use-folder-/Users/example/repos/api";
+const WEB_ROW: &str = "use-folder-/Users/example/repos/web";
+const API_CHECK: &str = "checked-/Users/example/repos/api";
+const WEB_CHECK: &str = "checked-/Users/example/repos/web";
+
 #[gpui::test]
-fn the_folder_menu_changes_the_folder(cx: &mut TestAppContext) {
+fn the_folder_menu_checks_several_folders_and_stays_open(cx: &mut TestAppContext) {
     let harness = start(cx);
     harness.click("folder-button", cx);
+    assert!(harness.is_on_screen(API_CHECK, cx));
+    assert!(!harness.is_on_screen(WEB_CHECK, cx));
+    harness.click(WEB_ROW, cx);
     assert!(harness.is_on_screen("folder-menu", cx));
-    assert!(harness.is_on_screen("folder-in-use", cx));
-    harness.click("use-folder-/Users/example/repos/web", cx);
-    assert!(!harness.is_on_screen("folder-menu", cx));
+    assert!(harness.is_on_screen(API_CHECK, cx));
+    assert!(harness.is_on_screen(WEB_CHECK, cx));
+    assert_eq!(folders(&harness, cx), ["api", "web"]);
+
+    harness.click(API_ROW, cx);
+    assert!(!harness.is_on_screen(API_CHECK, cx));
     assert_eq!(folders(&harness, cx), ["web"]);
-    type_in_composer(&harness, TASK, cx);
-    press(&harness, "enter", cx);
+    press(&harness, "escape", cx);
+    type_text(&harness, TASK, cx);
+    harness.click("send-button", cx);
     assert_eq!(opened(&harness)[0]["folders"], json!([WEB_FOLDER]));
 }
 
 #[gpui::test]
 fn the_folder_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
     let harness = start(cx);
-    harness.click("composer-input", cx);
     harness.click("folder-button", cx);
     press(&harness, "down enter", cx);
-    assert_eq!(folders(&harness, cx), ["web"]);
-
-    harness.click("folder-button", cx);
-    type_text(&harness, "ap", cx);
-    assert!(!harness.is_on_screen("use-folder-/Users/example/repos/web", cx));
+    assert_eq!(folders(&harness, cx), ["api", "web"]);
     press(&harness, "enter", cx);
     assert_eq!(folders(&harness, cx), ["api"]);
 
-    harness.click("folder-button", cx);
+    type_text(&harness, "we", cx);
+    assert!(!harness.is_on_screen(API_ROW, cx));
+    press(&harness, "enter", cx);
+    assert_eq!(folders(&harness, cx), ["api", "web"]);
+
     press(&harness, "escape", cx);
     assert!(!harness.is_on_screen("folder-menu", cx));
     type_text(&harness, TASK, cx);
@@ -303,12 +314,85 @@ fn the_folder_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn after_you_pick_a_folder_you_can_type_right_away(cx: &mut TestAppContext) {
+fn after_a_click_in_the_folder_menu_you_can_still_search(cx: &mut TestAppContext) {
     let harness = start(cx);
     harness.click("folder-button", cx);
-    harness.click("use-folder-/Users/example/repos/web", cx);
-    type_text(&harness, TASK, cx);
+    harness.click(WEB_ROW, cx);
+    type_text(&harness, "we", cx);
+    assert!(harness.is_on_screen(WEB_ROW, cx));
+    assert!(!harness.is_on_screen(API_ROW, cx));
+    assert_eq!(typed(&harness, cx), "");
+}
+
+#[gpui::test]
+fn with_every_folder_unchecked_the_page_has_no_folder_and_keeps_your_text(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    type_in_composer(&harness, TASK, cx);
+    harness.click("folder-button", cx);
+    harness.click(API_ROW, cx);
+    assert!(folders(&harness, cx).is_empty());
+    assert!(harness.is_on_screen(API_ROW, cx));
+    press(&harness, "escape", cx);
+    harness.click("send-button", cx);
+    assert!(opened(&harness).is_empty());
+
+    harness.click("session-web", cx);
+    harness.click("new-session", cx);
+    assert!(folders(&harness, cx).is_empty());
     assert_eq!(typed(&harness, cx), TASK);
+
+    harness.click("folder-button", cx);
+    harness.click(WEB_ROW, cx);
+    press(&harness, "escape", cx);
+    harness.click("send-button", cx);
+    assert_eq!(opened(&harness)[0]["folders"], json!([WEB_FOLDER]));
+}
+
+#[gpui::test]
+fn each_folder_shows_when_you_last_used_it(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    let now = jiff::Timestamp::now().as_second();
+    harness.takod.set_reply(
+        method::REPO_LIST,
+        json!({
+            "repos": [
+                {"repo": "github.com/acme/web", "folders": [WEB_FOLDER]},
+                {"repo": "github.com/acme/api", "folders": [API_FOLDER]},
+            ],
+            "last_used": {API_FOLDER: now, WEB_FOLDER: now - 8 * 86_400},
+        }),
+    );
+    harness.click("session-api", cx);
+    press(&harness, "cmd-n", cx);
+    harness.click("folder-button", cx);
+    assert!(harness.is_on_screen("folder-detail-today", cx));
+    assert!(harness.is_on_screen("folder-detail-last week", cx));
+}
+
+#[gpui::test]
+fn two_folders_with_the_same_name_show_their_paths(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    let now = jiff::Timestamp::now().as_second();
+    harness.takod.set_reply(
+        method::REPO_LIST,
+        json!({
+            "repos": [
+                {"repo": "github.com/acme/api", "folders": [API_FOLDER, "/srv/old/api"]},
+                {"repo": "github.com/acme/web", "folders": [WEB_FOLDER]},
+            ],
+            "last_used": {API_FOLDER: now, "/srv/old/api": now, WEB_FOLDER: now},
+        }),
+    );
+    harness.click("session-api", cx);
+    press(&harness, "cmd-n", cx);
+    harness.click("folder-button", cx);
+    for detail in [
+        "folder-detail-/Users/example/repos/api",
+        "folder-detail-/srv/old/api",
+        "folder-detail-today",
+    ] {
+        assert!(harness.is_on_screen(detail, cx), "{detail} isn't on screen");
+    }
 }
 
 #[gpui::test]
@@ -331,7 +415,7 @@ fn a_search_with_no_match_still_offers_another_folder(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("no-folder-matches", cx));
     press(&harness, "enter", cx);
     pick_folder(INFRA_FOLDER, cx);
-    assert_eq!(folders(&harness, cx), ["infra"]);
+    assert_eq!(folders(&harness, cx), ["api", "infra"]);
 }
 
 #[gpui::test]
@@ -340,13 +424,13 @@ fn choose_another_folder_opens_the_macos_picker(cx: &mut TestAppContext) {
     harness.click("folder-button", cx);
     harness.click("choose-another-folder", cx);
     pick_folder(INFRA_FOLDER, cx);
-    assert_eq!(folders(&harness, cx), ["infra"]);
+    assert_eq!(folders(&harness, cx), ["api", "infra"]);
 
     harness.click("folder-button", cx);
     press(&harness, "cmd-o", cx);
     assert!(!harness.is_on_screen("folder-menu", cx));
     pick_folder(WEB_FOLDER, cx);
-    assert_eq!(folders(&harness, cx), ["web"]);
+    assert_eq!(folders(&harness, cx), ["api", "infra", "web"]);
 }
 
 #[gpui::test]

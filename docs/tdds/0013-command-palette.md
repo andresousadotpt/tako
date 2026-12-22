@@ -239,13 +239,16 @@ These keys mean other things in a text field, so the palette binds its own for t
 
 **`repo.list`,** a new request with no params:
 
-| Field             | Type    | What                                                   |
-| ----------------- | ------- | ------------------------------------------------------ |
-| `repos`           | list    | Newest first, by the newest session that uses the repo |
-| `repos[].repo`    | repo ID | Like `github.com/acme/api`                             |
-| `repos[].folders` | paths   | Each folder a session opened for it, newest first      |
+| Field             | Type           | What                                                   |
+| ----------------- | -------------- | ------------------------------------------------------ |
+| `repos`           | list           | Newest first, by the newest session that uses the repo |
+| `repos[].repo`    | repo ID        | Like `github.com/acme/api`                             |
+| `repos[].folders` | paths          | Each folder a session opened for it, newest first      |
+| `last_used`       | folder to time | When you last used each folder, in Unix seconds        |
 
 It reads the session files `takod` already holds, not the `folders` table. So it lists what the Repos page promises: a repo shows up when a session opens it. The Repos page can use it too. The app calls it on connect, and when a session opens or its folders change (`session.changed`). If a folder's remote changed, the folder shows only under its newest repo ID.
+
+**`last_used`** is when the newest session file with that folder last changed. It has every folder of every session, also one outside a repo. `takod` stores nothing new for it. A session file changes when you open a new session, start an arm, or change the session's folders, mode, or model. A prompt to a running arm doesn't change it, so the date can be a little old. The [New session page](0008-session-view.md#the-new-session-page) shows it.
 
 **`file.find`,** a new request:
 
@@ -351,7 +354,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - **Unit, search:** the order for exact, start, and fuzzy matches. Ties. Several words. No match. Text that isn't ASCII.
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
     - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
-    - **Socket:** `repo.list` with two folders of one repo, and with the cache deleted. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
+    - **Socket:** `repo.list` with two folders of one repo, with the cache deleted, and with `last_used` for a folder outside a repo. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
     - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. Every `tako` action is in the registry or left out by name.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
 

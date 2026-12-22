@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -88,6 +89,8 @@ pub struct RepoBranchResult {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoListResult {
     pub repos: Vec<ListedRepo>,
+    #[serde(default)]
+    pub last_used: BTreeMap<PathBuf, u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

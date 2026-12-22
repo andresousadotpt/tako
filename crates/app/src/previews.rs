@@ -272,12 +272,15 @@ pub fn sample_takod() -> Arc<FakeTakod> {
     takod.set_reply(method::REPO_BRANCH, json!({"branch": "main"}));
     takod.set_reply(
         method::REPO_LIST,
-        json!({"repos": [
-            {"repo": "github.com/acme/sync-service", "folders": [sample_folder("sync-service")]},
-            {"repo": "github.com/acme/web", "folders": [sample_folder("web")]},
-            {"repo": "github.com/acme/api", "folders": [sample_folder("api")]},
-            {"repo": "github.com/acme/infra", "folders": [sample_folder("infra")]},
-        ]}),
+        json!({
+            "repos": [
+                {"repo": "github.com/acme/sync-service", "folders": [sample_folder("sync-service")]},
+                {"repo": "github.com/acme/web", "folders": [sample_folder("web")]},
+                {"repo": "github.com/acme/api", "folders": [sample_folder("api")]},
+                {"repo": "github.com/acme/infra", "folders": [sample_folder("infra")]},
+            ],
+            "last_used": sample_last_used(),
+        }),
     );
     takod.set_reply(
         method::AGENT_LIST,
@@ -444,7 +447,7 @@ struct Screen {
     palette: Option<&'static str>,
     palette_state: PaletteState,
     typed: &'static str,
-    folder_menu: bool,
+    folder_menu: Option<&'static [&'static str]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -467,7 +470,7 @@ impl Screen {
             palette: None,
             palette_state: PaletteState::Open,
             typed: "",
-            folder_menu: false,
+            folder_menu: None,
         }
     }
 
@@ -559,12 +562,15 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         .expect("can't type in the composer");
         cx.run_until_parked();
     }
-    if folder_menu {
+    if let Some(more_folders) = folder_menu {
         cx.update(|cx| {
             window.update(cx, |workspace, window, cx| {
-                workspace
-                    .new_session_view()
-                    .update(cx, |view, cx| view.open_menu(window, cx))
+                workspace.new_session_view().update(cx, |view, cx| {
+                    for name in more_folders {
+                        view.toggle_folder(&sample_folder(name), cx);
+                    }
+                    view.open_menu(window, cx);
+                })
             })
         })
         .expect("can't open the folder menu");
@@ -711,10 +717,63 @@ fn new_session_screen() {
         "8-new-session-folder-menu",
         "ship-a-feature/8-new-session.png",
         Screen {
-            folder_menu: true,
+            folder_menu: Some(&[]),
             ..Screen::of(Selection::Home)
         },
     );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn folder_menu_screen() {
+    preview_screen(
+        "110-folder-menu",
+        "ship-a-feature/110-folder-menu.png",
+        Screen {
+            folder_menu: Some(&["web"]),
+            ..Screen::of(Selection::Home)
+        },
+    );
+    render_both(
+        "110-folder-menu-same-names",
+        Screen {
+            takod: takod_with_two_folders_named_api,
+            folder_menu: Some(&[]),
+            ..Screen::of(Selection::Home)
+        },
+    );
+    render_both(
+        "110-folder-menu-none-checked",
+        Screen {
+            folder_menu: Some(&["sync-service"]),
+            ..Screen::of(Selection::Home)
+        },
+    );
+}
+
+fn takod_with_two_folders_named_api() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.set_reply(
+        method::REPO_LIST,
+        json!({
+            "repos": [
+                {"repo": "github.com/acme/sync-service", "folders": [sample_folder("sync-service")]},
+                {"repo": "github.com/acme/api", "folders": ["/Users/example/repos/api", "/Users/example/old/api"]},
+            ],
+            "last_used": sample_last_used(),
+        }),
+    );
+    takod
+}
+
+fn sample_last_used() -> Value {
+    let days_ago = |days: i64| jiff::Timestamp::now().as_second() - days * 86_400;
+    json!({
+        sample_folder("sync-service").to_string_lossy(): days_ago(0) + 1,
+        sample_folder("web").to_string_lossy(): days_ago(0),
+        sample_folder("api").to_string_lossy(): days_ago(2),
+        sample_folder("infra").to_string_lossy(): days_ago(8),
+    })
 }
 
 fn takod_with_no_sessions() -> Arc<FakeTakod> {

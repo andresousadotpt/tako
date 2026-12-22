@@ -512,7 +512,11 @@ impl Daemon {
     }
 
     pub fn list_repos(&self) -> RepoListResult {
-        repo_methods::list(self.shared().sessions.newest_first())
+        let shared = self.shared();
+        RepoListResult {
+            repos: repo_methods::list(shared.sessions.newest_first()),
+            last_used: shared.sessions.last_used(),
+        }
     }
 
     pub async fn show_in_app(&self, session: SessionId) -> bool {

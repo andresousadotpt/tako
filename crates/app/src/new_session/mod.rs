@@ -61,12 +61,6 @@ struct OpenMenu {
     _events: Subscription,
 }
 
-#[derive(Clone, Copy)]
-enum PickedFolder {
-    IsTheOnlyOne,
-    IsOneMore,
-}
-
 pub struct NewSessionView {
     connection: Entity<Connection>,
     composer: Entity<TextareaState>,
@@ -193,6 +187,8 @@ impl NewSessionView {
             return;
         }
         self.loaded = Some(generation);
+        self.connection
+            .update(cx, |connection, cx| connection.list_repos(cx));
         self.refresh_agents(cx);
         for folder in self.folders.clone() {
             self.load_branch(folder, cx);
@@ -239,24 +235,29 @@ impl NewSessionView {
         cx.notify();
     }
 
-    fn use_folder(&mut self, folder: PathBuf, how: PickedFolder, cx: &mut Context<NewSessionView>) {
-        match how {
-            PickedFolder::IsTheOnlyOne => self.folders = vec![folder.clone()],
-            PickedFolder::IsOneMore if self.folders.contains(&folder) => return,
-            PickedFolder::IsOneMore => self.folders.push(folder.clone()),
+    pub fn toggle_folder(&mut self, folder: &Path, cx: &mut Context<NewSessionView>) {
+        if self.folders.iter().any(|used| used == folder) {
+            self.folders.retain(|used| used != folder);
+            self.has_picks = true;
+            self.error = None;
+            cx.notify();
+        } else {
+            self.add_folder(folder.to_path_buf(), cx);
         }
+    }
+
+    fn add_folder(&mut self, folder: PathBuf, cx: &mut Context<NewSessionView>) {
+        if self.folders.contains(&folder) {
+            return;
+        }
+        self.folders.push(folder.clone());
         self.has_picks = true;
         self.error = None;
         self.load_branch(folder, cx);
         cx.notify();
     }
 
-    fn choose_folder(
-        &mut self,
-        how: PickedFolder,
-        window: &mut Window,
-        cx: &mut Context<NewSessionView>,
-    ) {
+    pub fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
         self.focus(window, cx);
         if self.picking_folder {
             return;
@@ -276,7 +277,7 @@ impl NewSessionView {
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(_) => Ok(None),
             };
-            view.update(cx, |view, cx| view.folder_chosen(picked, how, cx))
+            view.update(cx, |view, cx| view.folder_chosen(picked, cx))
                 .ok();
         })
         .detach();
@@ -285,12 +286,11 @@ impl NewSessionView {
     fn folder_chosen(
         &mut self,
         picked: Result<Option<PathBuf>, String>,
-        how: PickedFolder,
         cx: &mut Context<NewSessionView>,
     ) {
         self.picking_folder = false;
         match picked {
-            Ok(Some(folder)) => self.use_folder(folder, how, cx),
+            Ok(Some(folder)) => self.add_folder(folder, cx),
             Ok(None) => {}
             Err(error) => self.folder_error = Some(error),
         }
@@ -298,12 +298,12 @@ impl NewSessionView {
     }
 
     pub fn open_menu(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
-        let repos = self.connection.read(cx).repos().to_vec();
+        let known = self.connection.read(cx).known_folders().clone();
         let folders = self.folders.clone();
-        if repos.is_empty() && folders.is_empty() {
-            return self.choose_folder(PickedFolder::IsOneMore, window, cx);
+        if known.repos.is_empty() && folders.is_empty() {
+            return self.choose_folder(window, cx);
         }
-        let menu = cx.new(|cx| FolderMenu::new(&repos, &folders, window, cx));
+        let menu = cx.new(|cx| FolderMenu::new(known, &folders, window, cx));
         menu.focus_handle(cx).focus(window, cx);
         let events = cx.subscribe_in(&menu, window, |view, _, event, window, cx| {
             view.on_menu_event(event, window, cx)
@@ -326,16 +326,26 @@ impl NewSessionView {
         window: &mut Window,
         cx: &mut Context<NewSessionView>,
     ) {
-        self.close_menu(cx);
-        self.focus(window, cx);
         match event {
-            FolderMenuEvent::Picked(folder) => {
-                self.use_folder(folder.clone(), PickedFolder::IsTheOnlyOne, cx)
+            FolderMenuEvent::Toggled(folder) => {
+                self.toggle_folder(folder, cx);
+                self.check_folders_in_menu(cx);
             }
             FolderMenuEvent::ChooseAnother => {
-                self.choose_folder(PickedFolder::IsTheOnlyOne, window, cx)
+                self.close_menu(cx);
+                self.choose_folder(window, cx);
             }
-            FolderMenuEvent::Closed => {}
+            FolderMenuEvent::Closed => {
+                self.close_menu(cx);
+                self.focus(window, cx);
+            }
+        }
+    }
+
+    fn check_folders_in_menu(&self, cx: &mut Context<NewSessionView>) {
+        if let Some(menu) = &self.menu {
+            menu.view
+                .update(cx, |menu, cx| menu.check(self.folders.clone(), cx));
         }
     }
 
@@ -346,7 +356,7 @@ impl NewSessionView {
         cx: &mut Context<NewSessionView>,
     ) {
         self.close_menu(cx);
-        self.choose_folder(PickedFolder::IsTheOnlyOne, window, cx);
+        self.choose_folder(window, cx);
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
@@ -355,7 +365,7 @@ impl NewSessionView {
             return;
         }
         if self.folders.is_empty() {
-            return self.choose_folder(PickedFolder::IsOneMore, window, cx);
+            return self.choose_folder(window, cx);
         }
         self.opening = true;
         self.error = None;
@@ -460,10 +470,8 @@ impl NewSessionView {
             .child(session_header::add_folder_button(
                 self.picking_folder,
                 move |window, cx| {
-                    view.update(cx, |view, cx| {
-                        view.choose_folder(PickedFolder::IsOneMore, window, cx)
-                    })
-                    .ok();
+                    view.update(cx, |view, cx| view.choose_folder(window, cx))
+                        .ok();
                 },
                 cx,
             ))

@@ -657,6 +657,7 @@ mod tests {
                 repo: RepoId("github.com/acme/api".to_string()),
                 folders: vec![PathBuf::from("/Users/example/repos/api")],
             }],
+            ..RepoListResult::default()
         };
         takod.set_reply(method::REPO_LIST, &repos);
         assert_eq!(takod.list_repos().unwrap(), repos);
