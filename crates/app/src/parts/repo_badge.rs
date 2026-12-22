@@ -105,19 +105,23 @@ pub fn repo_badge(repo_or_folder: &str, size: BadgeSize, cx: &App) -> Div {
         .child(code(repo_or_folder))
 }
 
-pub fn folder_chip(repo_or_folder: &str, branch: Option<SharedString>, cx: &App) -> Div {
-    let palette = cx.palette();
+pub fn badge_chip(repo_or_folder: &str, cx: &App) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
         .gap_1p5()
         .h(px(22.))
-        .pl_1()
-        .pr_2()
+        .px_1()
         .rounded(px(6.))
-        .bg(hsla(palette.fill))
+        .bg(hsla(cx.palette().fill))
         .child(repo_badge(repo_or_folder, BadgeSize::Medium, cx))
+}
+
+pub fn folder_chip(repo_or_folder: &str, branch: Option<SharedString>, cx: &App) -> Div {
+    let palette = cx.palette();
+    badge_chip(repo_or_folder, cx)
+        .pr_2()
         .child(
             div()
                 .text_role(TextRole::Detail, cx)

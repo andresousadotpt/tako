@@ -19,6 +19,7 @@ use crate::story_body::Body;
 use crate::story_list::LineCounts;
 use crate::story_view::StoryView;
 
+mod narrow;
 mod states;
 
 const API: &str = "/w/api";

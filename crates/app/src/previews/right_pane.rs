@@ -263,18 +263,21 @@ fn too_many_files() -> Arc<FakeTakod> {
 
 #[derive(Clone, Copy)]
 struct Look {
-    tab: Tab,
+    window: (f32, f32),
+    tab: Option<Tab>,
     pointer: Option<Point<f32>>,
 }
 
 const DIFF: Look = Look {
-    tab: Tab::Story,
+    window: (SCREEN_WIDTH, SCREEN_HEIGHT),
+    tab: Some(Tab::Story),
     pointer: None,
 };
 const FILES: Look = Look {
-    tab: Tab::Files,
-    pointer: None,
+    tab: Some(Tab::Files),
+    ..DIFF
 };
+const NARROW: (f32, f32) = (900., 780.);
 
 fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
     let mut cx = headless_app();
@@ -283,7 +286,7 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
-        .open_window(size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT)), |window, cx| {
+        .open_window(size(px(look.window.0), px(look.window.1)), |window, cx| {
             let connection = shell::connection(cx);
             cx.new(|cx| Workspace::new(connection, window, cx))
         })
@@ -291,9 +294,7 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
     cx.run_until_parked();
     cx.update(|cx| {
         window.update(cx, |workspace, _, cx| {
-            workspace.select(Screen::session().selection, cx);
-            let pane = workspace.session_view().read(cx).side_pane().clone();
-            pane.update(cx, |pane, cx| pane.pick(look.tab, cx));
+            workspace.select(Screen::session().selection, cx)
         })
     })
     .expect("can't select in the window");
@@ -303,6 +304,17 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
             .expect("can't render the window")
     };
     let mut image = picture(&mut cx);
+    if let Some(tab) = look.tab {
+        cx.update(|cx| {
+            window.update(cx, |workspace, _, cx| {
+                let pane = workspace.session_view().read(cx).side_pane().clone();
+                pane.update(cx, |pane, cx| pane.pick(tab, cx));
+            })
+        })
+        .expect("can't pick the tab");
+        cx.run_until_parked();
+        image = picture(&mut cx);
+    }
     if let Some(pointer) = look.pointer {
         let moved = PlatformInput::MouseMove(MouseMoveEvent {
             position: point(px(pointer.x), px(pointer.y)),
@@ -375,4 +387,20 @@ fn missing_things_screens() {
     let mockup = "104-worktree-gone-and-too-many-files";
     preview_pane("104-worktree-gone", mockup, worktree_gone, DIFF);
     preview_pane("104-too-many-files", mockup, too_many_files, FILES);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn narrow_screens() {
+    let thread = Look {
+        window: NARROW,
+        tab: None,
+        ..DIFF
+    };
+    let diff = Look {
+        window: NARROW,
+        ..DIFF
+    };
+    preview_pane("105-narrow-thread", "105-narrow-thread", compared, thread);
+    preview_pane("106-narrow-diff", "106-narrow-diff", compared, diff);
 }

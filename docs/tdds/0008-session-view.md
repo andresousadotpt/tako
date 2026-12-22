@@ -222,7 +222,7 @@ The three `task.*` calls are for the plan view and the compare view ([TDD 0014](
 
 ### The screen
 
-It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan-compare.md#the-plan-view) adds the plan and the compare. Once an arm changed a file, the [right pane](0011-git.md#the-story-tab) shows its diff next to the thread:
+It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan-compare.md#the-plan-view) adds the plan and the compare. Once an arm changed a file, the [right pane](0011-git.md#the-story-tab) shows its diff next to the thread. In a window under 1,180 px, the thread is the first tab:
 
 ```
 ┌ top bar ────────────────────────────────────────────────────────────────────┐

@@ -19,6 +19,7 @@ use crate::{actions, appearance, bundle, menus, sessions, theme};
 const RESTART: &str = "Restart";
 const NOT_NOW: &str = "Not now";
 const OK: &str = "OK";
+const SMALLEST_WIDTH: f32 = 900.;
 
 pub const PALETTE_ACTIONS: &[PaletteAction] = &[
     PaletteAction {
@@ -208,6 +209,7 @@ fn window_options(cx: &App) -> WindowOptions {
             size(px(1200.), px(800.)),
             cx,
         ))),
+        window_min_size: Some(size(px(SMALLEST_WIDTH), px(0.))),
         titlebar: Some(TitlebarOptions {
             title: Some("tako".into()),
             appears_transparent: true,

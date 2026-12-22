@@ -18,6 +18,7 @@ use tako_protocol::{CallError, code};
 
 use crate::story_files::Modes;
 
+pub const THREAD: &str = "Thread";
 pub const DIFF: &str = "Diff";
 pub const FILES: &str = "Files";
 pub const LOADING_DIFF: &str = "Loading…";

@@ -40,7 +40,7 @@ use crate::pages::NO_SESSION;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
-use crate::side_pane::SidePane;
+use crate::side_pane::{Place, SidePane};
 use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -49,6 +49,7 @@ use crate::transcript_view::Rows;
 const NEW_ARM_WIDTH: f32 = 640.;
 const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
+const NARROW_WINDOW: f32 = 1_180.;
 const COMPOSER_SHADOW_ALPHA: f32 = 0.05;
 const BELOW_THE_COMPOSER: Pixels = px(32.);
 
@@ -1433,6 +1434,7 @@ impl SessionView {
         &self,
         session: &SessionId,
         info: Option<&SessionInfo>,
+        is_narrow: bool,
         cx: &Context<SessionView>,
     ) -> impl IntoElement {
         let palette = cx.palette();
@@ -1458,7 +1460,7 @@ impl SessionView {
             .children(
                 folders
                     .iter()
-                    .map(|folder| session_header::folder_badge(folder, cx)),
+                    .map(|folder| session_header::folder_badge(folder, is_narrow, cx)),
             )
             .children(info.map(|_| {
                 session_header::add_folder_button(self.adding_folder, cx.entity().downgrade(), cx)
@@ -1771,10 +1773,48 @@ impl SessionView {
             .into_any_element()
     }
 
-    fn next_to_the_side_pane(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
+    fn with_the_side_pane(
+        &self,
+        thread: AnyElement,
+        window: &Window,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
         if !self.side_pane.read(cx).has_something_to_show(cx) {
             return thread;
         }
+        let place = if is_narrow(window) {
+            Place::InOneColumn
+        } else {
+            Place::NextToTheThread
+        };
+        self.side_pane.update(cx, |pane, _| pane.put(place));
+        match place {
+            Place::NextToTheThread => self.next_to_the_side_pane(thread, cx),
+            Place::InOneColumn => self.under_the_tabs(thread, cx),
+        }
+    }
+
+    fn under_the_tabs(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
+        let column = div().flex().flex_col().flex_1().min_h_0();
+        if !self.side_pane.read(cx).shows_the_thread() {
+            return column.child(self.side_pane.clone()).into_any_element();
+        }
+        column
+            .child(div().flex_none().child(self.side_pane.clone()))
+            .child(
+                div().flex().flex_1().min_h_0().justify_center().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .max_w(px(THREAD_WIDTH))
+                        .child(thread),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn next_to_the_side_pane(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
         let column = |width: f32| {
             div()
                 .flex()
@@ -1927,7 +1967,7 @@ impl Render for SessionView {
                 let thread = self.thread(arm, info, cx);
                 let arms_in_thread = self.scrolls(arm);
                 let thread = self.thread_layout(thread, arms_in_thread, &target, window, cx);
-                self.next_to_the_side_pane(thread, cx)
+                self.with_the_side_pane(thread, window, cx)
             }
             (None, _) => {
                 let loading = self.loading(cx);
@@ -1943,7 +1983,7 @@ impl Render for SessionView {
             .min_h_0()
             .size_full()
             .bg(hsla(cx.palette().background))
-            .child(self.header(&session, info.as_ref(), cx))
+            .child(self.header(&session, info.as_ref(), is_narrow(window), cx))
             .children(
                 self.header_error
                     .clone()
@@ -1952,6 +1992,10 @@ impl Render for SessionView {
             .child(main)
             .into_any_element()
     }
+}
+
+fn is_narrow(window: &Window) -> bool {
+    window.viewport_size().width < px(NARROW_WINDOW)
 }
 
 fn add_paragraph(text: String, added: String) -> String {

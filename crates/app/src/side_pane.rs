@@ -26,9 +26,18 @@ pub enum Tab {
     Files,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Place {
+    #[default]
+    NextToTheThread,
+    InOneColumn,
+}
+
 pub struct SidePane {
     story: Entity<StoryView>,
     tab: Tab,
+    place: Place,
+    thread_is_open: bool,
     _subscription: Subscription,
 }
 
@@ -39,6 +48,8 @@ impl SidePane {
         SidePane {
             story,
             tab: Tab::default(),
+            place: Place::default(),
+            thread_is_open: true,
             _subscription: subscription,
         }
     }
@@ -48,6 +59,7 @@ impl SidePane {
             return;
         }
         self.tab = Tab::default();
+        self.thread_is_open = true;
         self.story.update(cx, |story, cx| story.show(session, cx));
     }
 
@@ -74,8 +86,24 @@ impl SidePane {
         !self.story.read(cx).list().is_empty()
     }
 
+    pub fn put(&mut self, place: Place) {
+        self.place = place;
+    }
+
+    pub fn shows_the_thread(&self) -> bool {
+        self.place == Place::InOneColumn && self.thread_is_open
+    }
+
+    pub fn open_thread(&mut self, cx: &mut Context<SidePane>) {
+        self.thread_is_open = true;
+        cx.notify();
+    }
+
     pub fn pick(&mut self, tab: Tab, cx: &mut Context<SidePane>) {
         self.tab = tab;
+        if self.place == Place::InOneColumn {
+            self.thread_is_open = false;
+        }
         cx.notify();
     }
 
@@ -89,21 +117,27 @@ impl SidePane {
     }
 
     fn tabs(&self, cx: &Context<SidePane>) -> impl IntoElement {
+        let open_tab = (!self.shows_the_thread()).then_some(self.tab);
+        let thread = (self.place == Place::InOneColumn).then(|| {
+            tab("thread-tab", labels::THREAD, None, open_tab.is_none(), cx)
+                .on_click(cx.listener(|pane, _, _, cx| pane.open_thread(cx)))
+        });
         let story = tab(
             "diff-tab",
             labels::DIFF,
             self.shown_counts(cx),
-            self.tab == Tab::Story,
+            open_tab == Some(Tab::Story),
             cx,
         );
         let files = tab(
             "files-tab",
             labels::FILES,
             self.shown_file_count(cx),
-            self.tab == Tab::Files,
+            open_tab == Some(Tab::Files),
             cx,
         );
         tab_bar(cx)
+            .children(thread)
             .child(story.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Story, cx))))
             .child(files.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Files, cx))))
     }
@@ -179,20 +213,20 @@ fn too_many_files(files: &TooManyFiles, cx: &App) -> AnyElement {
 
 impl Render for SidePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<SidePane>) -> impl IntoElement {
-        let body = match self.tab {
+        let body = (!self.shows_the_thread()).then(|| match self.tab {
             Tab::Story => div()
                 .flex_1()
                 .min_h_0()
                 .child(self.story.clone())
                 .into_any_element(),
             Tab::Files => self.files(cx).into_any_element(),
-        };
+        });
         div()
             .debug_selector(|| "side-pane".to_string())
             .flex()
             .flex_col()
             .size_full()
             .child(self.tabs(cx))
-            .child(body)
+            .children(body)
     }
 }

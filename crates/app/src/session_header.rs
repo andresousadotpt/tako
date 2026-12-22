@@ -14,7 +14,7 @@ use tako_protocol::session::SessionArm;
 use crate::actions::{AddFolder, SetMode, StopSessionArms};
 use crate::labels;
 use crate::palette::registry::{PaletteAction, When};
-use crate::parts::repo_badge::folder_chip;
+use crate::parts::repo_badge::{badge_chip, folder_chip};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -101,13 +101,19 @@ pub fn folder_badge_id(name: &str) -> String {
     format!("folder-{name}")
 }
 
-pub fn folder_badge(folder: &Path, cx: &App) -> impl IntoElement {
+pub fn folder_badge(folder: &Path, is_narrow: bool, cx: &App) -> impl IntoElement {
     let name = folder.file_name().map_or_else(
         || folder.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
     let selector = folder_badge_id(&name);
-    folder_chip(&folder.display().to_string(), None, cx).debug_selector(move || selector)
+    let folder = folder.display().to_string();
+    let chip = if is_narrow {
+        badge_chip(&folder, cx)
+    } else {
+        folder_chip(&folder, None, cx)
+    };
+    chip.debug_selector(move || selector)
 }
 
 pub fn add_folder_button(busy: bool, view: WeakEntity<SessionView>, cx: &App) -> impl IntoElement {

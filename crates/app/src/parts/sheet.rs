@@ -15,7 +15,7 @@ use crate::parts::error_line::{ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
 use crate::parts::key_cap::key_cap;
 use crate::parts::model_cell::model_cell;
-use crate::parts::repo_badge::{BadgeSize, folder_chip, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_chip, folder_chip, repo_badge};
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::toggle::toggle;
 use crate::story_list::LineCounts;
@@ -163,6 +163,7 @@ fn badges_and_ring(cx: &App) -> Div {
                 cx,
             ))
             .child(folder_chip("web", None, cx))
+            .child(badge_chip("web", cx))
             .child(context_ring(0.42, cx))
             .child(context_ring(0.86, cx)),
         cx,
