@@ -94,6 +94,7 @@ fn main() -> ExitCode {
     let app = application().with_assets(assets::source());
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
+        theme::syntax::read_yours_from(home, cx);
         if let Some(delay) = launch.quit_after {
             quit_after(delay, cx);
         }

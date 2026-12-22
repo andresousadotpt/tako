@@ -93,6 +93,7 @@ It follows these docs:
 ├── bots/<name>.md               bots
 ├── bots/faces/<name>.png        uploaded bot faces
 ├── schedules/<name>.yaml        schedules
+├── syntax-themes/<name>.json    your syntax themes (TDD 0012)
 ├── memory/<name>/               a global bot's memory
 ├── memory/<repo ID>/<name>/     a repo bot's memory
 ├── notes/<slug>.md              notes
@@ -223,6 +224,7 @@ Checked 4 files: 1 error, 1 warning.
 | `~/.tako/settings.yaml`                               | It parses, and each rule under `permissions` ([TDD 0006](0006-gates.md#rules))                                                     |
 | `.tako/permissions.yaml` in each folder               | It parses, and each rule. `drop` is an error here                                                                                  |
 | `~/.tako/mcp.json`, `.agents/mcp.json` in each folder | Each server ([TDD 0007](0007-mcp.md)). A `${keychain:…}` in a repo file or with a bad name is an error. One in `args` is a warning |
+| `~/.tako/syntax-themes/*.json`                        | It parses as a theme file ([TDD 0012](0012-editor.md#syntax-themes))                                                               |
 
 - **Exit code.** `0` with no errors, even with warnings. `1` with any error.
 - **Repo files before trust.** `file.check` reads a folder's files even when you haven't trusted the repo. It only reads them, so nothing runs.
@@ -269,6 +271,7 @@ This keeps your comments, your order, and every other line. A new list or block 
     | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/` | Definitions: reload, then `tako check`                |
     | `notes/`, `memory/`, `repos/*/knowledge.md`                     | Indexer, FTS5                                         |
     | `repos/*/reviews.jsonl`, `practice/reviews.jsonl`, `usage/`     | Their owners, which copy new lines into SQLite        |
+    | `syntax-themes/`                                                | The app, as a `settings.changed` with `syntax_theme`  |
     | A library root                                                  | Indexer, tantivy                                      |
     | A repo's `.tako/` or `.agents/`                                 | Repo trust                                            |
     | `sessions/`, `adapters/`, `worktrees/`                          | Nothing: the router drops them, and a walk skips them |

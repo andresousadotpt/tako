@@ -3,7 +3,7 @@ pub mod components;
 mod contrast;
 pub mod fonts;
 pub mod palette;
-mod syntax;
+pub mod syntax;
 pub mod type_scale;
 
 use gpui::{App, Hsla, rgb};
@@ -11,6 +11,7 @@ use gpui_component::{ActiveTheme, Theme, ThemeMode};
 
 use crate::theme::fonts::Fonts;
 use crate::theme::palette::{Color, DARK, LIGHT, Palette};
+use crate::theme::syntax::SyntaxThemes;
 
 pub fn init(cx: &mut App) {
     fonts::load_bundled(cx);
@@ -19,9 +20,10 @@ pub fn init(cx: &mut App) {
 
 pub fn apply(mode: ThemeMode, cx: &mut App) {
     let fonts = chosen_fonts(cx);
+    let syntax = syntax::chosen(cx);
     Theme::update(cx, |theme| {
-        theme.light_theme = components::config(ThemeMode::Light, &fonts);
-        theme.dark_theme = components::config(ThemeMode::Dark, &fonts);
+        theme.light_theme = components::config(ThemeMode::Light, &fonts, &syntax);
+        theme.dark_theme = components::config(ThemeMode::Dark, &fonts, &syntax);
     });
     Theme::change(mode, None, cx);
 }
@@ -32,6 +34,15 @@ pub fn choose_fonts(fonts: Fonts, cx: &mut App) {
         return;
     }
     cx.set_global(fonts);
+    let mode = cx.theme().mode;
+    apply(mode, cx);
+}
+
+pub fn choose_syntax_themes(themes: SyntaxThemes, cx: &mut App) {
+    if syntax::chosen(cx) == themes {
+        return;
+    }
+    cx.set_global(themes);
     let mode = cx.theme().mode;
     apply(mode, cx);
 }

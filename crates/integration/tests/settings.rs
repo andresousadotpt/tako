@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tako_integration::{TestTakod, next_notification_named};
 use tako_protocol::storage::{FileError, SettingsChanged, SettingsConflictData, SettingsSetParams};
 use tako_protocol::types::ClientKind;
-use tako_protocol::{CallError, code, method};
+use tako_protocol::{CallError, code, method, syntax_themes};
 use tako_testkit::TempHome;
 
 const COMMENTED: &str = "\
@@ -85,6 +85,19 @@ fn a_write_in_place_reaches_a_running_takod() {
     )
     .unwrap();
     assert_eq!(changed_keys(&app), vec![key(&["learning_dial"])]);
+}
+
+#[test]
+fn a_change_to_your_syntax_themes_reaches_the_app() {
+    let takod = start_with_settings(COMMENTED);
+    let app = takod.connect_as(ClientKind::App);
+    let folder = syntax_themes::folder(takod.home());
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("mine.json"), "{").unwrap();
+    assert_eq!(changed_keys(&app), vec![key(&[syntax_themes::SETTING])]);
+    let found = app.check_files(Vec::new()).unwrap();
+    assert_eq!(found.errors[0].path, folder.join("mine.json"));
+    assert_eq!(found.errors[0].line, Some(1));
 }
 
 #[test]

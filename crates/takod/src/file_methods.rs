@@ -10,6 +10,7 @@ use crate::daemon::Daemon;
 use crate::mcp;
 use crate::params::field;
 use crate::rules;
+use crate::syntax_themes;
 
 pub fn check(daemon: &Daemon, params: Option<&Value>) -> Result<FileCheckResult, RpcError> {
     let folders: Vec<PathBuf> = field(params, "folders")?;
@@ -24,6 +25,7 @@ pub fn check_folders(home: &Path, folders: &[PathBuf]) -> FileCheckResult {
     agents::load::check(home, &mut found);
     rules::check::check(home, folders, &mut found);
     mcp::problems::check(home, folders, &mut found);
+    syntax_themes::check(home, &mut found);
     found
 }
 

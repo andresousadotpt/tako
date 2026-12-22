@@ -8,6 +8,7 @@ use tako_protocol::storage::{
     FileVaultCheckResult, KeyPath, RepoIdentifyResult, SettingsChanged, SettingsGetResult,
     SettingsSetParams,
 };
+use tako_protocol::syntax_themes;
 use tako_protocol::types::Empty;
 use tokio::sync::{mpsc, watch};
 
@@ -89,6 +90,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     let (settings_changed, mut changes) = mpsc::unbounded_channel();
     let (agents_changed, agent_changes) = mpsc::unbounded_channel();
     let (mcp_changed, mcp_changes) = mpsc::unbounded_channel();
+    let (themes_changed, theme_changes) = mpsc::unbounded_channel();
     let jobs = running.jobs()?;
     let files_changed = move |change| {
         let _ = jobs.send(match change {
@@ -100,12 +102,14 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         settings: settings_changed,
         agents: agents_changed,
         mcp: mcp_changed,
+        syntax_themes: themes_changed,
     };
     let watcher = watcher::watch_home(&daemon.config().home, changed, files_changed)
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
         .ok()?;
     reload_agents_on_change(daemon, agent_changes);
     notify_mcp_on_change(daemon, mcp_changes);
+    notify_theme_on_change(daemon, theme_changes);
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
@@ -129,6 +133,15 @@ fn notify_mcp_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedReceiv
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
             mcp::yours::notify_changed(&daemon).await;
+        }
+    });
+}
+
+fn notify_theme_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedReceiver<()>) {
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        while changes.recv().await.is_some() {
+            daemon.notify_settings_changed(vec![vec![syntax_themes::SETTING.to_string()]]);
         }
     });
 }

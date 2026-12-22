@@ -5,8 +5,9 @@ use gpui_component::highlighter::HighlightThemeStyle;
 use gpui_component::{ThemeConfig, ThemeConfigColors, ThemeMode};
 
 use crate::theme::fonts::Fonts;
+use crate::theme::hsla;
 use crate::theme::palette::{Color, DARK, LIGHT, Palette};
-use crate::theme::{hsla, syntax};
+use crate::theme::syntax::SyntaxThemes;
 
 const FONT_SIZE: f32 = 16.0;
 const MONO_FONT_SIZE: f32 = 12.0;
@@ -15,7 +16,7 @@ const RADIUS_LG: usize = 10;
 const HOVER_MIX: f32 = 0.12;
 const ACTIVE_MIX: f32 = 0.2;
 
-pub fn config(mode: ThemeMode, fonts: &Fonts) -> Rc<ThemeConfig> {
+pub fn config(mode: ThemeMode, fonts: &Fonts, syntax: &SyntaxThemes) -> Rc<ThemeConfig> {
     let (name, palette) = match mode {
         ThemeMode::Light => ("tako light", &LIGHT),
         ThemeMode::Dark => ("tako dark", &DARK),
@@ -31,7 +32,7 @@ pub fn config(mode: ThemeMode, fonts: &Fonts) -> Rc<ThemeConfig> {
     config.radius_lg = Some(RADIUS_LG);
     config.shadow = Some(false);
     config.colors = colors(palette);
-    config.highlight = syntax::style(mode).map(|style| on_the_window(style, palette));
+    config.highlight = Some(on_the_window(syntax.style(mode), palette));
     Rc::new(config)
 }
 
@@ -240,7 +241,7 @@ mod tests {
     #[test]
     fn every_color_is_set_in_both_modes() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let config = config(mode, &Fonts::default());
+            let config = config(mode, &Fonts::default(), &SyntaxThemes::default());
             assert_eq!(unset_colors(&config), Vec::<String>::new(), "{mode:?}");
         }
     }
@@ -251,7 +252,7 @@ mod tests {
             ui: "Helvetica".into(),
             mono: "Menlo".into(),
         };
-        let config = config(ThemeMode::Dark, &fonts);
+        let config = config(ThemeMode::Dark, &fonts, &SyntaxThemes::default());
         assert_eq!(config.font_family.as_deref(), Some("Helvetica"));
         assert_eq!(config.mono_font_family.as_deref(), Some("Menlo"));
     }

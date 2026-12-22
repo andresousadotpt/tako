@@ -419,8 +419,8 @@ syntax_theme:
 
 | Theme            | Modes          | License                       | Contrast on tako's backgrounds                                                                                             |
 | ---------------- | -------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| tako (default)   | Light and dark | tako's own                    | All six colors pass. The lowest is 4.98 in light and 5.81 in dark                                                          |
-| GitHub           | Light and dark | MIT, Primer                   | All 14 colors pass AA. The lowest is 4.87                                                                                  |
+| tako (default)   | Light and dark | tako's own                    | All six colors pass. The lowest is 5.76 in light and 5.81 in dark                                                          |
+| GitHub           | Light and dark | MIT, Primer                   | All pass. The lowest is 4.87                                                                                               |
 | Light+ and Dark+ | Light and dark | MIT, Microsoft (from VS Code) | Number and type in light (4.17), and comment in dark (4.47), miss AA, so tako changes these three. Then the lowest is 4.67 |
 | Catppuccin Mocha | Dark           | MIT, Catppuccin               | All pass. The lowest is 5.28. Its light theme, Latte, misses on 11 of 13 colors, so it stays out                           |
 
@@ -435,7 +435,13 @@ syntax_theme:
 | Function  | `#1C4D8D` | `#8DB8EE` |
 | Type, tag | `#0D6B64` | `#5EEAD4` |
 
-**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark. The user agreed to that on 2026-12-22. We asked gpui-component's authors for the type color in [gpui-kit #5010](https://github.com/longbridge/gpui-kit/issues/5010).
+**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark. The user agreed to that on 2026-12-22. We asked gpui-component's authors for the type color in [gpui-kit #5010](https://github.com/longbridge/gpui-kit/issues/5010), and they [fixed it](https://github.com/longbridge/gpui-kit/pull/5011) the same day. 1.1.0 is older than the fix, so tako gets it with the release after that (#172).
+
+**A changed word is harder to read in the other themes.** On `added_word` and `removed_word`, tako's own colors stay at 4.63 or more. The other themes keep their published colors, and go down to 3.92 in GitHub, 3.76 in Light+, 3.97 in Dark+, and 4.37 in Catppuccin Mocha. You agreed to that on 2026-12-22.
+
+**What the built-in files leave out.** A name whose published color misses 4.5:1 on the other backgrounds gets `text`: attributes and escapes in Light+, regular expressions in Dark+, headings in GitHub, and `hint` and `predictive` in Catppuccin Mocha. VS Code uses two colors for keywords, and gpui-component has one name for them. Light+ and Dark+ use the color of `import` and `return` for all of them, so `const` and `function` aren't blue as screen 79 draws them. You agreed to that on 2026-12-22.
+
+**The library decides what a word is.** Screen 79 draws `MAX_DELAY` as a constant, `Math` and `Error` as types, and the parameter `fn` as a function. gpui-component marks the first three as variables and the parameter as nothing, so they get those colors. You agreed to that on 2026-12-22. Comments in Catppuccin Mocha are italic once tako ships JetBrains Mono Italic ([TDD 0016](0016-terminal.md)).
 
 **The three colors tako changes** ([screen 79](../../design/previews/editor/79-built-in-syntax-themes.png)):
 
@@ -445,7 +451,7 @@ syntax_theme:
 | Light+, type   | `#267F99` | `#23758D` | 4.17 → 4.78     |
 | Dark+, comment | `#6A9955` | `#6E9F58` | 4.47 → 4.80     |
 
-tako writes these files itself from the published colors, and credits each one in the About window ([ADR 0015](../adrs/0015-license.md)). One Light, Ayu Light, and Gruvbox Light fail on 5 to 12 colors of 13, so they aren't built in.
+tako writes [these files](../../crates/app/src/theme/syntax/README.md) itself from the published colors, and credits each one in the About window ([ADR 0015](../adrs/0015-license.md)). One Light, Ayu Light, and Gruvbox Light fail on 5 to 12 colors of 13, so they aren't built in.
 
 **Your own** go in `~/.tako/syntax-themes/`, as `.json` files in [Zed's theme format][zed-themes]. A theme file you have for Zed works as it is:
 
@@ -468,13 +474,13 @@ tako writes these files itself from the published colors, and credits each one i
 }
 ```
 
-- **tako reads only `style.syntax`.** A name the file leaves out gets `text`. A name tako doesn't know is skipped.
+- **tako reads only `style.syntax`.** A name the file leaves out gets `text`. A name tako doesn't know is skipped. The file must be plain JSON: Zed also takes comments and trailing commas, and tako reports them as errors.
 - **One file can hold several themes.** Each shows in the list for its `appearance`. Yours wins over a built-in one with the same name.
-- **A change shows at once,** through the watcher on `~/.tako`.
+- **A change shows at once.** `takod` watches the folder, and sends `settings.changed` with `syntax_theme`. The app then reads the files again.
 - **A file tako can't read** keeps the last good colors. Settings shows the error with its line, and **Ask an agent**. `tako check` reports it too.
 - **Low contrast is allowed in your own file.** Settings warns: "3 colors are hard to read on tako's background".
 
-**How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on every background that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, `error_box`, `added_word`, and `removed_word`. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
+**How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on the backgrounds that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, and `error_box`. It checks tako's own colors on `added_word` and `removed_word` too. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
 
 **VS Code themes don't load, for now.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. tako would have to map them, and the result is never exact. Zed's converter is GPL, so tako can't copy it. Zed's format covers the popular themes, and an agent can convert a file for you.
 

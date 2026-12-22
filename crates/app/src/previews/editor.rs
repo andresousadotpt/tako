@@ -137,9 +137,16 @@ struct Preview {
 
 impl Preview {
     fn start(mode: ThemeMode, (width, height): (f32, f32)) -> Preview {
+        Preview::start_with(appearance_setting(mode), (width, height))
+    }
+
+    fn start_with(
+        settings: serde_json::Map<String, Value>,
+        (width, height): (f32, f32),
+    ) -> Preview {
         let files = Files::sample();
         let takod = files.takod();
-        takod.set_settings_file(appearance_setting(mode));
+        takod.set_settings_file(settings);
         let mut cx = headless_app();
         let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
         cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
@@ -326,4 +333,30 @@ fn save_question_screens() {
         preview.open_unsaved_net();
         preview.update(|workspace, window, cx| workspace.leave(Leaving::Editor, window, cx));
     });
+}
+
+const THEMES: [(&str, &str, ThemeMode); 7] = [
+    ("78-tako-light", "tako", ThemeMode::Light),
+    ("78-tako-dark", "tako", ThemeMode::Dark),
+    ("79-github-light", "GitHub", ThemeMode::Light),
+    ("79-github-dark", "GitHub", ThemeMode::Dark),
+    ("79-light-plus", "Light+", ThemeMode::Light),
+    ("79-dark-plus", "Dark+", ThemeMode::Dark),
+    ("79-catppuccin-mocha", "Catppuccin Mocha", ThemeMode::Dark),
+];
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn syntax_theme_screens() {
+    let folder = output_folder();
+    for (name, theme, mode) in THEMES {
+        let mut settings = appearance_setting(mode);
+        settings.insert(
+            "syntax_theme".to_string(),
+            json!({"light": theme, "dark": theme}),
+        );
+        let mut preview = Preview::start_with(settings, WINDOW);
+        preview.open_unsaved_net();
+        write_png(&preview.picture(), &folder.join(format!("{name}.png")));
+    }
 }

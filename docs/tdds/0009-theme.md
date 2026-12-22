@@ -79,19 +79,19 @@ One palette in Rust code holds every color role, with a light and a dark value. 
 
 ### Parts
 
-| Part         | File in `crates/app/src`   | Job                                                                                                                        |
-| ------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Palette      | `theme/palette.rs`         | The color roles, as `const LIGHT` and `const DARK`. No GPUI                                                                |
-| Contrast     | `theme/contrast.rs`        | WCAG contrast ratio of two colors, and the list of text pairs the parts use. No GPUI                                       |
-| Type scale   | `theme/type_scale.rs`      | The text roles: font, weight, size, line height                                                                            |
-| Fonts        | `theme/fonts.rs`           | The bundled font files, loaded once at start                                                                               |
-| Components   | `theme/components.rs`      | Build gpui-component's light and dark `ThemeConfig` from the palette                                                       |
-| Syntax theme | `theme/syntax/`            | tako's colors for code, in Zed's format, for gpui-component's `highlight_theme` ([TDD 0012](0012-editor.md#syntax-themes)) |
-| Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                                        |
-| Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, and calls `theme::apply`                                                                      |
-| Shared parts | `parts/*.rs`               | The reusable views in [Shared parts](#shared-parts)                                                                        |
-| Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check. `tako-app --parts-sheet` opens it                      |
-| Previews     | `previews.rs` (tests only) | Renders the parts sheet and screens 1 and 8 to PNGs, with no window. See [Visual check](#visual-check)                     |
+| Part         | File in `crates/app/src`   | Job                                                                                                                                                    |
+| ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Palette      | `theme/palette.rs`         | The color roles, as `const LIGHT` and `const DARK`. No GPUI                                                                                            |
+| Contrast     | `theme/contrast.rs`        | WCAG contrast ratio of two colors, and the list of text pairs the parts use. No GPUI                                                                   |
+| Type scale   | `theme/type_scale.rs`      | The text roles: font, weight, size, line height                                                                                                        |
+| Fonts        | `theme/fonts.rs`           | The bundled font files, loaded once at start                                                                                                           |
+| Components   | `theme/components.rs`      | Build gpui-component's light and dark `ThemeConfig` from the palette                                                                                   |
+| Syntax theme | `theme/syntax/`            | tako's colors for code and the other built-in ones, in Zed's format, for gpui-component's `highlight_theme` ([TDD 0012](0012-editor.md#syntax-themes)) |
+| Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                                                                    |
+| Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, and calls `theme::apply`                                                                                                  |
+| Shared parts | `parts/*.rs`               | The reusable views in [Shared parts](#shared-parts)                                                                                                    |
+| Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check. `tako-app --parts-sheet` opens it                                                  |
+| Previews     | `previews.rs` (tests only) | Renders the parts sheet and screens 1 and 8 to PNGs, with no window. See [Visual check](#visual-check)                                                 |
 
 ### Color roles
 
@@ -268,7 +268,7 @@ What the fails mean, and the rules that fix them:
 - **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. The user agreed on 2026-12-21.
 - **On `fill` and `nav_highlight`, use `label`, not `muted`.** In light, `muted` there fails (4.40 and 3.99).
 - **Line numbers on a removed line miss AA in light.** The mockups draw them in `label`, which gives 7.07. The `Diff` view always uses `muted`, which gives 4.42, and has no option for it. The user agreed to that for now, on 2026-12-22 ([TDD 0011](0011-git.md#the-story-tab)).
-- **Code** has its own colors and its own test: [Syntax themes](0012-editor.md#syntax-themes). They pass on every background code sits on, also behind a changed word: `added_word` and `removed_word`.
+- **Code** has its own colors and its own test: [Syntax themes](0012-editor.md#syntax-themes). They pass on every background code sits on. Behind a changed word, on `added_word` and `removed_word`, only tako's own syntax theme passes.
 - **`soon` on `soon_badge` and the orange badge just pass** (4.51 and 4.52). Don't make either fill darker.
 - **The terminal colors pass on `background`,** except black in dark (2.29). The lowest others are 4.71 in light and 6.40 in dark. Programs use black mostly as a background, so it stays dark `[AI INFERRED]`.
 - **Shapes (3:1).** The ring's used part, the toggle when on, and `active` pass on `background` in both modes (lowest: `tako_blue` in dark, 3.01). The toggle when off and input borders don't (`border_strong`: 1.48 light, 1.70 dark). Like macOS's own controls, they rely on the knob, the label, and the placeholder `[AI INFERRED]`.

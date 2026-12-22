@@ -1,0 +1,60 @@
+{
+    "name": "GitHub",
+    "author": "GitHub",
+    "themes": [
+        {
+            "name": "GitHub",
+            "appearance": "light",
+            "style": {
+                "syntax": {
+                    "attribute": { "color": "#6639BA" },
+                    "boolean": { "color": "#0550AE" },
+                    "comment": { "color": "#59636E" },
+                    "constant": { "color": "#0550AE" },
+                    "constructor": { "color": "#6639BA" },
+                    "enum": { "color": "#6639BA" },
+                    "function": { "color": "#6639BA" },
+                    "keyword": { "color": "#CF222E" },
+                    "link_uri": { "color": "#0A3069" },
+                    "number": { "color": "#0550AE" },
+                    "preproc": { "color": "#CF222E" },
+                    "property": { "color": "#0550AE" },
+                    "string": { "color": "#0A3069" },
+                    "string.regex": { "color": "#116329" },
+                    "tag": { "color": "#0550AE" },
+                    "text.literal": { "color": "#0550AE" },
+                    "type": { "color": "#6639BA" },
+                    "variable.special": { "color": "#0550AE" },
+                    "variant": { "color": "#0550AE" }
+                }
+            }
+        },
+        {
+            "name": "GitHub",
+            "appearance": "dark",
+            "style": {
+                "syntax": {
+                    "attribute": { "color": "#D2A8FF" },
+                    "boolean": { "color": "#79C0FF" },
+                    "comment": { "color": "#9198A1" },
+                    "constant": { "color": "#79C0FF" },
+                    "constructor": { "color": "#D2A8FF" },
+                    "enum": { "color": "#D2A8FF" },
+                    "function": { "color": "#D2A8FF" },
+                    "keyword": { "color": "#FF7B72" },
+                    "link_uri": { "color": "#A5D6FF" },
+                    "number": { "color": "#79C0FF" },
+                    "preproc": { "color": "#FF7B72" },
+                    "property": { "color": "#79C0FF" },
+                    "string": { "color": "#A5D6FF" },
+                    "string.regex": { "color": "#7EE787" },
+                    "tag": { "color": "#7EE787" },
+                    "text.literal": { "color": "#79C0FF" },
+                    "type": { "color": "#D2A8FF" },
+                    "variable.special": { "color": "#79C0FF" },
+                    "variant": { "color": "#79C0FF" }
+                }
+            }
+        }
+    ]
+}

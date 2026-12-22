@@ -20,6 +20,7 @@ pub mod rule;
 pub mod session;
 pub mod start;
 pub mod storage;
+pub mod syntax_themes;
 pub mod takod;
 pub mod task;
 pub mod terminal;

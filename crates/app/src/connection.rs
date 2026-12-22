@@ -20,6 +20,7 @@ use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
 use tako_protocol::storage::{ListedRepo, RepoBranchResult, SettingsChanged, SettingsSetParams};
+use tako_protocol::syntax_themes;
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionOpenResult,
@@ -37,6 +38,7 @@ use crate::menus;
 use crate::parts::repo_badge;
 use crate::repo_trust::TrustPrompts;
 use crate::retry::RetryPlan;
+use crate::theme::syntax::{self, Picked};
 use crate::theme::{
     self,
     fonts::{Fonts, MONO_FONT_SETTING, UI_FONT_SETTING},
@@ -73,6 +75,7 @@ pub struct Connection {
     trust: TrustPrompts,
     live: LiveSessions,
     watching: Task<()>,
+    loading_syntax_themes: Task<()>,
     connecting: Option<Task<()>>,
     incoming: Option<Task<()>>,
 }
@@ -98,6 +101,7 @@ impl Connection {
             trust: TrustPrompts::default(),
             live: LiveSessions::default(),
             watching: Task::ready(()),
+            loading_syntax_themes: Task::ready(()),
             connecting: None,
             incoming: None,
         };
@@ -709,6 +713,7 @@ impl Connection {
             .unwrap_or(Value::Null);
         appearance::choose(Appearance::from_setting(&shown), cx);
         theme::choose_fonts(Fonts::from_settings(values), cx);
+        self.loading_syntax_themes = syntax::load(Picked::from_settings(values), cx);
         menus::set(cx);
         self.appearance_shown = shown;
         self.your_model = values
@@ -989,7 +994,12 @@ async fn keep_trying(
     }
 }
 
-const THEME_SETTINGS: [&str; 3] = [appearance::SETTING, UI_FONT_SETTING, MONO_FONT_SETTING];
+const THEME_SETTINGS: [&str; 4] = [
+    appearance::SETTING,
+    UI_FONT_SETTING,
+    MONO_FONT_SETTING,
+    syntax_themes::SETTING,
+];
 
 fn touches_theme(changed: &SettingsChanged) -> bool {
     changed.keys.is_empty()

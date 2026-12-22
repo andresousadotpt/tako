@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
+use tako_protocol::syntax_themes;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::agents::adapter::ADAPTERS_FOLDER;
@@ -27,6 +28,7 @@ pub struct HomeChanged {
     pub settings: UnboundedSender<()>,
     pub agents: UnboundedSender<()>,
     pub mcp: UnboundedSender<()>,
+    pub syntax_themes: UnboundedSender<()>,
 }
 
 pub fn watch_home(
@@ -38,6 +40,7 @@ pub fn watch_home(
     let settings = layout::settings_path(&home);
     let agents = agents_folder(&home);
     let mcp = home.join(layout::MCP_FILE);
+    let syntax_themes = syntax_themes::folder(&home);
     let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
     let mut watcher = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
         let change = without_skipped(change_of(&result), &skipped);
@@ -52,6 +55,9 @@ pub fn watch_home(
         }
         if touches_file(&change, &mcp) {
             let _ = changed.mcp.send(());
+        }
+        if touches_folder(&change, &syntax_themes) {
+            let _ = changed.syntax_themes.send(());
         }
         files_changed(change);
     })?;

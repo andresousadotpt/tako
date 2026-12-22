@@ -1,137 +1,137 @@
+mod built_in;
+mod yours;
+
+use std::path::PathBuf;
+
+use gpui::{App, AppContext, Global, Task};
 use gpui_component::ThemeMode;
-use gpui_component::highlighter::HighlightThemeStyle;
-use serde::Deserialize;
+use gpui_component::highlighter::{HighlightThemeStyle, SyntaxColors};
+use serde_json::{Map, Value, json};
+use tako_protocol::syntax_themes::{Appearance, FontStyle, NameStyle, SETTING, SyntaxTheme};
 
-const TAKO: &str = include_str!("tako.json");
+use crate::theme;
+use crate::theme::syntax::yours::Yours;
 
-#[derive(Deserialize)]
-struct ThemeFile {
-    themes: Vec<SyntaxTheme>,
+const TAKO: &str = "tako";
+const LIGHTEST: f32 = 100.;
+const HEAVIEST: f32 = 900.;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picked {
+    light: String,
+    dark: String,
 }
 
-#[derive(Deserialize)]
-struct SyntaxTheme {
-    appearance: ThemeMode,
-    style: HighlightThemeStyle,
+impl Default for Picked {
+    fn default() -> Picked {
+        Picked {
+            light: TAKO.to_string(),
+            dark: TAKO.to_string(),
+        }
+    }
 }
 
-pub fn style(mode: ThemeMode) -> Option<HighlightThemeStyle> {
-    let file: ThemeFile = serde_json::from_str(TAKO).ok()?;
-    file.themes
-        .into_iter()
-        .find(|theme| theme.appearance == mode)
-        .map(|theme| theme.style)
+impl Picked {
+    pub fn from_settings(values: &Value) -> Picked {
+        let name = |mode: &str| {
+            let picked = values.get(SETTING)?.get(mode)?.as_str()?;
+            Some(picked.to_string())
+        };
+        let default = Picked::default();
+        Picked {
+            light: name("light").unwrap_or(default.light),
+            dark: name("dark").unwrap_or(default.dark),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SyntaxThemes {
+    picked: Picked,
+    yours: Yours,
+}
+
+impl Global for SyntaxThemes {}
+
+struct TakoHome(PathBuf);
+
+impl Global for TakoHome {}
+
+pub fn read_yours_from(home: PathBuf, cx: &mut App) {
+    cx.set_global(TakoHome(home));
+}
+
+pub fn chosen(cx: &App) -> SyntaxThemes {
+    cx.try_global::<SyntaxThemes>().cloned().unwrap_or_default()
+}
+
+pub fn load(picked: Picked, cx: &mut App) -> Task<()> {
+    let home = cx.try_global::<TakoHome>().map(|home| home.0.clone());
+    let last = chosen(cx).yours;
+    let reading =
+        cx.background_spawn(
+            async move { home.map(|home| last.read_again(&home)).unwrap_or_default() },
+        );
+    cx.spawn(async move |cx| {
+        let yours = reading.await;
+        cx.update(|cx| theme::choose_syntax_themes(SyntaxThemes { picked, yours }, cx));
+    })
+}
+
+impl SyntaxThemes {
+    pub fn style(&self, mode: ThemeMode) -> HighlightThemeStyle {
+        let mut style = HighlightThemeStyle::default();
+        style.syntax = self.theme(mode).map(library_colors).unwrap_or_default();
+        style
+    }
+
+    fn theme(&self, mode: ThemeMode) -> Option<&SyntaxTheme> {
+        let (appearance, picked) = match mode {
+            ThemeMode::Light => (Appearance::Light, &self.picked.light),
+            ThemeMode::Dark => (Appearance::Dark, &self.picked.dark),
+        };
+        let is_named =
+            |theme: &&SyntaxTheme, name: &str| theme.appearance == appearance && theme.name == name;
+        let built_in = built_in::themes().iter();
+        self.yours
+            .themes()
+            .chain(built_in.clone())
+            .find(|theme| is_named(theme, picked))
+            .or_else(|| built_in.clone().find(|theme| is_named(theme, TAKO)))
+    }
+}
+
+fn library_colors(theme: &SyntaxTheme) -> SyntaxColors {
+    let colors: Map<String, Value> = theme
+        .style
+        .syntax
+        .iter()
+        .filter_map(|(name, style)| Some((library_name(name), library_style(style.as_ref()?))))
+        .collect();
+    serde_json::from_value(Value::Object(colors)).unwrap_or_default()
+}
+
+fn library_name(name: &str) -> String {
+    match name {
+        "comment.doc" => "comment_doc".to_string(),
+        _ => name.to_string(),
+    }
+}
+
+fn library_style(style: &NameStyle) -> Value {
+    let font_style = style.font_style.map(|font_style| match font_style {
+        FontStyle::Normal => "normal",
+        FontStyle::Italic | FontStyle::Oblique => "italic",
+    });
+    let font_weight = style
+        .font_weight
+        .map(|weight| (weight.clamp(LIGHTEST, HEAVIEST) / 100.).round() as u16 * 100);
+    json!({
+        "color": style.color.as_ref().map(|color| color.as_str()),
+        "font_style": font_style,
+        "font_weight": font_weight,
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use gpui::Hsla;
-    use gpui_component::Rope;
-    use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
-    use serde_json::Value;
-
-    use super::*;
-    use crate::theme::contrast::{AA_TEXT, ratio};
-    use crate::theme::hsla;
-    use crate::theme::palette::{Color, DARK, LIGHT, Palette};
-
-    const MODES: [(ThemeMode, &Palette); 2] =
-        [(ThemeMode::Light, &LIGHT), (ThemeMode::Dark, &DARK)];
-    const NAMES: [&str; 7] = [
-        "comment", "function", "keyword", "number", "string", "tag", "type",
-    ];
-
-    fn colors(mode: ThemeMode) -> BTreeMap<String, Color> {
-        let file: Value = serde_json::from_str(TAKO).unwrap();
-        let theme = file["themes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|theme| theme["appearance"] == mode.name())
-            .unwrap();
-        theme["style"]["syntax"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(name, style)| {
-                let hex = style["color"].as_str().unwrap().trim_start_matches('#');
-                (name.clone(), Color(u32::from_str_radix(hex, 16).unwrap()))
-            })
-            .collect()
-    }
-
-    fn code_backgrounds(palette: &Palette) -> [(&'static str, Color); 9] {
-        [
-            ("background", palette.background),
-            ("raised", palette.raised),
-            ("subtle", palette.subtle),
-            ("fill", palette.fill),
-            ("ice", palette.ice),
-            ("success_box", palette.success_box),
-            ("error_box", palette.error_box),
-            ("an added word", palette.added_word),
-            ("a removed word", palette.removed_word),
-        ]
-    }
-
-    #[test]
-    fn the_view_gets_the_color_of_each_name() {
-        for (mode, _) in MODES {
-            let syntax = style(mode).unwrap().syntax;
-            let colors = colors(mode);
-            assert_eq!(colors.keys().collect::<Vec<_>>(), NAMES);
-            for (name, color) in colors {
-                let shown: Option<Hsla> = syntax.style(&name).and_then(|style| style.color);
-                assert_eq!(shown, Some(hsla(color)), "{name}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_name_the_theme_leaves_out_keeps_the_text_color() {
-        for (mode, _) in MODES {
-            let syntax = style(mode).unwrap().syntax;
-            assert_eq!(syntax.style("variable"), None);
-            assert_eq!(syntax.style("constant"), None);
-        }
-    }
-
-    #[test]
-    fn every_color_passes_aa_on_every_background_code_sits_on() {
-        for (mode, palette) in MODES {
-            let code = colors(mode)
-                .into_iter()
-                .chain([("text".to_string(), palette.text)]);
-            for (name, color) in code {
-                for (on, background) in code_backgrounds(palette) {
-                    let value = ratio(color, background);
-                    assert!(
-                        value >= AA_TEXT,
-                        "{}: {name} on {on} is {value:.2}",
-                        mode.name()
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_tag_in_tsx_has_the_color_of_a_type() {
-        let code = "const row = <div />\n";
-        let start = code.find("div").unwrap();
-        let mut highlighter = SyntaxHighlighter::new("tsx");
-        highlighter.update(None, &Rope::from(code), None);
-        for (mode, _) in MODES {
-            let mut theme = (*HighlightTheme::default_light()).clone();
-            theme.style = style(mode).unwrap();
-            let styles = highlighter.styles(&(0..code.len()), &theme);
-            let (_, tag) = styles
-                .iter()
-                .find(|(range, _)| *range == (start..start + 3))
-                .unwrap();
-            assert_eq!(tag.color, Some(hsla(colors(mode)["type"])));
-        }
-    }
-}
+mod tests;

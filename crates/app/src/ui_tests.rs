@@ -502,6 +502,51 @@ fn the_app_uses_the_appearance_from_settings(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| cx.theme().is_dark()));
 }
 
+fn syntax_theme_file(light: &str) -> serde_json::Map<String, serde_json::Value> {
+    let mut settings = appearance_file("light");
+    settings.insert("syntax_theme".to_string(), json!({"light": light}));
+    settings
+}
+
+fn shown_keyword(cx: &mut TestAppContext) -> Option<gpui::Hsla> {
+    cx.update(|cx| {
+        let colors = &cx.theme().highlight_theme.style.syntax;
+        colors.style("keyword").and_then(|style| style.color)
+    })
+}
+
+#[gpui::test]
+fn a_new_syntax_theme_shows_at_once(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    cx.update(|cx| theme::syntax::read_yours_from(home.path().to_path_buf(), cx));
+    let takod = FakeTakod::new();
+    takod.set_settings_file(syntax_theme_file("Mine"));
+    let harness = Harness::start_with(cx, takod, true);
+    let tako = shown_keyword(cx);
+    let syntax_themes_changed = |cx: &mut TestAppContext| {
+        harness.takod.notify_app(
+            method::SETTINGS_CHANGED,
+            Some(json!({"keys": [["syntax_theme"]]})),
+        );
+        cx.run_until_parked();
+    };
+
+    let folder = tako_protocol::syntax_themes::folder(home.path());
+    std::fs::create_dir(&folder).unwrap();
+    let mine = json!({"themes": [{
+        "name": "Mine",
+        "appearance": "light",
+        "style": {"syntax": {"keyword": {"color": "#112233"}}},
+    }]});
+    std::fs::write(folder.join("mine.json"), mine.to_string()).unwrap();
+    syntax_themes_changed(cx);
+    assert_eq!(shown_keyword(cx), Some(gpui::rgb(0x112233).into()));
+
+    harness.takod.set_settings_file(syntax_theme_file("tako"));
+    syntax_themes_changed(cx);
+    assert_eq!(shown_keyword(cx), tako);
+}
+
 #[gpui::test]
 fn the_view_menu_saves_light_or_dark_to_settings(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);

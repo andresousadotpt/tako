@@ -1,0 +1,61 @@
+{
+    "name": "VS Code",
+    "author": "Microsoft",
+    "themes": [
+        {
+            "name": "Light+",
+            "appearance": "light",
+            "style": {
+                "syntax": {
+                    "boolean": { "color": "#0000FF" },
+                    "comment": { "color": "#008000" },
+                    "constant": { "color": "#001080" },
+                    "constructor": { "color": "#23758D" },
+                    "enum": { "color": "#23758D" },
+                    "function": { "color": "#795E26" },
+                    "keyword": { "color": "#AF00DB" },
+                    "number": { "color": "#087B50" },
+                    "preproc": { "color": "#0000FF" },
+                    "property": { "color": "#001080" },
+                    "punctuation.list_marker": { "color": "#0451A5" },
+                    "string": { "color": "#A31515" },
+                    "string.regex": { "color": "#811F3F" },
+                    "tag": { "color": "#800000" },
+                    "text.literal": { "color": "#800000" },
+                    "title": { "color": "#800000" },
+                    "type": { "color": "#23758D" },
+                    "variable": { "color": "#001080" },
+                    "variable.special": { "color": "#0000FF" }
+                }
+            }
+        },
+        {
+            "name": "Dark+",
+            "appearance": "dark",
+            "style": {
+                "syntax": {
+                    "attribute": { "color": "#9CDCFE" },
+                    "boolean": { "color": "#569CD6" },
+                    "comment": { "color": "#6E9F58" },
+                    "constant": { "color": "#9CDCFE" },
+                    "constructor": { "color": "#4EC9B0" },
+                    "enum": { "color": "#4EC9B0" },
+                    "function": { "color": "#DCDCAA" },
+                    "keyword": { "color": "#C586C0" },
+                    "number": { "color": "#B5CEA8" },
+                    "preproc": { "color": "#569CD6" },
+                    "property": { "color": "#9CDCFE" },
+                    "punctuation.list_marker": { "color": "#6796E6" },
+                    "string": { "color": "#CE9178" },
+                    "string.escape": { "color": "#D7BA7D" },
+                    "tag": { "color": "#569CD6" },
+                    "text.literal": { "color": "#CE9178" },
+                    "title": { "color": "#569CD6" },
+                    "type": { "color": "#4EC9B0" },
+                    "variable": { "color": "#9CDCFE" },
+                    "variable.special": { "color": "#569CD6" }
+                }
+            }
+        }
+    ]
+}

@@ -45,6 +45,7 @@ mod sessions;
 mod settings;
 mod start;
 mod storage;
+mod syntax_themes;
 mod task_methods;
 pub mod tasks;
 pub mod terminal_methods;

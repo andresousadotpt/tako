@@ -1,3 +1,5 @@
+use tako_protocol::{RpcError, code};
+
 use super::*;
 
 fn quit(repo: &Repo, cx: &mut TestAppContext) {
@@ -142,23 +144,38 @@ fn another_session_keeps_the_unsaved_text_and_the_quit_still_asks(cx: &mut TestA
     assert_eq!(repo.text(cx).as_deref(), Some("one\nmine two\nthree\n"));
 }
 
+fn delete(repo: &Repo, cx: &mut TestAppContext) {
+    repo.harness
+        .window(cx)
+        .update(cx, |workspace, window, cx| {
+            workspace.delete_session(SessionId("api".to_string()), window, cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_delete_that_fails_keeps_the_unsaved_text(cx: &mut TestAppContext) {
+    let repo = with_unsaved_text(cx);
+    let error = RpcError::new(code::INTERNAL_ERROR, "git failed");
+    repo.harness.takod.fail_with(method::SESSION_DELETE, error);
+    delete(&repo, cx);
+    repo.click("dont-save", cx);
+    assert_eq!(repo.harness.calls_to(method::SESSION_DELETE), 1);
+    assert_eq!(repo.unsaved(cx), ["lib/net.ts"]);
+    repo.press("escape", cx);
+    repo.click("session-api", cx);
+    assert_eq!(repo.text(cx).as_deref(), Some("one\nmine two\nthree\n"));
+}
+
 #[gpui::test]
 fn deleting_a_session_asks_about_its_unsaved_text_first(cx: &mut TestAppContext) {
     let repo = with_unsaved_text(cx);
-    let delete = |cx: &mut TestAppContext| {
-        repo.harness
-            .window(cx)
-            .update(cx, |workspace, window, cx| {
-                workspace.delete_session(SessionId("api".to_string()), window, cx)
-            })
-            .unwrap();
-        cx.run_until_parked();
-    };
-    delete(cx);
+    delete(&repo, cx);
     assert_eq!(repo.asks_about(cx), ["lib/net.ts"]);
     assert_eq!(repo.harness.calls_to(method::SESSION_DELETE), 0);
     repo.click("cancel-leaving", cx);
-    delete(cx);
+    delete(&repo, cx);
     repo.click("dont-save", cx);
     assert_eq!(repo.harness.calls_to(method::SESSION_DELETE), 1);
     assert_eq!(repo.harness.selection(cx), Selection::Home);
