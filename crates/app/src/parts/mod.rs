@@ -4,6 +4,7 @@ pub mod context_card;
 pub mod context_ring;
 pub mod dialog;
 pub mod dropdown;
+pub mod empty_tab;
 pub mod error_band;
 pub mod error_line;
 pub mod file_header;

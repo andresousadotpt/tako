@@ -2,13 +2,13 @@ use gpui::size;
 
 use super::*;
 
-fn resize(harness: &Harness, width: f32, cx: &mut TestAppContext) {
+pub fn resize(harness: &Harness, width: f32, cx: &mut TestAppContext) {
     let window = harness.window(cx).into();
     VisualTestContext::from_window(window, cx).simulate_resize(size(px(width), px(780.)));
     cx.run_until_parked();
 }
 
-fn open_at(width: f32, takod: Arc<FakeTakod>, cx: &mut TestAppContext) -> Harness {
+pub fn open_at(width: f32, takod: Arc<FakeTakod>, cx: &mut TestAppContext) -> Harness {
     let harness = open(takod, cx);
     resize(&harness, width, cx);
     harness
@@ -78,13 +78,6 @@ fn the_thread_stays_in_the_middle(cx: &mut TestAppContext) {
     assert!(composer.size.width < px(600.));
     let off_center = composer.center().x - view.center().x;
     assert!(off_center.abs() < px(1.), "{off_center}");
-}
-
-#[gpui::test]
-fn a_narrow_session_with_no_changes_has_no_tabs(cx: &mut TestAppContext) {
-    let harness = open_at(900., takod_with(&[worktree(API, "writer", &[])]), cx);
-    assert!(harness.is_on_screen("composer-input", cx));
-    assert!(!harness.is_on_screen("thread-tab", cx));
 }
 
 #[gpui::test]

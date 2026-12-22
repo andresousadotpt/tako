@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext};
+use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
 use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, method};
@@ -119,14 +119,34 @@ fn place_of(harness: &Harness, part: &'static str, cx: &mut TestAppContext) -> B
         .unwrap_or_else(|| panic!("{part} isn't on screen"))
 }
 
+fn gap_over_the_composer(harness: &Harness, cx: &mut TestAppContext) -> Pixels {
+    place_of(harness, "composer", cx).top() - place_of(harness, "hero", cx).bottom()
+}
+
 #[gpui::test]
-fn the_composer_stays_in_place_after_you_send(cx: &mut TestAppContext) {
+fn after_you_send_the_composer_keeps_its_gap_and_its_height(cx: &mut TestAppContext) {
     let harness = start(cx);
+    type_in_composer(&harness, TASK, cx);
+    let gap = gap_over_the_composer(&harness, cx);
+    let height = place_of(&harness, "composer", cx).size.height;
+    harness.click("send-button", cx);
+    assert!(harness.is_on_screen("new-arm-state", cx));
+    assert_eq!(gap_over_the_composer(&harness, cx), gap);
+    assert_eq!(place_of(&harness, "composer", cx).size.height, height);
+}
+
+#[gpui::test]
+fn after_you_send_the_composer_moves_only_to_the_side(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    VisualTestContext::from_window(harness.window(cx).into(), cx)
+        .simulate_resize(size(px(1_440.), px(900.)));
     type_in_composer(&harness, TASK, cx);
     let on_the_page = place_of(&harness, "composer", cx);
     harness.click("send-button", cx);
-    assert!(harness.is_on_screen("new-arm-state", cx));
-    assert_eq!(place_of(&harness, "composer", cx), on_the_page);
+    let composer = place_of(&harness, "composer", cx);
+    assert_eq!(composer.top(), on_the_page.top());
+    assert!(composer.left() < on_the_page.left());
+    assert!(composer.right() < place_of(&harness, "side-pane", cx).left());
 }
 
 #[gpui::test]

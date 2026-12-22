@@ -6,12 +6,14 @@ use gpui::{
 };
 
 use crate::appearance;
+use crate::labels;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button, shortcut_hint};
 use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dialog::{dialog_box, title_line};
 use crate::parts::dropdown::dropdown;
+use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
@@ -28,7 +30,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 1300.0;
+pub const HEIGHT: f32 = 1480.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -68,6 +70,7 @@ impl Render for PartsSheet {
                 cx,
             ))
             .child(tabs_and_file_headers(cx))
+            .child(an_empty_tab(cx))
             .child(editor_parts(cx))
     }
 }
@@ -252,6 +255,25 @@ fn tabs_and_file_headers(cx: &App) -> Div {
                 Some(counts),
                 cx,
             ))),
+        cx,
+    )
+}
+
+fn an_empty_tab(cx: &App) -> Div {
+    let new_terminal = button(
+        "sheet-new-terminal",
+        labels::new_terminal_in("sync-service"),
+        ButtonKind::Secondary,
+        cx,
+    );
+    section(
+        "Empty tab",
+        empty_tab(
+            labels::NO_CHANGES,
+            labels::NO_CHANGES_MEANS,
+            vec![new_terminal.into_any_element()],
+            cx,
+        ),
         cx,
     )
 }

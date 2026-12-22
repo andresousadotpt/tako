@@ -19,6 +19,7 @@ use crate::story_body::Body;
 use crate::story_list::LineCounts;
 use crate::story_view::StoryView;
 
+mod empty;
 mod narrow;
 mod states;
 
@@ -209,13 +210,6 @@ fn scroll_at(harness: &Harness, position: Point<Pixels>, distance: f32, cx: &mut
         ..ScrollEvent::default()
     });
     cx.run_until_parked();
-}
-
-#[gpui::test]
-fn a_session_with_no_changes_has_no_pane(cx: &mut TestAppContext) {
-    let harness = open(takod_with(&[worktree(API, "writer", &[])]), cx);
-    assert!(harness.is_on_screen("session-view", cx));
-    assert!(!harness.is_on_screen("side-pane", cx));
 }
 
 #[gpui::test]

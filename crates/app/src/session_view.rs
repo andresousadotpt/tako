@@ -236,9 +236,11 @@ impl SessionView {
     }
 
     pub fn shows_the_editor(&self, cx: &App) -> bool {
-        self.editor.read(cx).is_open()
-            && self.live(cx).is_some()
-            && matches!(self.target(cx), Target::Arm(_))
+        self.editor.read(cx).is_open() && self.shows_the_side_pane(cx)
+    }
+
+    fn shows_the_side_pane(&self, cx: &App) -> bool {
+        self.live(cx).is_some() && self.first_message(&self.target(cx), cx).is_none()
     }
 
     pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
@@ -1805,9 +1807,6 @@ impl SessionView {
         if editor_is_open {
             return self.with_the_editor(thread, place, cx);
         }
-        if !self.side_pane.read(cx).has_something_to_show(cx) {
-            return thread;
-        }
         self.side_pane.update(cx, |pane, cx| pane.put(place, cx));
         match place {
             Place::NextToTheThread => next_to(thread, self.side_pane.clone(), cx),
@@ -1908,7 +1907,7 @@ impl SessionView {
             .collect();
         if self.first_message(target, cx).is_none() && info.arms.is_empty() {
             let composer = self.composer(target, window, cx).into_any_element();
-            return layout::title_and_composer(labels::session_folders(&names), composer, cx)
+            return layout::title_and_composer(labels::new_session_folders(&names), composer, cx)
                 .debug_selector(|| "new-arm-state".to_string())
                 .into_any_element();
         }
@@ -2022,18 +2021,22 @@ impl Render for SessionView {
         self.sync_mode_picker(info.as_ref(), window, cx);
         self.sync_unsent(window, cx);
         self.focus_notes(&target, window, cx);
-        let main = match (info.as_ref(), &target) {
+        let thread = match (info.as_ref(), &target) {
             (Some(info), Target::NewArm) => self.new_arm_layout(info, &target, window, cx),
             (Some(info), Target::Arm(arm)) => {
                 let thread = self.thread(arm, info, cx);
                 let arms_in_thread = self.scrolls(arm);
-                let thread = self.thread_layout(thread, arms_in_thread, &target, window, cx);
-                self.with_the_side_pane(thread, window, cx)
+                self.thread_layout(thread, arms_in_thread, &target, window, cx)
             }
             (None, _) => {
                 let loading = self.loading(cx);
                 self.thread_layout(loading, false, &target, window, cx)
             }
+        };
+        let main = if self.shows_the_side_pane(cx) {
+            self.with_the_side_pane(thread, window, cx)
+        } else {
+            thread
         };
         div()
             .id("session-view")

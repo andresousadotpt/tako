@@ -53,6 +53,13 @@ fn with_a_first_message(cx: &mut TestAppContext) -> Harness {
     harness
 }
 
+#[gpui::test]
+fn the_first_message_has_the_whole_width(cx: &mut TestAppContext) {
+    let harness = with_a_first_message(cx);
+    assert!(harness.is_on_screen("message-card", cx));
+    assert!(!harness.is_on_screen("side-pane", cx));
+}
+
 fn composer_text(harness: &Harness, cx: &mut TestAppContext) -> String {
     harness
         .window(cx)

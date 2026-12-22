@@ -238,10 +238,9 @@ Two more limits:
 
 Every session screen has a **Terminal** tab in its right pane, also next to **Story**. The pane shows in every session, so you can always open a terminal.
 
-**Not built yet:** the pane shows only once an arm changed a file, or while the session has a terminal. A session with neither needs an empty **Diff** tab first ([TDD 0011](0011-git.md#the-story-tab)).
-
 - **A row under the tabs** has the session's terminals, each with its repo badge and its title ([screen 68](../../design/previews/terminal/68-terminal.png)). **×** closes one. It shows on the one you see and under the pointer. When they don't all fit, an item like "2 more ⌄" opens the whole list. The one you see always stays in the row. A title longer than 200 px ends with "…".
 - **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others. With one folder, the button isn't there.
+- **The empty Diff tab** has the same button ([screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png)). It opens one more terminal in the first folder, also when the session already has some, and shows it in the **Terminal** tab.
 - **+ New** lists the session's folders and the worktrees of the arms.
 - **A long menu scrolls.**
 - **Esc or a click outside** closes a menu, and the keys go to the terminal again.

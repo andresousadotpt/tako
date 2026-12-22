@@ -174,6 +174,19 @@ fn new_lists_the_folders_and_the_worktrees(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_empty_diff_tab_opens_one_more_terminal(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let takod = takod_with(&[terminal("7")]);
+    takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": []}));
+    let harness = Harness::start_with(cx, takod, true);
+    harness.click("session-api", cx);
+    harness.click("new-terminal-from-diff", cx);
+    assert!(harness.is_on_screen("terminal-tab", cx));
+    assert_eq!(harness.calls_to(method::TERMINAL_OPEN), 1);
+    assert!(harness.is_on_screen("terminal-item-1", cx));
+}
+
+#[gpui::test]
 fn escape_and_a_click_outside_close_the_menu(cx: &mut TestAppContext) {
     let harness = open_two(cx);
     harness.click("plus-new", cx);

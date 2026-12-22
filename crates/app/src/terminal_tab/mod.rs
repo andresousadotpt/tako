@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
+    AnyElement, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Task,
-    Window, div, px,
+    Window, div,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -38,10 +38,9 @@ use crate::labels;
 use crate::link_state::LinkState;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dropdown::CHEVRON;
+use crate::parts::empty_tab::empty_tab;
 use crate::session_view::AskAnAgent;
 use crate::sessions::folder_name;
-use crate::theme::type_scale::{TextRole, TextRoleExt};
-use crate::theme::{TakoTheme, hsla};
 
 const SIZE_BEFORE_LAYOUT: GridSize = GridSize {
     columns: 80,
@@ -173,15 +172,6 @@ impl TerminalTab {
             self.wants_focus = Some(attachment.view.read(cx).focus_handle().clone());
             cx.notify();
         }
-    }
-
-    pub fn has_terminals(&self, cx: &App) -> bool {
-        let Some(session) = &self.session else {
-            return false;
-        };
-        let failed = self.rooms.get(session).map(|room| &room.failed_starts);
-        !self.connection.read(cx).terminals().of(session).is_empty()
-            || failed.is_some_and(|failed| !failed.is_empty())
     }
 
     #[cfg(test)]
@@ -489,40 +479,14 @@ impl TerminalTab {
     }
 
     fn no_terminal(&self, cx: &Context<TerminalTab>) -> AnyElement {
-        let palette = cx.palette();
         let folder = self.info(cx).and_then(|info| info.folders.first().cloned());
-        div()
+        let first = folder.map(|folder| self.first_button(folder, cx).into_any_element());
+        let others = self
+            .has_other_folders(cx)
+            .then(|| self.other_folders(cx).into_any_element());
+        let buttons = first.into_iter().chain(others).collect();
+        empty_tab(labels::NO_TERMINAL, labels::NO_TERMINAL_MEANS, buttons, cx)
             .debug_selector(|| "no-terminal".to_string())
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .items_start()
-            .px(px(24.))
-            .pt(px(56.))
-            .child(
-                div()
-                    .text_role(TextRole::Label, cx)
-                    .text_size(px(16.))
-                    .line_height(px(19.))
-                    .text_color(hsla(palette.text))
-                    .child(labels::NO_TERMINAL),
-            )
-            .child(
-                div()
-                    .pt(px(9.))
-                    .text_role(TextRole::Body, cx)
-                    .text_color(hsla(palette.muted))
-                    .child(labels::NO_TERMINAL_MEANS),
-            )
-            .children(folder.map(|folder| {
-                div()
-                    .flex()
-                    .gap_2()
-                    .pt(px(26.))
-                    .child(self.first_button(folder, cx))
-                    .children(self.has_other_folders(cx).then(|| self.other_folders(cx)))
-            }))
             .into_any_element()
     }
 

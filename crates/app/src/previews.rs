@@ -736,14 +736,6 @@ fn new_session_screen() {
             ..Screen::of(Selection::Home)
         },
     );
-    preview_screen(
-        "8-session-with-no-arms",
-        "ship-a-feature/8-new-session.png",
-        Screen {
-            takod: takod_with_an_idle_session,
-            ..Screen::session()
-        },
-    );
 }
 
 #[test]

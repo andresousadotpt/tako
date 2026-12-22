@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
@@ -7,12 +8,16 @@ use gpui::{
 };
 use gpui_component::v_virtual_list;
 
+use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::parts::button::{ButtonKind, button};
+use crate::parts::empty_tab::empty_tab;
 use crate::parts::file_header::{self, file_row, repo_note};
 use crate::parts::tabs::{tab, tab_bar};
+use crate::sessions::folder_name;
 use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
 use crate::terminal_tab::TerminalTab;
@@ -36,6 +41,7 @@ pub enum Place {
 }
 
 pub struct SidePane {
+    connection: Entity<Connection>,
     story: Entity<StoryView>,
     terminal: Entity<TerminalTab>,
     tab: Tab,
@@ -48,12 +54,13 @@ pub struct SidePane {
 impl SidePane {
     pub fn new(connection: Entity<Connection>, cx: &mut Context<SidePane>) -> SidePane {
         let story = cx.new(|cx| StoryView::new(connection.clone(), cx));
-        let terminal = cx.new(|cx| TerminalTab::new(connection, cx));
+        let terminal = cx.new(|cx| TerminalTab::new(connection.clone(), cx));
         let subscriptions = [
             cx.observe(&story, |_, _, cx| cx.notify()),
             cx.observe(&terminal, |_, _, cx| cx.notify()),
         ];
         SidePane {
+            connection,
             story,
             terminal,
             tab: Tab::default(),
@@ -105,10 +112,6 @@ impl SidePane {
     pub fn shown_file_count(&self, cx: &App) -> Option<SharedString> {
         let files = self.story.read(cx).list().file_count();
         (files > 0).then(|| labels::thousands(files).into())
-    }
-
-    pub fn has_something_to_show(&self, cx: &App) -> bool {
-        !self.story.read(cx).list().is_empty() || self.terminal.read(cx).has_terminals(cx)
     }
 
     pub fn put(&mut self, place: Place, cx: &mut Context<SidePane>) {
@@ -190,6 +193,45 @@ impl SidePane {
             .child(files.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Files, cx))))
     }
 
+    fn info<'a>(&self, cx: &'a App) -> Option<&'a SessionInfo> {
+        let session = self.story.read(cx).session()?;
+        let live = self.connection.read(cx).live_sessions().session(session)?;
+        Some(live.info())
+    }
+
+    fn body(&self, cx: &Context<SidePane>) -> AnyElement {
+        let has_no_changes = self.story.read(cx).has_no_changes(cx);
+        match self.tab {
+            Tab::Story if has_no_changes => self.no_changes(cx),
+            Tab::Files if has_no_changes => no_changed_files(cx),
+            Tab::Story => filling(self.story.clone()),
+            Tab::Terminal => filling(self.terminal.clone()),
+            Tab::Files => self.files(cx).into_any_element(),
+        }
+    }
+
+    fn no_changes(&self, cx: &Context<SidePane>) -> AnyElement {
+        let info = self.info(cx);
+        let has_arms = info.is_some_and(|info| !info.arms.is_empty());
+        let text = if has_arms {
+            labels::NO_CHANGES_MEANS
+        } else {
+            labels::NO_ARMS_MEANS
+        };
+        let first_folder = info.and_then(|info| info.folders.first());
+        let new_terminal = first_folder.map(|folder| new_terminal(folder.clone(), cx));
+        let buttons = new_terminal.into_iter().collect();
+        empty_tab(labels::NO_CHANGES, text, buttons, cx)
+            .debug_selector(|| "no-changes".to_string())
+            .into_any_element()
+    }
+
+    fn open_terminal(&mut self, folder: PathBuf, cx: &mut Context<SidePane>) {
+        self.pick(Tab::Terminal, cx);
+        self.terminal
+            .update(cx, |terminal, cx| terminal.open(folder, cx));
+    }
+
     fn files(&self, cx: &Context<SidePane>) -> impl IntoElement {
         let list = self.story.read(cx).list();
         let sizes = (0..list.rows().len())
@@ -234,6 +276,29 @@ impl SidePane {
     }
 }
 
+fn filling(view: impl IntoElement) -> AnyElement {
+    div().flex_1().min_h_0().child(view).into_any_element()
+}
+
+fn new_terminal(folder: PathBuf, cx: &Context<SidePane>) -> AnyElement {
+    let label = labels::new_terminal_in(&folder_name(&folder));
+    button("new-terminal-from-diff", label, ButtonKind::Secondary, cx)
+        .debug_selector(|| "new-terminal-from-diff".to_string())
+        .on_click(cx.listener(move |pane, _, _, cx| pane.open_terminal(folder.clone(), cx)))
+        .into_any_element()
+}
+
+fn no_changed_files(cx: &App) -> AnyElement {
+    empty_tab(
+        labels::NO_CHANGED_FILES,
+        labels::NO_CHANGED_FILES_MEANS,
+        Vec::new(),
+        cx,
+    )
+    .debug_selector(|| "no-changed-files".to_string())
+    .into_any_element()
+}
+
 fn row_height(list: &StoryList, row: usize) -> f32 {
     match list.rows()[row] {
         FilesRow::TooMany(_) => file_header::HEIGHT,
@@ -261,19 +326,7 @@ fn too_many_files(files: &TooManyFiles, cx: &App) -> AnyElement {
 
 impl Render for SidePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<SidePane>) -> impl IntoElement {
-        let body = (!self.shows_the_thread()).then(|| match self.tab {
-            Tab::Story => div()
-                .flex_1()
-                .min_h_0()
-                .child(self.story.clone())
-                .into_any_element(),
-            Tab::Terminal => div()
-                .flex_1()
-                .min_h_0()
-                .child(self.terminal.clone())
-                .into_any_element(),
-            Tab::Files => self.files(cx).into_any_element(),
-        });
+        let body = (!self.shows_the_thread()).then(|| self.body(cx));
         div()
             .debug_selector(|| "side-pane".to_string())
             .flex()

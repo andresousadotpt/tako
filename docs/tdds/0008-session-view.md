@@ -228,7 +228,7 @@ The three `task.*` calls are for the plan view and the compare view ([TDD 0014](
 
 ### The screen
 
-It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan-compare.md#the-plan-view) adds the plan and the compare. Once an arm changed a file, the [right pane](0011-git.md#the-story-tab) shows its diff next to the thread. In a window under 1,180 px, the thread is the first tab:
+It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan-compare.md#the-plan-view) adds the plan and the compare. The [right pane](0011-git.md#the-story-tab) is next to the thread in every session. In a window under 1,180 px, the thread is the first tab:
 
 ```
 ┌ top bar ────────────────────────────────────────────────────────────────────┐
@@ -248,7 +248,7 @@ It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-A session with no arms shows screen 8's empty state instead: the logo, "What are we working on?", and the composer in the middle. [TDD 0009](0009-theme.md#the-plan-for-131) has the sizes and colors. When the session has a first message about an error, it shows screen 23 instead ([TDD 0010](0010-ask-an-agent.md#the-composer)).
+A session with no arms shows screen 8's empty state instead of the thread: the logo, "What are we working on?", and the composer in the middle ([screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png)). [TDD 0009](0009-theme.md#the-plan-for-131) has the sizes and colors. When the session has a first message about an error, it shows screen 23 instead ([TDD 0010](0010-ask-an-agent.md#the-composer)).
 
 - **Top bar.** The session ID, one folder chip per folder, **+ Folder**, the mode picker, and **Stop all**. Its empty space drags the window.
 - **Arms row.** One arm chip per arm, in start order, right after the last message of the thread. It scrolls with the thread. It hides when the session has no arms. Click a chip to show its transcript. **+ Arm** points the composer at a new arm.
@@ -273,7 +273,7 @@ The page shows when you press ⌘N, click **New session**, or start the app, and
 - **While the menu is open** and no folder is checked, the **Pick a folder** chip has a dashed blue border.
 - **The first folder** is the first one of the session you came from. With none, it's the newest session's, as in the [command palette](0013-command-palette.md#start-a-session-from-the-palette).
 - **What you typed stays** when you look at another session and come back. So do the folders and the model you picked. Sending clears them. The app keeps them in memory only.
-- **After you send,** the composer stays in the same place. A session with no arms has the same layout: 40 px between the title and the composer, and a `border_strong` border around it. Both use `new_session/layout.rs`.
+- **After you send,** the session opens with the [right pane](0011-git.md#the-story-tab), so the composer moves to the left and gets narrower. The rest of the layout stays: 40 px between the title and the composer, and a `border_strong` border around it. Both use `new_session/layout.rs`. In a wide window, the composer also stays at the same height. In a smaller one, it moves down a little when the line under the title needs a second line, or when the tabs show over it.
 - **With no folder,** the page looks like [screen 109](../../design/previews/ship-a-feature/109-new-session-no-folder.png). You can type first. The send button is gray, and Enter opens macOS's folder picker. Your text stays, and a second Enter sends it. When tako knows no folder yet, the **Pick a folder** chip opens macOS's picker too. The sidebar says "No sessions yet" until your first session.
 
 When you send:
@@ -448,7 +448,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Hovering or clicking a chip opens its context card. **Stop** sends `arm.stop`, and the card shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command. Type in one session, pick another, and check that its composer is empty, that Enter sends only the shown session's text, and that the first text is back when you return.
-    - **UI, New session page:** send, and check `session.open` and `arm.start`. The composer stays in the same place. Press Enter twice, and one session opens. Make each call fail, and your text stays. Check and uncheck folders with the menu, the keyboard, and macOS's picker. The border follows the arrow keys and the mouse, and a checked row stays checked. Check the dates, and the paths of two folders with the same name. Look at another session, and your text is still there. With no folder, type, press Enter, pick one, and press Enter again.
+    - **UI, New session page:** send, and check `session.open` and `arm.start`. The composer keeps its height and its gap to the title, and in a wide window it moves only to the side. Press Enter twice, and one session opens. Make each call fail, and your text stays. Check and uncheck folders with the menu, the keyboard, and macOS's picker. The border follows the arrow keys and the mouse, and a checked row stays checked. Check the dates, and the paths of two folders with the same name. Look at another session, and your text is still there. With no folder, type, press Enter, pick one, and press Enter again.
     - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `repo.branch` on a branch, on none, and for a missing folder, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`. The same two in a fake agent's error and stderr reach the app as `[REDACTED]` in `arm.failed`, and so they do in a refused mode change, a failed reconnect, a failed `mcp_add`, and a failed adapter install. A stored value of two lines that the 20-line limit cuts stays hidden.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode changes, and `tako attach` from the copied command opens the arm.
 
@@ -488,7 +488,7 @@ What the user decided on 2026-12-22:
 - **Each folder in the menu shows when you last used it,** like "2 days ago". Two folders with the same name show their paths instead. The other texts, like "yesterday", "3 weeks ago", and "last month", are approved too. The date can be a little old, because a prompt to a running arm doesn't change it.
 - **With no folder checked,** the **Pick a folder** chip has a dashed blue border while its menu is open.
 - **A blue border marks the row you're on** in the folder menu, with the arrow keys or the mouse. A checked row stays gray, and a row can have both ([screen 123](../../design/previews/ship-a-feature/123-folder-menu-row.png)).
-- **A session with no arms looks like the New session page,** so the composer doesn't move after you send.
+- **A session with no arms looks like the New session page.** Its right pane shows too, so the composer moves to the left after you send ([screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png)).
 - **The line under the title** is "This session opens in sync-service. Add more folders in the top bar."
 - **"Starts a new Claude Code arm" stays** next to the chips, though screen 8 doesn't draw it.
 - **Starting again between turns, and an empty transcript after a restart:** the texts are in [TDD 0005](0005-agents.md#decided).

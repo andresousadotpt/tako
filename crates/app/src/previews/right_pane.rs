@@ -390,6 +390,31 @@ fn missing_things_screens() {
     preview_pane("104-too-many-files", mockup, too_many_files, FILES);
 }
 
+fn no_changes() -> Arc<FakeTakod> {
+    with_worktrees(&[])
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn no_changes_screens() {
+    let mockup = "122-no-changes-yet";
+    let narrow = Look {
+        window: NARROW,
+        ..DIFF
+    };
+    let narrow_thread = Look {
+        tab: None,
+        ..narrow
+    };
+    let no_arms = takod_with_an_idle_session;
+    preview_pane("122-no-changes-diff", mockup, no_changes, DIFF);
+    preview_pane("122-no-changes-files", mockup, no_changes, FILES);
+    preview_pane("122-no-changes-narrow", mockup, no_changes, narrow);
+    preview_pane("122-no-arms", mockup, no_arms, DIFF);
+    preview_pane("122-no-arms-narrow", mockup, no_arms, narrow);
+    preview_pane("122-no-arms-narrow-thread", mockup, no_arms, narrow_thread);
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn narrow_screens() {

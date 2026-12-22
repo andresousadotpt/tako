@@ -93,6 +93,7 @@ fn content(
 pub fn hero(title: &'static str, subtitle: String, cx: &App) -> gpui::Div {
     let palette = cx.palette();
     div()
+        .debug_selector(|| "hero".to_string())
         .flex()
         .flex_col()
         .items_center()
