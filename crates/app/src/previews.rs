@@ -268,6 +268,7 @@ pub fn sample_takod() -> Arc<FakeTakod> {
             ],
         }),
     );
+    takod.set_reply(method::REPO_BRANCH, json!({"branch": "main"}));
     takod.set_reply(
         method::REPO_LIST,
         json!({"repos": [
@@ -439,6 +440,7 @@ struct Screen {
     opens_log: bool,
     palette: Option<&'static str>,
     palette_state: PaletteState,
+    folder_menu: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -460,6 +462,7 @@ impl Screen {
             opens_log: false,
             palette: None,
             palette_state: PaletteState::Open,
+            folder_menu: false,
         }
     }
 
@@ -477,6 +480,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         opens_log,
         palette,
         palette_state,
+        folder_menu,
     } = screen;
     let mut cx = headless_app();
     let takod = takod();
@@ -536,6 +540,17 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
             })
         })
         .expect("can't open the log");
+        cx.run_until_parked();
+    }
+    if folder_menu {
+        cx.update(|cx| {
+            window.update(cx, |workspace, window, cx| {
+                workspace
+                    .new_session_view()
+                    .update(cx, |view, cx| view.open_menu(window, cx))
+            })
+        })
+        .expect("can't open the folder menu");
         cx.run_until_parked();
     }
     if let Some(text) = palette {
@@ -674,6 +689,14 @@ fn new_session_screen() {
         "8-new-session",
         "ship-a-feature/8-new-session.png",
         Screen::of(Selection::Home),
+    );
+    preview_screen(
+        "8-new-session-folder-menu",
+        "ship-a-feature/8-new-session.png",
+        Screen {
+            folder_menu: true,
+            ..Screen::of(Selection::Home)
+        },
     );
 }
 

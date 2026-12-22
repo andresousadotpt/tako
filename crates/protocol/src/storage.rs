@@ -75,6 +75,16 @@ pub struct RepoIdentifyResult {
     pub repo: Option<RepoId>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoBranchParams {
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoBranchResult {
+    pub branch: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoListResult {
     pub repos: Vec<ListedRepo>,
@@ -124,6 +134,10 @@ impl Client {
     pub fn identify_repo(&self, path: PathBuf) -> Result<RepoIdentifyResult, CallError> {
         let params = serde_json::to_value(RepoIdentifyParams { path }).map_err(CallError::Json)?;
         self.call(method::REPO_IDENTIFY, Some(params))
+    }
+
+    pub fn repo_branch(&self, path: PathBuf) -> Result<RepoBranchResult, CallError> {
+        self.call_with(method::REPO_BRANCH, &RepoBranchParams { path })
     }
 
     pub fn list_repos(&self) -> Result<RepoListResult, CallError> {

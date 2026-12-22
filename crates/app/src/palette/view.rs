@@ -244,21 +244,13 @@ impl PaletteView {
     }
 
     fn task_folder(&self, cx: &App) -> Option<PathBuf> {
+        let known = self
+            .connection
+            .read(cx)
+            .folder_for_a_task(self.session.as_ref());
         self.picked_folder
             .clone()
-            .or_else(|| self.folder_of_a_session(cx))
-    }
-
-    fn folder_of_a_session(&self, cx: &App) -> Option<PathBuf> {
-        let connection = self.connection.read(cx);
-        let on_screen = self
-            .session
-            .as_ref()
-            .and_then(|session| connection.session(session));
-        on_screen
-            .into_iter()
-            .chain(connection.sessions())
-            .find_map(|summary| summary.folders.first().cloned())
+            .or_else(|| known.map(Path::to_path_buf))
     }
 
     fn now(&self, cx: &App) -> Now {
@@ -475,7 +467,7 @@ impl PaletteView {
         self.error = None;
         let opening = self.connection.update(cx, |connection, cx| {
             if prompt.is_some() {
-                connection.open_new_session(folder.clone(), cx)
+                connection.open_new_session(vec![folder.clone()], None, cx)
             } else {
                 connection.open_session(folder.clone(), cx)
             }

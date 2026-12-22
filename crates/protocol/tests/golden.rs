@@ -50,8 +50,8 @@ use tako_protocol::session::{
 };
 use tako_protocol::storage::{
     FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, ListedRepo,
-    RepoId, RepoIdentifyParams, RepoIdentifyResult, RepoListResult, SettingsChanged,
-    SettingsGetResult, SettingsSetParams,
+    RepoBranchParams, RepoBranchResult, RepoId, RepoIdentifyParams, RepoIdentifyResult,
+    RepoListResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
 };
 use tako_protocol::task::{
     ArmOff, ArmSwap, Author, Compare, CompareId, CompareState, Confidence, DiffSide, Found,
@@ -270,6 +270,21 @@ fn storage_messages() -> Vec<(&'static str, String)> {
             "repo-identify-result",
             result(RepoIdentifyResult {
                 repo: Some(RepoId("github.com/acme/api".to_string())),
+            }),
+        ),
+        (
+            "repo-branch-request",
+            request(
+                method::REPO_BRANCH,
+                Some(value(RepoBranchParams {
+                    path: PathBuf::from("/Users/example/repos/api"),
+                })),
+            ),
+        ),
+        (
+            "repo-branch-result",
+            result(RepoBranchResult {
+                branch: Some("main".to_string()),
             }),
         ),
         ("repo-list-request", request(method::REPO_LIST, None)),

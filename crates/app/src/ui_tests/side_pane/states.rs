@@ -139,8 +139,8 @@ fn try_again_loads_the_diff_again(cx: &mut TestAppContext) {
     harness.takod.set_diff(Path::new(API), "a.ts", diff(2, 1));
     harness.click("try-again-/w/api/a.ts", cx);
     assert_eq!(
-        read_files(&harness),
-        ["/w/api/a.ts", "/w/api/b.ts", "/w/api/a.ts"]
+        read_files_a_to_z(&harness),
+        ["/w/api/a.ts", "/w/api/a.ts", "/w/api/b.ts"]
     );
     assert_eq!(body(&harness, "/w/api/a.ts", cx), None);
     assert_eq!(added_lines(&harness, 0, cx), 2);

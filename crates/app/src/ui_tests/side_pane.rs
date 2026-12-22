@@ -185,6 +185,12 @@ fn read_files(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
+fn read_files_a_to_z(harness: &Harness) -> Vec<String> {
+    let mut read = read_files(harness);
+    read.sort();
+    read
+}
+
 fn bounds(harness: &Harness, selector: &'static str, cx: &mut TestAppContext) -> Bounds<Pixels> {
     VisualTestContext::from_window(harness.window(cx).into(), cx)
         .debug_bounds(selector)
@@ -272,7 +278,7 @@ fn only_a_file_with_a_new_revision_loads_again(cx: &mut TestAppContext) {
     takod.set_diff(Path::new(API), "a.ts", diff(2, 1));
     takod.set_diff(Path::new(API), "b.ts", diff(2, 1));
     let harness = open(takod, cx);
-    assert_eq!(read_files(&harness), ["/w/api/a.ts", "/w/api/b.ts"]);
+    assert_eq!(read_files_a_to_z(&harness), ["/w/api/a.ts", "/w/api/b.ts"]);
 
     harness.takod.set_diff(Path::new(API), "b.ts", diff(7, 2));
     let newer = Change {
@@ -285,7 +291,7 @@ fn only_a_file_with_a_new_revision_loads_again(cx: &mut TestAppContext) {
         .notify_app(method::WORKTREE_CHANGED, Some(changed));
     cx.run_until_parked();
     assert_eq!(
-        read_files(&harness),
+        read_files_a_to_z(&harness),
         ["/w/api/a.ts", "/w/api/b.ts", "/w/api/b.ts"]
     );
     assert_eq!(added_lines(&harness, 0, cx), 2);

@@ -1,21 +1,19 @@
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, WeakEntity, div, px,
+    Anchor, AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, px,
 };
-use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_component::ActiveTheme;
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme, Sizable};
 use tako_protocol::agent::{Agent, AgentState};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionArm;
 
+use crate::composer;
 use crate::labels;
 use crate::parts::dropdown::CHEVRON;
-use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
-use crate::theme::{TakoTheme, hsla};
 
 pub const BUTTON_ID: &str = "model-button";
 
@@ -40,6 +38,50 @@ pub struct Picker {
     pub label: String,
     pub can_clear: bool,
     pub busy: bool,
+}
+
+impl Picker {
+    pub fn of(
+        picked: Option<&ModelSetting>,
+        your_model: Option<&ModelSetting>,
+        agent: Option<&str>,
+        agents: &[Agent],
+        arms: &[SessionArm],
+    ) -> Picker {
+        let shown = picked.or(your_model);
+        Picker {
+            choices: choices(shown, agent, agents, arms),
+            label: labels::model_button(shown, picked.is_none() && shown.is_some(), agents),
+            can_clear: picked.is_some(),
+            busy: false,
+        }
+    }
+}
+
+type OnPick = Rc<dyn Fn(Option<ModelSetting>, &mut App)>;
+
+pub struct ModelPicks {
+    on_open: Box<dyn Fn(&mut App)>,
+    on_pick: OnPick,
+}
+
+impl ModelPicks {
+    pub fn new<V: 'static>(
+        view: Entity<V>,
+        refresh: fn(&mut V, &mut Context<V>),
+        pick: fn(&mut V, Option<ModelSetting>, &mut Context<V>),
+    ) -> ModelPicks {
+        let opening = view.downgrade();
+        let picking = view.downgrade();
+        ModelPicks {
+            on_open: Box::new(move |cx| {
+                opening.update(cx, refresh).ok();
+            }),
+            on_pick: Rc::new(move |model, cx| {
+                picking.update(cx, |view, cx| pick(view, model, cx)).ok();
+            }),
+        }
+    }
 }
 
 pub fn note_id(choice_id: &str) -> String {
@@ -179,45 +221,22 @@ fn setting(agent: &str, name: Option<&str>, effort: Option<&str>) -> ModelSettin
     }
 }
 
-pub fn render(
-    picker: Picker,
-    anchor: Anchor,
-    view: WeakEntity<SessionView>,
-    cx: &App,
-) -> impl IntoElement {
-    let opening = view.clone();
+pub fn render(picker: Picker, anchor: Anchor, picks: ModelPicks, cx: &App) -> impl IntoElement {
+    let ModelPicks { on_open, on_pick } = picks;
     let label = format!("{} {CHEVRON}", picker.label);
     let picker = Rc::new(picker);
-    let palette = cx.palette();
     Popover::new("model-picker")
         .anchor(anchor)
-        .trigger(
-            Button::new(BUTTON_ID)
-                .debug_selector(|| BUTTON_ID.to_string())
-                .custom(
-                    ButtonCustomVariant::new(cx)
-                        .color(hsla(palette.fill))
-                        .foreground(hsla(palette.label))
-                        .hover(hsla(palette.nav_highlight))
-                        .active(hsla(palette.nav_highlight)),
-                )
-                .xsmall()
-                .bg(hsla(palette.fill))
-                .h(px(23.))
-                .px_2()
-                .rounded(px(6.))
-                .text_role(TextRole::Detail, cx)
-                .label(label),
-        )
+        .trigger(composer::chip(BUTTON_ID, BUTTON_ID, cx).label(label))
         .on_open_change(move |open, _, cx| {
             if *open {
-                opening.update(cx, |view, cx| view.refresh_agents(cx)).ok();
+                on_open(cx);
             }
         })
-        .content(move |_, _, cx| panel(&picker, &view, cx))
+        .content(move |_, _, cx| panel(&picker, &on_pick, cx))
 }
 
-fn panel(picker: &Picker, view: &WeakEntity<SessionView>, cx: &App) -> AnyElement {
+fn panel(picker: &Picker, on_pick: &OnPick, cx: &App) -> AnyElement {
     let choices = &picker.choices;
     div()
         .debug_selector(|| "model-picker".to_string())
@@ -230,17 +249,22 @@ fn panel(picker: &Picker, view: &WeakEntity<SessionView>, cx: &App) -> AnyElemen
             labels::AGENT_HEADING,
             &choices.agents,
             picker,
-            view,
+            on_pick,
             cx,
         ))
         .children(
             (!choices.models.is_empty())
-                .then(|| section(labels::MODEL_HEADING, &choices.models, picker, view, cx)),
+                .then(|| section(labels::MODEL_HEADING, &choices.models, picker, on_pick, cx)),
         )
-        .children(
-            (!choices.efforts.is_empty())
-                .then(|| section(labels::EFFORT_HEADING, &choices.efforts, picker, view, cx)),
-        )
+        .children((!choices.efforts.is_empty()).then(|| {
+            section(
+                labels::EFFORT_HEADING,
+                &choices.efforts,
+                picker,
+                on_pick,
+                cx,
+            )
+        }))
         .child(
             div()
                 .debug_selector(|| "model-picker-note".to_string())
@@ -249,7 +273,7 @@ fn panel(picker: &Picker, view: &WeakEntity<SessionView>, cx: &App) -> AnyElemen
                 .text_color(cx.theme().muted_foreground)
                 .child(labels::NEW_ARMS_USE_THIS_MODEL),
         )
-        .children(picker.can_clear.then(|| clear_row(picker, view, cx)))
+        .children(picker.can_clear.then(|| clear_row(picker, on_pick, cx)))
         .into_any_element()
 }
 
@@ -257,7 +281,7 @@ fn section(
     heading: &'static str,
     choices: &[Choice],
     picker: &Picker,
-    view: &WeakEntity<SessionView>,
+    on_pick: &OnPick,
     cx: &App,
 ) -> impl IntoElement {
     div()
@@ -274,16 +298,11 @@ fn section(
         .children(
             choices
                 .iter()
-                .map(|choice| choice_row(choice, picker.busy, view, cx)),
+                .map(|choice| choice_row(choice, picker.busy, on_pick, cx)),
         )
 }
 
-fn choice_row(
-    choice: &Choice,
-    busy: bool,
-    view: &WeakEntity<SessionView>,
-    cx: &App,
-) -> impl IntoElement {
+fn choice_row(choice: &Choice, busy: bool, on_pick: &OnPick, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let id = choice.id.clone();
     let note = note_id(&choice.id);
@@ -316,16 +335,13 @@ fn choice_row(
     }
     let hover = theme.secondary_hover;
     let setting = choice.setting.clone();
-    let view = view.clone();
+    let on_pick = Rc::clone(on_pick);
     row.cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .on_click(move |_, _, cx| {
-            view.update(cx, |view, cx| view.pick_model(Some(setting.clone()), cx))
-                .ok();
-        })
+        .on_click(move |_, _, cx| on_pick(Some(setting.clone()), cx))
 }
 
-fn clear_row(picker: &Picker, view: &WeakEntity<SessionView>, cx: &App) -> impl IntoElement {
+fn clear_row(picker: &Picker, on_pick: &OnPick, cx: &App) -> impl IntoElement {
     let row = div()
         .id("model-clear")
         .debug_selector(|| "model-clear".to_string())
@@ -340,12 +356,10 @@ fn clear_row(picker: &Picker, view: &WeakEntity<SessionView>, cx: &App) -> impl 
         return row;
     }
     let hover = cx.theme().secondary_hover;
-    let view = view.clone();
+    let on_pick = Rc::clone(on_pick);
     row.cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .on_click(move |_, _, cx| {
-            view.update(cx, |view, cx| view.pick_model(None, cx)).ok();
-        })
+        .on_click(move |_, _, cx| on_pick(None, cx))
 }
 
 #[cfg(test)]

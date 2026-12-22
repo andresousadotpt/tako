@@ -1,9 +1,36 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
 
+use serde_json::Value;
+use tako_protocol::RpcError;
 use tako_protocol::session::SessionRepo;
-use tako_protocol::storage::{ListedRepo, RepoListResult};
+use tako_protocol::storage::{ListedRepo, RepoBranchResult, RepoListResult};
 
+use crate::daemon::Daemon;
+use crate::params::field;
 use crate::sessions::file::SessionFile;
+use crate::worktree_methods::git_failed;
+
+const CURRENT_BRANCH: [&str; 4] = ["symbolic-ref", "--quiet", "--short", "HEAD"];
+
+pub async fn branch(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<RepoBranchResult, RpcError> {
+    let folder: PathBuf = field(params.as_ref(), "path")?;
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err(RpcError::bad_folder(&folder));
+    }
+    let git = daemon.git().await;
+    let read = tokio::task::spawn_blocking(move || git.read_lines(&folder, &CURRENT_BRANCH))
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))?;
+    let lines = read.map_err(|error| git_failed(&daemon, error))?;
+    Ok(RepoBranchResult {
+        branch: lines.and_then(|lines| lines.into_iter().next()),
+    })
+}
 
 pub fn list(newest_first: &[SessionFile]) -> RepoListResult {
     let mut listed_folders = HashSet::new();

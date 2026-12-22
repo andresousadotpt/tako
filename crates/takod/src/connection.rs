@@ -34,6 +34,7 @@ use crate::mcp_methods;
 use crate::mode_methods;
 use crate::params::field;
 use crate::peer;
+use crate::repo_methods;
 use crate::rule_methods;
 use crate::secrets::SecretCall;
 use crate::session_delete;
@@ -256,6 +257,10 @@ impl Connection {
             method::REPO_IDENTIFY => self.reply_later(
                 id,
                 storage::identify_repo(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::REPO_BRANCH => self.reply_later(
+                id,
+                repo_methods::branch(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::REPO_LIST => self.reply(id, Ok(self.daemon.list_repos())),
             method::FILE_CHECK => self.reply(id, file_methods::check(&self.daemon, params)),

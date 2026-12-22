@@ -118,18 +118,21 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
 }
 
 pub fn folders(query: &str, task: &str, lists: &Lists) -> Group {
-    let candidates = folder_candidates(lists);
-    let rows = if query.trim().is_empty() {
+    Group {
+        heading: labels::folder_for(task).into(),
+        rows: folder_rows(query, lists.repos, lists.home),
+    }
+}
+
+pub fn folder_rows(query: &str, repos: &[ListedRepo], home: Option<&Path>) -> Vec<Row> {
+    let candidates = each_folder(repos, |folder| folder_row(folder, home));
+    if query.trim().is_empty() {
         candidates
             .into_iter()
             .map(|candidate| candidate.row)
             .collect()
     } else {
         ranked_rows(query, &candidates, candidates.len()).0
-    };
-    Group {
-        heading: labels::folder_for(task).into(),
-        rows,
     }
 }
 
@@ -409,16 +412,11 @@ fn by_urgency<'a>(lists: &Lists<'a>) -> Vec<&'a SessionSummary> {
 }
 
 fn repo_candidates(lists: &Lists) -> Vec<Candidate> {
-    each_folder(lists, |folder| repo_row(folder, lists))
+    each_folder(lists.repos, |folder| repo_row(folder, lists))
 }
 
-fn folder_candidates(lists: &Lists) -> Vec<Candidate> {
-    each_folder(lists, |folder| folder_row(folder, lists))
-}
-
-fn each_folder(lists: &Lists, row: impl Fn(&Path) -> Row) -> Vec<Candidate> {
-    lists
-        .repos
+fn each_folder(repos: &[ListedRepo], row: impl Fn(&Path) -> Row) -> Vec<Candidate> {
+    repos
         .iter()
         .flat_map(|repo| repo.folders.iter().map(move |folder| (repo, folder)))
         .map(|(repo, folder)| Candidate {
@@ -431,7 +429,7 @@ fn each_folder(lists: &Lists, row: impl Fn(&Path) -> Row) -> Vec<Candidate> {
 fn repo_row(folder: &Path, lists: &Lists) -> Row {
     let row = Row {
         pick: Pick::Repo(folder.to_path_buf()),
-        ..folder_row(folder, lists)
+        ..folder_row(folder, lists.home)
     };
     if lists.linked {
         row
@@ -444,12 +442,12 @@ fn repo_row(folder: &Path, lists: &Lists) -> Row {
     }
 }
 
-fn folder_row(folder: &Path, lists: &Lists) -> Row {
+fn folder_row(folder: &Path, home: Option<&Path>) -> Row {
     Row {
         pick: Pick::Folder(folder.to_path_buf()),
         mark: Mark::Icon(IconName::GitBranch),
         title: sessions::folder_name(folder),
-        detail: Some(labels::home_path(folder, lists.home)),
+        detail: Some(labels::home_path(folder, home)),
         badges: vec![folder.display().to_string()],
         waits: false,
         card: false,

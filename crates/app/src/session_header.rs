@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use gpui::{
-    Anchor, AnyElement, App, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, WeakEntity, div, px,
+    Anchor, AnyElement, App, Div, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::popover::Popover;
@@ -16,6 +16,7 @@ use crate::labels;
 use crate::palette::registry::{PaletteAction, When};
 use crate::parts::repo_badge::{badge_chip, folder_chip};
 use crate::session_view::SessionView;
+use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -101,7 +102,41 @@ pub fn folder_badge_id(name: &str) -> String {
     format!("folder-{name}")
 }
 
-pub fn folder_badge(folder: &Path, is_narrow: bool, cx: &App) -> impl IntoElement {
+pub fn top_bar(title: impl Into<SharedString>, cx: &App) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .h(px(48.))
+        .pl_5()
+        .pr_4()
+        .border_b_1()
+        .border_color(hsla(palette.border))
+        .child(
+            div()
+                .mr_1()
+                .text_role(TextRole::Heading, cx)
+                .text_color(hsla(palette.text))
+                .child(title.into()),
+        )
+}
+
+pub fn drag_space() -> impl IntoElement {
+    div()
+        .id("top-bar-drag")
+        .flex_1()
+        .h_full()
+        .on_mouse_down(MouseButton::Left, sidebar::move_window)
+}
+
+pub fn folder_badge(
+    folder: &Path,
+    branch: Option<&String>,
+    is_narrow: bool,
+    cx: &App,
+) -> impl IntoElement {
     let name = folder.file_name().map_or_else(
         || folder.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -111,12 +146,20 @@ pub fn folder_badge(folder: &Path, is_narrow: bool, cx: &App) -> impl IntoElemen
     let chip = if is_narrow {
         badge_chip(&folder, cx)
     } else {
-        folder_chip(&folder, None, cx)
+        folder_chip(
+            &folder,
+            branch.map(|branch| labels::branch(branch).into()),
+            cx,
+        )
     };
     chip.debug_selector(move || selector)
 }
 
-pub fn add_folder_button(busy: bool, view: WeakEntity<SessionView>, cx: &App) -> impl IntoElement {
+pub fn add_folder_button(
+    busy: bool,
+    on_add: impl Fn(&mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
     let palette = cx.palette();
     let hover = hsla(palette.fill);
     let chip = div()
@@ -139,9 +182,7 @@ pub fn add_folder_button(busy: bool, view: WeakEntity<SessionView>, cx: &App) ->
     }
     chip.cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .on_click(move |_, _, cx| {
-            view.update(cx, |view, cx| view.add_folder(cx)).ok();
-        })
+        .on_click(move |_, _, cx| on_add(cx))
 }
 
 pub fn stop_all_button(

@@ -3,7 +3,7 @@ use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
 use crate::palette::view as palette_view;
-use crate::{menus, shell};
+use crate::{menus, new_session, shell};
 
 actions!(
     tako,
@@ -35,6 +35,7 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
     ]);
     palette_view::bind_keys(cx);
+    new_session::bind_keys(cx);
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
     cx.on_action(|_: &Quit, cx| shell::quit(cx));
     cx.on_action(|_: &StopAllAndQuit, cx| shell::stop_all_and_quit(cx));

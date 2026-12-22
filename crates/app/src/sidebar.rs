@@ -171,7 +171,7 @@ fn new_session(cx: &Context<Workspace>) -> impl IntoElement {
         .text_color(hsla(palette.text))
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .on_click(cx.listener(|workspace, _, _, cx| workspace.new_session(cx)))
+        .on_click(cx.listener(|workspace, _, window, cx| workspace.new_session(window, cx)))
         .child(icon(IconName::Plus, cx).text_color(hsla(palette.text)))
         .child(div().flex_1().child(labels::NEW_SESSION))
         .child(shortcut_hint(labels::NEW_SESSION_KEYS, cx))

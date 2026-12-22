@@ -14,7 +14,7 @@ use crate::rule::PermissionRuleChangeParams;
 use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
-use crate::storage::{RepoListResult, SettingsGetResult, SettingsSetParams};
+use crate::storage::{RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams};
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::trust::RepoTrust;
 use crate::types::{
@@ -37,8 +37,13 @@ pub trait Takod: Send + Sync {
     fn status(&self) -> Result<Status, CallError>;
     fn list_sessions(&self) -> Result<SessionListResult, CallError>;
     fn list_repos(&self) -> Result<RepoListResult, CallError>;
+    fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError>;
-    fn open_new_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError>;
+    fn open_new_session(
+        &self,
+        folders: &[PathBuf],
+        model: Option<&ModelSetting>,
+    ) -> Result<SessionOpenResult, CallError>;
     fn stop_all(&self) -> Result<StopAllResult, CallError>;
     fn quit_when_idle(&self) -> Result<Empty, CallError>;
     fn get_settings(&self) -> Result<SettingsGetResult, CallError>;
@@ -128,12 +133,20 @@ impl Takod for Client {
         Client::list_repos(self)
     }
 
+    fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {
+        Client::repo_branch(self, folder.to_path_buf())
+    }
+
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
         Client::open_session(self, folders.to_vec())
     }
 
-    fn open_new_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
-        Client::open_new_session(self, folders.to_vec())
+    fn open_new_session(
+        &self,
+        folders: &[PathBuf],
+        model: Option<&ModelSetting>,
+    ) -> Result<SessionOpenResult, CallError> {
+        Client::open_new_session(self, folders.to_vec(), model.cloned())
     }
 
     fn stop_all(&self) -> Result<StopAllResult, CallError> {

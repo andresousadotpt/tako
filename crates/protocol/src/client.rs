@@ -18,6 +18,7 @@ use crate::error::RpcError;
 use crate::frame::{self, Frame, MAX_LINE_BYTES};
 use crate::message::{Message, Notification, Outcome, Request, Response};
 use crate::method;
+use crate::model::ModelSetting;
 use crate::takod::{Incoming, Listener};
 use crate::terminal::{
     AppCheckCode, GridSize, TerminalAttachParams, TerminalAttachResult, TerminalChannel,
@@ -296,10 +297,14 @@ impl Client {
         self.open_session_with(&params)
     }
 
-    pub fn open_new_session(&self, folders: Vec<PathBuf>) -> Result<SessionOpenResult, CallError> {
+    pub fn open_new_session(
+        &self,
+        folders: Vec<PathBuf>,
+        model: Option<ModelSetting>,
+    ) -> Result<SessionOpenResult, CallError> {
         let params = SessionOpenParams {
             folders,
-            model: None,
+            model,
             new: true,
         };
         self.open_session_with(&params)

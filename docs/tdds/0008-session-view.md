@@ -92,6 +92,8 @@ Facts this design starts from, read on 2026-12-20:
 | Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end, new agent session. No GPUI                    |
 | Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                                                            |
 | Session header    | `session_header.rs`      | The folder badges, **+ Folder**, **Stop all** and its question, and the error line under it                                           |
+| New session page  | `new_session/`           | The page behind **New session**: its top bar, the title, and the composer. `folder_menu.rs` is the menu of its folder chip            |
+| Composer          | `composer.rs`            | The parts both composers draw: the card, the text field, the note, a chip, the send button, and an error line                         |
 | Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, or a folded thought or tool call                                                 |
 | Arm ending        | `arm_ending.rs`          | The end of a transcript: a failure with **Start again** and **Ask an agent**, "Starting again…", and the line for a new agent session |
 | Message card      | `message_card.rs`        | The first message tako wrote for an error, on top of the composer ([TDD 0010](0010-ask-an-agent.md#the-composer))                     |
@@ -168,6 +170,7 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 | `permission.list`                   | `session` is optional. With no `session`, it lists the open prompts of every session                                                                                                                  |
 | `agent.list`                        | `attach`: `true` when the profile has an `attach` command. `shown_name`: the agent's name to show                                                                                                     |
 | `session.set_model`                 | New request: `session`, `model`, or `null` to clear it. Sets the session's model setting, any time. Arms that start after it use it. Running arms keep theirs. `session.changed` follows              |
+| `repo.branch`                       | New request: `path`, a folder. Returns `branch`: the branch checked out there, or `null` when the folder is on no branch or in no repo. A missing folder gets `-32005`                                |
 
 `suggested` follows [TDD 0006's table](0006-gates.md#always-allow): one rule per action no rule allows yet. `takod` computes it with the same request reader and shell splitter the gate uses, so the app never parses a command. A command the splitter gives up on gets no rule. A path inside the arm's worktree or a session folder is relative to it.
 
@@ -203,6 +206,7 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 | `start_task`        | `task.start`          |
 | `close_compare`     | `task.close_compare`  |
 | `list_agents`       | `agent.list`          |
+| `repo_branch`       | `repo.branch`         |
 | `start_arm`         | `arm.start`           |
 | `prompt_arm`        | `arm.prompt`          |
 | `cancel_arm`        | `arm.cancel`          |
@@ -254,9 +258,26 @@ A session with no arms shows screen 8's empty state instead: the logo, "What are
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
 - **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new Claude Code arm".
 
+### The New session page
+
+The page shows when you press ⌘N, click **New session**, or start the app, and while a delete runs. It follows screens [8](../../design/previews/ship-a-feature/8-new-session.png) and [97](../../design/previews/ship-a-feature/97-deleting.png). Nothing is created until you send, so ⌘N leaves no empty session in the sidebar.
+
+- **Top bar.** "New session", one folder chip per folder with its branch from `repo.branch`, and **+ Folder**, which adds a folder with macOS's folder picker.
+- **Composer.** The text field, the model button, the folder chip, and the send button. The model button works like the one in a session, but the model you pick stays on the page until you send.
+- **Folder chip.** "in: sync-service ⌄". It opens a menu with your repo folders and a check on the one in use. **Find a folder…** filters them by name or repo ID. Pick one, and the session uses only that folder. **Choose another folder…** (⌘O) opens macOS's folder picker. The arrows, Enter, and Esc work.
+- **The first folder** is the first one of the session you came from. With none, it's the newest session's, as in the [command palette](0013-command-palette.md#start-a-session-from-the-palette).
+- **What you typed stays** when you look at another session and come back. So do the folders and the model you picked. Sending clears them. The app keeps them in memory only.
+- **With no known folder,** the page only says how to start a session in your terminal.
+
+When you send:
+
+1. The app calls `session.open` with the folders, the model, and `new`. The send button is off until the reply, so a double Enter opens one session.
+2. The app shows the new session and calls `arm.start` with your text and the agent you saw on the page.
+3. If the session can't open, you stay on the page with your text and the error. If the arm can't start, your text waits in the new session's composer, with the error under it.
+
 ### Flow: start a session and its first arm
 
-1. `tako ~/repos/api` opens the session. The app selects it (M1).
+1. `tako ~/repos/api` opens the session. The app selects it (M1). You can also start one from the [New session page](#the-new-session-page).
 2. The view calls `session.get` and `permission.list`, and draws the header. No arms yet: the transcript area shows "What are we working on?", like screen 8.
 3. The model button shows the session's model, or your default from `settings.get`, marked "your default". You open it and pick Claude Code, then Sonnet. The app calls `session.set_model` for each pick.
 4. You type a task and press Enter. The app calls `arm.start` with the session, the model's agent, and the prompt.
@@ -379,6 +400,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 | `session.set_model` fails                       | Under the composer. The model button keeps the old model                                                                                                                                                                                                                                      |
 | `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                                                                                                                                                                                                                       |
 | `session.add_folder` fails                      | A line under the header with the message                                                                                                                                                                                                                                                      |
+| `session.open` fails on the New session page    | Under the composer, with the folder and the reason, as in the command palette. Your text stays                                                                                                                                                                                                |
 | `arm.stop` or `session.stop` fails              | A line under the header with the message. The chip goes back to its state                                                                                                                                                                                                                     |
 | The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                                                                                                                                                                                                               |
 
@@ -419,7 +441,8 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Hovering or clicking a chip opens its context card. **Stop** sends `arm.stop`, and the card shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command. Type in one session, pick another, and check that its composer is empty, that Enter sends only the shown session's text, and that the first text is back when you return.
-    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`. The same two in a fake agent's error and stderr reach the app as `[REDACTED]` in `arm.failed`, and so they do in a refused mode change, a failed reconnect, a failed `mcp_add`, and a failed adapter install. A stored value of two lines that the 20-line limit cuts stays hidden.
+    - **UI, New session page:** send, and check `session.open` and `arm.start`. Press Enter twice, and one session opens. Make each call fail, and your text stays. Change the folder with the menu, the keyboard, and macOS's picker. Look at another session, and your text is still there.
+    - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `repo.branch` on a branch, on none, and for a missing folder, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`. The same two in a fake agent's error and stderr reach the app as `[REDACTED]` in `arm.failed`, and so they do in a refused mode change, a failed reconnect, a failed `mcp_add`, and a failed adapter install. A stored value of two lines that the 20-line limit cuts stays hidden.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode changes, and `tako attach` from the copied command opens the arm.
 
 ## Plan
@@ -439,9 +462,13 @@ Each step ships on its own and leaves tako working. The last column says which i
 | 9    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`, before and after arms start. The loop levels stay on #31 for M4                                                                                                       | #31      |
 | 10   | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                                                                                                      | #23      |
 | 11   | **Attach.** The attached state, and **Attach**, which copies `tako attach`. **Open in terminal** waits for #32 (M3)                                                                                                                                                                 | #24      |
+| 12   | **New session page.** The top bar, the composer with the folder chip and its menu, and `repo.branch`                                                                                                                                                                                | #171     |
 
 ## Open
 
+- **Several folders in the folder chip's menu.** Can you check more than one? [Screen 110](../../design/previews/ship-a-feature/110-folder-menu.png) draws it and waits for your approval. Until then, picking one replaces the others, and **+ Folder** adds one.
+- **When you last used a folder.** Screen 8 shows "2 days ago" next to each folder. `takod` doesn't keep that, so the menu shows nothing there.
+- **The New session page with no known folder.** [Screen 109](../../design/previews/ship-a-feature/109-new-session-no-folder.png) draws it and waits for your approval.
 - **Model names.** The context card and the model button should say "Sonnet 5.5", but `takod` knows `sonnet`. Should `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, they show the ID.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 

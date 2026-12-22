@@ -98,7 +98,7 @@ fn a_new_session_in_the_same_folder_is_another_session() {
     let api = tempfile::tempdir().unwrap();
     let folders = vec![api.path().to_path_buf()];
     let first = cli.open_session(folders.clone()).unwrap().session;
-    let new = cli.open_new_session(folders.clone()).unwrap().session;
+    let new = cli.open_new_session(folders.clone(), None).unwrap().session;
     assert_ne!(new, first);
     assert_eq!(cli.open_session(folders).unwrap().session, new);
     assert_eq!(cli.status().unwrap().sessions, 2);

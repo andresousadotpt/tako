@@ -136,6 +136,42 @@ fn a_missing_folder_is_a_bad_folder() {
     assert_eq!(error.code, code::BAD_FOLDER);
 }
 
+fn branch(takod: &TestTakod, folder: &Path) -> Option<String> {
+    let client = takod.connect_as(ClientKind::Test);
+    client.repo_branch(folder.to_path_buf()).unwrap().branch
+}
+
+#[test]
+fn the_branch_of_a_repo_is_the_one_checked_out() {
+    let takod = TestTakod::start();
+    let repo = new_repo();
+    assert_eq!(branch(&takod, repo.path()).as_deref(), Some("main"));
+    commit(repo.path());
+    git(repo.path(), &["switch", "--quiet", "-c", "fix/login"]);
+    assert_eq!(branch(&takod, repo.path()).as_deref(), Some("fix/login"));
+}
+
+#[test]
+fn a_folder_on_no_branch_has_none() {
+    let takod = TestTakod::start();
+    let repo = new_repo();
+    commit(repo.path());
+    git(repo.path(), &["switch", "--quiet", "--detach"]);
+    assert_eq!(branch(&takod, repo.path()), None);
+    let folder = tempfile::tempdir().unwrap();
+    assert_eq!(branch(&takod, folder.path()), None);
+}
+
+#[test]
+fn a_missing_folder_has_no_branch_to_read() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let Err(CallError::Rpc(error)) = client.repo_branch(takod.home().join("apii")) else {
+        panic!("repo.branch took a missing folder");
+    };
+    assert_eq!(error.code, code::BAD_FOLDER);
+}
+
 fn repo_with_origin(origin: &str) -> tempfile::TempDir {
     let repo = new_repo();
     git(repo.path(), &["remote", "add", "origin", origin]);

@@ -37,6 +37,7 @@ mod attach;
 mod delete_session;
 mod failed_arm;
 mod long_log;
+mod new_session;
 mod palette;
 mod side_pane;
 mod start_again;

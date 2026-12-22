@@ -530,7 +530,7 @@ fn a_task_starts_an_arm_in_the_session_on_screen_s_folder(cx: &mut TestAppContex
     assert!(!is_open(&harness, cx));
     assert_eq!(
         harness.takod.sent(method::SESSION_OPEN),
-        [json!({"folders": [API_FOLDER], "new": true})]
+        [json!({"folders": [API_FOLDER], "model": null, "new": true})]
     );
 }
 
@@ -559,7 +559,7 @@ fn with_no_session_on_screen_a_task_uses_the_newest_session_s_folder(cx: &mut Te
     press(&harness, "enter", cx);
     assert_eq!(
         harness.takod.sent(method::SESSION_OPEN),
-        [json!({"folders": [API_FOLDER], "new": true})]
+        [json!({"folders": [API_FOLDER], "model": null, "new": true})]
     );
 }
 
@@ -602,7 +602,7 @@ fn text_you_typed_while_a_task_starts_stays_above_it(cx: &mut TestAppContext) {
         .update(cx, |workspace, window, cx| {
             workspace.session_view().update(cx, |view, cx| {
                 let session = SessionId("api".to_string());
-                view.start_task(session, TASK.to_string(), window, cx)
+                view.start_task(session, TASK.to_string(), None, window, cx)
             })
         })
         .unwrap();

@@ -4,16 +4,14 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, AnyElement, App, AppContext, BoxShadow, ClipboardItem, Context, Entity, EventEmitter,
-    Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Pixels,
-    Point, Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task,
-    WeakEntity, Window, div, point, px,
+    Anchor, AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render,
+    StyleRefinement, Styled, Subscription, Task, WeakEntity, Window, div, px,
 };
+use gpui_component::Size;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::select::{Select, SelectEvent, SelectState};
-use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme, Icon, IconName, Size};
 use jiff::tz::TimeZone;
 use tako_app::live_sessions::{Ending, History, LiveSession};
 use tako_protocol::agent::{Agent, AgentState, PermissionMode, shown_name};
@@ -29,28 +27,27 @@ use tako_protocol::{CallError, code};
 
 use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
+use crate::composer;
 use crate::connection::Connection;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::main_area;
 use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
-use crate::model_picker::{self, Picker};
+use crate::model_picker::{self, ModelPicks, Picker};
 use crate::pages::NO_SESSION;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
 use crate::side_pane::{Place, SidePane};
-use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::Rows;
 
-const NEW_ARM_WIDTH: f32 = 640.;
+pub const NEW_ARM_WIDTH: f32 = 640.;
 const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
 const NARROW_WINDOW: f32 = 1_180.;
-const COMPOSER_SHADOW_ALPHA: f32 = 0.05;
 const BELOW_THE_COMPOSER: Pixels = px(32.);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,12 +136,7 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) -> SessionView {
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(1, 8)
-                .submit_on_enter(true)
-                .placeholder(labels::NEW_ARM_PLACEHOLDER)
-        });
+        let composer = cx.new(|cx| composer::text_state(window, cx));
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         let mode_options = mode_picker::header_modes(&[], None);
         let mode_select = cx.new(|cx| SelectState::new(mode_options.clone(), None, window, cx));
@@ -355,17 +347,16 @@ impl SessionView {
 
     fn model_picker(&self, info: &SessionInfo, your_model: Option<&ModelSetting>) -> Picker {
         let session_model = info.model.as_ref();
-        let shown = session_model.or(your_model);
         let agent = agent_for_new_arm(session_model, your_model, &self.agents);
         Picker {
-            choices: model_picker::choices(shown, agent.as_deref(), &self.agents, &info.arms),
-            label: labels::model_button(
-                shown,
-                session_model.is_none() && shown.is_some(),
-                &self.agents,
-            ),
-            can_clear: session_model.is_some(),
             busy: self.setting_model,
+            ..Picker::of(
+                session_model,
+                your_model,
+                agent.as_deref(),
+                &self.agents,
+                &info.arms,
+            )
         }
     }
 
@@ -1194,7 +1185,7 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) {
-        let starting = match self.call_start_arm(&session, &prompt, &self.agents, cx) {
+        let starting = match self.call_start_arm(&session, &prompt, None, &self.agents, cx) {
             Ok(starting) => starting,
             Err(error) => {
                 self.composer_error = Some(error);
@@ -1222,6 +1213,7 @@ impl SessionView {
         &mut self,
         session: SessionId,
         prompt: String,
+        agent: Option<String>,
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) {
@@ -1237,7 +1229,7 @@ impl SessionView {
                 let agents = listing.await.map_err(|error| error.to_string())?.agents;
                 let starting = view
                     .update(cx, |view, cx| {
-                        view.call_start_arm(&session, &prompt, &agents, cx)
+                        view.call_start_arm(&session, &prompt, agent, &agents, cx)
                     })
                     .map_err(|error| error.to_string())??;
                 starting.await.map_err(|error| error.to_string())
@@ -1256,6 +1248,7 @@ impl SessionView {
         &self,
         session: &SessionId,
         prompt: &str,
+        picked_agent: Option<String>,
         agents: &[Agent],
         cx: &mut Context<SessionView>,
     ) -> Result<StartingArm, String> {
@@ -1264,7 +1257,8 @@ impl SessionView {
             .live_sessions()
             .session(session)
             .and_then(|live| live.info().model.as_ref());
-        let agent = agent_for_new_arm(session_model, connection.your_model(), agents)
+        let agent = picked_agent
+            .or_else(|| agent_for_new_arm(session_model, connection.your_model(), agents))
             .ok_or_else(|| labels::NO_AGENT_READY.to_string())?;
         let params = ArmStartParams {
             session: session.clone(),
@@ -1439,39 +1433,24 @@ impl SessionView {
     ) -> impl IntoElement {
         let palette = cx.palette();
         let folders = info.map(|info| info.folders.as_slice()).unwrap_or_default();
-        div()
+        session_header::top_bar(session.to_string(), cx)
             .debug_selector(|| "session-header".to_string())
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .h(px(48.))
-            .pl_5()
-            .pr_4()
-            .border_b_1()
-            .border_color(hsla(palette.border))
-            .child(
-                div()
-                    .mr_1()
-                    .text_role(TextRole::Heading, cx)
-                    .text_color(hsla(palette.text))
-                    .child(session.to_string()),
-            )
             .children(
                 folders
                     .iter()
-                    .map(|folder| session_header::folder_badge(folder, is_narrow, cx)),
+                    .map(|folder| session_header::folder_badge(folder, None, is_narrow, cx)),
             )
             .children(info.map(|_| {
-                session_header::add_folder_button(self.adding_folder, cx.entity().downgrade(), cx)
+                let view = cx.entity().downgrade();
+                session_header::add_folder_button(
+                    self.adding_folder,
+                    move |cx| {
+                        view.update(cx, |view, cx| view.add_folder(cx)).ok();
+                    },
+                    cx,
+                )
             }))
-            .child(
-                div()
-                    .id("top-bar-drag")
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, sidebar::move_window),
-            )
+            .child(session_header::drag_space())
             .children(self.mode_error.clone().map(|error| {
                 div()
                     .debug_selector(|| "mode-error".to_string())
@@ -1627,7 +1606,23 @@ impl SessionView {
             input
         };
         let palette = cx.palette();
+        let border = hsla(if asks {
+            palette.tako_blue
+        } else {
+            palette.border
+        });
         let can_send = state.can_send() && !self.sending;
+        let on_send = {
+            let view = cx.entity().downgrade();
+            move |window: &mut Window, cx: &mut App| {
+                view.update(cx, |view, cx| view.send(window, cx)).ok();
+            }
+        };
+        let picks = ModelPicks::new(
+            cx.entity(),
+            SessionView::refresh_agents,
+            SessionView::pick_model,
+        );
         div()
             .flex()
             .flex_col()
@@ -1635,42 +1630,18 @@ impl SessionView {
             .w_full()
             .when(asks, |composer| composer.min_h_0())
             .child(
-                div()
-                    .flex()
-                    .flex_col()
+                composer::card(border, cx)
                     .when(asks, |card| card.min_h_0())
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_color(hsla(if asks {
-                        palette.tako_blue
-                    } else {
-                        palette.border
-                    }))
-                    .bg(hsla(palette.raised))
-                    .shadow(composer_shadow(cx))
                     .children(self.prompt_cards(target, cx))
                     .child(
-                        div()
-                            .id("composer")
-                            .debug_selector(|| "composer".to_string())
-                            .key_context("Composer")
+                        composer::body()
                             .on_action(cx.listener(SessionView::escape))
-                            .flex()
-                            .flex_col()
                             .when(asks, |composer| composer.min_h_0())
-                            .gap(px(14.))
-                            .pt(px(14.))
-                            .px(px(14.))
-                            .pb(px(10.))
                             .children(message_card)
                             .child(
-                                div()
-                                    .debug_selector(|| "composer-input".to_string())
-                                    .mx(-Size::Medium.input_px())
-                                    .my(-Size::Medium.input_py())
-                                    .when(asks, |notes| notes.mt(px(-6.) - Size::Medium.input_py()))
-                                    .text_role(TextRole::Message, cx)
-                                    .child(input),
+                                composer::text_field(input, cx).when(asks, |notes| {
+                                    notes.mt(px(-6.) - Size::Medium.input_py())
+                                }),
                             )
                             .child(
                                 div()
@@ -1678,41 +1649,23 @@ impl SessionView {
                                     .items_center()
                                     .gap_2()
                                     .children(picker.map(|picker| {
-                                        model_picker::render(
-                                            picker,
-                                            menu_anchor(target),
-                                            cx.entity().downgrade(),
-                                            cx,
-                                        )
+                                        model_picker::render(picker, menu_anchor(target), picks, cx)
                                     }))
-                                    .child(
-                                        div()
-                                            .debug_selector(|| "composer-note".to_string())
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_role(TextRole::Detail, cx)
-                                            .text_color(hsla(palette.muted))
-                                            .child(note),
-                                    )
-                                    .child(send_button(can_send, cx)),
+                                    .child(composer::note(note, cx))
+                                    .child(composer::send_button(can_send, on_send, cx)),
                             ),
                     ),
             )
-            .children(self.composer_error.clone().map(|error| {
-                div()
-                    .debug_selector(|| "composer-error".to_string())
-                    .text_role(TextRole::Detail, cx)
-                    .text_color(hsla(palette.error))
-                    .child(error)
-            }))
-            .children(self.model_error.clone().map(|error| {
-                div()
-                    .debug_selector(|| "model-error".to_string())
-                    .text_role(TextRole::Detail, cx)
-                    .text_color(hsla(palette.error))
-                    .child(error)
-            }))
+            .children(
+                self.composer_error
+                    .clone()
+                    .map(|error| composer::error("composer-error", error, cx)),
+            )
+            .children(
+                self.model_error
+                    .clone()
+                    .map(|error| composer::error("model-error", error, cx)),
+            )
     }
 
     fn prompt_cards(&self, target: &Target, cx: &Context<SessionView>) -> Vec<AnyElement> {
@@ -1994,7 +1947,7 @@ impl Render for SessionView {
     }
 }
 
-fn is_narrow(window: &Window) -> bool {
+pub fn is_narrow(window: &Window) -> bool {
     window.viewport_size().width < px(NARROW_WINDOW)
 }
 
@@ -2030,58 +1983,11 @@ fn running_arms(info: &SessionInfo) -> Vec<ArmId> {
         .collect()
 }
 
-fn send_button(enabled: bool, cx: &Context<SessionView>) -> impl IntoElement {
-    let palette = cx.palette();
-    let (fill, arrow) = if enabled {
-        (palette.primary, palette.primary_text)
-    } else {
-        (palette.border, palette.faint)
-    };
-    let button = div()
-        .id("send-button")
-        .debug_selector(|| "send-button".to_string())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(28.))
-        .rounded_full()
-        .bg(hsla(fill))
-        .tooltip(|window, cx| Tooltip::new(labels::SEND).build(window, cx))
-        .child(
-            Icon::new(IconName::ArrowUp)
-                .size(px(16.))
-                .text_color(hsla(arrow)),
-        );
-    if enabled {
-        button
-            .cursor_pointer()
-            .on_click(cx.listener(|view, _, window, cx| view.send(window, cx)))
-    } else {
-        button
-    }
-}
-
 fn menu_anchor(target: &Target) -> Anchor {
     match target {
         Target::NewArm => Anchor::TopLeft,
         Target::Arm(_) => Anchor::BottomLeft,
     }
-}
-
-fn composer_shadow(cx: &Context<SessionView>) -> Vec<BoxShadow> {
-    let alpha = if cx.theme().is_dark() {
-        cx.palette().shadow_alpha
-    } else {
-        COMPOSER_SHADOW_ALPHA
-    };
-    vec![BoxShadow {
-        color: Hsla::black().opacity(alpha),
-        offset: point(px(0.), px(2.)),
-        blur_radius: px(6.),
-        spread_radius: px(0.),
-        inset: false,
-    }]
 }
 
 fn line(text: String, cx: &Context<SessionView>) -> AnyElement {

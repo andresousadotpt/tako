@@ -66,6 +66,9 @@ pub const PICK_A_FOLDER_HINT: &str = "↵ pick a folder";
 pub const BACK_HINT: &str = "Esc back";
 pub const TAB_TO_CHANGE: &str = "Tab to change";
 pub const FOLDERS_PLACEHOLDER: &str = "Search your folders…";
+pub const FIND_A_FOLDER: &str = "Find a folder…";
+pub const CHOOSE_ANOTHER_FOLDER: &str = "Choose another folder…";
+pub const CHOOSE_ANOTHER_FOLDER_KEYS: &str = "⌘O";
 pub const ENTER_KEY: &str = "↵";
 pub const RELATED: &str = "Related";
 pub const PICK_A_FOLDER: &str = "Pick a folder";
@@ -315,6 +318,21 @@ pub fn session_folders(names: &[String]) -> String {
     } else {
         format!("This session works in {}.", names.join(", "))
     }
+}
+
+pub fn new_session_folders(names: &[String]) -> String {
+    format!(
+        "This session opens in {}. Add more folders in the top bar.",
+        names.join(", ")
+    )
+}
+
+pub fn in_folders(names: &[String]) -> String {
+    format!("in: {}", names.join(", "))
+}
+
+pub fn branch(name: &str) -> String {
+    format!("⎇ {name}")
 }
 
 pub fn stop_all_question(arms: usize) -> String {

@@ -18,7 +18,9 @@ use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
-use tako_protocol::storage::{RepoListResult, SettingsGetResult, SettingsSetParams};
+use tako_protocol::storage::{
+    RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
+};
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
 use tako_protocol::types::{
@@ -251,6 +253,12 @@ impl Takod for FakeTakod {
         })
     }
 
+    fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {
+        self.answer(method::REPO_BRANCH, json!({"path": folder}), || {
+            Ok(RepoBranchResult::default())
+        })
+    }
+
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
         self.answer(method::SESSION_OPEN, json!({"folders": folders}), || {
             Ok(SessionOpenResult {
@@ -260,8 +268,12 @@ impl Takod for FakeTakod {
         })
     }
 
-    fn open_new_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
-        let params = json!({"folders": folders, "new": true});
+    fn open_new_session(
+        &self,
+        folders: &[PathBuf],
+        model: Option<&ModelSetting>,
+    ) -> Result<SessionOpenResult, CallError> {
+        let params = json!({"folders": folders, "model": model, "new": true});
         self.answer(method::SESSION_OPEN, params, || {
             Ok(SessionOpenResult {
                 session: self.state().new_session_with(folders),
@@ -666,7 +678,7 @@ mod tests {
         let takod = FakeTakod::new();
         let folders = [PathBuf::from("/Users/example/repos/api")];
         let opened = takod.open_session(&folders).unwrap();
-        let new = takod.open_new_session(&folders).unwrap();
+        let new = takod.open_new_session(&folders, None).unwrap();
         assert_ne!(new.session, opened.session);
         assert_eq!(takod.list_sessions().unwrap().sessions.len(), 2);
     }

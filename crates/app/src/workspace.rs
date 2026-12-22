@@ -18,6 +18,7 @@ use crate::actions::{
 use crate::connection::Connection;
 use crate::delete_session::{DeleteEvent, DeleteSession};
 use crate::link_state::{BannerAction, LinkState};
+use crate::new_session::{NewSessionView, StartTask};
 use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
@@ -54,6 +55,7 @@ pub struct Workspace {
     connection: Entity<Connection>,
     selection: Selection,
     session_view: Entity<SessionView>,
+    new_session_view: Entity<NewSessionView>,
     session_menu: Entity<SessionMenu>,
     delete_session: Entity<DeleteSession>,
     search: Entity<InputState>,
@@ -72,6 +74,8 @@ impl Workspace {
     ) -> Workspace {
         let focus_handle = cx.focus_handle();
         let session_view = cx.new(|cx| SessionView::new(connection.clone(), window, cx));
+        let new_session_view = cx.new(|cx| NewSessionView::new(connection.clone(), window, cx));
+        new_session_view.update(cx, |view, cx| view.show(None, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), cx));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
@@ -84,6 +88,13 @@ impl Workspace {
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
                     workspace.ask_an_agent(ask.source.clone(), ask.shown.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &new_session_view,
+                window,
+                |workspace, _, task: &StartTask, window, cx| {
+                    workspace.start_task(task.clone(), window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -109,6 +120,7 @@ impl Workspace {
             connection,
             selection: Selection::Home,
             session_view,
+            new_session_view,
             session_menu,
             delete_session,
             search,
@@ -135,11 +147,17 @@ impl Workspace {
         &self.session_view
     }
 
+    #[cfg(test)]
+    pub fn new_session_view(&self) -> &Entity<NewSessionView> {
+        &self.new_session_view
+    }
+
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Workspace>) {
         if matches!(&selection, Selection::Session(session) if self.is_deleting(session, cx)) {
             return;
         }
         self.left_for_a_delete = None;
+        self.show_or_leave_the_new_session_page(&selection, cx);
         let shown = match &selection {
             Selection::Session(session) => Some(session.clone()),
             Selection::Home | Selection::Page(_) => None,
@@ -150,6 +168,20 @@ impl Workspace {
         });
         self.selection = selection;
         cx.notify();
+    }
+
+    fn show_or_leave_the_new_session_page(&self, next: &Selection, cx: &mut Context<Workspace>) {
+        if self.selection == *next {
+            return;
+        }
+        let came_from = match &self.selection {
+            Selection::Session(session) => Some(session.clone()),
+            Selection::Home | Selection::Page(_) => None,
+        };
+        self.new_session_view.update(cx, |view, cx| match next {
+            Selection::Home => view.show(came_from.as_ref(), cx),
+            Selection::Page(_) | Selection::Session(_) => view.leave(cx),
+        });
     }
 
     pub fn open_session_menu(
@@ -199,7 +231,7 @@ impl Workspace {
 
     fn leave_for_a_delete(&mut self, session: &SessionId, cx: &mut Context<Workspace>) {
         if self.selection == Selection::Session(session.clone()) {
-            self.new_session(cx);
+            self.select(Selection::Home, cx);
             self.left_for_a_delete = Some(session.clone());
         }
     }
@@ -242,16 +274,32 @@ impl Workspace {
         self.session_view
             .update(cx, |view, cx| view.forget(session, window, cx));
         if self.selection == Selection::Session(session.clone()) {
-            self.new_session(cx);
+            self.select(Selection::Home, cx);
         }
     }
 
-    pub fn new_session(&mut self, cx: &mut Context<Workspace>) {
-        self.select(Selection::Home, cx);
+    pub fn new_session(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.go_to(Selection::Home, window, cx);
+        if self.new_session_view.read(cx).knows_a_folder() {
+            self.new_session_view
+                .update(cx, |view, cx| view.focus(window, cx));
+        }
     }
 
-    fn on_new_session(&mut self, _: &NewSession, _: &mut Window, cx: &mut Context<Workspace>) {
-        self.new_session(cx);
+    fn on_new_session(&mut self, _: &NewSession, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.new_session(window, cx);
+    }
+
+    fn start_task(&mut self, task: StartTask, window: &mut Window, cx: &mut Context<Workspace>) {
+        let StartTask {
+            session,
+            prompt,
+            agent,
+        } = task;
+        self.go_to(Selection::Session(session.clone()), window, cx);
+        self.session_view.update(cx, |view, cx| {
+            view.start_task(session, prompt, agent, window, cx)
+        });
     }
 
     #[cfg(test)]
@@ -320,12 +368,15 @@ impl Workspace {
             PaletteEvent::Closed => {}
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
-            PaletteEvent::StartTask { session, prompt } => {
-                self.go_to(Selection::Session(session.clone()), window, cx);
-                self.session_view.update(cx, |view, cx| {
-                    view.start_task(session.clone(), prompt.clone(), window, cx)
-                });
-            }
+            PaletteEvent::StartTask { session, prompt } => self.start_task(
+                StartTask {
+                    session: session.clone(),
+                    prompt: prompt.clone(),
+                    agent: None,
+                },
+                window,
+                cx,
+            ),
             PaletteEvent::OpenSession(session) => {
                 self.go_to(Selection::Session(session.clone()), window, cx)
             }
@@ -584,6 +635,7 @@ impl Render for Workspace {
             .child(main_area::render(
                 &self.selection,
                 &self.session_view,
+                &self.new_session_view,
                 banner,
                 trust.as_ref(),
                 cx,

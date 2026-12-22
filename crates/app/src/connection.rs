@@ -19,7 +19,7 @@ use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
-use tako_protocol::storage::{ListedRepo, SettingsChanged, SettingsSetParams};
+use tako_protocol::storage::{ListedRepo, RepoBranchResult, SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionOpenResult,
@@ -129,6 +129,15 @@ impl Connection {
         self.sessions.iter().find(|summary| &summary.session == id)
     }
 
+    pub fn folder_for_a_task(&self, shown: Option<&SessionId>) -> Option<&Path> {
+        shown
+            .and_then(|session| self.session(session))
+            .into_iter()
+            .chain(&self.sessions)
+            .find_map(|summary| summary.folders.first())
+            .map(PathBuf::as_path)
+    }
+
     pub fn live_sessions(&self) -> &LiveSessions {
         &self.live
     }
@@ -236,6 +245,14 @@ impl Connection {
         self.call(cx, move |takod| takod.file_diff(&worktree, &path))
     }
 
+    pub fn repo_branch(
+        &mut self,
+        folder: PathBuf,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<RepoBranchResult, CallError>> {
+        self.call(cx, move |takod| takod.repo_branch(&folder))
+    }
+
     pub fn list_agents(
         &mut self,
         cx: &mut Context<Connection>,
@@ -336,10 +353,13 @@ impl Connection {
 
     pub fn open_new_session(
         &mut self,
-        folder: PathBuf,
+        folders: Vec<PathBuf>,
+        model: Option<ModelSetting>,
         cx: &mut Context<Connection>,
     ) -> Task<Result<SessionId, CallError>> {
-        let opening = self.call(cx, move |takod| takod.open_new_session(&[folder]));
+        let opening = self.call(cx, move |takod| {
+            takod.open_new_session(&folders, model.as_ref())
+        });
         self.opened_session(opening, cx)
     }
 
