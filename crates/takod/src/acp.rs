@@ -1,4 +1,6 @@
 pub mod client;
+pub mod group;
+pub mod leader;
 pub mod mode;
 pub mod model;
 pub mod permission;

@@ -91,7 +91,7 @@ pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
     let Ok((file, record)) = arm_record(daemon, arm) else {
         return;
     };
-    if record.agent_session.is_none() {
+    if record.agent_session.is_none() || record.failure.is_some() {
         return;
     }
     let identified = identify_folders(daemon, file.folders.clone()).await;
@@ -151,12 +151,19 @@ fn not_on_path(agent: &str, program: &str) -> RpcError {
 }
 
 async fn close_agent_session(daemon: &Daemon, record: &ArmRecord) -> Result<String, RpcError> {
-    let queued = daemon.arms().queued_prompts(&record.agent, &record.arm);
-    if !queued.is_empty() {
-        return Err(arm_busy(&record.arm, false));
-    }
+    refuse_waiting_prompts(daemon, &record.arm)?;
     stop_runner(daemon, &record.arm).await?;
+    refuse_waiting_prompts(daemon, &record.arm)?;
     saved_agent_session(daemon, &record.arm)
+}
+
+fn refuse_waiting_prompts(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
+    let (_, record) = arm_record(daemon, arm)?;
+    if record.queue.is_empty() {
+        Ok(())
+    } else {
+        Err(arm_busy(arm, false))
+    }
 }
 
 async fn stop_runner(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {

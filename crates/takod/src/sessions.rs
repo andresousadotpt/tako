@@ -13,7 +13,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 
-use self::file::SessionFile;
+use self::file::{ArmRecord, SessionFile};
 use self::state::States;
 
 pub const SESSIONS: &str = "sessions";
@@ -133,6 +133,25 @@ impl Sessions {
             .iter()
             .filter(|file| file.arms.iter().any(|record| record.failure.is_some()))
             .map(|file| (&file.session, WaitsFor::Failed))
+    }
+
+    pub fn record(&self, arm: &ArmId) -> Option<(&SessionFile, &ArmRecord)> {
+        self.newest_first
+            .iter()
+            .find_map(|file| file.arm(arm).map(|record| (file, record)))
+    }
+
+    pub fn change_arm(
+        &mut self,
+        arm: &ArmId,
+        change: impl FnOnce(&mut ArmRecord),
+    ) -> Option<SessionFile> {
+        let session = self.session_of(arm)?;
+        self.change(&session, |file| {
+            if let Some(record) = file.arm_mut(arm) {
+                change(record);
+            }
+        })
     }
 
     pub fn change(

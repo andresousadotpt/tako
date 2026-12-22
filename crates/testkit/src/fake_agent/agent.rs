@@ -3,6 +3,8 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
     CancelNotification, ClientRequest, CompleteElicitationNotification, ContentBlock, ContentChunk,
@@ -26,6 +28,8 @@ use super::script::{
 pub const SESSION_ID: &str = "fake-session";
 
 const SCRIPT_FAILED: i32 = -32603;
+
+const SENDS_WHAT_IT_WROTE: Duration = Duration::from_millis(100);
 
 struct State {
     steps: VecDeque<(usize, Step)>,
@@ -154,7 +158,10 @@ impl Run {
 
     fn crash(&self, number: usize) {
         if let Some(crash) = self.state().crash.take() {
-            let _ = crash.send(number);
+            thread::spawn(move || {
+                thread::sleep(SENDS_WHAT_IT_WROTE);
+                let _ = crash.send(number);
+            });
         }
     }
 

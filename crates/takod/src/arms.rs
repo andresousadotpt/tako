@@ -1,5 +1,6 @@
 pub mod attach;
 pub mod batch;
+pub mod comeback;
 pub mod failure;
 pub mod gate;
 pub mod model;
@@ -13,7 +14,7 @@ pub mod signed_out;
 pub mod temp;
 pub mod workplace;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -33,6 +34,7 @@ use time::OffsetDateTime;
 use tokio::sync::{Mutex as TurnLock, mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until};
 
+use self::comeback::{Comeback, Opened, Queued};
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{AlwaysAllow, Permissions, Reply};
 use self::queued::QueuedPrompt;
@@ -53,7 +55,7 @@ pub enum StopKind {
 
 #[derive(Debug)]
 pub enum Command {
-    Prompt(QueuedPrompt),
+    PromptWaits,
     Cancel,
     RecheckPermissions,
     SetMode(PermissionMode, oneshot::Sender<ArmModeOutcome>),
@@ -69,9 +71,33 @@ struct ArmEntry {
     agent: String,
     commands: mpsc::UnboundedSender<Command>,
     history: Vec<Value>,
+    comeback: Comeback,
+    waiting: VecDeque<QueuedPrompt>,
     mode: Option<ArmMode>,
     model: Option<ArmModel>,
     in_turn: bool,
+    starts_again: bool,
+}
+
+pub struct Restored<'a> {
+    pub session: &'a SessionId,
+    pub repo: &'a RepoId,
+    pub agent: &'a str,
+    pub arm: &'a ArmId,
+    pub queue: Vec<Queued>,
+    pub new_prompt: Option<Queued>,
+    pub has_failed: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Failed {
+    pub queue: Vec<QueuedPrompt>,
+    pub lets_others_go_on: bool,
+}
+
+struct Kept {
+    session: SessionId,
+    history: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,6 +120,7 @@ pub struct LastWork {
 struct Registry {
     arms: BTreeMap<ArmId, ArmEntry>,
     ended: BTreeMap<ArmId, LastWork>,
+    kept: BTreeMap<ArmId, Kept>,
     permissions: Permissions,
     pauses: BTreeMap<String, PauseQueue>,
     turn_locks: BTreeMap<PathBuf, Arc<TurnLock<()>>>,
@@ -115,18 +142,60 @@ impl Arms {
         (arm, received)
     }
 
-    pub fn add_restored(
-        &self,
-        session: &SessionId,
-        repo: &RepoId,
-        agent: &str,
-        arm: &ArmId,
-    ) -> Option<Commands> {
+    pub fn restore(&self, restored: Restored) -> Result<Commands, RpcError> {
         let mut registry = self.registry();
-        if registry.arms.contains_key(arm) {
-            return None;
+        registry.refuse_attached(restored.arm)?;
+        let received = registry.insert(
+            restored.arm,
+            restored.session,
+            restored.repo,
+            restored.agent,
+        );
+        let kept = registry.kept.remove(restored.arm).map(|kept| kept.history);
+        let queue: Vec<QueuedPrompt> = restored
+            .queue
+            .iter()
+            .chain(&restored.new_prompt)
+            .map(|queued| queued.prompt.clone())
+            .collect();
+        let (comeback, mut history) = Comeback::new(restored.queue, kept);
+        history.extend(restored.new_prompt.and_then(|new| new.shown));
+        if let Some(entry) = registry.arms.get_mut(restored.arm) {
+            entry.history = history;
+            entry.comeback = comeback;
+            entry.starts_again = restored.has_failed;
         }
-        Some(registry.insert(arm, session, repo, agent))
+        for prompt in queue {
+            registry.submit(restored.agent, restored.arm, prompt);
+        }
+        Ok(received)
+    }
+
+    pub fn fail(&self, arm: &ArmId, retry: Option<QueuedPrompt>) -> Option<Failed> {
+        let mut registry = self.registry();
+        let queue = registry.queue_of(arm)?;
+        let entry = registry.take_out(arm)?;
+        registry.kept.insert(
+            arm.clone(),
+            Kept {
+                session: entry.session,
+                history: entry.history,
+            },
+        );
+        Some(Failed {
+            queue: retry.into_iter().chain(queue).collect(),
+            lets_others_go_on: registry.forget_prompts(&entry.agent, arm),
+        })
+    }
+
+    pub fn forget_history(&self, arm: &ArmId) {
+        self.registry().kept.remove(arm);
+    }
+
+    pub fn forget_histories_of(&self, session: &SessionId) {
+        self.registry()
+            .kept
+            .retain(|_, kept| kept.session != *session);
     }
 
     pub fn number_after<'a>(&self, arms: impl Iterator<Item = &'a ArmId>) {
@@ -148,24 +217,27 @@ impl Arms {
         Arc::clone(lock)
     }
 
-    pub fn queued_prompts(&self, agent: &str, arm: &ArmId) -> Vec<QueuedPrompt> {
+    pub fn queue_of(&self, arm: &ArmId) -> Option<Vec<QueuedPrompt>> {
+        self.registry().queue_of(arm)
+    }
+
+    pub fn next_prompt(&self, arm: &ArmId) -> Option<QueuedPrompt> {
+        self.registry().arms.get_mut(arm)?.waiting.pop_front()
+    }
+
+    pub fn has_a_prompt(&self, arm: &ArmId) -> bool {
         self.registry()
-            .pauses
-            .get(agent)
-            .map(|queue| queue.prompts_of(arm))
-            .unwrap_or_default()
+            .arms
+            .get(arm)
+            .is_some_and(|entry| !entry.waiting.is_empty())
     }
 
     pub fn remove(&self, arm: &ArmId) -> bool {
         let mut registry = self.registry();
-        let Some(entry) = registry.arms.remove(arm) else {
+        let Some(entry) = registry.take_out(arm) else {
             return false;
         };
-        registry.ended.insert(arm.clone(), entry.last_work());
-        registry
-            .pauses
-            .get_mut(&entry.agent)
-            .is_some_and(|queue| queue.forget(arm))
+        registry.forget_prompts(&entry.agent, arm)
     }
 
     pub fn last_work(&self, arm: &ArmId) -> Option<LastWork> {
@@ -180,9 +252,9 @@ impl Arms {
         }
     }
 
-    pub fn put_replay_first(&self, arm: &ArmId, replay: Vec<Value>) {
+    pub fn open_history(&self, arm: &ArmId, opened: Opened, replay: Vec<Value>) {
         if let Some(entry) = self.registry().arms.get_mut(arm) {
-            entry.history.splice(0..0, replay);
+            entry.comeback.open(&mut entry.history, opened, replay);
         }
     }
 
@@ -204,12 +276,18 @@ impl Arms {
         }
     }
 
+    pub fn has_started_again(&self, arm: &ArmId) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.starts_again = false;
+        }
+    }
+
     pub fn session_states(&self) -> States {
         let registry = self.registry();
         let in_turn = registry
             .arms
             .values()
-            .filter(|entry| entry.in_turn)
+            .filter(|entry| entry.in_turn || entry.starts_again)
             .map(|entry| &entry.session);
         state::derive(in_turn, registry.permissions.sessions())
     }
@@ -235,8 +313,10 @@ impl Arms {
 
     pub fn history(&self, arm: &ArmId) -> Result<Vec<Value>, RpcError> {
         let registry = self.registry();
-        let entry = registry.arms.get(arm).ok_or_else(|| arm_not_found(arm))?;
-        Ok(entry.history.clone())
+        let live = registry.arms.get(arm).map(|entry| &entry.history);
+        live.or_else(|| registry.kept.get(arm).map(|kept| &kept.history))
+            .cloned()
+            .ok_or_else(|| arm_not_found(arm))
     }
 
     pub fn send(&self, arm: &ArmId, command: Command) -> Result<(), RpcError> {
@@ -245,33 +325,17 @@ impl Arms {
         entry.commands.send(command).map_err(|_| arm_not_found(arm))
     }
 
-    fn submit(
-        &self,
-        arm: &ArmId,
-        prompt: QueuedPrompt,
-        shown: Option<Value>,
-    ) -> Result<String, RpcError> {
+    fn submit(&self, arm: &ArmId, prompt: QueuedPrompt, shown: Value) -> Result<(), RpcError> {
         let mut registry = self.registry();
         registry.refuse_attached(arm)?;
         let entry = registry
             .arms
             .get_mut(arm)
             .ok_or_else(|| arm_not_found(arm))?;
-        entry.history.extend(shown);
+        entry.history.push(shown);
         let agent = entry.agent.clone();
-        let waiting = Waiting {
-            arm: arm.clone(),
-            prompt,
-        };
-        let cleared = registry
-            .pauses
-            .entry(agent.clone())
-            .or_default()
-            .submit(waiting);
-        if let Some(cleared) = cleared {
-            deliver(&registry, cleared);
-        }
-        Ok(agent)
+        registry.submit(&agent, arm, prompt);
+        Ok(())
     }
 
     pub fn in_turn(&self) -> Vec<ArmId> {
@@ -342,12 +406,21 @@ impl Arms {
             .collect()
     }
 
-    fn pause(&self, agent: &str, limit: &RateLimit, failed: Waiting, later: Vec<Waiting>) -> Pause {
+    fn pause(&self, agent: &str, limit: &RateLimit, failed: Waiting) -> Pause {
         let mut registry = self.registry();
+        let arm = failed.arm.clone();
+        let later = registry
+            .arms
+            .get_mut(&arm)
+            .map(|entry| std::mem::take(&mut entry.waiting))
+            .unwrap_or_default();
         let queue = registry.pauses.entry(agent.to_string()).or_default();
         let pause = queue.pause(limit, failed, Instant::now(), OffsetDateTime::now_utc());
-        for waiting in later {
-            queue.submit(waiting);
+        for prompt in later {
+            queue.submit(Waiting {
+                arm: arm.clone(),
+                prompt,
+            });
         }
         pause
     }
@@ -365,7 +438,7 @@ impl Arms {
             return Release::Nothing;
         }
         if let Some(first) = first {
-            deliver(&registry, first);
+            registry.deliver(first);
         }
         Release::Resumed
     }
@@ -385,7 +458,7 @@ impl Arms {
             .and_then(PauseQueue::next_to_drain);
         match next {
             Some(next) => {
-                deliver(&registry, next);
+                registry.deliver(next);
                 true
             }
             None => false,
@@ -417,13 +490,56 @@ impl Registry {
             agent: agent.to_string(),
             commands,
             history: Vec::new(),
+            comeback: Comeback::default(),
+            waiting: VecDeque::new(),
             mode: None,
             model: None,
             in_turn: false,
+            starts_again: false,
         };
         self.ended.remove(arm);
         self.arms.insert(arm.clone(), entry);
         received
+    }
+
+    fn take_out(&mut self, arm: &ArmId) -> Option<ArmEntry> {
+        let entry = self.arms.remove(arm)?;
+        self.ended.insert(arm.clone(), entry.last_work());
+        Some(entry)
+    }
+
+    fn forget_prompts(&mut self, agent: &str, arm: &ArmId) -> bool {
+        self.pauses
+            .get_mut(agent)
+            .is_some_and(|queue| queue.forget(arm))
+    }
+
+    fn queue_of(&self, arm: &ArmId) -> Option<Vec<QueuedPrompt>> {
+        let entry = self.arms.get(arm)?;
+        let paused = self
+            .pauses
+            .get(&entry.agent)
+            .map(|queue| queue.prompts_of(arm))
+            .unwrap_or_default();
+        Some(entry.waiting.iter().cloned().chain(paused).collect())
+    }
+
+    fn submit(&mut self, agent: &str, arm: &ArmId, prompt: QueuedPrompt) {
+        let waiting = Waiting {
+            arm: arm.clone(),
+            prompt,
+        };
+        let queue = self.pauses.entry(agent.to_string()).or_default();
+        if let Some(cleared) = queue.submit(waiting) {
+            self.deliver(cleared);
+        }
+    }
+
+    fn deliver(&mut self, waiting: Waiting) {
+        if let Some(entry) = self.arms.get_mut(&waiting.arm) {
+            entry.waiting.push_back(waiting.prompt);
+            let _ = entry.commands.send(Command::PromptWaits);
+        }
     }
 }
 
@@ -436,7 +552,7 @@ enum Release {
     Resumed,
 }
 
-fn shown_prompt(daemon: &Daemon, prompt: &str) -> Value {
+pub fn shown_prompt(daemon: &Daemon, prompt: &str) -> Value {
     let shown = json!({
         "sessionUpdate": YOUR_MESSAGE,
         "content": {"type": "text", "text": prompt},
@@ -444,60 +560,31 @@ fn shown_prompt(daemon: &Daemon, prompt: &str) -> Value {
     redact_shown(shown, &daemon.secret_values())
 }
 
-fn with_resent(mut replay: Vec<Value>, resent: Value) -> Vec<Value> {
-    let last_of_yours = replay
-        .iter()
-        .rfind(|update| update["sessionUpdate"] == YOUR_MESSAGE);
-    let has_it =
-        last_of_yours.is_some_and(|last| last["content"]["text"] == resent["content"]["text"]);
-    if !has_it {
-        replay.push(resent);
-    }
-    replay
+pub fn queued(daemon: &Daemon, prompt: QueuedPrompt) -> Queued {
+    let shown = prompt.yours().map(|text| shown_prompt(daemon, text));
+    Queued { prompt, shown }
 }
 
-fn deliver(registry: &Registry, waiting: Waiting) {
-    if let Some(entry) = registry.arms.get(&waiting.arm) {
-        let _ = entry.commands.send(Command::Prompt(waiting.prompt));
-    }
-}
-
-fn arm_not_found(arm: &ArmId) -> RpcError {
+pub fn arm_not_found(arm: &ArmId) -> RpcError {
     RpcError::not_found("arm", &arm.0)
-}
-
-pub fn submit_saved(daemon: &Daemon, arm: &ArmId, prompt: QueuedPrompt) -> Result<(), RpcError> {
-    if let QueuedPrompt::Yours(text) = prompt {
-        return submit_yours(daemon, arm, text).map(drop);
-    }
-    let agent = daemon.arms().submit(arm, prompt, None)?;
-    save_queues(daemon, &agent);
-    Ok(())
 }
 
 pub fn submit_yours(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<Value, RpcError> {
     let shown = shown_prompt(daemon, &prompt);
     let prompt = QueuedPrompt::Yours(prompt);
-    let agent = daemon.arms().submit(arm, prompt, Some(shown.clone()))?;
-    save_queues(daemon, &agent);
+    daemon.arms().submit(arm, prompt, shown.clone())?;
+    daemon.save_arm_queue(arm);
     Ok(shown)
 }
 
-pub fn save_queues(daemon: &Daemon, agent: &str) {
+fn save_queues(daemon: &Daemon, agent: &str) {
     for arm in daemon.arms().of_agent(agent) {
-        let prompts = daemon.arms().queued_prompts(agent, &arm);
-        daemon.set_arm_queue(&arm, prompts);
+        daemon.save_arm_queue(&arm);
     }
 }
 
-pub fn rate_limited(
-    daemon: &Arc<Daemon>,
-    agent: &str,
-    limit: &RateLimit,
-    failed: Waiting,
-    later: Vec<Waiting>,
-) {
-    let pause = daemon.arms().pause(agent, limit, failed, later);
+pub fn rate_limited(daemon: &Arc<Daemon>, agent: &str, limit: &RateLimit, failed: Waiting) {
+    let pause = daemon.arms().pause(agent, limit, failed);
     save_queues(daemon, agent);
     for arm in daemon.arms().of_agent(agent) {
         let paused = ArmPaused {
@@ -610,14 +697,13 @@ mod tests {
         let (ended, _ended_commands) = arms.add(&api(), &api_repo(), "codex");
         let (other, mut commands) = arms.add(&api(), &api_repo(), "codex");
         let first = waiting(&ended, "Fix the bug");
-        arms.pause("codex", &over_at_once(), first, Vec::new());
-        arms.submit(&other, yours("Add a test"), None).unwrap();
+        arms.pause("codex", &over_at_once(), first);
+        arms.submit(&other, yours("Add a test"), Value::Null)
+            .unwrap();
         arms.remove(&ended);
         arms.release_due("codex");
-        assert!(matches!(
-            commands.try_recv(),
-            Ok(Command::Prompt(prompt)) if prompt == yours("Add a test")
-        ));
+        assert!(matches!(commands.try_recv(), Ok(Command::PromptWaits)));
+        assert_eq!(arms.next_prompt(&other), Some(yours("Add a test")));
     }
 
     #[test]
@@ -626,15 +712,43 @@ mod tests {
         let (ended, _ended_commands) = arms.add(&api(), &api_repo(), "codex");
         let (other, mut commands) = arms.add(&api(), &api_repo(), "codex");
         let first = waiting(&ended, "Fix the bug");
-        arms.pause("codex", &over_at_once(), first, Vec::new());
-        arms.submit(&other, yours("Add a test"), None).unwrap();
+        arms.pause("codex", &over_at_once(), first);
+        arms.submit(&other, yours("Add a test"), Value::Null)
+            .unwrap();
         arms.release_due("codex");
         arms.remove(&ended);
         assert!(arms.drain_one("codex"));
-        assert!(matches!(
-            commands.try_recv(),
-            Ok(Command::Prompt(prompt)) if prompt == yours("Add a test")
-        ));
+        assert!(matches!(commands.try_recv(), Ok(Command::PromptWaits)));
+        assert_eq!(arms.next_prompt(&other), Some(yours("Add a test")));
+    }
+
+    #[test]
+    fn a_failed_arm_keeps_every_prompt_in_order_and_its_history() {
+        let arms = Arms::default();
+        let (arm, _commands) = arms.add(&api(), &api_repo(), "codex");
+        arms.submit(&arm, yours("Add a test"), json!("Add a test"))
+            .unwrap();
+        arms.pause("codex", &over_at_once(), waiting(&arm, "Fix the bug"));
+        arms.submit(&arm, yours("Write the docs"), json!("Write the docs"))
+            .unwrap();
+        let retry = yours("Read the code").sent_again();
+        let failed = arms.fail(&arm, Some(retry.clone())).unwrap();
+        assert_eq!(
+            failed.queue,
+            [
+                retry,
+                yours("Fix the bug"),
+                yours("Add a test"),
+                yours("Write the docs"),
+            ]
+        );
+        assert!(!arms.is_running(&arm));
+        assert_eq!(
+            arms.history(&arm).unwrap(),
+            [json!("Add a test"), json!("Write the docs")]
+        );
+        arms.forget_histories_of(&api());
+        assert!(arms.history(&arm).is_err());
     }
 
     fn over_at_once() -> RateLimit {

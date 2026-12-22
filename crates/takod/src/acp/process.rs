@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::path::Path;
-use std::process::{ExitStatus, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -11,6 +11,8 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
+use super::group::Group;
+use super::leader::{Ended, LeaderWatch};
 use super::pipe::Pipe;
 use crate::agents::start::StartPlan;
 use crate::git::ignore_inherited_repo;
@@ -18,6 +20,7 @@ use crate::git::ignore_inherited_repo;
 pub const STDERR_KEPT: usize = 64 * 1024;
 pub const STDERR_LINES: usize = 20;
 pub const STOP_GAP: Duration = Duration::from_secs(2);
+const GONE_WAIT: Duration = Duration::from_secs(6);
 const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGKILL];
 
 pub type AgentStreams = ByteStreams<Pipe<ChildStdin>, Pipe<ChildStdout>>;
@@ -38,10 +41,17 @@ impl StderrTail {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Phase {
+    Runs,
+    Exited,
+    Gone,
+}
+
 #[derive(Debug, Clone)]
 pub struct AgentProcess {
-    group: libc::pid_t,
-    exit: watch::Receiver<Option<ExitStatus>>,
+    group: Group,
+    phase: watch::Receiver<Phase>,
     stderr: Arc<Mutex<StderrTail>>,
 }
 
@@ -51,8 +61,9 @@ pub struct Spawned {
 }
 
 pub fn spawn(plan: &StartPlan, folder: &Path) -> io::Result<Spawned> {
+    let watch = LeaderWatch::new()?;
     let mut child = command(plan, folder).spawn()?;
-    let group = child
+    let leader = child
         .id()
         .and_then(|id| libc::pid_t::try_from(id).ok())
         .ok_or_else(|| io::Error::other("the agent exited at once"))?;
@@ -61,12 +72,14 @@ pub fn spawn(plan: &StartPlan, folder: &Path) -> io::Result<Spawned> {
     let stderr = child.stderr.take().ok_or_else(|| missing("stderr"))?;
     let tail = Arc::new(Mutex::new(StderrTail::default()));
     tokio::spawn(keep_stderr(stderr, Arc::clone(&tail)));
-    let (exited, exit) = watch::channel(None);
-    tokio::spawn(wait_for_exit(child, exited));
+    let group = Group::led_by(leader);
+    let (reached, phase) = watch::channel(Phase::Runs);
+    let ended = watch.end_of(leader);
+    tokio::spawn(end_whole_group(child, ended, group.clone(), reached));
     Ok(Spawned {
         process: AgentProcess {
             group,
-            exit,
+            phase,
             stderr: tail,
         },
         streams: ByteStreams::new(Pipe(stdin), Pipe(stdout)),
@@ -102,20 +115,35 @@ async fn keep_stderr(mut stderr: impl AsyncRead + Unpin, tail: Arc<Mutex<StderrT
     }
 }
 
-async fn wait_for_exit(mut child: Child, exited: watch::Sender<Option<ExitStatus>>) {
-    if let Ok(status) = child.wait().await {
-        exited.send_replace(Some(status));
+async fn end_whole_group(
+    mut child: Child,
+    ended: impl Future<Output = Ended>,
+    group: Group,
+    reached: watch::Sender<Phase>,
+) {
+    let held = group.hold();
+    let ended = ended.await;
+    reached.send_replace(Phase::Exited);
+    if ended == Ended::KeepsItsId {
+        group.end_leftovers().await;
     }
+    drop(held);
+    let _ = child.wait().await;
+    reached.send_replace(Phase::Gone);
 }
 
 impl AgentProcess {
     pub async fn exited(&self) {
-        let mut exit = self.exit.clone();
-        let _ = exit.wait_for(Option::is_some).await;
+        self.reached(Phase::Exited).await;
     }
 
     pub fn has_exited(&self) -> bool {
-        self.exit.borrow().is_some()
+        *self.phase.borrow() >= Phase::Exited
+    }
+
+    async fn reached(&self, wanted: Phase) {
+        let mut phase = self.phase.clone();
+        let _ = phase.wait_for(|phase| *phase >= wanted).await;
     }
 
     pub fn last_stderr_lines(&self, known_values: &[String]) -> String {
@@ -123,23 +151,19 @@ impl AgentProcess {
     }
 
     pub async fn stop(&self) {
+        self.make_it_exit().await;
+        let _ = timeout(GONE_WAIT, self.reached(Phase::Gone)).await;
+    }
+
+    async fn make_it_exit(&self) {
         if timeout(STOP_GAP, self.exited()).await.is_ok() {
             return;
         }
         for signal in STOP_SIGNALS {
-            self.signal(signal);
+            self.group.signal(signal);
             if timeout(STOP_GAP, self.exited()).await.is_ok() {
                 return;
             }
-        }
-    }
-
-    fn signal(&self, signal: libc::c_int) {
-        if self.has_exited() {
-            return;
-        }
-        unsafe {
-            libc::killpg(self.group, signal);
         }
     }
 }
@@ -208,12 +232,61 @@ mod tests {
     async fn runs_in_its_own_process_group() {
         let folder = tempfile::tempdir().unwrap();
         let spawned = spawn(&shell("sleep 30"), folder.path()).unwrap();
-        let group = spawned.process.group;
-        let (its_group, own_group) = unsafe { (libc::getpgid(group), libc::getpgid(0)) };
-        assert_eq!(its_group, group);
-        assert_ne!(its_group, own_group);
+        let own_group = unsafe { libc::getpgid(0) };
+        assert!(spawned.process.group.is_led_by_another_than(own_group));
         drop(spawned.streams);
         spawned.process.stop().await;
+    }
+
+    const LEAVES_A_SLEEPER: &str = "sleep 30 & echo $! >&2; exit 3";
+    const LEAVES_A_STUBBORN_SLEEPER: &str =
+        "(trap '' TERM; while :; do sleep 1; done) & echo $! >&2; sleep 0.3; exit 3";
+
+    fn printed_pid(process: &AgentProcess) -> libc::pid_t {
+        let stderr = process.last_stderr_lines(&[]);
+        stderr.lines().last().unwrap().trim().parse().unwrap()
+    }
+
+    fn is_alive(pid: libc::pid_t) -> bool {
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    async fn leftover_after_a_stop(script: &str) -> libc::pid_t {
+        let folder = tempfile::tempdir().unwrap();
+        let spawned = spawn(&shell(script), folder.path()).unwrap();
+        spawned.process.stop().await;
+        printed_pid(&spawned.process)
+    }
+
+    #[tokio::test]
+    async fn a_program_that_outlives_the_agent_is_stopped() {
+        assert!(!is_alive(leftover_after_a_stop(LEAVES_A_SLEEPER).await));
+    }
+
+    #[tokio::test]
+    async fn a_program_that_ignores_sigterm_is_stopped_too() {
+        assert!(!is_alive(
+            leftover_after_a_stop(LEAVES_A_STUBBORN_SLEEPER).await
+        ));
+    }
+
+    #[tokio::test]
+    async fn no_signal_goes_out_once_the_group_id_is_free() {
+        let folder = tempfile::tempdir().unwrap();
+        let spawned = spawn(&shell("exit 0"), folder.path()).unwrap();
+        assert!(spawned.process.group.is_held());
+        spawned.process.stop().await;
+        assert!(!spawned.process.group.is_held());
+        assert!(!spawned.process.group.signal(libc::SIGKILL));
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_leaves_nothing_is_gone_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let spawned = spawn(&shell("exit 0"), folder.path()).unwrap();
+        let started = Instant::now();
+        spawned.process.stop().await;
+        assert!(started.elapsed() < STOP_GAP);
     }
 
     #[tokio::test]

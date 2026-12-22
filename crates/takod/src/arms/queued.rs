@@ -6,14 +6,38 @@ pub const GO_ON: &str = "Go on";
 #[serde(untagged)]
 pub enum QueuedPrompt {
     Yours(String),
-    Resend { resend: String },
-    Tako { tako: String },
+    Resend {
+        resend: String,
+    },
+    Tako {
+        tako: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
+    },
 }
 
 impl QueuedPrompt {
-    pub fn go_on() -> QueuedPrompt {
+    pub fn going_on(self) -> QueuedPrompt {
         QueuedPrompt::Tako {
             tako: GO_ON.to_string(),
+            prompt: self.yours().map(str::to_string),
+        }
+    }
+
+    pub fn yours(&self) -> Option<&str> {
+        match self {
+            QueuedPrompt::Yours(text) | QueuedPrompt::Resend { resend: text } => Some(text),
+            QueuedPrompt::Tako { prompt, .. } => prompt.as_deref(),
+        }
+    }
+
+    pub fn for_a_new_agent_session(self) -> QueuedPrompt {
+        match self {
+            QueuedPrompt::Tako {
+                prompt: Some(prompt),
+                ..
+            } => QueuedPrompt::Resend { resend: prompt },
+            other => other,
         }
     }
 
@@ -21,7 +45,7 @@ impl QueuedPrompt {
         match self {
             QueuedPrompt::Yours(text)
             | QueuedPrompt::Resend { resend: text }
-            | QueuedPrompt::Tako { tako: text } => text,
+            | QueuedPrompt::Tako { tako: text, .. } => text,
         }
     }
 
@@ -45,11 +69,14 @@ mod tests {
     fn only_a_prompt_that_isnt_new_gets_a_mark_in_the_file() {
         let queue = vec![
             yours("Fix the bug").sent_again(),
-            QueuedPrompt::go_on(),
+            yours("Write the docs").going_on(),
             yours("Add a test"),
         ];
         let text = serde_saphyr::to_string(&queue).unwrap();
-        assert_eq!(text, "- resend: Fix the bug\n- tako: Go on\n- Add a test\n");
+        assert_eq!(
+            text,
+            "- resend: Fix the bug\n- tako: Go on\n  prompt: Write the docs\n- Add a test\n"
+        );
         let read: Vec<QueuedPrompt> = serde_saphyr::from_str(&text).unwrap();
         assert_eq!(read, queue);
     }
@@ -84,7 +111,24 @@ mod tests {
     }
 
     #[test]
+    fn reads_an_old_go_on_with_no_prompt() {
+        let read: Vec<QueuedPrompt> = serde_saphyr::from_str("- tako: Go on\n").unwrap();
+        assert_eq!(read[0].text(), GO_ON);
+        assert_eq!(read[0].yours(), None);
+        assert_eq!(read[0].clone().for_a_new_agent_session(), read[0]);
+    }
+
+    #[test]
     fn takos_go_on_stays_takos_when_it_goes_out_again() {
-        assert_eq!(QueuedPrompt::go_on().sent_again(), QueuedPrompt::go_on());
+        let go_on = yours("Fix the bug").going_on();
+        assert_eq!(go_on.clone().sent_again(), go_on);
+        assert_eq!(go_on.clone().going_on(), go_on);
+    }
+
+    #[test]
+    fn a_new_agent_session_gets_your_prompt_in_place_of_go_on() {
+        let go_on = yours("Fix the bug").sent_again().going_on();
+        assert_eq!(go_on.text(), GO_ON);
+        assert_eq!(go_on.for_a_new_agent_session().text(), "Fix the bug");
     }
 }

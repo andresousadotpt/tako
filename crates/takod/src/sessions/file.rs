@@ -186,7 +186,7 @@ mod tests {
             branch: "tako/api-2/writer-1".to_string(),
             base: "9f2c1e0".to_string(),
             context: Some("Call tako's search tool first.".to_string()),
-            queue: vec![QueuedPrompt::go_on()],
+            queue: vec![QueuedPrompt::Yours("Fix it".to_string()).going_on()],
             model: Some(Resolved {
                 setting: ModelSetting {
                     agent: None,

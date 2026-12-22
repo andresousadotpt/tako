@@ -21,12 +21,12 @@ use crate::agents::delivery;
 use crate::agents::start::StartPlan;
 use crate::arms::failure::{Failing, Failure};
 use crate::arms::model::ModelPlan;
-use crate::arms::queued::QueuedPrompt;
 use crate::arms::runner::{self, ArmSpec};
-use crate::arms::workplace::{self, Workplace};
-use crate::arms::{self, Command, Commands, StopKind};
+use crate::arms::workplace::Workplace;
+use crate::arms::{self, Command, StopKind};
 use crate::attach_methods;
 use crate::daemon::Daemon;
+use crate::daemon::arm_records::{Claim, Wanted};
 use crate::model_settings::{self, Resolved};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
@@ -40,6 +40,11 @@ struct Placement {
     repo: RepoId,
     workplace: Workplace,
     additional_directories: Vec<PathBuf>,
+}
+
+enum Revived {
+    Now(Option<Value>),
+    Taken,
 }
 
 struct Target {
@@ -185,7 +190,10 @@ pub async fn restore_queued_arms(
     identified: &Identified,
 ) {
     let queued = file.arms.iter().filter(|record| {
-        record.agent_session.is_some() && !record.queue.is_empty() && !is_live(daemon, &record.arm)
+        record.agent_session.is_some()
+            && record.failure.is_none()
+            && !record.queue.is_empty()
+            && !is_live(daemon, &record.arm)
     });
     for record in queued {
         restore_arm(daemon, file, record, identified).await;
@@ -202,70 +210,56 @@ pub async fn restore_arm(
     record: &ArmRecord,
     identified: &Identified,
 ) {
-    let Some(agent_session) = record.agent_session.clone() else {
-        return;
-    };
-    trust_methods::check_unchecked(daemon, identified).await;
-    let plan = match plan(daemon, &record.agent).await {
-        Ok(plan) => trust_methods::fit_plan(daemon, &file.folders, &record.agent, plan),
-        Err(error) => return not_restored(daemon, record, error),
-    };
-    if daemon.session_file(&file.session).is_err() {
-        return;
+    if let Err(error) = revive(daemon, file, record, identified, None).await {
+        let failing = Failing {
+            arm: &record.arm,
+            agent: &record.agent,
+            shown_name: &daemon.agents().shown_name(&record.agent),
+            process: None,
+        };
+        failing.arm_didnt_come_back(daemon, &Failure::from(error));
     }
-    let Some(commands) =
-        daemon
-            .arms()
-            .add_restored(&file.session, &record.repo, &record.agent, &record.arm)
-    else {
-        return;
+}
+
+async fn revive(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    record: &ArmRecord,
+    identified: &Identified,
+    new_prompt: Option<&str>,
+) -> Result<Revived, RpcError> {
+    let agent_session = record
+        .agent_session
+        .clone()
+        .ok_or_else(|| arms::arm_not_found(&record.arm))?;
+    trust_methods::check_unchecked(daemon, identified).await;
+    let plan = plan(daemon, &record.agent).await?;
+    let plan = trust_methods::fit_plan(daemon, &file.folders, &record.agent, plan);
+    let wanted = Wanted { record, new_prompt };
+    let won = match daemon.claim_arm(&wanted)? {
+        Claim::Won(won) => *won,
+        Claim::Taken => return Ok(Revived::Taken),
     };
-    daemon.forget_failure(&record.arm);
     let placement = Placement {
-        repo: record.repo.clone(),
+        repo: won.record.repo.clone(),
         workplace: Workplace::Restore {
-            worktree: record.worktree(),
+            worktree: won.record.worktree(),
             agent_session,
-            context: record.context.clone(),
-            resent: resent(&record.queue),
+            context: won.record.context.clone(),
         },
-        additional_directories: other_folders(identified, &record.repo),
+        additional_directories: other_folders(identified, &won.record.repo),
     };
     let spec = arm_spec(
         daemon,
-        file,
-        &record.arm,
-        &record.agent,
+        &won.file,
+        &won.record.arm,
+        &won.record.agent,
         placement,
         plan,
-        record.model.clone(),
+        won.record.model.clone(),
     );
-    run_restored(daemon, spec, commands, &record.queue);
-}
-
-fn resent(queue: &[QueuedPrompt]) -> Option<String> {
-    queue.iter().find_map(|prompt| match prompt {
-        QueuedPrompt::Resend { resend } => Some(resend.clone()),
-        QueuedPrompt::Yours(_) | QueuedPrompt::Tako { .. } => None,
-    })
-}
-
-fn run_restored(daemon: &Arc<Daemon>, spec: ArmSpec, commands: Commands, queue: &[QueuedPrompt]) {
-    let arm = spec.arm.clone();
-    tokio::spawn(runner::run(Arc::clone(daemon), spec, commands));
-    for prompt in queue {
-        let _ = arms::submit_saved(daemon, &arm, prompt.clone());
-    }
-}
-
-fn not_restored(daemon: &Arc<Daemon>, record: &ArmRecord, error: RpcError) {
-    let failing = Failing {
-        arm: &record.arm,
-        agent: &record.agent,
-        shown_name: &daemon.agents().shown_name(&record.agent),
-        process: None,
-    };
-    failing.arm_failed(daemon, &Failure::from(error));
+    tokio::spawn(runner::run(Arc::clone(daemon), spec, won.commands));
+    Ok(Revived::Now(won.shown_prompt))
 }
 
 pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
@@ -303,14 +297,30 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         arm: field(params.as_ref(), "arm")?,
         prompt: field(params.as_ref(), "prompt")?,
     };
-    attach_methods::bring_back(&daemon, &params.arm).await;
-    let update = arms::submit_yours(&daemon, &params.arm, params.prompt)?;
+    let update = match bring_back_with(&daemon, &params).await? {
+        Revived::Now(Some(shown)) => shown,
+        Revived::Now(None) | Revived::Taken => {
+            arms::submit_yours(&daemon, &params.arm, params.prompt)?
+        }
+    };
     let update = ArmUpdate {
         arm: params.arm,
         update,
     };
     daemon.notify_apps(method::ARM_UPDATE, update);
     Ok(Empty {})
+}
+
+async fn bring_back_with(
+    daemon: &Arc<Daemon>,
+    params: &ArmPromptParams,
+) -> Result<Revived, RpcError> {
+    if is_live(daemon, &params.arm) {
+        return Ok(Revived::Taken);
+    }
+    let (file, record) = attach_methods::arm_record(daemon, &params.arm)?;
+    let identified = identify_folders(daemon, file.folders.clone()).await;
+    revive(daemon, &file, &record, &identified, Some(&params.prompt)).await
 }
 
 pub fn cancel(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
@@ -329,8 +339,15 @@ pub async fn history(
         arm: field(params.as_ref(), "arm")?,
     };
     attach_methods::bring_back(&daemon, &params.arm).await;
-    let updates = daemon.arms().history(&params.arm)?;
+    let updates = match daemon.arms().history(&params.arm) {
+        Err(_) if has_failed(&daemon, &params.arm) => Vec::new(),
+        history => history?,
+    };
     Ok(ArmHistoryResult { updates })
+}
+
+fn has_failed(daemon: &Daemon, arm: &ArmId) -> bool {
+    attach_methods::arm_record(daemon, arm).is_ok_and(|(_, record)| record.failure.is_some())
 }
 
 pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
@@ -338,20 +355,9 @@ pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
         arm: field(params.as_ref(), "arm")?,
     };
     match stop_arm(&daemon, &params.arm, StopKind::Arm).await {
-        Err(error) if !stop_failed_arm(&daemon, &params.arm) => Err(error),
+        Err(error) if !daemon.stop_failed_arm(&params.arm) => Err(error),
         Ok(()) | Err(_) => Ok(Empty {}),
     }
-}
-
-fn stop_failed_arm(daemon: &Daemon, arm: &ArmId) -> bool {
-    let has_failed =
-        attach_methods::arm_record(daemon, arm).is_ok_and(|(_, record)| record.failure.is_some());
-    if has_failed {
-        workplace::forget_agent_session(daemon, arm);
-        daemon.forget_failure(arm);
-        daemon.notify_apps(method::ARM_STOPPED, ArmParams { arm: arm.clone() });
-    }
-    has_failed
 }
 
 async fn stop_arm(daemon: &Daemon, arm: &ArmId, kind: StopKind) -> Result<(), RpcError> {

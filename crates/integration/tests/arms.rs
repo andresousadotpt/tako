@@ -435,7 +435,8 @@ fn a_crash_fails_the_arm_with_its_stderr() {
         "{}",
         failed.stderr
     );
-    assert_eq!(rpc_error(arms.app.arm_history(&arm)).code, code::NOT_FOUND);
+    let history = arms.app.arm_history(&arm).unwrap().updates;
+    assert_eq!(history[0]["content"]["text"], "Fix the bug");
 }
 
 #[test]

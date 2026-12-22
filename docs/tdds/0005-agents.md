@@ -273,13 +273,21 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 - A notification tako doesn't know, like `quota/status_update`, goes to the log only.
 - The turn ends when the `session/prompt` call returns: a stop reason, or an error. The result's `usage`, when there is one, goes to the usage meter.
 
-**When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone. Its `state` is `failed`, and its record in the session file keeps the error, so it still shows after `takod` restarts. An error that ends only a turn is `arm.turn_failed`: the arm still runs. [Start again](#start-again) plans the way back.
+**When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone. Its `state` is `failed`, and its record in the session file keeps the error, so it still shows after `takod` restarts. An error that ends only a turn is `arm.turn_failed`: the arm still runs.
+
+Before `arm.failed`, `takod` does three things, so the arm can [start again](#start-again):
+
+- **It stops what the agent left running.** A program the agent started can live on and still write in the worktree. `takod` sends SIGTERM to the agent's process group, then SIGKILL after 2 seconds. It keeps the dead agent as a zombie until the group is gone. macOS and Linux don't reuse a process ID that a zombie holds, so a signal never reaches a program that `takod` didn't start. A program that moves to its own process group, like with `setsid`, lives on.
+- **It keeps the turn that failed.** It goes to the front of the `queue`, with the [pause queue's](#pause-queue) rule. A turn you canceled isn't sent again.
+- **It keeps `agent_session` and the history.** `agent_session` goes only when the agent session is new and no turn in it sent an update.
 
 **Restore after a restart.** The session file keeps each arm's agent session ID. When you open the session again, the app shows its arms from the session file, as `stopped`, and no agent starts. An arm comes back when you use it:
 
 - **Open it:** `arm.history` starts the agent. It replies with the updates so far, and the loaded history follows as `arm.update`.
 - **Prompt it:** `arm.prompt` starts the agent, then sends the prompt.
 - **Its queue:** an arm with prompts in its `queue` comes back when the session opens, and sends them (see [Pause queue](#pause-queue)).
+
+A failed arm comes back only when you start it again or prompt it. Opening its session or transcript starts nothing.
 
 To come back, `takod` starts the agent and calls `session/load` when the agent has `loadSession`, so the app gets the whole history again. With only `resume`, it calls `session/resume`, and the app shows "History is in the agent's CLI" above the new turns. With neither, the arm can't come back: it shows **Start again**, with the old transcript kept read only. Both calls send the MCP servers, the `systemPrompt`, and the full `additionalDirectories` list again, as ACP requires.
 
@@ -371,10 +379,10 @@ A rate limit pauses an agent, not an arm. The key is the profile's `name`.
 - **While paused:** arms in a turn keep running. A prompt to any arm of that agent waits in the queue, in order. Its arm isn't in a turn until `takod` sends the prompt to the agent and sends `arm.turn_started`. A new arm on that agent starts its process and agent session, then waits before its first prompt.
 - **The failed turn** goes back to the front of the queue, and ends with `arm.turn_ended` and the stop reason `queued`. So the arm isn't in a turn while it waits. It may or may not be in the agent's history. When the turn sent no update, tako sends the same prompt again. When it sent one, tako sends "Go on". The first real limit checks this.
 - **Resume:** at the time, `takod` sends the first prompt in the queue. If its turn starts with no error, it sends the rest, 2 seconds apart `[AI INFERRED]`. A turn starts with no error when it sends its first update, or ends with no rate limit. Another error, or your cancel, also counts: the rest go on. If it fails again with a rate limit, the agent pauses again.
-- **An arm that ends** leaves the queue: you stop it, it crashes, or it fails to start. If its prompt was the first one sent, the rest go on.
+- **An arm that ends** leaves the pause queue: you stop it, it crashes, or it fails to start. A failed arm keeps its prompts in its own `queue`. If its prompt was the first one sent, the rest go on.
 - **On screen:** `arm.paused` for each arm, with `until` and the agent's name: "Paused: Claude Code limit. Resumes at 14:00". `arm.resumed` when it goes on.
 - **Restart.** A paused arm doesn't count as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)). Its queue is in the session file, so the new `takod` sends it when you open the session again. Your waiting prompts show below the replayed conversation, with secrets removed.
-- **Marks in the file.** A new prompt is plain text in the `queue`. The prompt of a failed turn is `resend: <prompt>`: it shows only when it isn't your last message in the replay, so you never see it twice. A "Go on" from tako is `tako: Go on`, and never shows as yours. An older file has no marks, so each prompt in it shows as yours.
+- **Marks in the file.** A new prompt is plain text in the `queue`. The prompt of a failed turn is `resend: <prompt>`: it shows only when it isn't your last message in the replay, so you never see it twice. A "Go on" from tako is `tako: Go on`, and never shows as yours. Its `prompt` keeps your message, for a new agent session. An older file has no marks, so each prompt in it shows as yours.
 
 ### Sessions
 
@@ -387,6 +395,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **Context text:** each arm's `context`, the text sent as tako's server instructions and the `systemPrompt`. `session/load` and `session/resume` send it again ([TDD 0007](0007-mcp.md#context-text)).
 - **First message:** `first_message`, only in a session **Ask an agent** opened. The first `arm.start` clears it ([TDD 0010](0010-ask-an-agent.md#data)).
 - **Tasks:** each task has its own file in `~/.tako/sessions/<session>/`, not in the session file ([TDD 0014](0014-plan-compare.md#data)).
+- **Each arm's `queue`** holds every prompt the agent hasn't started on, not only those of a paused agent. `takod` takes a prompt out of the file when it sends it. So a start that fails, or a restart, never loses your prompt.
 - **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` can come back after a restart.
 - **Arm IDs** go on past the arms in the session files, so a new arm never gets an old arm's branch.
 
@@ -455,7 +464,7 @@ The folder holds your work, so it's hard to move later. It sits outside your rep
 1. `session/cancel`, and answer its open permission requests with `cancelled`.
 2. Wait up to 2 seconds for the turn to end.
 3. `session/close`, if the agent has it.
-4. Close stdin. Then SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart, until it exits ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)).
+4. Close stdin. Then SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart, until it exits ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)). Then stop what the agent left running, as [when the agent exits](#acp-client).
 5. Delete the arm's temp folder. Keep the worktree and the session file entry, so you can see the diff.
 
 An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)) only while it's in a turn. When `takod` quits, it stops every arm this way, for at most 10 seconds, with two changes: no `session/close`, and the arm keeps its `agent_session` and `queue` in the session file, so it comes back after the restart.
@@ -469,7 +478,7 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 `tako attach <session>` moves one arm to its agent's own CLI (#24).
 
 1. The CLI calls `session.get` and lists the arms. You pick one. With one arm, the CLI picks it.
-2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, and with `-32009` when the command in `attach` isn't on your `PATH`.
+2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, and with `-32009` when the command in `attach` isn't on your `PATH`. You can attach a failed arm, and that clears its failure.
 3. `takod` locks the arm, then closes its agent session: `session/close` and a stop of the agent process. It keeps `agent_session` in the session file. Two programs never hold one agent session.
 4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet gets `-32004`.
     - **Trusted repo:** when you trust the arm's repo, `takod` adds the profile's `attach_trusted` args, split on spaces. `{quoted_worktree}` becomes the worktree's real path as a JSON string, so a `"` or `\` in it is escaped. For Codex, `-c projects={"<worktree>"={trust_level="trusted"}}` trusts the worktree for that one CLI session. tako checks the repo's trust first if it hasn't yet. A repo you don't trust gets no `attach_trusted` args, so the agent's CLI asks.
@@ -506,10 +515,10 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `session.changed`    | Notification |                                                          | The `session.get` shape                                                                                                     |
 | `session.state`      | Notification |                                                          | `session`, `state`: `needs_you`, `running`, or `done`, and `waits_for`. See [Session state](#session-state)                 |
 | `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of`      | `arm`: its ID, like `claude-code-1`                                                                                         |
-| `arm.prompt`         | Request      | `arm`, `prompt`                                          | `{}` once sent or queued                                                                                                    |
+| `arm.prompt`         | Request      | `arm`, `prompt`                                          | `{}` once sent or queued. Brings a stopped or failed arm back                                                               |
 | `arm.cancel`         | Request      | `arm`                                                    | `{}`                                                                                                                        |
 | `arm.stop`           | Request      | `arm`                                                    | `{}` once the process exits. A failed arm becomes `stopped`                                                                 |
-| `arm.history`        | Request      | `arm`                                                    | `updates`: every `arm.update` so far, your prompts too. Brings a stopped arm back                                           |
+| `arm.history`        | Request      | `arm`                                                    | `updates`: every `arm.update` so far, your prompts too. Brings a stopped arm back, but not a failed one                     |
 | `arm.attach`         | Request      | `arm`                                                    | `command`, `args`, `folder`, `env`, and `note` if the profile has one                                                       |
 | `arm.detach`         | Request      | `arm`                                                    | `{}`                                                                                                                        |
 | `arm.started`        | Notification |                                                          | `arm`, `session`, `agent`, `worktree`                                                                                       |
@@ -541,14 +550,14 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 New error codes:
 
-| Code     | Name               | When                                                           | `data`                            |
-| -------- | ------------------ | -------------------------------------------------------------- | --------------------------------- |
-| `-32009` | Agent not ready    | `arm.start` on an agent that isn't `ready`                     | `agent`, `state`, `reason`        |
-| `-32010` | Arm busy           | `arm.attach` during a turn, or `arm.prompt` to an attached arm | `arm`, `attached`                 |
-| `-32011` | No attach          | `arm.attach` on a profile with no `attach`                     | `agent`                           |
-| `-32012` | Mode not offered   | `session.set_mode` that no arm in the session can take         | `mode`                            |
-| `-32019` | Model not offered  | `arm.start` with a model setting for another agent             | `agent`, `from`                   |
-| `-32020` | Option not offered | `permission.answer` with an option ID the prompt didn't offer  | `permission`, `option`, `offered` |
+| Code     | Name               | When                                                                                   | `data`                            |
+| -------- | ------------------ | -------------------------------------------------------------------------------------- | --------------------------------- |
+| `-32009` | Agent not ready    | `arm.start` on an agent that isn't `ready`                                             | `agent`, `state`, `reason`        |
+| `-32010` | Arm busy           | `arm.attach` during a turn or while a prompt waits, or `arm.prompt` to an attached arm | `arm`, `attached`                 |
+| `-32011` | No attach          | `arm.attach` on a profile with no `attach`                                             | `agent`                           |
+| `-32012` | Mode not offered   | `session.set_mode` that no arm in the session can take                                 | `mode`                            |
+| `-32019` | Model not offered  | `arm.start` with a model setting for another agent                                     | `agent`, `from`                   |
+| `-32020` | Option not offered | `permission.answer` with an option ID the prompt didn't offer                          | `permission`, `option`, `offered` |
 
 An arm that can't take the session's mode fails with `arm.failed` and code `-32012`. An arm whose model the agent doesn't offer fails with `arm.failed` and code `-32019`.
 

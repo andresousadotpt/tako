@@ -7,6 +7,7 @@ use tako_protocol::method;
 use super::signed_out::{self, Said};
 use crate::acp::process::AgentProcess;
 use crate::daemon::Daemon;
+use crate::daemon::arm_records::WayBack;
 use crate::timestamp;
 
 pub struct Failure {
@@ -31,8 +32,14 @@ pub struct Failing<'a> {
 }
 
 impl Failing<'_> {
-    pub fn arm_failed(&self, daemon: &Arc<Daemon>, failure: &Failure) {
-        daemon.arm_failed(self.shown(daemon, failure));
+    pub fn arm_failed(&self, daemon: &Arc<Daemon>, failure: &Failure, way_back: WayBack) {
+        if daemon.arm_failed(self.shown(daemon, failure), way_back) {
+            super::drain(daemon, self.agent);
+        }
+    }
+
+    pub fn arm_didnt_come_back(&self, daemon: &Daemon, failure: &Failure) {
+        daemon.arm_didnt_come_back(self.shown(daemon, failure));
     }
 
     pub fn turn_failed(&self, daemon: &Daemon, failure: &Failure) {

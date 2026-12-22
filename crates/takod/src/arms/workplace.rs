@@ -16,7 +16,6 @@ pub enum Workplace {
         worktree: Worktree,
         agent_session: String,
         context: Option<String>,
-        resent: Option<String>,
     },
 }
 
@@ -63,7 +62,7 @@ fn add_to_session(daemon: &Daemon, spec: &ArmSpec, worktree: &Worktree) {
         branch: worktree.branch.clone(),
         base: worktree.base.clone(),
         context: None,
-        queue: Vec::new(),
+        queue: daemon.arms().queue_of(&spec.arm).unwrap_or_default(),
         model: spec.model.resolved.clone(),
         failure: None,
     };

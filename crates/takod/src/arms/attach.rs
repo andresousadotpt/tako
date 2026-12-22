@@ -62,6 +62,7 @@ pub fn arm_busy(arm: &ArmId, attached: bool) -> RpcError {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
     use tako_protocol::code;
     use tako_protocol::storage::RepoId;
     use tako_protocol::types::SessionId;
@@ -108,7 +109,7 @@ mod tests {
         );
         arms.lock_for_attach(&arm, 1).unwrap();
         let prompt = QueuedPrompt::Yours("Hi".to_string());
-        let error = arms.submit(&arm, prompt, None).unwrap_err();
+        let error = arms.submit(&arm, prompt, Value::Null).unwrap_err();
         assert_eq!(error.code, code::ARM_BUSY);
     }
 }

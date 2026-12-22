@@ -1,3 +1,5 @@
+pub mod arm_records;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -6,7 +8,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
@@ -22,7 +24,6 @@ use tokio::time::timeout;
 
 use crate::agents::Agents;
 use crate::arms::Arms;
-use crate::arms::queued::QueuedPrompt;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::diff::cache::DiffCache;
@@ -31,7 +32,6 @@ use crate::mcp::Mcp;
 use crate::mode_methods;
 use crate::repo_methods;
 use crate::secrets::cache::CachedStore;
-use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
 use crate::sessions::{self, Opened, Sessions, TakenOut};
@@ -252,11 +252,7 @@ impl Daemon {
         change: impl FnOnce(&mut SessionFile),
     ) -> Option<SessionFile> {
         let changed = self.shared().sessions.change(session, change)?;
-        self.notify_apps(
-            method::SESSION_CHANGED,
-            session_methods::info(self, &changed),
-        );
-        self.worktrees.plan_again();
+        self.notify_session_changed(&changed);
         Some(changed)
     }
 
@@ -279,6 +275,7 @@ impl Daemon {
 
     pub fn session_deleted(&self, session: &SessionId) {
         self.worktrees.stop_every_view_of(session);
+        self.arms.forget_histories_of(session);
         let mut shared = self.shared();
         if shared.session_to_show.as_ref() == Some(session) {
             shared.session_to_show = None;
@@ -300,39 +297,6 @@ impl Daemon {
                 change(record);
             }
         });
-    }
-
-    pub fn arm_failed(&self, failed: ArmFailed) {
-        self.change_arm_record(&failed.arm, |record| record.failure = Some(failed.clone()));
-        let mut shared = self.shared();
-        shared.notify_apps(method::ARM_FAILED, failed);
-        self.send_session_states(&mut shared);
-    }
-
-    pub fn forget_failure(&self, arm: &ArmId) {
-        let has_failed = self
-            .session_of(arm)
-            .and_then(|session| self.session_file(&session).ok())
-            .and_then(|file| file.arm(arm).map(|record| record.failure.is_some()));
-        if has_failed == Some(true) {
-            self.change_arm_record(arm, |record| record.failure = None);
-            self.send_session_states(&mut self.shared());
-        }
-    }
-
-    pub fn set_arm_queue(&self, arm: &ArmId, prompts: Vec<QueuedPrompt>) {
-        let is_same = {
-            let shared = self.shared();
-            let session = shared.sessions.session_of(arm);
-            let record = session
-                .as_ref()
-                .and_then(|session| shared.sessions.get(session))
-                .and_then(|file| file.arm(arm));
-            record.is_none_or(|record| record.queue == prompts)
-        };
-        if !is_same {
-            self.change_arm_record(arm, |record| record.queue = prompts);
-        }
     }
 
     pub fn add_repos(&self, session: &SessionId, identified: &[(PathBuf, Option<RepoId>)]) {
@@ -365,6 +329,10 @@ impl Daemon {
 
     pub fn turn_ended(&self, arm: &ArmId) {
         self.arms.set_in_turn(arm, false);
+        self.failed_arms_turn_ended(arm);
+    }
+
+    pub fn failed_arms_turn_ended(&self, arm: &ArmId) {
         self.worktrees.turn_ended(arm);
         let is_idle_drain = {
             let mut shared = self.shared();

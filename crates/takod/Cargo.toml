@@ -29,7 +29,7 @@ libc.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 time = { workspace = true, features = ["parsing"] }
-tokio = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["process", "signal"] }
 serde-saphyr = { workspace = true, features = ["serialize"] }
 yaml-edit.workspace = true
 gix-url.workspace = true

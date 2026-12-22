@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +21,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::batch::{BATCH_GAP, Batch};
+use super::comeback::Opened;
 use super::failure::{Failing, Failure};
 use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
@@ -32,7 +32,7 @@ use super::redaction::redact_shown;
 use super::workplace::{self, Workplace};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
-    self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, SessionSetup,
+    self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, Restore, SessionSetup,
 };
 use crate::acp::mode::ModeChoice;
 use crate::acp::permission::Decision;
@@ -43,6 +43,7 @@ use crate::agents::profile::{Deny, Modes};
 use crate::agents::requests::Requests;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
+use crate::daemon::arm_records::WayBack;
 use crate::mcp;
 use crate::mcp::asked::{self, Asker};
 use crate::mcp::entry::{SetupFor, TakoSetup};
@@ -50,6 +51,7 @@ use crate::mcp::sign_in::Owner;
 
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
+pub const LAST_WORDS_WAIT: Duration = Duration::from_secs(1);
 pub const CANCELLED: &str = "cancelled";
 pub const MODE_SET_WAIT: Duration = Duration::from_secs(10);
 
@@ -85,11 +87,31 @@ impl ArmSpec {
 struct Turn {
     prompt: QueuedPrompt,
     task: JoinHandle<Result<PromptResponse, Error>>,
+    was_answered: bool,
     prompting: Arc<AtomicBool>,
     sent_update: bool,
+    is_canceled: bool,
 }
 
 impl Turn {
+    async fn answer(&mut self) -> Result<PromptResponse, Error> {
+        let answer = (&mut self.task)
+            .await
+            .unwrap_or_else(|error| Err(Error::into_internal_error(error)));
+        self.was_answered = true;
+        answer
+    }
+
+    fn retry(self) -> Option<QueuedPrompt> {
+        if self.is_canceled {
+            None
+        } else if self.sent_update {
+            Some(self.prompt.going_on())
+        } else {
+            Some(self.prompt.sent_again())
+        }
+    }
+
     fn waits_for_the_worktree(&self) -> bool {
         !self.prompting.load(Ordering::Acquire)
     }
@@ -98,6 +120,7 @@ impl Turn {
 struct SetUp {
     capabilities: AgentCapabilities,
     session: SessionId,
+    opened: Opened,
     modes: ArmModes,
     model: Applied,
 }
@@ -122,7 +145,8 @@ struct Runner {
     events: mpsc::UnboundedReceiver<AgentEvent>,
     batch: Batch,
     flush_at: Option<Instant>,
-    waiting: VecDeque<QueuedPrompt>,
+    opened: Opened,
+    holds_work: bool,
     turn: Option<Turn>,
 }
 
@@ -172,6 +196,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
         Ok(SetUp {
             capabilities,
             session,
+            opened,
             modes,
             model,
         }) => {
@@ -192,7 +217,8 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 events,
                 batch: Batch::default(),
                 flush_at: None,
-                waiting: VecDeque::new(),
+                opened,
+                holds_work: opened != Opened::New,
                 turn: None,
             };
             runner.live(commands).await;
@@ -211,9 +237,10 @@ fn fail_start(
     failure: Failure,
     process: Option<&AgentProcess>,
 ) {
-    end_arm(daemon, spec);
-    spec.failing(process).arm_failed(daemon, &failure);
+    daemon.mcp().tokens().end_arm(&spec.arm);
     temp::remove(&spec.temp);
+    spec.failing(process)
+        .arm_failed(daemon, &failure, WayBack::default());
 }
 
 fn with_deny(plan: &StartPlan, delivery: Delivery) -> Result<StartPlan, String> {
@@ -265,7 +292,7 @@ async fn set_up(
     )
     .await;
     let setup = session_setup(spec, worktree, &capabilities, &tako);
-    let session = open_agent_session(client, spec, &capabilities, &setup).await?;
+    let (session, opened) = open_agent_session(client, spec, &capabilities, &setup).await?;
     if let Some(context) = tako.context {
         workplace::remember_context(daemon, &spec.arm, context);
     }
@@ -284,6 +311,7 @@ async fn set_up(
     Ok(SetUp {
         capabilities,
         session: id,
+        opened,
         modes,
         model,
     })
@@ -356,11 +384,12 @@ async fn open_agent_session(
     spec: &ArmSpec,
     capabilities: &AgentCapabilities,
     setup: &SessionSetup,
-) -> Result<AgentSession, Failure> {
+) -> Result<(AgentSession, Opened), Failure> {
     let Workplace::Restore { agent_session, .. } = &spec.workplace else {
         return client
             .new_session(setup)
             .await
+            .map(|session| (session, Opened::New))
             .map_err(|error| agent_failure(&error));
     };
     let id = SessionId::new(agent_session.as_str());
@@ -368,13 +397,19 @@ async fn open_agent_session(
         .restore(capabilities, &id, setup)
         .await
         .map_err(|error| agent_failure(&error))?;
-    restored.ok_or_else(|| Failure {
-        code: code::INTERNAL_ERROR,
-        message: format!(
-            "{} can't load or resume its agent session. Start the arm again.",
-            spec.shown_name
-        ),
-    })
+    let opened = match client::restore_kind(capabilities) {
+        Restore::Resume => Opened::Resumed,
+        Restore::Load | Restore::StartAgain => Opened::Loaded,
+    };
+    restored
+        .map(|session| (session, opened))
+        .ok_or_else(|| Failure {
+            code: code::INTERNAL_ERROR,
+            message: format!(
+                "{} can't load or resume its agent session. Start the arm again.",
+                spec.shown_name
+            ),
+        })
 }
 
 async fn set_mode(
@@ -405,15 +440,14 @@ impl Runner {
         self.keep_replay(&early);
         self.notify_started();
         self.handle_early(early).await;
+        self.start_next_turn();
+        self.daemon.arm_has_started_again(&self.spec.arm);
         loop {
             self.apply_pending_mode().await;
             self.start_next_turn();
             let flow = tokio::select! {
                 command = commands.recv() => match command {
-                    Some(Command::Prompt(prompt)) => {
-                        self.waiting.push_back(prompt);
-                        Flow::Go
-                    }
+                    Some(Command::PromptWaits) => Flow::Go,
                     Some(Command::Cancel) => {
                         self.cancel();
                         if self.turn.is_none() {
@@ -480,18 +514,13 @@ impl Runner {
         }
         replay.extend(self.batch.flush());
         let known_values = self.daemon.secret_values();
-        let mut replay: Vec<Value> = replay
+        let replay: Vec<Value> = replay
             .into_iter()
             .map(|update| redact_shown(update, &known_values))
             .collect();
-        if let Workplace::Restore {
-            resent: Some(resent),
-            ..
-        } = &self.spec.workplace
-        {
-            replay = super::with_resent(replay, super::shown_prompt(&self.daemon, resent));
-        }
-        self.daemon.arms().put_replay_first(&self.spec.arm, replay);
+        self.daemon
+            .arms()
+            .open_history(&self.spec.arm, self.opened, replay);
     }
 
     async fn handle_early(&mut self, early: Vec<AgentEvent>) {
@@ -619,8 +648,14 @@ impl Runner {
         if self.turn.is_some() {
             return;
         }
-        let Some(prompt) = self.waiting.pop_front() else {
+        let Some(prompt) = self.daemon.arms().next_prompt(&self.spec.arm) else {
             return;
+        };
+        self.daemon.save_arm_queue(&self.spec.arm);
+        let prompt = if self.holds_work {
+            prompt
+        } else {
+            prompt.for_a_new_agent_session()
         };
         self.daemon.turn_started(&self.spec.arm);
         self.notify_turn_started();
@@ -639,13 +674,15 @@ impl Runner {
         self.turn = Some(Turn {
             prompt,
             task,
+            was_answered: false,
             prompting,
             sent_update: false,
+            is_canceled: false,
         });
     }
 
     fn is_busy(&self) -> bool {
-        self.turn.is_some() || !self.waiting.is_empty()
+        self.turn.is_some() || self.daemon.arms().has_a_prompt(&self.spec.arm)
     }
 
     fn take_turn(&mut self) -> Option<Turn> {
@@ -684,6 +721,7 @@ impl Runner {
     fn handle_update(&mut self, update: Value) {
         if let Some(turn) = self.turn.as_mut() {
             turn.sent_update = true;
+            self.holds_work = true;
         }
         self.went_on();
         for ready in self.batch.add(update) {
@@ -761,6 +799,9 @@ impl Runner {
 
     fn end_turn(&mut self, ended: Result<PromptResponse, Error>) -> Flow {
         self.flush();
+        if ended.as_ref().is_err_and(|error| self.lost_agent(error)) {
+            return Flow::Crashed;
+        }
         let Some(turn) = self.take_turn() else {
             return Flow::Go;
         };
@@ -770,9 +811,8 @@ impl Runner {
                 self.notify_turn_ended(&response);
                 Flow::Go
             }
-            Err(error) if self.lost_agent(&error) => Flow::Crashed,
             Err(error) => {
-                self.turn_failed(&turn, &error);
+                self.turn_failed(turn, &error);
                 Flow::Go
             }
         }
@@ -807,7 +847,7 @@ impl Runner {
         self.daemon.notify_apps(method::ARM_TURN_ENDED, ended);
     }
 
-    fn turn_failed(&mut self, turn: &Turn, error: &Error) {
+    fn turn_failed(&self, turn: Turn, error: &Error) {
         let Some(limit) = pause::rate_limit(i32::from(error.code), error.data.as_ref()) else {
             let failure = agent_failure(error);
             self.spec
@@ -816,39 +856,27 @@ impl Runner {
             self.went_on();
             return;
         };
-        let retry = if turn.sent_update {
-            QueuedPrompt::go_on()
-        } else {
-            turn.prompt.clone().sent_again()
+        let failed = Waiting {
+            arm: self.spec.arm.clone(),
+            prompt: if turn.sent_update {
+                turn.prompt.going_on()
+            } else {
+                turn.prompt.sent_again()
+            },
         };
-        let failed = self.waiting_prompt(retry);
-        let later: Vec<Waiting> = self
-            .waiting
-            .drain(..)
-            .map(|prompt| Waiting {
-                arm: self.spec.arm.clone(),
-                prompt,
-            })
-            .collect();
         self.notify_stop_reason(QUEUED.to_string());
-        super::rate_limited(&self.daemon, &self.spec.agent, &limit, failed, later);
+        super::rate_limited(&self.daemon, &self.spec.agent, &limit, failed);
     }
 
     fn went_on(&self) {
         super::went_on(&self.daemon, &self.spec.agent, &self.spec.arm);
     }
 
-    fn waiting_prompt(&self, prompt: QueuedPrompt) -> Waiting {
-        Waiting {
-            arm: self.spec.arm.clone(),
-            prompt,
-        }
-    }
-
     fn cancel(&mut self) {
-        match &self.turn {
+        match &mut self.turn {
             Some(turn) if turn.waits_for_the_worktree() => self.drop_waiting_turn(),
-            Some(_) => {
+            Some(turn) => {
+                turn.is_canceled = true;
                 let _ = self.client.cancel(&self.session);
             }
             None => {}
@@ -898,8 +926,8 @@ impl Runner {
         let Some(mut turn) = self.take_turn() else {
             return;
         };
-        match timeout(TURN_END_WAIT, &mut turn.task).await {
-            Ok(Ok(Ok(response))) => {
+        match timeout(TURN_END_WAIT, turn.answer()).await {
+            Ok(Ok(response)) => {
                 self.flush();
                 self.notify_turn_ended(&response);
             }
@@ -917,22 +945,48 @@ impl Runner {
         asked::cancel(&self.daemon, &self.sign_in_owner());
     }
 
-    async fn crashed(mut self) {
+    async fn take_last_words(&mut self) {
+        let answer = match self.turn.as_mut() {
+            Some(turn) if !turn.was_answered => timeout(LAST_WORDS_WAIT, turn.answer()).await.ok(),
+            _ => None,
+        };
+        for event in self.early_events() {
+            if let AgentEvent::Update(update) = event {
+                self.handle_update(update);
+            }
+        }
         self.flush();
-        if let Some(turn) = self.take_turn() {
+        if let Some(Ok(response)) = answer {
+            self.take_turn();
+            self.went_on();
+            self.notify_turn_ended(&response);
+        }
+    }
+
+    async fn crashed(mut self) {
+        self.take_last_words().await;
+        self.end_process().await;
+        let turn = self.turn.take();
+        let was_in_turn = turn.is_some();
+        if let Some(turn) = &turn {
             turn.task.abort();
         }
-        self.end_process().await;
         let failure = Failure {
             code: code::INTERNAL_ERROR,
             message: format!("{} stopped.", self.spec.shown_name),
         };
-        end_arm(&self.daemon, &self.spec);
-        workplace::forget_agent_session(&self.daemon, &self.spec.arm);
+        let way_back = WayBack {
+            retry: turn.and_then(Turn::retry),
+            loses_agent_session: !self.holds_work,
+        };
+        self.daemon.mcp().tokens().end_arm(&self.spec.arm);
+        temp::remove(&self.spec.temp);
         self.spec
             .failing(Some(&self.process))
-            .arm_failed(&self.daemon, &failure);
-        temp::remove(&self.spec.temp);
+            .arm_failed(&self.daemon, &failure, way_back);
+        if was_in_turn {
+            self.daemon.failed_arms_turn_ended(&self.spec.arm);
+        }
     }
 }
 
@@ -964,9 +1018,7 @@ fn note_allow(
 
 async fn turn_end(turn: &mut Option<Turn>) -> Result<PromptResponse, Error> {
     match turn.as_mut() {
-        Some(turn) => (&mut turn.task)
-            .await
-            .unwrap_or_else(|error| Err(Error::into_internal_error(error))),
+        Some(turn) => turn.answer().await,
         None => std::future::pending().await,
     }
 }
@@ -977,3 +1029,6 @@ async fn flush_time(flush_at: Option<Instant>) {
         None => std::future::pending().await,
     }
 }
+
+#[cfg(test)]
+mod tests;
