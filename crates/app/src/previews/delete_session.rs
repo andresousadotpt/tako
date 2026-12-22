@@ -12,6 +12,7 @@ const RUNNING_SESSION: &str = "flaky";
 enum Shown {
     Menu { session: &'static str, y: f32 },
     AfterDelete,
+    Palette,
 }
 
 fn repo(name: &str) -> RepoId {
@@ -148,6 +149,14 @@ fn render_deleting(mode: ThemeMode, takod: Arc<FakeTakod>, shown: Shown) -> Pict
             Shown::AfterDelete => {
                 workspace.delete_session(SessionId(SAMPLE_SESSION.to_string()), window, cx)
             }
+            Shown::Palette => {
+                workspace.toggle_palette(window, cx);
+                if let Some(palette) = workspace.palette() {
+                    palette.update(cx, |palette, cx| {
+                        palette.type_text("delete session", window, cx)
+                    });
+                }
+            }
         })
     })
     .expect("can't delete in the window");
@@ -230,4 +239,19 @@ fn delete_question_screen_with_a_gone_folder_and_changes() {
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn kept_branch_screen() {
     preview_deleting("66-kept-branch", with_a_kept_branch, Shown::AfterDelete);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn palette_delete_screens() {
+    preview_deleting(
+        "palette-delete-session",
+        || takod_with(SAMPLE_SESSION, false),
+        Shown::Palette,
+    );
+    preview_deleting(
+        "palette-delete-session-arm-working",
+        || takod_with(SAMPLE_SESSION, true),
+        Shown::Palette,
+    );
 }

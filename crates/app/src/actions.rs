@@ -13,6 +13,7 @@ actions!(
         NewSession,
         AddFolder,
         StopSessionArms,
+        DeleteShownSession,
         ToggleCommandPalette,
         StopAllAndQuit,
         InstallCli,

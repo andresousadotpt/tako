@@ -3,10 +3,10 @@ use gpui::{
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render,
     StatefulInteractiveElement, Styled, Subscription, Window, anchored, deferred, div, point, px,
 };
-use tako_protocol::session::ArmState;
-use tako_protocol::types::{SessionId, SessionState};
+use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
+use crate::delete_session::has_a_busy_arm;
 use crate::delete_session::question::{DELETE_SESSION, STOP_ITS_ARMS_FIRST};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -85,23 +85,9 @@ impl SessionMenu {
         }
     }
 
-    fn has_a_busy_arm(&self, session: &SessionId, cx: &Context<SessionMenu>) -> bool {
-        let connection = self.connection.read(cx);
-        match connection.live_sessions().session(session) {
-            Some(live) => live
-                .info()
-                .arms
-                .iter()
-                .any(|arm| arm.in_turn || arm.state == ArmState::Attached),
-            None => connection
-                .session(session)
-                .is_some_and(|summary| summary.state == SessionState::Running),
-        }
-    }
-
     fn menu(&self, open: &Open, cx: &Context<SessionMenu>) -> AnyElement {
         let palette = cx.palette();
-        let is_busy = self.has_a_busy_arm(&open.session, cx);
+        let is_busy = has_a_busy_arm(self.connection.read(cx), &open.session);
         let menu = div()
             .id("session-menu")
             .debug_selector(|| "session-menu".to_string())

@@ -155,7 +155,9 @@ fn nothing_typed(lists: &Lists) -> Vec<Group> {
         (labels::SESSIONS, first_rows(others)),
         (
             labels::ACTIONS,
-            actions_now(lists).map(action_row).collect(),
+            actions_now(lists)
+                .map(|action| action_row(action, lists.now))
+                .collect(),
         ),
         (labels::PAGES, pages),
     ]
@@ -320,7 +322,7 @@ fn action_candidates(query: &str, lists: &Lists) -> Vec<Candidate> {
     actions_now(lists)
         .map(|action| Candidate {
             names: names_of(action, query),
-            row: action_row(action),
+            row: action_row(action, lists.now),
         })
         .collect()
 }
@@ -340,14 +342,15 @@ fn names_of(action: &PaletteAction, query: &str) -> Vec<String> {
         .collect()
 }
 
-fn action_row(action: &'static PaletteAction) -> Row {
+fn action_row(action: &'static PaletteAction, now: &Now) -> Row {
+    let blocked = action.when.blocked(now);
     Row {
         pick: Pick::Action(ListedAction(action)),
         mark: Mark::Icon(action.icon),
         title: action.name.to_string(),
-        detail: None,
+        detail: blocked.map(str::to_string),
         badges: Vec::new(),
-        waits: false,
+        waits: blocked.is_some(),
         card: false,
     }
 }
@@ -603,6 +606,7 @@ mod tests {
         let now = Now {
             session_open: true,
             arm_running: false,
+            arm_works: false,
             modes: vec![PermissionMode::Ask],
         };
         let groups = listed("add a folder", &now, &[]);

@@ -151,9 +151,9 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 
 "-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
 
-The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, and both Quit rows an arrow out of a door.
+The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, and Delete session a trash can.
 
-**Delete session** ships with #36. It deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)).
+**Delete session** deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)). While an arm is in a turn or attached, its row stays, gray, and says "Stop its arms first", like in the sidebar's menu.
 
 ### Add an action
 
@@ -170,7 +170,7 @@ pub struct PaletteAction {
 ```
 
 - **`name`** is what the row says, with the same words as the button or menu item. **`keywords`** are other words that find it, like "theme" for Appearance.
-- **`when`** is `Always`, `SessionOpen`, `ArmRunning`, or `ModeOffered`: a session is open, and one of its agents has that mode. The palette hides an action that can't run now. It reads the app's state, not a window, so it works with the window closed. While the link to `takod` is down, it hides the actions that need a session.
+- **`when`** is `Always`, `SessionOpen`, `ArmRunning`, `NoArmWorks`, or `ModeOffered`: a session is open, and one of its agents has that mode. The palette hides an action that can't run now. Only `NoArmWorks`, for Delete session, shows a gray row that says why. It reads the app's state, not a window, so it works with the window closed. While the link to `takod` is down, it hides the actions that need a session.
 - **`action`** makes a GPUI action, the kind menus and shortcuts already use. The palette sends it to the main window. A row shows the action's shortcut, read from its key binding.
 
 To add one, a feature:

@@ -3,7 +3,10 @@ use std::borrow::Cow;
 use gpui::{AssetSource, Result, SharedString};
 use gpui_kit_assets::{Assets as ComponentIcons, icon_assets};
 
-icon_assets!(TakoIcons, [Circle, Contrast, GitBranch, LogOut, X, Zap]);
+icon_assets!(
+    TakoIcons,
+    [Circle, Contrast, GitBranch, LogOut, Trash, X, Zap]
+);
 
 struct AppIcons;
 

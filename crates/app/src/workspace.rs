@@ -12,7 +12,9 @@ use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, ShownError
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
-use crate::actions::{AddFolder, CloseWindow, NewSession, SetMode, StopSessionArms};
+use crate::actions::{
+    AddFolder, CloseWindow, DeleteShownSession, NewSession, SetMode, StopSessionArms,
+};
 use crate::connection::Connection;
 use crate::delete_session::{DeleteSession, SessionDeleted};
 use crate::link_state::{BannerAction, LinkState};
@@ -289,6 +291,17 @@ impl Workspace {
             .update(cx, |view, cx| view.ask_or_stop_all(cx));
     }
 
+    fn on_delete_shown_session(
+        &mut self,
+        _: &DeleteShownSession,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Selection::Session(session) = self.selection.clone() {
+            self.delete_session(session, window, cx);
+        }
+    }
+
     pub fn act_on_banner(&mut self, action: BannerAction, cx: &mut Context<Workspace>) {
         match action {
             BannerAction::OpenLoginItems => launch_agent::open_login_items(),
@@ -456,6 +469,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Workspace::on_add_folder))
             .on_action(cx.listener(Workspace::on_set_mode))
             .on_action(cx.listener(Workspace::on_stop_session_arms))
+            .on_action(cx.listener(Workspace::on_delete_shown_session))
             .relative()
             .flex()
             .size_full()

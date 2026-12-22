@@ -483,3 +483,86 @@ fn a_new_session_with_the_same_name_gets_no_old_text(cx: &mut TestAppContext) {
         .unwrap();
     assert_eq!(text, "");
 }
+
+fn search_delete_session(harness: &Harness, cx: &mut TestAppContext) {
+    harness.press_keys("cmd-k", cx);
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), "delete session");
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_palette_deletes_the_session_on_screen(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("session-api", cx);
+    deletes(&harness, json!([]));
+    search_delete_session(&harness, cx);
+    harness.press_keys("enter", cx);
+    assert_eq!(
+        harness.deletes_sent(),
+        [json!({"session": "api", "discard": [], "delete_anyway": []})]
+    );
+    assert!(!harness.is_on_screen("command-palette", cx));
+    assert!(!harness.is_on_screen("session-api", cx));
+    assert_eq!(harness.selection(cx), Selection::Home);
+}
+
+#[gpui::test]
+fn the_palette_asks_before_it_loses_changes_and_gives_the_focus_back(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("session-api", cx);
+    type_in_composer(&harness, "Add re", cx);
+    would_lose(
+        &harness.takod,
+        vec![changes(1, &["src/client.ts"], &[])],
+        vec![],
+    );
+    search_delete_session(&harness, cx);
+    harness.press_keys("enter", cx);
+    assert!(harness.question(cx).is_some());
+    harness.escape(cx);
+    assert!(harness.question(cx).is_none());
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), "try");
+    cx.run_until_parked();
+    let text = window
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).composer_text(cx)
+        })
+        .unwrap();
+    assert_eq!(text, "Add retry");
+}
+
+#[gpui::test]
+fn with_no_session_on_screen_the_palette_has_no_delete_session(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    search_delete_session(&harness, cx);
+    assert!(harness.is_on_screen("command-palette", cx));
+    assert!(!harness.is_on_screen("palette-action-Delete session", cx));
+}
+
+#[gpui::test]
+fn the_palette_row_is_gray_while_an_arm_works_or_is_attached(cx: &mut TestAppContext) {
+    for (state, in_turn) in [("running", true), ("attached", false)] {
+        let harness = start(cx);
+        harness
+            .takod
+            .set_reply(method::SESSION_GET, info(state, in_turn));
+        harness.click("session-api", cx);
+        search_delete_session(&harness, cx);
+        let detail = harness
+            .window(cx)
+            .read_with(cx, |workspace, cx| {
+                let palette = workspace.palette().unwrap().read(cx);
+                let rows = palette.groups().iter().flat_map(|group| &group.rows);
+                rows.filter(|row| row.waits)
+                    .find_map(|row| row.detail.clone())
+            })
+            .unwrap();
+        assert_eq!(detail.as_deref(), Some("Stop its arms first"), "{state}");
+        harness.click("palette-action-Delete session", cx);
+        assert!(harness.is_on_screen("command-palette", cx), "{state}");
+        assert!(harness.deletes_sent().is_empty(), "{state}");
+        harness.press_keys("escape escape", cx);
+    }
+}

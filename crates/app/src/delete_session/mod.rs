@@ -9,13 +9,26 @@ use gpui::{
     Context, Entity, EventEmitter, FocusHandle, IntoElement, ParentElement, Render, Styled, Window,
     div,
 };
-use tako_protocol::session::{SessionDeleteParams, SessionDeleteResult, UncommittedChangesData};
-use tako_protocol::types::SessionId;
+use gpui_kit_assets::IconName;
+use tako_protocol::session::{
+    ArmState, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
+};
+use tako_protocol::types::{SessionId, SessionState};
 use tako_protocol::{CallError, code};
 
 use self::question::{KeptLine, Question, RepoFolders, kept_lines, questions, title};
+use crate::actions::DeleteShownSession;
 use crate::connection::Connection;
+use crate::palette::registry::{PaletteAction, When};
 use crate::sessions;
+
+pub const PALETTE_ACTIONS: &[PaletteAction] = &[PaletteAction {
+    name: question::DELETE_SESSION,
+    keywords: &["remove"],
+    icon: IconName::Trash,
+    when: When::NoArmWorks,
+    action: || Box::new(DeleteShownSession),
+}];
 
 pub struct SessionDeleted(pub SessionId);
 
@@ -46,6 +59,19 @@ pub struct DeleteSession {
     asking: Option<Asking>,
     deleting: BTreeSet<SessionId>,
     kept: Vec<KeptLine>,
+}
+
+pub fn has_a_busy_arm(connection: &Connection, session: &SessionId) -> bool {
+    match connection.live_sessions().session(session) {
+        Some(live) => live
+            .info()
+            .arms
+            .iter()
+            .any(|arm| arm.in_turn || arm.state == ArmState::Attached),
+        None => connection
+            .session(session)
+            .is_some_and(|summary| summary.state == SessionState::Running),
+    }
 }
 
 fn nothing_confirmed(session: SessionId) -> SessionDeleteParams {

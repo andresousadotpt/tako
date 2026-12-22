@@ -16,6 +16,7 @@ use tako_protocol::CallError;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
+use crate::delete_session::has_a_busy_arm;
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
@@ -254,6 +255,10 @@ impl PaletteView {
         Now {
             session_open: self.linked(cx) && self.session.is_some(),
             arm_running: session_view.can_stop_all(cx),
+            arm_works: self
+                .session
+                .as_ref()
+                .is_some_and(|session| has_a_busy_arm(self.connection.read(cx), session)),
             modes: session_view.offered_modes(),
         }
     }
