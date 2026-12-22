@@ -8,16 +8,16 @@ tako has three programs that talk over a socket, an agent on the other end of ev
 
 It follows these ADRs:
 
-| ADR                                   | What it decides for the tests                                                                          |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| [0001](../adrs/0001-app-shell.md)     | The app is GPUI. Read Zed's source for examples                                                        |
-| [0002](../adrs/0002-process-model.md) | JSON-RPC over `~/.tako/takod.sock`. Socket `0600`, peer user ID check. The notifier is a release check |
-| [0003](../adrs/0003-agents.md)        | Every agent runs through ACP and an agent profile. tako's code never names an agent                    |
-| [0006](../adrs/0006-system.md)        | Only `takod` touches the Keychain, through `keyring-core`. One redaction function                      |
-| [0008](../adrs/0008-release.md)       | The [release checks](../adrs/0008-release.md#release-checks) run on a signed build on a real Mac       |
-| [0009](../adrs/0009-git-hosts.md)     | `gh` and `glab` by absolute path, with `--json` and no prompts                                         |
-| [0011](../adrs/0011-ci-security.md)   | PR checks: `pull_request`, read-only, no secrets, `run-ci` label, GitHub-hosted runners                |
-| [0014](../adrs/0014-trust-sandbox.md) | The sandbox [release check](../adrs/0014-trust-sandbox.md#release-check) with every shipped profile    |
+| ADR                                   | What it decides for the tests                                                                                   |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [0001](../adrs/0001-app-shell.md)     | The app is GPUI. Read Zed's source for examples                                                                 |
+| [0002](../adrs/0002-process-model.md) | JSON-RPC over `~/.tako/takod.sock`. Socket `0600`, peer user ID check. The notifier is a release check          |
+| [0003](../adrs/0003-agents.md)        | Every agent runs through ACP and an agent profile. tako's code never names an agent                             |
+| [0006](../adrs/0006-system.md)        | Only `takod` touches the Keychain, through `keyring-core`. One redaction function                               |
+| [0008](../adrs/0008-release.md)       | The [release checks](../adrs/0008-release.md#release-checks) run on a signed build on a real Mac                |
+| [0009](../adrs/0009-git-hosts.md)     | `gh` and `glab` by absolute path, with `--json` and no prompts                                                  |
+| [0011](../adrs/0011-ci-security.md)   | Checks on each push to `main`, and on PRs with the `run-ci` label. Read-only, no secrets, GitHub-hosted runners |
+| [0014](../adrs/0014-trust-sandbox.md) | The sandbox [release check](../adrs/0014-trust-sandbox.md#release-check) with every shipped profile             |
 
 The M1 issues it must fit: the workspace (#2), PR checks (#3), `takod` and the socket (#4), the app shell (#5), the CLI (#6), `~/.tako` (#7), secrets (#9), the speed budget in CI (#11), and the Linux build (#97). TDD 0002 (`takod` and the socket protocol) and TDD 0003 (`~/.tako` files) are in progress at the same time.
 
@@ -40,7 +40,7 @@ The M1 issues it must fit: the workspace (#2), PR checks (#3), `takod` and the s
 
 ## Design
 
-Six levels, from fast and many to slow and few. CI runs the first five on every PR. The owner runs the last one before a release.
+Six levels, from fast and many to slow and few. CI runs the first five on every PR and on each push to `main`. The owner runs the last one before a release.
 
 ### Levels
 
@@ -287,7 +287,7 @@ Some things only a signed build, a real agent, or a real login shows. They never
 
 ### CI
 
-Two jobs in the PR workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `pull_request`, `contents: read`, no secrets, only with the `run-ci` label.
+Two jobs in the workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label.
 
 | Job   | Runner         | Steps                                                                                                                                                                                      |
 | ----- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

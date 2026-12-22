@@ -40,7 +40,7 @@ Every decision serves three goals, in this order:
 
 Targets from the first build. A change that misses one is a bug.
 
-`make check-speed` checks redaction, search, the diff engine, start time, typing, the terminal, the CLI, and memory on every PR ([TDD 0004 › CI](../tdds/0004-tests.md#ci)). It builds release and fails the PR when a measure misses its target:
+`make check-speed` checks redaction, search, the diff engine, start time, typing, the terminal, the CLI, and memory on every PR and on each push to `main` ([TDD 0004 › CI](../tdds/0004-tests.md#ci)). It builds release and fails when a measure misses its target:
 
 - **Redaction:** the median of 10 runs of `tako_redact::redact` on one 16 KB tool call output, with 20 values in the secret store. `takod` runs it on each `arm.update` ([TDD 0008](../tdds/0008-session-view.md#redaction)). It took 0.24 ms on an Apple M4 Pro.
 - **Search:** the median of 10 runs of `tako_search::rank` on two lists, for the [command palette](../tdds/0013-command-palette.md#checks). Each run ranks five queries, and the slowest one counts. On an Apple M4 Pro, 1,000 rows took 0.03 ms and 256,000 file paths took 4.7 ms.

@@ -650,4 +650,4 @@ make check
 - **`make check-scroll`** builds release and draws a 10,000-line diff while it scrolls, with no window. It fails when a frame takes over 8.3 ms ([TDD 0011](../docs/tdds/0011-git.md#checks)). It isn't in CI. Run it when the Mac is quiet.
 - **`make check-typing`** builds release and types in the same sample files, with no window. It fails when the 99th percentile of the keys is 16 ms or more. It isn't in CI. Run it when the Mac is quiet.
 - **`make check-terminal`** builds release and types into a terminal with no window. It fails when the 99th percentile from a key to its frame is 16 ms or more ([TDD 0016](../docs/tdds/0016-terminal.md#speed)). It isn't in CI. Run it when the Mac is quiet.
-- **CI** runs the same checks on each PR with the `run-ci` label. See [.github/](../.github/about.md#pr-checks).
+- **CI** runs the same checks on each push to `main`, and on each PR with the `run-ci` label. See [.github/](../.github/about.md#pr-checks).

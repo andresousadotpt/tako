@@ -2,19 +2,19 @@
 
 GitHub settings for this repo.
 
-| Path                                             | What's in it                                                                                                                                                    |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label |
-| [workflows/check.yml](workflows/check.yml)       | PR checks: `make check`, `make test-e2e`, `cargo build --locked`, and `make check-speed` on macOS, `cargo check` on Linux, and zizmor on every workflow         |
-| [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                       |
-| [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, and Prettier, 7 days after each release                                                                                     |
-| [CODEOWNERS](CODEOWNERS)                         | The owner reviews every change to `workflows/` and to `CODEOWNERS`                                                                                              |
+| Path                                             | What's in it                                                                                                                                                            |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label         |
+| [workflows/check.yml](workflows/check.yml)       | Checks for PRs and `main`: `make check`, `make test-e2e`, `cargo build --locked`, and `make check-speed` on macOS, `cargo check` on Linux, and zizmor on every workflow |
+| [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                               |
+| [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, and Prettier, 7 days after each release                                                                                             |
+| [CODEOWNERS](CODEOWNERS)                         | The owner reviews every change to `workflows/` and to `CODEOWNERS`                                                                                                      |
 
 Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKILL.md). CI rules are in [ADR 0011](../docs/adrs/0011-ci-security.md).
 
 ## PR checks
 
-The checks run only when a PR has the `run-ci` label. Without it, they show as skipped.
+The checks run when a PR has the `run-ci` label. Without it, they show as skipped. They also run on each push to `main`.
 
 | Job         | Runner         | What it runs                                                                                                            |
 | ----------- | -------------- | ----------------------------------------------------------------------------------------------------------------------- |

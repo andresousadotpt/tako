@@ -42,7 +42,7 @@ Untrusted code never runs where a secret or a write token is. Every action is lo
 
 ### Workflows
 
-7. PR checks run on `pull_request` only, with `permissions: contents: read` and no secrets. They run only when a PR has the `run-ci` label. See [Run CI only when you ask](#run-ci-only-when-you-ask).
+7. PR checks run on `pull_request` only, with `permissions: contents: read` and no secrets. They run only when a PR has the `run-ci` label. See [Run CI only when you ask](#run-ci-only-when-you-ask). The same checks also run on each push to `main`. See [Changes](#changes).
 8. No workflow uses `pull_request_target`, `issue_comment`, or `workflow_run` to run PR code.
 9. Every action that a workflow uses is in `.github/workflows/actions.lock`, made with `gh actions-lock`. Dependabot updates it. The `require lockfile` Actions policy blocks any workflow that isn't in it.
 10. Event data reaches scripts through `env:`, never as `${{ github.event.* }}` inside `run:`.
@@ -110,6 +110,10 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 - **Cost:** the artifact moves between two jobs, so the sign job must check that it came from the build job of the same run.
 - **Risk:** someone takes over the owner's GitHub account. They could approve a release. Fallback: a passkey or hardware key on the account, and rotate all five secrets `[AI INFERRED]`.
 - **Risk:** a bad action inside the sign job reads the secrets. That's why step 17 keeps actions out of it.
+
+## Changes
+
+- **2026-12-22:** You decided that the checks also run on each push to `main`. Work lands there without a PR, so CI never saw it. The run has no secrets and a read-only token, as on a PR, and only the owner can push to `main` (rule 5). PRs still need the `run-ci` label.
 
 ## Sources
 
