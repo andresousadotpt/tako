@@ -12,7 +12,7 @@ use tako_protocol::terminal::TerminalsRunningData;
 use tako_protocol::types::SessionId;
 
 use crate::arm_methods;
-use crate::arms::attach::arm_busy;
+use crate::arms::attach::arm_works;
 use crate::daemon::Daemon;
 use crate::git::{Git, GitError};
 use crate::params::field;
@@ -79,19 +79,15 @@ fn take_out_if_idle(
 
 fn refuse_busy(daemon: &Daemon, file: &SessionFile) -> Result<(), RpcError> {
     let arms = daemon.arms();
-    if let Some(attached) = file
-        .arms
-        .iter()
-        .find(|record| arms.is_attached(&record.arm))
-    {
-        return Err(arm_busy(&attached.arm, true));
+    for record in &file.arms {
+        arms.refuse_attached(&record.arm)?;
     }
     let at_work = arms.working();
     let working = arms
         .of_session(&file.session)
         .into_iter()
         .find(|arm| at_work.contains(arm) || file.arm(arm).is_none());
-    working.map_or(Ok(()), |arm| Err(arm_busy(&arm, false)))
+    working.map_or(Ok(()), |arm| Err(arm_works(&arm)))
 }
 
 fn refuse_running_terminals(

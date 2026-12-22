@@ -236,6 +236,7 @@ fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> A
         queue: Vec::new(),
         model: None,
         failure: None,
+        attached: None,
     }
 }
 

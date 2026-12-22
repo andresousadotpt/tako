@@ -4,6 +4,7 @@ pub mod batch;
 pub mod comeback;
 pub mod failure;
 pub mod gate;
+pub mod holder;
 pub mod model;
 pub mod modes;
 pub mod pause;
@@ -32,16 +33,16 @@ use tako_protocol::session::ArmPause;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
-use tokio::sync::{Mutex as TurnLock, mpsc, oneshot};
+use tokio::sync::{Mutex as TurnLock, Notify, mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until};
 
+use self::attach::Lock;
 use self::comeback::{Comeback, Opened, Queued};
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{AlwaysAllow, Permissions, Reply};
 use self::queued::QueuedPrompt;
 use self::redaction::redact_shown;
 use crate::ask::steps;
-use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::sessions::state::{self, States};
 
@@ -125,13 +126,14 @@ struct Registry {
     permissions: Permissions,
     pauses: BTreeMap<String, PauseQueue>,
     turn_locks: BTreeMap<PathBuf, Arc<TurnLock<()>>>,
-    attached: BTreeMap<ArmId, ConnectionId>,
+    attached: BTreeMap<ArmId, Lock>,
     last_arm: u64,
 }
 
 #[derive(Default)]
 pub struct Arms {
     registry: Mutex<Registry>,
+    attaches: Notify,
 }
 
 impl Arms {

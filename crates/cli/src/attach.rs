@@ -4,11 +4,12 @@ use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
 
 use tako_protocol::agent::{Agent, shown_name};
+use tako_protocol::arm::ArmId;
 use tako_protocol::attach::ArmAttachResult;
 use tako_protocol::rule::NotTrustedData;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::types::{Empty, SessionId};
-use tako_protocol::{CallError, code};
+use tako_protocol::{CallError, Client, code};
 
 use crate::Cli;
 use crate::connect::{connect, say_hello};
@@ -28,7 +29,7 @@ pub fn attach(cli: &mut Cli, session: OsString) -> Result<(), Failure> {
         writeln!(cli.output, "{note}")?;
     }
     cli.output.flush()?;
-    let ran = run_in_terminal(&command);
+    let ran = run_in_terminal(&client, &chosen.arm, &command);
     let detached = client.detach_arm(&chosen.arm);
     finish(&command, ran, detached)
 }
@@ -102,13 +103,19 @@ fn describe(arm: &SessionArm, agents: &[Agent]) -> String {
     format!("{} ({}, {state})", arm.arm, shown_name(agents, &arm.agent))
 }
 
-fn run_in_terminal(command: &ArmAttachResult) -> io::Result<ExitStatus> {
+fn run_in_terminal(
+    client: &Client,
+    arm: &ArmId,
+    command: &ArmAttachResult,
+) -> io::Result<ExitStatus> {
     let _ignored = IgnoredInterrupts::new();
-    Command::new(&command.command)
+    let mut agent_cli = Command::new(&command.command)
         .args(&command.args)
         .current_dir(&command.folder)
         .envs(&command.env)
-        .status()
+        .spawn()?;
+    let _ = client.arm_cli_started(arm, agent_cli.id());
+    agent_cli.wait()
 }
 
 fn finish(
@@ -119,6 +126,12 @@ fn finish(
     ran.map_err(|error| {
         Failure::new(format!("Can't run {}: {error}.", command.command.display()))
     })?;
-    detached?;
-    Ok(())
+    match detached {
+        Err(error) if !takod_stopped(&error) => Err(error.into()),
+        Ok(_) | Err(_) => Ok(()),
+    }
+}
+
+fn takod_stopped(error: &CallError) -> bool {
+    matches!(error, CallError::Closed | CallError::Io(_))
 }

@@ -398,6 +398,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **Each arm's `queue`** holds every prompt the agent hasn't started on, not only those of a paused agent. `takod` takes a prompt out of the file when it sends it. So a start that fails, or a restart, never loses your prompt.
 - **Agent session ID:** `agent_session` starts with a letter or digit. It holds only letters, digits, `-`, `_`, `.`, and `:`, and has 200 characters at most. `takod` checks the rule before it saves an ID, and again before it loads the agent session or [attaches](#attach) the arm. An agent that sends any other ID fails to start. An arm whose saved ID breaks the rule keeps its record, worktree, and `queue`. It gets a new agent session when it comes back, and the transcript says so.
 - **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` can come back after a restart.
+- **An attached arm** has `attached`: who holds [the lock](#attach), as process IDs with their start times in microseconds.
 - **Arm IDs** go on past the arms in the session files, so a new arm never gets an old arm's branch.
 
 ```yaml
@@ -484,14 +485,22 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet, or with an ID that breaks [the rule](#sessions), gets `-32004`.
     - **Trust args:** `takod` adds the profile's `attach_trusted` args, split on spaces. `{quoted_worktree}` becomes the worktree's real path as a JSON string, so a `"` or `\` in it is escaped. For Codex, `-c projects={"<worktree>"={trust_level="trusted"}}` trusts the worktree for that one CLI session.
     - **Note:** `takod` also returns the profile's `attach_note`, if it has one.
-5. The CLI prints "tako's permission rules don't apply in the CLI. Claude Code uses its own. The CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
+5. The CLI prints "tako's permission rules don't apply in the CLI. Claude Code uses its own. The CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal, sends the CLI's process ID with `arm.cli_started`, and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
 6. When the command exits, the CLI calls `arm.detach`. `takod` unlocks the arm. The next `arm.prompt` starts the agent again, loads the agent session, and sets the session's mode, even one you changed while the arm was attached. The app also shows the turns you had in the CLI.
 
 **Trust first.** You have to trust the arm's repo in tako before the arm opens in its CLI ([TDD 0006](0006-gates.md#repo-trust)). A repo with no config needs no trust. tako checks the repo first if it hasn't yet. When it refuses, the arm stays as it is, and `tako attach` prints "<folder> isn't trusted in tako. Its files can run commands in the CLI, so review the repo first. Open the session in tako to do that."
 
-The lock belongs to the CLI's connection. If the CLI dies, the connection closes, and `takod` unlocks the arm. While it's locked, `arm.prompt` gets `-32010`, `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
+**The lock follows the CLI's process,** not a connection. `takod` keeps who holds it in the session file, in the arm's `attached`: the process ID and the start time of `tako`, then of the agent's CLI too.
 
-The app's **Open in terminal** does the same in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)): `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)), and unlocks the arm on `terminal.exited`.
+- **How long:** the arm stays locked while the agent's CLI runs. Until `takod` knows the CLI, it stays locked while `tako` runs. If `tako` ends first, the arm waits for the CLI.
+- **The check:** every second, `takod` looks for a process with the saved ID and start time. macOS uses process IDs again, so both must match. If `takod` can't read the process, the arm stays locked, and `takod` checks again.
+- **When `takod` crashes or restarts,** the arm is still locked after it, for as long as the CLI runs. `takod` never ends a CLI in your own terminal. So the question before a restart doesn't list it ([TDD 0002](0002-takod.md#protocol-version)).
+- **Who sends `arm.cli_started`:** only the connection that attached the arm, only once, and only for a process that its `tako` started. Anything else gets `-32600`.
+- **When a CLI hangs,** end its process. The refusal names it: "claude-code-1 is open in its agent's CLI (process 4330). Exit the CLI, or end that process, to use the arm in tako."
+
+While the arm is locked, `arm.prompt` gets `-32010`, and so does `arm.detach` while the CLI runs. `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
+
+The app's **Open in terminal** does the same in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)): `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)), and the terminal holds the lock. It isn't built yet. [TDD 0016](0016-terminal.md#the-shell) has its rules, decided on 2026-12-22.
 
 ### PTY arms
 
@@ -524,7 +533,8 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.start_again`    | Request      | `arm`                                                    | `{}` once the agent starts, or if the arm already runs. See [Start again](#start-again)                                                                                   |
 | `arm.history`        | Request      | `arm`                                                    | `updates`: every `arm.update` so far, your prompts too. `lost`: `takod` restarted after the arm failed, so it holds none. Brings a stopped arm back, but not a failed one |
 | `arm.attach`         | Request      | `arm`                                                    | `command`, `args`, `folder`, `env`, and `note` if the profile has one                                                                                                     |
-| `arm.detach`         | Request      | `arm`                                                    | `{}`                                                                                                                                                                      |
+| `arm.cli_started`    | Request      | `arm`, `process`: the process ID of the agent's CLI      | `{}`. Only from the connection that attached the arm, once                                                                                                                |
+| `arm.detach`         | Request      | `arm`                                                    | `{}`, or `-32010` while the agent's CLI runs                                                                                                                              |
 | `arm.started`        | Notification |                                                          | `arm`, `session`, `agent`, `worktree`                                                                                                                                     |
 | `arm.update`         | Notification |                                                          | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed                                                                                      |
 | `arm.turn_started`   | Notification |                                                          | `arm`: `takod` sent a prompt to the agent, so the arm is in a turn                                                                                                        |
@@ -555,14 +565,14 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 New error codes:
 
-| Code     | Name               | When                                                                                                        | `data`                            |
-| -------- | ------------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `-32009` | Agent not ready    | `arm.start` or `arm.start_again` on an agent that isn't `ready`                                             | `agent`, `state`, `reason`        |
-| `-32010` | Arm busy           | `arm.attach` during a turn or while a prompt waits, or `arm.prompt` or `arm.start_again` to an attached arm | `arm`, `attached`                 |
-| `-32011` | No attach          | `arm.attach` on a profile with no `attach`                                                                  | `agent`                           |
-| `-32012` | Mode not offered   | `session.set_mode` that no arm in the session can take                                                      | `mode`                            |
-| `-32019` | Model not offered  | `arm.start` with a model setting for another agent                                                          | `agent`, `from`                   |
-| `-32020` | Option not offered | `permission.answer` with an option ID the prompt didn't offer                                               | `permission`, `option`, `offered` |
+| Code     | Name               | When                                                                                                                                                 | `data`                                                                   |
+| -------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `-32009` | Agent not ready    | `arm.start` or `arm.start_again` on an agent that isn't `ready`                                                                                      | `agent`, `state`, `reason`                                               |
+| `-32010` | Arm busy           | `arm.attach` during a turn or while a prompt waits, `arm.prompt` or `arm.start_again` to an attached arm, or `arm.detach` while the agent's CLI runs | `arm`, `attached`, and `process` for an attached arm: who holds the lock |
+| `-32011` | No attach          | `arm.attach` on a profile with no `attach`                                                                                                           | `agent`                                                                  |
+| `-32012` | Mode not offered   | `session.set_mode` that no arm in the session can take                                                                                               | `mode`                                                                   |
+| `-32019` | Model not offered  | `arm.start` with a model setting for another agent                                                                                                   | `agent`, `from`                                                          |
+| `-32020` | Option not offered | `permission.answer` with an option ID the prompt didn't offer                                                                                        | `permission`, `option`, `offered`                                        |
 
 An arm that can't take the session's mode fails with `arm.failed` and code `-32012`. An arm whose model the agent doesn't offer fails with `arm.failed` and code `-32019`.
 
@@ -669,7 +679,7 @@ At the start, the arm fails. At the prompt, only the turn fails, and the arm sti
     - **Unit, session IDs:** `~/repos/api` gives `api`, and a second session on it gives `api-2`. `My App!` gives `my-app`. Adding a folder keeps the name.
     - **Unit, session state:** a turn makes a session `running`, a prompt makes it `needs_you`, even during a turn, and neither makes it `done`. Only a changed state is sent.
     - **Unit, pause queue:** a fake clock. Prompts wait in order. The resume sends one, then the rest. A second rate limit pauses again.
-    - **Socket:** the `fake-agent` program through `agents/fake.yaml`, with the command form and its `sha256`. Start, stream, answer, stop. A session moves from `done` to `running`, `needs_you`, `running`, and `done`, in `session.state` and in `session.list`. Two arms on two fake profiles in two temp repos, each editing only its worktree. Stopping one leaves the other running. `arm.attach` locks, and a closed CLI connection unlocks.
+    - **Socket:** the `fake-agent` program through `agents/fake.yaml`, with the command form and its `sha256`. Start, stream, answer, stop. A session moves from `done` to `running`, `needs_you`, `running`, and `done`, in `session.state` and in `session.list`. Two arms on two fake profiles in two temp repos, each editing only its worktree. Stopping one leaves the other running. `arm.attach` locks, and the arm stays locked while the CLI's process runs: after `tako` ends, and after `takod` restarts. A process ID that macOS used again doesn't lock it.
     - **The fake agent needs more steps** for this: a reply with `configOptions` and `modes`, an `end_turn` with `usage`, `expect` for `session/set_config_option`, `session/cancel`, `session/close`, and `session/load`, a turn that waits for cancel, and a crash. [TDD 0004](0004-tests.md#fake-agent) already lists the last two as not built. Add each when its test comes. The tests here name what they check, not the step's YAML.
     - **Real Mac:** both shipped profiles, by command, as ignored tests the owner runs before a release: one arm streams, a prompt shows and gets answered, the mode is set, `tako attach` finds the same agent session. From the sessions work (#23): an arm reads a file in a second folder of its session, through `additionalDirectories`. Both adapters list it in `initialize` ([spike results](../adrs/0003-agents.md#spike-results)). Real rate limits can't be forced, so the fake agent covers them ([TDD 0001](0001-token-use.md#open)).
 

@@ -11,7 +11,7 @@ use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
 use crate::error::ServeError;
-use crate::{agent_methods, arm_methods, layout, mcp, start, storage, worktrees};
+use crate::{agent_methods, arm_methods, attach_methods, layout, mcp, start, storage, worktrees};
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -42,6 +42,7 @@ pub async fn serve(
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();
+    attach_methods::start(&daemon);
     let _storage = storage::start(&daemon, is_new_home);
     agent_methods::start(&daemon);
     worktrees::follow::start(&daemon);

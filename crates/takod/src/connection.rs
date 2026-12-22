@@ -20,7 +20,7 @@ use crate::agent_methods;
 use crate::app_check::{AppGate, SentBefore};
 use crate::arm_methods;
 use crate::ask_methods;
-use crate::attach_methods;
+use crate::attach_methods::{self, Caller};
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::comeback_methods;
 use crate::daemon::Daemon;
@@ -56,12 +56,14 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
     if !is_allowed(&daemon, &stream) {
         return;
     }
+    let process = process_of(&stream);
     let (read_half, write_half) = stream.into_split();
     let (outbox, lines) = mpsc::unbounded_channel();
     let writer = tokio::spawn(write_lines(write_half, lines));
     let mut reader = BufReader::new(read_half);
     let mut connection = Connection {
         id: daemon.next_connection_id(),
+        process,
         daemon: Arc::clone(&daemon),
         outbox,
         phase: Phase::AwaitingHello,
@@ -71,7 +73,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
         ),
     };
     let attach = connection.run(&mut reader).await;
-    attach_methods::release(&daemon, connection.id);
+    attach_methods::unlock_ended(&daemon);
     daemon.forget(connection.id);
     drop(connection);
     let Ok(mut writer) = writer.await else {
@@ -83,6 +85,11 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
             let _ = writer.shutdown().await;
         }
     }
+}
+
+fn process_of(stream: &UnixStream) -> Option<u32> {
+    let process = stream.peer_cred().ok()?.pid()?;
+    u32::try_from(process).ok()
 }
 
 fn is_allowed(daemon: &Daemon, stream: &UnixStream) -> bool {
@@ -121,6 +128,7 @@ async fn stopped(stop: &mut watch::Receiver<Option<StopReason>>) {
 
 struct Connection {
     id: ConnectionId,
+    process: Option<u32>,
     daemon: Arc<Daemon>,
     outbox: Outbox,
     phase: Phase,
@@ -128,6 +136,13 @@ struct Connection {
 }
 
 impl Connection {
+    fn caller(&self) -> Caller {
+        Caller {
+            connection: self.id,
+            process: self.process,
+        }
+    }
+
     async fn run(&mut self, reader: &mut BufReader<OwnedReadHalf>) -> Option<AttachRequest> {
         let mut stop = self.daemon.subscribe_stop();
         let hello_deadline = Instant::now() + self.daemon.config().hello_timeout;
@@ -334,7 +349,11 @@ impl Connection {
             ),
             method::ARM_ATTACH => self.reply_later(
                 id,
-                attach_methods::attach(Arc::clone(&self.daemon), self.id, params.cloned()),
+                attach_methods::attach(Arc::clone(&self.daemon), self.caller(), params.cloned()),
+            ),
+            method::ARM_CLI_STARTED => self.reply(
+                id,
+                attach_methods::cli_started(&self.daemon, self.id, params),
             ),
             method::ARM_DETACH => {
                 self.reply(id, attach_methods::detach(&self.daemon, self.id, params))

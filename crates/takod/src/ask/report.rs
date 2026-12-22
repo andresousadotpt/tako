@@ -400,6 +400,7 @@ mod tests {
             queue: Vec::new(),
             model: None,
             failure: None,
+            attached: None,
         }
     }
 

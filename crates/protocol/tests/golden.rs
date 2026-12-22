@@ -13,7 +13,7 @@ use tako_protocol::arm::{
     SessionStopParams, SessionStopResult,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
-use tako_protocol::attach::{ArmAttachResult, ArmBusyData, NoAttachData};
+use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoText};
 use tako_protocol::git_host::{
     GitHostCheckParams, GitHostCheckResult, GitHostSetParams, HostNotReadyData, HostType,
@@ -1066,6 +1066,17 @@ fn attach_messages() -> Vec<(&'static str, String)> {
             }),
         ),
         (
+            "arm-cli-started-request",
+            request(
+                method::ARM_CLI_STARTED,
+                Some(value(ArmCliStartedParams {
+                    arm: arm(),
+                    process: 4330,
+                })),
+            ),
+        ),
+        ("arm-cli-started-result", result(Empty {})),
+        (
             "arm-detach-request",
             request(method::ARM_DETACH, arm_params()),
         ),
@@ -1076,6 +1087,10 @@ fn attach_messages() -> Vec<(&'static str, String)> {
                 arm: arm(),
                 attached: true,
             })),
+        ),
+        (
+            "error-arm-in-cli",
+            error(RpcError::arm_in_cli(&arm(), Some(4330))),
         ),
         (
             "error-no-attach",

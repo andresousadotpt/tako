@@ -86,6 +86,7 @@ fn add_to_session(daemon: &Daemon, spec: &ArmSpec, worktree: &Worktree) {
         queue: daemon.arms().queue_of(&spec.arm).unwrap_or_default(),
         model: spec.model.resolved.clone(),
         failure: None,
+        attached: None,
     };
     daemon.change_session(&spec.session, |file| file.arms.push(record));
 }

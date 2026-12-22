@@ -13,7 +13,7 @@ use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
 use tako_protocol::attach::ArmBusyData;
 use tako_protocol::mode::ArmMode;
 use tako_protocol::rule::NotTrustedData;
-use tako_protocol::session::{ArmState, SessionInfo};
+use tako_protocol::session::ArmState;
 use tako_protocol::trust::{RepoTrustNotice, TrustState};
 use tako_protocol::types::ClientKind;
 use tako_protocol::{code, method};
@@ -299,21 +299,6 @@ fn an_attached_arm_refuses_prompts_and_a_second_attach() {
     let other = attachable.arms.takod.connect_as(ClientKind::Cli);
     let second = rpc_error(other.attach_arm(&attachable.arm));
     assert_eq!(second.code, code::ARM_BUSY);
-}
-
-#[test]
-fn a_cli_that_dies_unlocks_the_arm() {
-    let attachable = start(ONE_TURN_THEN_CLOSE, true);
-    turn_ended(&attachable);
-    let cli = attachable.arms.takod.connect_as(ClientKind::Cli);
-    cli.attach_arm(&attachable.arm).unwrap();
-    drop(cli);
-    attachable.arms.next_where(|notification| {
-        notification.method == method::SESSION_CHANGED
-            && params::<SessionInfo>(notification).arms[0].state == ArmState::Stopped
-    });
-    let other = attachable.arms.takod.connect_as(ClientKind::Cli);
-    other.attach_arm(&attachable.arm).unwrap();
 }
 
 #[test]

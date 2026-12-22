@@ -12,6 +12,7 @@ use tako_protocol::session::SessionRepo;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
+use crate::arms::holder::Holder;
 use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
 use crate::model_settings::Resolved;
@@ -53,6 +54,8 @@ pub struct ArmRecord {
     pub model: Option<Resolved>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<ArmFailed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached: Option<Holder>,
 }
 
 impl SessionFile {
@@ -163,6 +166,7 @@ fn read_one(path: &Path) -> Option<(SessionFile, SystemTime)> {
 
 #[cfg(test)]
 mod tests {
+    use crate::arms::holder::ProcessMark;
     use tako_protocol::model::ModelSource;
 
     use super::*;
@@ -201,6 +205,16 @@ mod tests {
                 message: "Claude Code stopped.".to_string(),
                 stderr: "exit 9".to_string(),
                 at: "2026-12-21T14:05:00Z".to_string(),
+            }),
+            attached: Some(Holder {
+                tako: Some(ProcessMark {
+                    process: 4321,
+                    started: 1_766_400_000_123_456,
+                }),
+                cli: Some(ProcessMark {
+                    process: 4330,
+                    started: 1_766_400_002_654_321,
+                }),
             }),
         });
         file.model = Some(ModelSetting {
@@ -241,6 +255,7 @@ mod tests {
         assert_eq!(file.arms[0].context, None);
         assert!(file.arms[0].queue.is_empty());
         assert_eq!(file.arms[0].model, None);
+        assert_eq!(file.arms[0].attached, None);
         assert_eq!(file.model, None);
         assert!(file.repos.is_empty());
         assert_eq!(file.first_message, None);

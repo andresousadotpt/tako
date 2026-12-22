@@ -1,0 +1,1 @@
+{"error":{"code":-32010,"data":{"arm":"claude-code-1","attached":true,"process":4330},"message":"claude-code-1 is open in its agent's CLI (process 4330). Exit the CLI, or end that process, to use the arm in tako."},"id":1,"jsonrpc":"2.0"}

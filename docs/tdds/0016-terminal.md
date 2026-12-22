@@ -149,7 +149,12 @@ Both sides run a **terminal core**, or core for short: libghostty-vt's parser an
 
 No Keychain value, MCP token, or arm variable is ever in it.
 
-**An arm in a terminal.** **Open in terminal** starts the same way, but runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). The terminal holds the arm's lock, not a connection. So the arm stays locked after Cmd+Q, until its CLI exits.
+**An arm in a terminal.** **Open in terminal** starts the same way, but runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). The terminal holds the arm's lock, not a connection. So the arm stays locked after Cmd+Q, until its CLI exits. This isn't built yet. It differs from a shell in four ways:
+
+- **Its environment** is the one the arm gets in tako ([TDD 0005](0005-agents.md#start-plan)), plus `TERM`, `COLORTERM`, `TERM_PROGRAM`, and `TERM_PROGRAM_VERSION`.
+- **When the CLI exits,** `takod` ends what it left behind.
+- **After a `takod` crash,** `takod` ends a CLI that lost its terminal but still runs. Then it unlocks the arm. A CLI in your own terminal goes on ([TDD 0005](0005-agents.md#attach)).
+- **The command to copy** names the arm, like `tako attach add-retry writer`.
 
 **Arms and bots get nothing:**
 
@@ -622,6 +627,7 @@ The user answered the other questions on 2026-12-22:
 - **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
 - **New terminal here closes the file,** then shows the terminal ([Where terminals live](#where-terminals-live)).
 - **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.
+- **An arm's CLI in a terminal** gets the arm's environment plus the terminal's own variables. What it leaves behind ends when it exits. After a crash, `takod` ends a CLI that lost its terminal. The command to copy names the arm ([The shell](#the-shell)).
 - **Six states of links and the clipboard need no new drawing:** a mail link, a long address, a box near an edge, one copied line, no program in front, and how long the notice stays ([Drawing](#drawing)).
 
 ## Sources

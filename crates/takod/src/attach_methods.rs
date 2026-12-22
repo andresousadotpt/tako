@@ -2,31 +2,36 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
+use tako_platform::running::look_up;
+use tako_protocol::RpcError;
 use tako_protocol::agent::AgentState;
 use tako_protocol::arm::{AgentNotReadyData, ArmId, ArmParams};
-use tako_protocol::attach::{ArmAttachResult, NoAttachData};
+use tako_protocol::attach::{ArmAttachResult, ArmCliStartedParams, NoAttachData};
 use tako_protocol::code;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, NotFoundData};
-use tako_protocol::{RpcError, method};
 use tokio::sync::oneshot;
+use tokio::time::sleep;
 
 use crate::agents::env::AgentEnv;
 use crate::arms::Command;
 use crate::arms::agent_session::AgentSessionId;
-use crate::arms::attach::arm_busy;
+use crate::arms::attach::arm_works;
+use crate::arms::holder::{Holder, ProcessMark};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::params::field;
-use crate::session_methods::{self, identify_folders};
+use crate::session_methods::identify_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::trust_methods;
 
 pub const SESSION_PLACEHOLDER: &str = "{session}";
 pub const QUOTED_WORKTREE_PLACEHOLDER: &str = "{quoted_worktree}";
 pub const PATH: &str = "PATH";
+const CHECK_GAP: Duration = Duration::from_secs(1);
 
 struct AttachCommand {
     program: PathBuf,
@@ -35,9 +40,37 @@ struct AttachCommand {
     note: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Caller {
+    pub connection: ConnectionId,
+    pub process: Option<u32>,
+}
+
+pub fn start(daemon: &Arc<Daemon>) {
+    for (arm, holder) in daemon.saved_holders() {
+        let _ = daemon.arms().lock_again(&arm, holder);
+    }
+    unlock_ended(daemon);
+    tokio::spawn(unlock_when_the_cli_ends(Arc::clone(daemon)));
+}
+
+async fn unlock_when_the_cli_ends(daemon: Arc<Daemon>) {
+    loop {
+        daemon.arms().until_one_is_attached().await;
+        sleep(CHECK_GAP).await;
+        unlock_ended(&daemon);
+    }
+}
+
+pub fn unlock_ended(daemon: &Daemon) {
+    for arm in daemon.arms().unlock_ended(look_up) {
+        daemon.save_attached(&arm);
+    }
+}
+
 pub async fn attach(
     daemon: Arc<Daemon>,
-    connection: ConnectionId,
+    caller: Caller,
     params: Option<Value>,
 ) -> Result<ArmAttachResult, RpcError> {
     let arm: ArmId = field(params.as_ref(), "arm")?;
@@ -46,11 +79,13 @@ pub async fn attach(
     let command = attach_command(&daemon, &record.agent, &env)?;
     refuse_an_untrusted_repo(&daemon, &file, &record).await?;
     arm_record(&daemon, &arm)?;
-    daemon.arms().lock_for_attach(&arm, connection)?;
+    let connection = caller.connection;
+    let holder = Holder::tako(caller.mark(&arm)?);
+    daemon.arms().lock_for_attach(&arm, connection, holder)?;
     match close_agent_session(&daemon, &record).await {
         Ok(agent_session) => {
             daemon.forget_failure(&arm);
-            notify_session_changed(&daemon, &arm);
+            daemon.save_attached(&arm);
             let session = FilledIn {
                 agent_session,
                 worktree: &record.worktree,
@@ -58,7 +93,7 @@ pub async fn attach(
             Ok(filled(command, &session, &env))
         }
         Err(error) => {
-            let _ = daemon.arms().unlock(&arm, connection);
+            let _ = daemon.arms().unlock(&arm, connection, look_up);
             Err(error)
         }
     }
@@ -72,14 +107,47 @@ pub fn detach(
     let params = ArmParams {
         arm: field(params, "arm")?,
     };
-    daemon.arms().unlock(&params.arm, connection)?;
-    notify_session_changed(daemon, &params.arm);
+    daemon.arms().unlock(&params.arm, connection, look_up)?;
+    daemon.save_attached(&params.arm);
     Ok(Empty {})
 }
 
-pub fn release(daemon: &Daemon, connection: ConnectionId) {
-    for arm in daemon.arms().unlock_every_arm_of(connection) {
-        notify_session_changed(daemon, &arm);
+pub fn cli_started(
+    daemon: &Daemon,
+    connection: ConnectionId,
+    params: Option<&Value>,
+) -> Result<Empty, RpcError> {
+    let params = ArmCliStartedParams {
+        arm: field(params, "arm")?,
+        process: field(params, "process")?,
+    };
+    let holder = daemon.arms().holder_for(&params.arm, connection)?;
+    let tako = holder.tako.map(|tako| tako.process);
+    match look_up(params.process) {
+        Ok(None) => Ok(Empty {}),
+        Ok(Some(running)) if Some(running.parent) == tako => {
+            let cli = ProcessMark::new(params.process, running);
+            daemon.arms().cli_started(&params.arm, connection, cli)?;
+            daemon.save_attached(&params.arm);
+            Ok(Empty {})
+        }
+        Ok(Some(_)) | Err(_) => Err(RpcError::invalid_request(format!(
+            "Process {} isn't {}'s CLI.",
+            params.process, params.arm
+        ))),
+    }
+}
+
+impl Caller {
+    fn mark(self, arm: &ArmId) -> Result<ProcessMark, RpcError> {
+        self.process
+            .and_then(|process| {
+                let running = look_up(process).ok()??;
+                Some(ProcessMark::new(process, running))
+            })
+            .ok_or_else(|| {
+                RpcError::internal(format!("Can't tell which process wants to open {arm}."))
+            })
     }
 }
 
@@ -172,7 +240,7 @@ fn refuse_waiting_prompts(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> 
     if record.queue.is_empty() {
         Ok(())
     } else {
-        Err(arm_busy(arm, false))
+        Err(arm_works(arm))
     }
 }
 
@@ -182,7 +250,7 @@ async fn stop_runner(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
         return Ok(());
     }
     match closed.await {
-        Ok(false) => Err(arm_busy(arm, false)),
+        Ok(false) => Err(arm_works(arm)),
         Ok(true) | Err(_) => Ok(()),
     }
 }
@@ -234,18 +302,6 @@ fn filled(command: AttachCommand, session: &FilledIn, env: &AgentEnv) -> ArmAtta
 fn quoted_real_path(path: &Path) -> String {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     Value::String(real.to_string_lossy().into_owned()).to_string()
-}
-
-fn notify_session_changed(daemon: &Daemon, arm: &ArmId) {
-    let Some(session) = daemon.session_of(arm) else {
-        return;
-    };
-    if let Ok(file) = daemon.session_file(&session) {
-        daemon.notify_apps(
-            method::SESSION_CHANGED,
-            session_methods::info(daemon, &file),
-        );
-    }
 }
 
 #[cfg(test)]

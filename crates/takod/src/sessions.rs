@@ -17,6 +17,7 @@ use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 
 use self::file::{ArmRecord, SessionFile};
 use self::state::States;
+use crate::arms::holder::Holder;
 
 pub const SESSIONS: &str = "sessions";
 pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
@@ -153,6 +154,14 @@ impl Sessions {
         self.newest_first
             .iter()
             .flat_map(|file| file.arms.iter().map(|record| &record.arm))
+    }
+
+    pub fn holders(&self) -> Vec<(ArmId, Holder)> {
+        self.newest_first
+            .iter()
+            .flat_map(|file| &file.arms)
+            .filter_map(|record| Some((record.arm.clone(), record.attached?)))
+            .collect()
     }
 
     pub fn with_a_failed_arm(&self) -> impl Iterator<Item = (&SessionId, WaitsFor)> {

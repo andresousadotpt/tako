@@ -8,6 +8,7 @@ pub mod process;
 pub mod pty;
 #[cfg(target_os = "macos")]
 pub mod quit_event;
+pub mod running;
 pub mod sandbox;
 pub mod secrets;
 pub mod system;
