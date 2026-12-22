@@ -243,7 +243,7 @@ A file opens from a path in the thread's tool calls, from Cmd+click, from a file
 
 One file shows at a time. ⌃- goes back to the one before. tako keeps every file with unsaved text, and the last 10 without. Each session keeps its own open file.
 
-**In a window under 1,180 px,** the editor takes the thread's place, and has no **Expand**. While a file is open, the tabs are only **Thread** and **Editor** ([screen 114](../../design/previews/editor/114-narrow-editor.png) and [screen 115](../../design/previews/editor/115-narrow-thread.png)).
+**In a window under 1,180 px,** the editor takes the thread's place, and has no **Expand**. While a file is open, the tabs are only **Thread** and **Editor** ([screen 114](../../design/previews/editor/114-narrow-editor.png) and [screen 115](../../design/previews/editor/115-narrow-thread.png)). A terminal you had open is hidden, and keeps running. You see it again when you close the file.
 
 - The blue dot on **Editor** means unsaved text.
 - A path you click opens in **Editor**. A session you come back to starts with **Thread**.
@@ -603,7 +603,9 @@ language_servers:
 | The file isn't there                                 | "tako can't open this file. It isn't there anymore. It was moved or deleted." with **Ask an agent** ([screen 113](../../design/previews/editor/113-cant-read-a-file.png)) |
 | You can't read the file                              | The same title. "Permission denied. Your Mac account can't read this file." with **Ask an agent**                                                                         |
 | macOS blocks the folder of a file you open           | The same title. "macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**                       |
-| Another read error                                   | The same title, with macOS's message and **Ask an agent**                                                                                                                 |
+| It's a pipe or a device                              | The same title. "It's a pipe or a device. The editor opens only files." with **Show in Finder**                                                                           |
+| Another read error                                   | The same title. "macOS says: " and the error, with **Ask an agent**                                                                                                       |
+| **Ask an agent** fails                               | Why, in red under the buttons                                                                                                                                             |
 | A save fails                                         | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved. **Ask an agent**                                                                     |
 | macOS blocks the folder of a file you save           | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**           |
 | The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**. For TypeScript: "TypeScript 7 isn't installed"                                                            |

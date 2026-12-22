@@ -643,7 +643,7 @@ impl EditorView {
             detail: labels::after_a_failed_save(error),
             ask_error: self.ask_error_about(&file.disk.path),
         };
-        let buttons = [Some(ask), settings].into_iter().flatten().collect();
+        let buttons = settings.into_iter().chain([ask]).collect();
         banner(shown, buttons, cx).debug_selector(|| "save-failed".to_string())
     }
 

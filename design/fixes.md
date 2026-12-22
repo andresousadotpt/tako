@@ -19,6 +19,10 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
 - **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
 
+## Editor
+
+- **Should fix, [76-limits-and-failed-save](previews/editor/76-limits-and-failed-save.png) and [119-limits-and-failed-save-dark](previews/editor/119-limits-and-failed-save-dark.png).** When macOS blocks the folder, **Open System Settings** comes before **Ask an agent**, as on [113](previews/editor/113-cant-read-a-file.png). The app has this order already.
+
 ## Fix an error
 
 - **Should fix, [18-debug](previews/fix-an-error/18-debug.png).** "One more time, with a blank", not "with a gap". A gap means "I don't know this". See [The skill dial](../docs/learning/model.md#the-skill-dial).
