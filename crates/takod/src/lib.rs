@@ -46,6 +46,7 @@ mod sessions;
 mod settings;
 mod start;
 mod storage;
+pub mod story;
 mod syntax_themes;
 mod task_methods;
 pub mod tasks;

@@ -56,6 +56,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `worktree_methods` | Answer `worktree.watch`, and turn git's errors into `-32025`                                                                                                                                                                                                            |
 | `diff`             | The diff engine: two texts in, a patch and the changed words out, with `imara-diff`. See [Worktrees](#worktrees)                                                                                                                                                        |
 | `diff_methods`     | Answer `diff.get`, from the last 200 diffs or a new one                                                                                                                                                                                                                 |
+| `story`            | The diff story, as pure code: check a story file, order a change with no story file, and join the repos. See [Diff story](#diff-story)                                                                                                                                  |
 | `filevault`        | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                                                                                                                                    |
 | `agents`           | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                                                                 |
 | `agent_methods`    | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                                                                 |
@@ -227,6 +228,21 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 - **Which ones:** the worktrees of arms in a turn, and of each session that a connection watches with `worktree.watch`.
 - **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, the polling, `diff.get`, and `session.delete`. [app/tests/diff_patch.rs](app/tests/diff_patch.rs) checks that the app's diff view reads each patch.
 - **Speed.** `make check-speed` runs [takod/examples/diff-speed.rs](takod/examples/diff-speed.rs): the median time to compare a 10,000-line file.
+
+## Diff story
+
+The `story` module orders a change ([TDD 0011](../docs/tdds/0011-git.md#the-diff-story)). It reads no files and runs no `git`. Nothing calls it yet: `story.get` comes next.
+
+| File            | Job                                                                                          |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `story.rs`      | Order each worktree's change, and join them: all the main changes, then all the side effects |
+| `file.rs`       | Parse a story file, up to 64 KB. Redact and cut its texts                                    |
+| `check.rs`      | The story check: place each changed file once, where the story file puts it                  |
+| `no_file.rs`    | Order a change with no story file                                                            |
+| `shown_last.rs` | Say which files are tests, lockfiles, or generated                                           |
+| `why.rs`        | One why for all repos, or one per repo when they differ                                      |
+
+- **Tests.** Unit tests cover each rule. `random_tests.rs` makes 3,000 random changes and story files, and checks that every changed file shows once.
 
 ## Permission rules
 
