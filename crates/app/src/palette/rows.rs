@@ -170,13 +170,28 @@ fn nothing_typed(lists: &Lists) -> Vec<Group> {
     .collect()
 }
 
-fn matching(query: &str, lists: &Lists) -> Vec<Group> {
-    let candidates = [
+pub fn names_only_a_blocked_action(query: &str, lists: &Lists) -> bool {
+    let named: Vec<Row> = candidates(query, lists)
+        .into_iter()
+        .flat_map(|(_, candidates)| candidates)
+        .filter(|candidate| candidate.has_every_word(query))
+        .map(|candidate| candidate.row)
+        .collect();
+    let names_an_action = named.iter().any(|row| matches!(row.pick, Pick::Action(_)));
+    names_an_action && named.iter().all(|row| row.waits)
+}
+
+fn candidates(query: &str, lists: &Lists) -> [(&'static str, Vec<Candidate>); 4] {
+    [
         (labels::ACTIONS, action_candidates(query, lists)),
         (labels::PAGES, page_candidates()),
         (labels::SESSIONS, session_candidates(lists)),
         (labels::REPOS, repo_candidates(lists)),
-    ];
+    ]
+}
+
+fn matching(query: &str, lists: &Lists) -> Vec<Group> {
+    let candidates = candidates(query, lists);
     let words = words(query);
     let one_word = query.split_whitespace().nth(1).is_none();
     let named = candidates
@@ -611,6 +626,39 @@ mod tests {
         };
         let groups = listed("add a folder", &now, &[]);
         assert_eq!(titles(&groups[0]), ["Add a folder"]);
+    }
+
+    #[test]
+    fn a_blocked_action_counts_only_when_no_other_row_has_your_words() {
+        let working = Now {
+            session_open: true,
+            arm_running: true,
+            arm_works: true,
+            modes: Vec::new(),
+        };
+        let idle = Now {
+            arm_works: false,
+            ..working.clone()
+        };
+        let old_logs = [session("delete old logs", SessionState::Done)];
+        let only_blocked = |query, now, sessions| {
+            let lists = Lists {
+                now,
+                sessions,
+                asking: &BTreeMap::new(),
+                repos: &[],
+                home: None,
+                linked: true,
+                folder: None,
+            };
+            names_only_a_blocked_action(query, &lists)
+        };
+        assert!(only_blocked("delete session", &working, &old_logs));
+        assert!(only_blocked("delete", &working, &[]));
+        assert!(!only_blocked("delete", &working, &old_logs));
+        assert!(!only_blocked("delete session", &idle, &[]));
+        assert!(!only_blocked("delete the old login page", &working, &[]));
+        assert!(!only_blocked("", &working, &[]));
     }
 
     #[test]

@@ -168,13 +168,28 @@ fn with_no_session_the_folder_picker_only_fills_the_chip(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn with_no_known_folder_tab_does_nothing_and_isnt_named(cx: &mut TestAppContext) {
+fn with_no_known_folder_tab_opens_the_folder_picker_and_isnt_named(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     press(&harness, "cmd-k", cx);
     type_text(&harness, TASK, cx);
     press(&harness, "tab", cx);
+    assert!(cx.did_prompt_for_paths());
     assert!(!harness.is_on_screen("palette-task-keys", cx));
+    cx.simulate_path_prompt_response(|_| Some(vec![SYNC_FOLDER.into()]));
+    cx.run_until_parked();
     assert_eq!(headings(&harness, cx), ["New session"]);
     assert_eq!(query(&harness, cx), TASK);
+    assert_eq!(chip(&harness, cx).as_deref(), Some("in sync-service"));
     assert_eq!(error(&harness, cx), None);
+    assert_eq!(harness.calls_to(method::SESSION_OPEN), 0);
+}
+
+#[gpui::test]
+fn tab_on_another_row_opens_no_folder_picker(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "bots", cx);
+    press(&harness, "tab", cx);
+    assert_eq!(selected(&harness, cx).as_deref(), Some("Go to Bots"));
+    assert!(!cx.did_prompt_for_paths());
 }

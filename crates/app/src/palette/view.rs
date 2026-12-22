@@ -93,6 +93,7 @@ pub struct PaletteView {
     folder_list: Option<FolderList>,
     picked_folder: Option<PathBuf>,
     groups: Vec<Group>,
+    names_only_a_blocked_action: bool,
     selected: Option<usize>,
     error: Option<String>,
     home: Option<PathBuf>,
@@ -130,6 +131,7 @@ impl PaletteView {
             folder_list: None,
             picked_folder: None,
             groups: Vec::new(),
+            names_only_a_blocked_action: false,
             selected: None,
             error: None,
             home: std::env::home_dir(),
@@ -137,7 +139,7 @@ impl PaletteView {
             scroll: RowScroll::default(),
             _subscriptions: subscriptions,
         };
-        palette.groups = palette.listed(cx);
+        palette.list_rows(cx);
         palette.selected = palette.first_row();
         palette
     }
@@ -189,7 +191,11 @@ impl PaletteView {
     }
 
     fn first_row(&self) -> Option<usize> {
-        self.rows_that_run().first().copied()
+        if self.names_only_a_blocked_action {
+            None
+        } else {
+            self.rows_that_run().first().copied()
+        }
     }
 
     fn linked(&self, cx: &App) -> bool {
@@ -211,7 +217,7 @@ impl PaletteView {
             .collect()
     }
 
-    fn listed(&self, cx: &App) -> Vec<Group> {
+    fn list_rows(&mut self, cx: &App) {
         let connection = self.connection.read(cx);
         let query = self.shown_field().read(cx).value();
         let now = self.now(cx);
@@ -226,10 +232,15 @@ impl PaletteView {
             linked: self.linked(cx),
             folder: folder.as_deref(),
         };
-        match &self.folder_list {
-            Some(list) => vec![rows::folders(&query, &list.task, &lists)],
-            None => rows::groups(&query, &lists),
-        }
+        let (groups, names_only_a_blocked_action) = match &self.folder_list {
+            Some(list) => (vec![rows::folders(&query, &list.task, &lists)], false),
+            None => (
+                rows::groups(&query, &lists),
+                rows::names_only_a_blocked_action(&query, &lists),
+            ),
+        };
+        self.groups = groups;
+        self.names_only_a_blocked_action = names_only_a_blocked_action;
     }
 
     fn task_folder(&self, cx: &App) -> Option<PathBuf> {
@@ -264,7 +275,7 @@ impl PaletteView {
     }
 
     fn query_changed(&mut self, cx: &mut Context<PaletteView>) {
-        self.groups = self.listed(cx);
+        self.list_rows(cx);
         self.selected = self.first_row();
         self.error = None;
         self.scroll.to_the_top();
@@ -273,7 +284,7 @@ impl PaletteView {
 
     fn refresh(&mut self, cx: &mut Context<PaletteView>) {
         let selected = self.selected_row().map(|row| row::row_id(&row.pick));
-        self.groups = self.listed(cx);
+        self.list_rows(cx);
         self.select_row_named(selected);
         cx.notify();
     }
@@ -300,6 +311,17 @@ impl PaletteView {
         };
         let has_folders = !self.connection.read(cx).repos().is_empty();
         (has_folders && task.folder.is_some()).then_some(task)
+    }
+
+    fn change_folder(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
+        let on_a_task = self
+            .selected_row()
+            .is_some_and(|row| matches!(row.pick, Pick::NewSession(_)));
+        if self.task_with_folders(cx).is_some() {
+            self.open_folder_list(window, cx);
+        } else if on_a_task {
+            self.pick_task_folder(cx);
+        }
     }
 
     pub fn open_folder_list(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
@@ -355,11 +377,16 @@ impl PaletteView {
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<PaletteView>) {
         let rows = self.rows_that_run();
-        let Some(now) = rows.iter().position(|index| Some(*index) == self.selected) else {
+        if rows.is_empty() {
             return;
+        }
+        let now = rows.iter().position(|index| Some(*index) == self.selected);
+        let next = match now {
+            Some(now) => (now as isize + step).rem_euclid(rows.len() as isize) as usize,
+            None if step > 0 => 0,
+            None => rows.len() - 1,
         };
-        let next = (now as isize + step).rem_euclid(rows.len() as isize);
-        self.select(rows[next as usize], cx);
+        self.select(rows[next], cx);
         self.scroll.reveal(self.items_of_selected());
     }
 
@@ -728,7 +755,7 @@ impl Render for PaletteView {
             .on_action(cx.listener(|palette, _: &SelectNext, _, cx| palette.move_selection(1, cx)))
             .on_action(cx.listener(|palette, _: &PickRow, window, cx| palette.pick(window, cx)))
             .on_action(cx.listener(|palette, _: &ChangeFolder, window, cx| {
-                palette.open_folder_list(window, cx)
+                palette.change_folder(window, cx)
             }))
             .on_action(cx.listener(|palette, _: &Dismiss, window, cx| palette.dismiss(window, cx)))
             .flex()

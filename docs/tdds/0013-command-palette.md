@@ -187,7 +187,7 @@ To add one, a feature:
 2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens macOS's folder picker. The folder you pick only fills the chip. Enter then starts the session.
 3. **Tab** changes the chip. It lists your repo folders ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)), and the field filters them ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Enter picks one, and Esc goes back with your text kept. For now, the list leaves out folders tako doesn't know yet.
     - The chip's folder is selected first. The field finds a folder by its name or its repo ID. Your text stays in the heading.
-    - With no known folder, Tab does nothing, and "Tab to change" isn't next to the chip.
+    - With no known folder, Tab opens macOS's folder picker, as Enter does on "Pick a folder". "Tab to change" isn't next to the chip.
 4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. A task always gets a new session. So the palette sends [`new`](#takod) with `session.open`.
 5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you typed there while the arm was starting stays, above the task.
 
@@ -220,7 +220,7 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 
 **With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now. With no sessions, the pages come after the actions.
 
-**The selection.** Each key press selects the first row. When file rows arrive, the selected row stays selected. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session.
+**The selection.** Each key press selects the first row that can run. When a gray action has every word you typed, and no row that can run does, nothing is selected. So "delete session" and Enter do nothing while an arm works, and ↑↓ still move. When file rows arrive, the selected row stays selected. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session.
 
 ### Keys
 
@@ -352,7 +352,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
     - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
     - **Socket:** `repo.list` with two folders of one repo, and with the cache deleted. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
-    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. Every `tako` action is in the registry or left out by name.
+    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. Every `tako` action is in the registry or left out by name.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
 
 ## Plan
@@ -379,6 +379,8 @@ What the user decided on 2026-12-22, with screens 93 and 94:
 - **With no session yet, picking a folder only fills the chip.** Enter then starts the session ([Start a session from the palette](#start-a-session-from-the-palette)).
 - **The folder list leaves out folders tako doesn't know yet,** for now ([Start a session from the palette](#start-a-session-from-the-palette)).
 - **A task from the palette always opens a new session** ([Start a session from the palette](#start-a-session-from-the-palette)).
+- **Enter does nothing when your text matches only a gray action** ([Search and rank](#search-and-rank)).
+- **With no known folder, Tab opens macOS's folder picker** ([Start a session from the palette](#start-a-session-from-the-palette)).
 - **The overlay's color stays as built** ([Overlay and panel](#overlay-and-panel)). So do the icons for Stop all, Close window, Install, and Quit ([What the palette lists](#what-the-palette-lists)).
 
 What the user decided on 2026-12-21:

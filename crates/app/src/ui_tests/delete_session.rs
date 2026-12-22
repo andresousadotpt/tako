@@ -539,6 +539,38 @@ fn with_no_session_on_screen_the_palette_has_no_delete_session(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn enter_does_nothing_when_only_the_gray_row_has_your_words(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness
+        .takod
+        .set_reply(method::SESSION_GET, info("running", true));
+    harness.click("session-api", cx);
+    let opened = harness.takod.sent(method::SESSION_OPEN).len();
+    search_delete_session(&harness, cx);
+    assert_eq!(selected_in_the_palette(&harness, cx), None);
+    harness.press_keys("enter", cx);
+    assert!(harness.is_on_screen("command-palette", cx));
+    assert!(harness.deletes_sent().is_empty());
+    assert_eq!(harness.takod.sent(method::SESSION_OPEN).len(), opened);
+
+    harness.press_keys("up", cx);
+    let last = selected_in_the_palette(&harness, cx);
+    assert_eq!(last.as_deref(), Some("New session: “delete session”"));
+    harness.press_keys("enter", cx);
+    assert_eq!(harness.takod.sent(method::SESSION_OPEN).len(), opened + 1);
+}
+
+fn selected_in_the_palette(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            let palette = workspace.palette().unwrap().read(cx);
+            palette.selected_row().map(|row| row.title.clone())
+        })
+        .unwrap()
+}
+
+#[gpui::test]
 fn the_palette_row_is_gray_while_an_arm_works_or_is_attached(cx: &mut TestAppContext) {
     for (state, in_turn) in [("running", true), ("attached", false)] {
         let harness = start(cx);
