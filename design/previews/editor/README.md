@@ -21,5 +21,4 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 17. [119-limits-and-failed-save-dark.png](119-limits-and-failed-save-dark.png): screen 76 in dark
 18. [120-changed-on-disk-dark.png](120-changed-on-disk-dark.png): screen 77 in dark
 19. [121-menu-dark.png](121-menu-dark.png): screen 88 in dark
-20. [124-markdown-mode.png](124-markdown-mode.png): a `.md` file in Markdown mode and in the source view, in the right pane and expanded
-21. [124-markdown-mode-dark.png](124-markdown-mode-dark.png): the same in dark
+20. [124-markdown-file.png](124-markdown-file.png): a Markdown file in the right pane and expanded, in light and dark
