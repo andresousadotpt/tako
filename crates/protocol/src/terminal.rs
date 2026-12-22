@@ -133,8 +133,8 @@ impl RpcError {
         RpcError::new(code::ONLY_THE_APP, "Only the tako app can use terminals.")
     }
 
-    pub fn app_not_signed() -> RpcError {
-        let message = "This development app isn't signed the right way, so it can't use terminals. Start it with `make run-app`.";
+    pub fn only_the_development_app() -> RpcError {
+        let message = "Only the tako app can use terminals. In a development build, start takod with `make run-takod` and the app with `make run-app`.";
         RpcError::new(code::ONLY_THE_APP, message)
     }
 

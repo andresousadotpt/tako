@@ -6,7 +6,7 @@ use tako_protocol::RpcError;
 pub enum Refusal {
     NotTheApp(io::Error),
     #[cfg(debug_assertions)]
-    AppNotSigned,
+    NotTheDevelopmentApp(&'static str),
 }
 
 impl Refusal {
@@ -18,7 +18,7 @@ impl Refusal {
         match self {
             Refusal::NotTheApp(_) => RpcError::only_the_app(),
             #[cfg(debug_assertions)]
-            Refusal::AppNotSigned => RpcError::app_not_signed(),
+            Refusal::NotTheDevelopmentApp(_) => RpcError::only_the_development_app(),
         }
     }
 }
@@ -34,9 +34,7 @@ impl fmt::Display for Refusal {
         match self {
             Refusal::NotTheApp(error) => error.fmt(formatter),
             #[cfg(debug_assertions)]
-            Refusal::AppNotSigned => {
-                formatter.write_str("the development app isn't signed, or lets other code in")
-            }
+            Refusal::NotTheDevelopmentApp(reason) => formatter.write_str(reason),
         }
     }
 }

@@ -17,7 +17,6 @@ pub const WAYS_IN: [&str; 3] = [
     LOADS_ANY_LIBRARY,
 ];
 
-const SIGN_APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/sign-app.sh");
 const LIBRARY: &str = r#"
 #include <fcntl.h>
 #include <stdlib.h>
@@ -29,33 +28,37 @@ __attribute__((constructor)) static void leave_a_mark(void) {
 
 pub struct SignedApps {
     folder: tempfile::TempDir,
+    app: PathBuf,
     fake_app: PathBuf,
     takod: TestTakod,
 }
 
 impl SignedApps {
-    pub fn new(fake_app: &str, rule: impl FnOnce(PathBuf) -> AppRule) -> SignedApps {
+    pub fn new(fake_app: &str, rule: AppRule) -> SignedApps {
         let folder = tempfile::tempdir().expect("can't make a temp folder");
-        let rule = rule(app_in(folder.path()));
+        let app = folder.path().join("signed-app");
+        SignedApps::start(folder, app, fake_app, rule)
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn in_the_place_of(app: &Path, fake_app: &str) -> SignedApps {
+        let folder = tempfile::tempdir().expect("can't make a temp folder");
+        let rule = AppRule::Development(app.to_path_buf());
+        SignedApps::start(folder, app.to_path_buf(), fake_app, rule)
+    }
+
+    fn start(folder: tempfile::TempDir, app: PathBuf, fake_app: &str, rule: AppRule) -> SignedApps {
         SignedApps {
             folder,
+            app,
             fake_app: PathBuf::from(fake_app),
             takod: TestTakod::start_with(|config| config.app_rule = rule),
         }
     }
 
     pub fn unsigned(&self) -> PathBuf {
-        copy(&self.fake_app, self.folder.path())
-    }
-
-    pub fn signed_for_development(&self) -> PathBuf {
-        copy_signed_for_development(&self.fake_app, self.folder.path())
-    }
-
-    pub fn signed_in_another_folder(&self) -> PathBuf {
-        let folder = self.folder.path().join("another");
-        fs::create_dir_all(&folder).expect("can't make a folder");
-        copy_signed_for_development(&self.fake_app, &folder)
+        copy(&self.fake_app, &self.app);
+        self.app.clone()
     }
 
     pub fn signed(&self, identifier: &str, options: &str, entitlements: &[&str]) -> PathBuf {
@@ -70,18 +73,18 @@ impl SignedApps {
     }
 
     pub fn is_admitted(&self, app: &Path) -> bool {
-        is_admitted(&mut self.command("use", app))
+        is_admitted(app, &self.takod.socket_path())
     }
 
     pub fn refusal(&self, app: &Path) -> String {
-        run(&mut self.command("ask", app))
+        refusal(app, &self.takod.socket_path())
     }
 
     pub fn start_with_a_library(&self, app: &Path) -> WithLibrary {
         let mark = self.folder.path().join("mark");
         let _ = fs::remove_file(&mark);
-        let is_admitted = is_admitted(
-            self.command("use", app)
+        let is_admitted = says_it_is_admitted(
+            fake_app("use", app, &self.takod.socket_path())
                 .env("DYLD_INSERT_LIBRARIES", self.library())
                 .env("TEST_MARK", &mark),
         );
@@ -89,12 +92,6 @@ impl SignedApps {
             library_loaded: mark.exists(),
             is_admitted,
         }
-    }
-
-    fn command(&self, mode: &str, app: &Path) -> Command {
-        let mut command = Command::new(app);
-        command.arg(mode).arg(self.takod.socket_path());
-        command
     }
 
     fn library(&self) -> PathBuf {
@@ -114,24 +111,26 @@ pub struct WithLibrary {
     pub is_admitted: bool,
 }
 
-pub fn copy_signed_for_development(program: &Path, folder: &Path) -> PathBuf {
-    let app = copy(program, folder);
-    run(Command::new(SIGN_APP).arg(&app));
-    app
+pub fn is_admitted(app: &Path, socket: &Path) -> bool {
+    says_it_is_admitted(&mut fake_app("use", app, socket))
 }
 
-fn copy(program: &Path, folder: &Path) -> PathBuf {
-    let app = app_in(folder);
-    let _ = fs::remove_file(&app);
-    fs::copy(program, &app).expect("can't copy the program");
-    app
+pub fn refusal(app: &Path, socket: &Path) -> String {
+    run(&mut fake_app("ask", app, socket))
 }
 
-fn app_in(folder: &Path) -> PathBuf {
-    folder.join("tako-app")
+pub fn copy(program: &Path, to: &Path) {
+    let _ = fs::remove_file(to);
+    fs::copy(program, to).expect("can't copy the program");
 }
 
-fn is_admitted(command: &mut Command) -> bool {
+fn fake_app(mode: &str, app: &Path, socket: &Path) -> Command {
+    let mut command = Command::new(app);
+    command.arg(mode).arg(socket);
+    command
+}
+
+fn says_it_is_admitted(command: &mut Command) -> bool {
     let answer = run(command);
     let first = answer.lines().next().expect("the app said nothing");
     if first == code::INVALID_PARAMS.to_string() {
@@ -141,7 +140,7 @@ fn is_admitted(command: &mut Command) -> bool {
     false
 }
 
-fn run(command: &mut Command) -> String {
+pub(crate) fn run(command: &mut Command) -> String {
     let output = command.output().expect("can't start the program");
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).expect("the output isn't text")

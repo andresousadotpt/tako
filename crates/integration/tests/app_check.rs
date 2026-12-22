@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
-use tako_integration::signed_apps::copy_signed_for_development;
+use tako_integration::development_build::DevelopmentBuild;
 use tako_integration::{RawConnection, TestTakod};
 use tako_protocol::types::ClientKind;
 use tako_protocol::{CallError, PROTOCOL, code, method};
@@ -27,18 +27,18 @@ const TERMINAL_METHODS: [&str; 8] = [
 struct SignedApp {
     takod: TestTakod,
     program: PathBuf,
-    _folder: TempDir,
+    _home: TempDir,
 }
 
 impl SignedApp {
     fn start() -> SignedApp {
-        let folder = tempfile::tempdir().unwrap();
-        let program = copy_signed_for_development(Path::new(FAKE_APP), folder.path());
+        let home = tempfile::tempdir().unwrap();
+        let program = DevelopmentBuild::with_app(home.path(), FAKE_APP).copy_app();
         let rule = AppRule::Development(program.clone());
         SignedApp {
             takod: TestTakod::start_with(|config| config.app_rule = rule),
             program,
-            _folder: folder,
+            _home: home,
         }
     }
 

@@ -20,7 +20,7 @@ make fmt
 
 - `cargo build --locked` builds all crates. See [crates/](crates/README.md). The first build downloads libghostty-vt from `release.files.ghostty.org`. To build with no network, see [Terminal core](crates/README.md#terminal-core).
 - `make check` runs the Markdown check, `cargo fmt --check`, `cargo clippy`, `cargo test`, and `cargo deny check`. Run it before you push.
-- `make test-e2e` builds `takod`, then runs one whole session through it on the fake agent. See [TDD 0004](docs/tdds/0004-tests.md#end-to-end-test).
+- `make test-e2e` builds `takod`, then runs one whole session through it on the fake agent, and checks who gets terminals. See [TDD 0004](docs/tdds/0004-tests.md#end-to-end-test).
 - `make fmt` formats the Markdown and the Rust code.
 
 ## Run
@@ -29,14 +29,14 @@ Run `takod` and the app from the build, with their own tako home:
 
 ```sh
 export TAKO_HOME=~/.tako-dev
-cargo run -p takod &
+make run-takod &
 make run-app
 cargo run -p tako -- ~/repos/api
 ```
 
 - `TAKO_HOME` keeps your real `~/.tako` out of it. With it set, the app doesn't start `takod`, so you start it first.
-- `make run-app` builds the app, signs it ad hoc, and starts it. `takod` gives terminals only to a signed app. With `cargo run -p tako-app`, the rest of the app works, and you can attach a debugger.
-- Run a build only from a folder that no arm can write to. An arm that can replace `tako-app` there can open a shell outside its sandbox. See [TDD 0016](docs/tdds/0016-terminal.md#what-a-development-build-doesnt-protect).
+- `make run-takod` and `make run-app` build, then sign and run a private copy that an arm's sandbox can't write to. Only that copy has terminals. With `cargo run`, the rest works, and you can attach a debugger.
+- Read what an arm changed before you build and run it. Its code then runs outside every sandbox. See [TDD 0016](docs/tdds/0016-terminal.md#what-a-development-build-doesnt-protect).
 - The last line opens a folder in the app through the `tako` CLI.
 
 ## Before you build

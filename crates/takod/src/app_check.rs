@@ -27,6 +27,8 @@ pub enum AppRule {
     #[cfg(debug_assertions)]
     Development(std::path::PathBuf),
     #[cfg(debug_assertions)]
+    InBuildFolder,
+    #[cfg(debug_assertions)]
     ThisProcess,
     NoProgram,
 }
@@ -76,6 +78,10 @@ impl AppRule {
             }
             #[cfg(debug_assertions)]
             AppRule::Development(app) => development::check_app(caller, app),
+            #[cfg(debug_assertions)]
+            AppRule::InBuildFolder => Err(Refusal::NotTheDevelopmentApp(
+                "takod runs from a build folder",
+            )),
             #[cfg(debug_assertions)]
             AppRule::ThisProcess => development::check_this_process(caller),
             AppRule::NoProgram => Err(Refusal::because(

@@ -1611,7 +1611,10 @@ fn app_check_messages() -> Vec<(&'static str, String)> {
         ),
         ("app-check-finish-result", result(Empty {})),
         ("error-only-the-app", error(RpcError::only_the_app())),
-        ("error-app-not-signed", error(RpcError::app_not_signed())),
+        (
+            "error-only-the-development-app",
+            error(RpcError::only_the_development_app()),
+        ),
     ]
 }
 

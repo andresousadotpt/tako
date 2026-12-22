@@ -204,7 +204,7 @@ Zed does the same split: `StubAgentConnection` for its tests, and an `e2e` featu
 
 #### End-to-end test
 
-[integration/tests/e2e.rs](../../crates/integration/tests/e2e.rs) runs one whole session through the real `takod` program, as you run it (#91). `TakodProgram` starts it with `TAKO_HOME` and `HOME` both set to a temp home, so it reads none of your files.
+[integration/tests/e2e.rs](../../crates/integration/tests/e2e.rs) runs one whole session through the real `takod` program, as you run it (#91). It also checks that only the private copy of a development build gets terminals ([TDD 0016](0016-terminal.md#the-private-copy)). `TakodProgram` starts it with `TAKO_HOME` and `HOME` both set to a temp home, so it reads none of your files.
 
 1. Write `settings.yaml` with an allow rule and a deny rule. Write the fake agent's profile.
 2. Make a sample git repo with an allow rule in `.tako/permissions.yaml`.

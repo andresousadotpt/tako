@@ -3,14 +3,20 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tako_integration::arms::{Arms, FakeAgent, arm_of, params, write_agents};
+#[cfg(target_os = "macos")]
+use tako_integration::development_build::{APP, DevelopmentBuild};
 use tako_integration::git::repo_with_readme;
 use tako_integration::program::TakodProgram;
+#[cfg(target_os = "macos")]
+use tako_integration::signed_apps::{is_admitted, refusal};
 use tako_protocol::arm::{ArmId, ArmParams, ArmTurnEnded};
 use tako_protocol::method;
 use tako_protocol::trust::{RepoTrustNotice, TrustState};
 use tako_testkit::TempHome;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+#[cfg(target_os = "macos")]
+const FAKE_APP: &str = env!("CARGO_BIN_EXE_fake-app");
 
 const SETTINGS: &str =
     "permissions:\n    allow:\n        - run(npm test *)\n    deny:\n        - run(rm *)\n";
@@ -123,4 +129,36 @@ fn a_whole_session_runs_through_the_takod_program() {
 
     arms.app.stop_all().unwrap();
     assert!(arms.takod.wait_for_exit().success());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs the takod program: run `make test-e2e`"]
+fn a_copied_takod_gives_terminals_only_to_the_copied_app() {
+    let home = TempHome::new();
+    let socket = home.socket_path();
+    let build = DevelopmentBuild::with_app(home.path(), FAKE_APP);
+    build.add("takod", &takod_program());
+    let copy = build.copy(&["takod", APP]);
+    let _takod = TakodProgram::start(&copy.join("takod"), home);
+    assert!(is_admitted(&copy.join(APP), &socket));
+    let in_the_build_folder = build.add(APP, &copy.join(APP));
+    assert!(!is_admitted(&in_the_build_folder, &socket));
+    assert!(refusal(&in_the_build_folder, &socket).contains("make run-app"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs the takod program: run `make test-e2e`"]
+fn a_takod_in_a_build_folder_gives_no_terminals() {
+    let home = TempHome::new();
+    let socket = home.socket_path();
+    let build = DevelopmentBuild::with_app(home.path(), FAKE_APP);
+    let signed_app = build.copy_app();
+    let app = build.add(APP, &signed_app);
+    let _takod = TakodProgram::start(&build.add("takod", &takod_program()), home);
+    for app in [app, signed_app] {
+        assert!(!is_admitted(&app, &socket));
+        assert!(refusal(&app, &socket).contains("make run-takod"));
+    }
 }

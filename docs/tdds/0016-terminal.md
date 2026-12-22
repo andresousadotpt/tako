@@ -188,7 +188,7 @@ One case is left. If a program had a copy of the app's checked connection, and t
 **Which program is the app** depends on the build:
 
 - **A signed build** has the team ID in it, from `TAKO_TEAM_ID` when it's built. The caller's signature must have tako's bundle ID and that team. The signed `tako` CLI has another ID, so an arm can't use it.
-- **A development build** is signed ad hoc, which needs no certificate. The caller's program must be the `tako-app` file next to `takod`, and pass the check for [other code](#other-code-in-the-app). `make run-app` signs the app after each build. A plain `cargo run` gives an unsigned app. It works, but it gets `-32033`, and the message says to use `make run-app`.
+- **A development build** is signed ad hoc, which needs no certificate. `takod` must run from [the private copy](#the-private-copy). The caller's program must be the `tako-app` next to it, and pass the check for [other code](#other-code-in-the-app). Any other app gets `-32033`, with a message that names the commands to use. The rest of that app works.
 - **A release build with no team ID** refuses every program, so its terminals stay off. The check for development builds is compiled only with debug assertions, and no feature turns it on. A build that has both a team ID and that check stops with an error.
 
 #### Other code in the app
@@ -201,20 +201,34 @@ One case is left. If a program had a copy of the app's checked connection, and t
 
 So you can't attach a debugger to an app from `make run-app`. Use `cargo run`, without terminals.
 
+#### The private copy
+
+An ad hoc signature doesn't prove who built the app: anyone can make one, also an arm. So the place of the file must be safe. Cargo's build folder isn't: an arm's sandbox lets its commands write to its worktree, and to the session's folders of other repos. One of those can be your own clone of tako.
+
+`make run-takod` and `make run-app` build, then run a copy in `~/Library/Application Support/tako/development/`:
+
+- **No sandbox opens it.** tako's sandbox denies every write, then allows only the bot's worktree, memory, and temp, a few devices, and the agent's own folders (`own_writes` in `bots/sandbox.rs`, and `sandbox.bot.writes` in the profile). A test checks this folder against the rules of every shipped agent. tako doesn't control the rules of an agent's own sandbox ([ADR 0014](../adrs/0014-trust-sandbox.md#sandbox)). It opens the session's folders, temp, and the agent's own folders `[AI INFERRED]`.
+- **Not a temp or cache folder,** because sandboxes open those. Not `~/.tako` either: a bot can't read it, and a bot's agent starts the `tako` program next to `takod` for an MCP server.
+- **Private:** the folder has mode `0700`.
+- **One copy per build folder,** so worktrees don't mix. A copy has `takod`, `tako-app`, and `tako`, about 260 MB. Each run removes the copies whose build folder is gone, like after `cargo clean`.
+- **Never half written.** `scripts/copy-build.sh` copies to a new file, signs it, then renames it into place.
+- **`takod` checks its own place.** From any other folder, or through a link to one, it refuses every app.
+
 #### What a development build doesn't protect
 
-**An ad hoc signature doesn't prove who built the app.** Anyone can make one, also an arm. It only turns the Hardened Runtime on. The place of the file is all that says "this is the app":
+| What an arm's sandboxed command does                                 | Result                                                                        |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Starts your app with its own library                                 | Refused. The library doesn't load                                             |
+| Signs its own copy ad hoc, and starts it from another folder         | Refused. It isn't the file next to `takod`                                    |
+| Puts its own program in the build folder, in the place of `tako-app` | Refused. `takod` and the app run from the private copy                        |
+| **Changes tako's code or build folder, and you build and run it**    | **Gets in.** Its code is then in the app or in `takod`, outside every sandbox |
 
-| What an arm's sandboxed command does                                | Result                                                  |
-| ------------------------------------------------------------------- | ------------------------------------------------------- |
-| Starts your app with its own library                                | Refused. The library doesn't load                       |
-| Signs its own copy ad hoc, and starts it from another folder        | Refused. It isn't the file next to `takod`              |
-| **Puts its own program, signed ad hoc, in the place of `tako-app`** | **Gets in.** It can open a shell outside the sandbox    |
-| Changes tako's code, and you build and run it                       | **Gets in.** Its code is then in the app, or in `takod` |
+**No check can stop the last row.** You run the arm's code yourself, with all your rights. It can do much more than open a terminal. The build folder counts as code too: Cargo uses the files it finds there. So read what an arm changed before you build it. If an arm could write to the build folder, run `cargo clean` first.
 
-For the third row, the command must be able to write to the build folder. An arm's sandbox lets it write to its own worktree. So the risk is real when you run tako from a worktree where an arm works, for example to try what the arm built. Your own clone is outside every arm's worktree. An agent's process or MCP server that runs outside the sandbox can write there too, but it can already start a shell itself.
+Two more limits:
 
-A real signature alone doesn't close it: a program that can replace `tako-app` can replace `takod` too. To be safe, run a development build only from a folder that no arm can write to, with code you have read. In a signed release, another program in the app's place is refused, because the signature names tako's team.
+- **A session with your home folder in it** opens the private copy too, because the arm's sandbox then covers it.
+- **An agent's process or MCP server outside the sandbox** can write to the copy. But it can already start a shell itself.
 
 ### Where terminals live
 
@@ -414,12 +428,12 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 
 ### Errors
 
-| Code     | Name               | When                                                                             | `data`              |
-| -------- | ------------------ | -------------------------------------------------------------------------------- | ------------------- |
-| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left           | `command`, `reason` |
-| `-32031` | Terminals running  | `session.delete` would end shells                                                | `terminals`         |
-| `-32032` | Too many terminals | The 51st terminal                                                                | `limit`             |
-| `-32033` | Only the app       | Another program calls a `terminal.*` method, or an unsigned development app does |                     |
+| Code     | Name               | When                                                                                               | `data`              |
+| -------- | ------------------ | -------------------------------------------------------------------------------------------------- | ------------------- |
+| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left                             | `command`, `reason` |
+| `-32031` | Terminals running  | `session.delete` would end shells                                                                  | `terminals`         |
+| `-32032` | Too many terminals | The 51st terminal                                                                                  | `limit`             |
+| `-32033` | Only the app       | Another program calls a `terminal.*` method, or a development app that isn't the private copy does |                     |
 
 Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist, `-32005` for a folder outside the session, and the codes of `arm.attach`.
 
@@ -520,7 +534,7 @@ CI fails when the median is 16 ms or more, because its Mac is a virtual machine.
     - A client that stops reading: memory stays under the limit, `takod.status` answers in under 50 ms, and the script goes on after 2 seconds.
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell, and 51 terminals.
-    - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. A program with a copy of the channel can't type.
+    - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. `make test-e2e` does it with the real `takod` in a private copy. A program with a copy of the channel can't type.
 - **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, and composed text.
 
 ## Plan

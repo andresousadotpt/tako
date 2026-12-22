@@ -11,9 +11,12 @@ const IDENTIFIER: &str = "com.example.fake-app";
 const USES_THE_MICROPHONE: &str = "com.apple.security.device.audio-input";
 
 fn apps_with_our_signature() -> SignedApps {
-    SignedApps::new(FAKE_APP, |_| AppRule::Signed {
-        requirement: format!(r#"identifier "{IDENTIFIER}""#),
-    })
+    SignedApps::new(
+        FAKE_APP,
+        AppRule::Signed {
+            requirement: format!(r#"identifier "{IDENTIFIER}""#),
+        },
+    )
 }
 
 #[test]

@@ -4,12 +4,12 @@ MD := "**/*.md"
 LINUX_TARGET := x86_64-unknown-linux-gnu
 LINUX_CRATES := -p takod -p tako -p tako-protocol -p tako-platform -p tako-redact -p tako-search -p tako-crash -p tako-trace -p tako-terminal
 RELEASE_FOLDER := target/aarch64-apple-darwin/release
-DEVELOPMENT_APP := target/aarch64-apple-darwin/debug/tako-app
+DEVELOPMENT_FOLDER := target/aarch64-apple-darwin/debug
 MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
 ARGS ?=
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-app
+.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -60,7 +60,10 @@ check-workflows:
 previews:
 	cargo test -p tako-app --bin tako-app previews -- --ignored --test-threads=1 --nocapture
 
+run-takod:
+	cargo build --locked -p takod -p tako
+	@copy=$$(scripts/copy-build.sh $(DEVELOPMENT_FOLDER) takod tako) && exec "$$copy/takod" $(ARGS)
+
 run-app:
 	cargo build --locked -p tako-app
-	scripts/sign-app.sh $(DEVELOPMENT_APP)
-	$(DEVELOPMENT_APP) $(ARGS)
+	@copy=$$(scripts/copy-build.sh $(DEVELOPMENT_FOLDER) tako-app) && exec "$$copy/tako-app" $(ARGS)
