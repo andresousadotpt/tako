@@ -161,13 +161,13 @@ fn shell_status() -> Status {
 }
 
 #[gpui::test]
-fn the_window_opens_with_the_sidebar_and_an_empty_main_area(cx: &mut TestAppContext) {
+fn the_window_opens_with_the_sidebar_and_the_new_session_page(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     assert_eq!(harness.selection(cx), Selection::Home);
     assert_eq!(harness.state(cx), LinkState::Connected);
     assert!(harness.is_on_screen("sidebar", cx));
     assert!(harness.is_on_screen("main-area", cx));
-    assert!(harness.is_on_screen("empty-state", cx));
+    assert!(harness.is_on_screen("new-session-page", cx));
     assert!(!harness.is_on_screen("banner", cx));
 }
 

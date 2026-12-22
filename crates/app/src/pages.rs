@@ -16,12 +16,10 @@ pub struct EmptyState {
     pub body: &'static str,
 }
 
-pub const NO_SESSION: EmptyState = EmptyState {
-    title: "What are we working on?",
-    body: "Run tako <folder> in your terminal to start a session.",
+pub const NO_SESSIONS_YET: EmptyState = EmptyState {
+    title: "No sessions yet",
+    body: "Send your first message, and its session shows up here.",
 };
-
-pub const NO_SESSIONS_YET: &str = "No sessions yet";
 
 impl Page {
     pub const ALL: [Page; 7] = [

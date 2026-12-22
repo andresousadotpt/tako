@@ -114,10 +114,56 @@ fn the_app_opens_on_the_page_with_the_newest_folder_and_its_branch(cx: &mut Test
 }
 
 #[gpui::test]
-fn with_no_folder_the_page_says_how_to_start(cx: &mut TestAppContext) {
+fn with_no_folder_you_type_first_then_enter_picks_one_and_enter_sends(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
-    assert!(harness.is_on_screen("empty-state", cx));
-    assert!(!harness.is_on_screen("new-session-page", cx));
+    assert!(harness.is_on_screen("new-session-page", cx));
+    assert!(harness.is_on_screen("no-sessions-yet", cx));
+    harness.click("new-session", cx);
+    type_text(&harness, TASK, cx);
+    harness.click("send-button", cx);
+    assert!(!cx.did_prompt_for_paths());
+
+    press(&harness, "enter", cx);
+    pick_folder(INFRA_FOLDER, cx);
+    assert_eq!(folders(&harness, cx), ["infra"]);
+    assert_eq!(typed(&harness, cx).trim_end(), TASK);
+    assert!(opened(&harness).is_empty());
+
+    press(&harness, "enter", cx);
+    assert_eq!(opened(&harness)[0]["folders"], json!([INFRA_FOLDER]));
+}
+
+#[gpui::test]
+fn with_no_folder_and_no_text_enter_does_nothing(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    harness.click("composer-input", cx);
+    press(&harness, "enter", cx);
+    assert!(!cx.did_prompt_for_paths());
+}
+
+#[gpui::test]
+fn with_no_known_folder_the_chip_opens_the_macos_picker(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    harness.click("folder-button", cx);
+    assert!(!harness.is_on_screen("folder-menu", cx));
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert!(folders(&harness, cx).is_empty());
+
+    harness.click("folder-button", cx);
+    pick_folder(INFRA_FOLDER, cx);
+    assert_eq!(folders(&harness, cx), ["infra"]);
+    type_text(&harness, TASK, cx);
+    assert_eq!(typed(&harness, cx), TASK);
+}
+
+#[gpui::test]
+fn after_plus_folder_you_can_type_right_away(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    harness.click("add-folder", cx);
+    pick_folder(INFRA_FOLDER, cx);
+    type_text(&harness, TASK, cx);
+    assert_eq!(typed(&harness, cx), TASK);
 }
 
 #[gpui::test]

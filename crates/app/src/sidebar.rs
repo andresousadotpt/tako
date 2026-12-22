@@ -98,8 +98,7 @@ pub fn render(data: SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
         .child(brand(cx))
         .child(new_session(cx))
         .child(nav(data.selection, cx))
-        .child(search_field(data.search, cx))
-        .child(session_list(&data, cx))
+        .children(sessions(&data, cx))
         .child(footer(data.arms, cx))
 }
 
@@ -221,6 +220,48 @@ fn search_field(search: &Entity<InputState>, cx: &App) -> impl IntoElement {
         .child(Styled::h(input, px(28.)))
 }
 
+fn sessions(data: &SidebarData, cx: &Context<Workspace>) -> Vec<AnyElement> {
+    if data.sessions.is_empty() {
+        return vec![no_sessions_yet(cx).into_any_element()];
+    }
+    vec![
+        search_field(data.search, cx).into_any_element(),
+        session_list(data, cx).into_any_element(),
+    ]
+}
+
+fn no_sessions_yet(cx: &App) -> impl IntoElement {
+    let palette = cx.palette();
+    div()
+        .debug_selector(|| "no-sessions-yet".to_string())
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .gap(px(6.))
+        .mt(px(14.))
+        .p_2()
+        .child(
+            div()
+                .text_role(TextRole::Section, cx)
+                .text_color(hsla(palette.muted))
+                .child(labels::SESSIONS),
+        )
+        .child(
+            div()
+                .text_role(TextRole::Label, cx)
+                .text_color(hsla(palette.text))
+                .child(NO_SESSIONS_YET.title),
+        )
+        .child(
+            div()
+                .text_role(TextRole::Detail, cx)
+                .line_height(px(17.))
+                .text_color(hsla(palette.muted))
+                .child(NO_SESSIONS_YET.body),
+        )
+}
+
 fn session_list(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
     let list = div()
         .id("sidebar-sessions")
@@ -230,9 +271,6 @@ fn session_list(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement
         .min_h_0()
         .mt(px(5.))
         .overflow_y_scroll();
-    if data.sessions.is_empty() {
-        return list.child(empty_line(NO_SESSIONS_YET, cx));
-    }
     let query = data.search.read(cx).value();
     let matching: Vec<&SessionSummary> = data
         .sessions

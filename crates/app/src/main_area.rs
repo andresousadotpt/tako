@@ -8,7 +8,7 @@ use gpui_component::ActiveTheme;
 
 use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
-use crate::pages::{EmptyState, NO_SESSION};
+use crate::pages::EmptyState;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -81,29 +81,13 @@ fn content(
     cx: &Context<Workspace>,
 ) -> gpui::AnyElement {
     match selection {
-        Selection::Home if new_session_view.read(cx).knows_a_folder() => {
-            new_session_view.clone().into_any_element()
-        }
-        Selection::Home => page_with_no_folder(cx).into_any_element(),
+        Selection::Home => new_session_view.clone().into_any_element(),
         Selection::Page(page) => {
             let EmptyState { title, body } = page.empty_state();
             empty_state(title, body.to_string(), cx).into_any_element()
         }
         Selection::Session(_) => session_view.clone().into_any_element(),
     }
-}
-
-fn page_with_no_folder(cx: &Context<Workspace>) -> gpui::Div {
-    div()
-        .debug_selector(|| "empty-state".to_string())
-        .flex()
-        .flex_col()
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .p_8()
-        .bg(hsla(cx.palette().background))
-        .child(hero(NO_SESSION.title, NO_SESSION.body.to_string(), cx))
 }
 
 pub fn hero(title: &'static str, subtitle: String, cx: &App) -> gpui::Div {

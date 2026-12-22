@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gpui::{
     Anchor, AnyElement, App, Div, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, WeakEntity, div, px,
+    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::popover::Popover;
@@ -157,7 +157,7 @@ pub fn folder_badge(
 
 pub fn add_folder_button(
     busy: bool,
-    on_add: impl Fn(&mut App) + 'static,
+    on_add: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
     let palette = cx.palette();
@@ -182,7 +182,7 @@ pub fn add_folder_button(
     }
     chip.cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .on_click(move |_, _, cx| on_add(cx))
+        .on_click(move |_, window, cx| on_add(window, cx))
 }
 
 pub fn stop_all_button(

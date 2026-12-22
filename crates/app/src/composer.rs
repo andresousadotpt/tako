@@ -1,6 +1,6 @@
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, Hsla, InteractiveElement, ParentElement, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, point, px,
+    App, BoxShadow, Context, Div, ElementId, Hsla, InteractiveElement, MouseButton, ParentElement,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::input::{Textarea, TextareaState};
@@ -104,6 +104,7 @@ pub fn send_button(
         .size(px(28.))
         .rounded_full()
         .bg(hsla(fill))
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .tooltip(|window, cx| Tooltip::new(labels::SEND).build(window, cx))
         .child(
             Icon::new(IconName::ArrowUp)

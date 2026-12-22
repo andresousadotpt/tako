@@ -302,10 +302,8 @@ impl Workspace {
 
     pub fn new_session(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.go_to(Selection::Home, window, cx);
-        if self.new_session_view.read(cx).knows_a_folder() {
-            self.new_session_view
-                .update(cx, |view, cx| view.focus(window, cx));
-        }
+        self.new_session_view
+            .update(cx, |view, cx| view.focus(window, cx));
     }
 
     fn on_new_session(&mut self, _: &NewSession, window: &mut Window, cx: &mut Context<Workspace>) {

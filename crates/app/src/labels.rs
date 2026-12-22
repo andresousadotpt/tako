@@ -67,6 +67,9 @@ pub const PICK_A_FOLDER_HINT: &str = "↵ pick a folder";
 pub const BACK_HINT: &str = "Esc back";
 pub const TAB_TO_CHANGE: &str = "Tab to change";
 pub const FOLDERS_PLACEHOLDER: &str = "Search your folders…";
+pub const WHAT_ARE_WE_WORKING_ON: &str = "What are we working on?";
+pub const NO_FOLDER_YET: &str =
+    "This session has no folder yet. Pick one here or in the top bar. Your text stays.";
 pub const FIND_A_FOLDER: &str = "Find a folder…";
 pub const CHOOSE_ANOTHER_FOLDER: &str = "Choose another folder…";
 pub const CHOOSE_ANOTHER_FOLDER_KEYS: &str = "⌘O";
@@ -322,6 +325,9 @@ pub fn session_folders(names: &[String]) -> String {
 }
 
 pub fn new_session_folders(names: &[String]) -> String {
+    if names.is_empty() {
+        return NO_FOLDER_YET.to_string();
+    }
     format!(
         "This session opens in {}. Add more folders in the top bar.",
         names.join(", ")

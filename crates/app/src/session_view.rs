@@ -36,7 +36,6 @@ use crate::main_area;
 use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, ModelPicks, Picker};
-use crate::pages::NO_SESSION;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
@@ -1484,7 +1483,7 @@ impl SessionView {
                 let view = cx.entity().downgrade();
                 session_header::add_folder_button(
                     self.adding_folder,
-                    move |cx| {
+                    move |_, cx| {
                         view.update(cx, |view, cx| view.add_folder(cx)).ok();
                     },
                     cx,
@@ -1856,7 +1855,7 @@ impl SessionView {
                 17.,
             ),
             None => (
-                NO_SESSION.title,
+                labels::WHAT_ARE_WE_WORKING_ON,
                 labels::session_folders(&names),
                 NEW_ARM_WIDTH,
                 24.,

@@ -393,6 +393,8 @@ fn asked_with_a_long_log() -> Arc<FakeTakod> {
     asked_takod(&SAMPLE_LONG_LOG.join("\n"))
 }
 
+const SAMPLE_FIRST_MESSAGE: &str = "Add retry with backoff to the sync client.";
+
 fn asked_session() -> Selection {
     Selection::Session(SessionId(SAMPLE_ASKED_SESSION.to_string()))
 }
@@ -441,6 +443,7 @@ struct Screen {
     opens_log: bool,
     palette: Option<&'static str>,
     palette_state: PaletteState,
+    typed: &'static str,
     folder_menu: bool,
 }
 
@@ -463,6 +466,7 @@ impl Screen {
             opens_log: false,
             palette: None,
             palette_state: PaletteState::Open,
+            typed: "",
             folder_menu: false,
         }
     }
@@ -481,6 +485,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         opens_log,
         palette,
         palette_state,
+        typed,
         folder_menu,
     } = screen;
     let mut cx = headless_app();
@@ -541,6 +546,17 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
             })
         })
         .expect("can't open the log");
+        cx.run_until_parked();
+    }
+    if !typed.is_empty() {
+        cx.update(|cx| {
+            window.update(cx, |workspace, window, cx| {
+                workspace
+                    .new_session_view()
+                    .update(cx, |view, cx| view.type_text(typed, window, cx))
+            })
+        })
+        .expect("can't type in the composer");
         cx.run_until_parked();
     }
     if folder_menu {
@@ -696,6 +712,27 @@ fn new_session_screen() {
         "ship-a-feature/8-new-session.png",
         Screen {
             folder_menu: true,
+            ..Screen::of(Selection::Home)
+        },
+    );
+}
+
+fn takod_with_no_sessions() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.set_sessions(Vec::new());
+    takod.set_reply(method::REPO_LIST, json!({"repos": []}));
+    takod
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn new_session_with_no_folder_screen() {
+    preview_screen(
+        "109-new-session-no-folder",
+        "ship-a-feature/109-new-session-no-folder.png",
+        Screen {
+            takod: takod_with_no_sessions,
+            typed: SAMPLE_FIRST_MESSAGE,
             ..Screen::of(Selection::Home)
         },
     );

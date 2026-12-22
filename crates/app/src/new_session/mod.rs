@@ -1,7 +1,7 @@
 mod folder_menu;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{
     Anchor, App, AppContext, Context, Entity, EventEmitter, Focusable, InteractiveElement,
@@ -24,7 +24,6 @@ use crate::labels;
 use crate::link_state::LinkState;
 use crate::main_area;
 use crate::model_picker::{self, ModelPicks, Picker};
-use crate::pages::NO_SESSION;
 use crate::parts::dropdown::CHEVRON;
 use crate::session_header;
 use crate::session_view::{NEW_ARM_WIDTH, agent_for_new_arm, is_narrow};
@@ -139,13 +138,16 @@ impl NewSessionView {
         cx.notify();
     }
 
-    pub fn knows_a_folder(&self) -> bool {
-        !self.folders.is_empty()
-    }
-
     pub fn focus(&self, window: &mut Window, cx: &mut Context<NewSessionView>) {
         self.composer
             .update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
+    #[cfg(test)]
+    pub fn type_text(&self, text: &str, window: &mut Window, cx: &mut Context<NewSessionView>) {
+        self.composer.update(cx, |composer, cx| {
+            composer.set_value(text.to_string(), window, cx)
+        });
     }
 
     #[cfg(test)]
@@ -172,9 +174,7 @@ impl NewSessionView {
 
     fn use_known_folder(&mut self, came_from: Option<&SessionId>, cx: &App) {
         let known = self.connection.read(cx).folder_for_a_task(came_from);
-        if let Some(folder) = known {
-            self.folders = vec![folder.to_path_buf()];
-        }
+        self.folders = known.into_iter().map(Path::to_path_buf).collect();
     }
 
     fn sync(&mut self, cx: &mut Context<NewSessionView>) {
@@ -183,10 +183,13 @@ impl NewSessionView {
         if !self.is_shown || connection.state() != LinkState::Connected {
             return;
         }
-        if self.folders.is_empty() {
+        if self.folders.is_empty() && !self.has_picks {
             self.use_known_folder(None, cx);
+            if !self.folders.is_empty() {
+                self.loaded = None;
+            }
         }
-        if self.folders.is_empty() || self.loaded == Some(generation) {
+        if self.loaded == Some(generation) {
             return;
         }
         self.loaded = Some(generation);
@@ -248,7 +251,13 @@ impl NewSessionView {
         cx.notify();
     }
 
-    fn choose_folder(&mut self, how: PickedFolder, cx: &mut Context<NewSessionView>) {
+    fn choose_folder(
+        &mut self,
+        how: PickedFolder,
+        window: &mut Window,
+        cx: &mut Context<NewSessionView>,
+    ) {
+        self.focus(window, cx);
         if self.picking_folder {
             return;
         }
@@ -291,6 +300,9 @@ impl NewSessionView {
     pub fn open_menu(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
         let repos = self.connection.read(cx).repos().to_vec();
         let folders = self.folders.clone();
+        if repos.is_empty() && folders.is_empty() {
+            return self.choose_folder(PickedFolder::IsOneMore, window, cx);
+        }
         let menu = cx.new(|cx| FolderMenu::new(&repos, &folders, window, cx));
         menu.focus_handle(cx).focus(window, cx);
         let events = cx.subscribe_in(&menu, window, |view, _, event, window, cx| {
@@ -320,7 +332,9 @@ impl NewSessionView {
             FolderMenuEvent::Picked(folder) => {
                 self.use_folder(folder.clone(), PickedFolder::IsTheOnlyOne, cx)
             }
-            FolderMenuEvent::ChooseAnother => self.choose_folder(PickedFolder::IsTheOnlyOne, cx),
+            FolderMenuEvent::ChooseAnother => {
+                self.choose_folder(PickedFolder::IsTheOnlyOne, window, cx)
+            }
             FolderMenuEvent::Closed => {}
         }
     }
@@ -332,14 +346,16 @@ impl NewSessionView {
         cx: &mut Context<NewSessionView>,
     ) {
         self.close_menu(cx);
-        self.focus(window, cx);
-        self.choose_folder(PickedFolder::IsTheOnlyOne, cx);
+        self.choose_folder(PickedFolder::IsTheOnlyOne, window, cx);
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
         let typed = self.composer.read(cx).value().to_string();
-        if typed.trim().is_empty() || self.opening || self.folders.is_empty() {
+        if typed.trim().is_empty() || self.opening {
             return;
+        }
+        if self.folders.is_empty() {
+            return self.choose_folder(PickedFolder::IsOneMore, window, cx);
         }
         self.opening = true;
         self.error = None;
@@ -443,9 +459,9 @@ impl NewSessionView {
             .children(badges)
             .child(session_header::add_folder_button(
                 self.picking_folder,
-                move |cx| {
+                move |window, cx| {
                     view.update(cx, |view, cx| {
-                        view.choose_folder(PickedFolder::IsOneMore, cx)
+                        view.choose_folder(PickedFolder::IsOneMore, window, cx)
                     })
                     .ok();
                 },
@@ -458,11 +474,20 @@ impl NewSessionView {
         let palette = cx.palette();
         let view = cx.entity().downgrade();
         let menu = self.menu.as_ref().map(|menu| menu.view.clone());
-        let names = labels::in_folders(&self.folder_names());
-        let chip = composer::chip(FOLDER_CHIP, FOLDER_CHIP, cx)
-            .max_w(px(FOLDER_CHIP_WIDTH))
-            .child(div().min_w_0().truncate().child(names))
-            .child(CHEVRON);
+        let chip = composer::chip(FOLDER_CHIP, FOLDER_CHIP, cx);
+        let chip = if self.folders.is_empty() {
+            chip.bg(hsla(palette.raised))
+                .border_1()
+                .border_dashed()
+                .border_color(hsla(palette.border_strong))
+                .text_color(hsla(palette.text))
+                .child(labels::PICK_A_FOLDER)
+        } else {
+            let names = labels::in_folders(&self.folder_names());
+            chip.max_w(px(FOLDER_CHIP_WIDTH))
+                .child(div().min_w_0().truncate().child(names))
+                .child(CHEVRON)
+        };
         let chip = if menu.is_some() {
             chip.bg(hsla(palette.ice))
                 .border_1()
@@ -504,6 +529,7 @@ impl NewSessionView {
             NewSessionView::refresh_agents,
             NewSessionView::pick_model,
         );
+        let can_send = !self.opening && !self.folders.is_empty();
         let view = cx.entity().downgrade();
         let on_send = move |window: &mut Window, cx: &mut App| {
             view.update(cx, |view, cx| view.send(window, cx)).ok();
@@ -533,7 +559,7 @@ impl NewSessionView {
                                 ))
                                 .child(self.folder_button(cx))
                                 .child(composer::note(note, cx))
-                                .child(composer::send_button(!self.opening, on_send, cx)),
+                                .child(composer::send_button(can_send, on_send, cx)),
                         ),
                 ),
             )
@@ -583,7 +609,11 @@ impl Render for NewSessionView {
                             .gap(px(TITLE_GAP))
                             .w_full()
                             .max_w(px(NEW_ARM_WIDTH))
-                            .child(main_area::hero(NO_SESSION.title, subtitle, cx))
+                            .child(main_area::hero(
+                                labels::WHAT_ARE_WE_WORKING_ON,
+                                subtitle,
+                                cx,
+                            ))
                             .child(self.composer(cx)),
                     ),
             )
