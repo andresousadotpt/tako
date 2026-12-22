@@ -121,7 +121,7 @@ impl RepoFolders {
             .map_or_else(|| repo.0.clone(), |(_, folder)| shown(folder))
     }
 
-    fn name(&self, repo: &RepoId) -> String {
+    pub fn name(&self, repo: &RepoId) -> String {
         repo_name(&self.badge(repo)).to_string()
     }
 }

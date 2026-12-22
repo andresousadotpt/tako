@@ -1,1 +1,1 @@
-{"error":{"code":-32025,"data":{"command":"git diff 9f2c4e1","exit":128,"output":"fatal: bad object 9f2c4e1"},"message":"git failed: fatal: bad object 9f2c4e1"},"id":1,"jsonrpc":"2.0"}
+{"error":{"code":-32025,"data":{"command":"git diff 9f2c4e1","exit":128,"output":"fatal: bad object 9f2c4e1","repo":null},"message":"git failed: fatal: bad object 9f2c4e1"},"id":1,"jsonrpc":"2.0"}

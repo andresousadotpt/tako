@@ -291,3 +291,40 @@ fn a_diff_that_failed_opens_a_session_with_no_secret() {
     };
     assert_eq!(asking.refused(&params).code, code::NOT_FOUND);
 }
+
+#[test]
+fn a_delete_that_failed_opens_a_session_with_no_secret() {
+    let token = sample::github_token();
+    let asking = open("exit 9", "unused");
+    let session = asking.arms.session.clone();
+    let mut params = ErrorAskParams {
+        source: ErrorSource::Delete {
+            session: session.clone(),
+            repo: None,
+        },
+        shown: shown(
+            "git couldn't remove api's worktree, so the session stays.",
+            &format!("error: failed to delete {token}"),
+        ),
+        folder: None,
+    };
+    let (asked, _) = asking.ask(params.clone());
+    assert_eq!(asked.removed, 1);
+    let info = asking.arms.app.get_session(&asked.session).unwrap();
+    assert_eq!(info.folders, [asking.repo.path()]);
+    let text = info.first_message.unwrap().text;
+    let headline = format!("tako couldn't delete the session “{session}”.");
+    for part in [
+        headline.as_str(),
+        "Error: git couldn't remove api's worktree, so the session stays.\n",
+        &format!("error: failed to delete {REDACTED}\n"),
+    ] {
+        assert!(text.contains(part), "no {part:?} in {text}");
+    }
+
+    params.source = ErrorSource::Delete {
+        session: SessionId("nope".to_string()),
+        repo: None,
+    };
+    assert_eq!(asking.refused(&params).code, code::NOT_FOUND);
+}

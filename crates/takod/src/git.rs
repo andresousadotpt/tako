@@ -53,6 +53,7 @@ pub struct Git {
 #[derive(Debug)]
 pub enum GitError {
     Io(io::Error),
+    Files(io::Error),
     Failed {
         command: String,
         exit: Option<i32>,
@@ -217,6 +218,7 @@ impl fmt::Display for GitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GitError::Io(error) => write!(formatter, "can't run git: {error}"),
+            GitError::Files(error) => error.fmt(formatter),
             GitError::Failed { output, .. } => formatter.write_str(output),
             GitError::TooSlow { command, limit } => write!(
                 formatter,

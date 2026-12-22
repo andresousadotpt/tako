@@ -525,9 +525,20 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
         (
             "error-git-failed",
             error(RpcError::git_failed(GitFailedData {
-                command: "git diff 9f2c4e1".to_string(),
+                command: Some("git diff 9f2c4e1".to_string()),
                 exit: Some(128),
                 output: "fatal: bad object 9f2c4e1".to_string(),
+                repo: None,
+            })),
+        ),
+        (
+            "error-git-failed-in-a-delete",
+            error(RpcError::git_failed(GitFailedData {
+                command: None,
+                exit: None,
+                output: "Can't delete the folder cache: Permission denied (os error 13)"
+                    .to_string(),
+                repo: Some(changed_worktree().repo),
             })),
         ),
     ]
@@ -1244,6 +1255,16 @@ fn ask_messages() -> Vec<(&'static str, String)> {
                 ErrorSource::Worktree {
                     worktree: PathBuf::from("/Users/example/.tako/worktrees/api/writer-1"),
                     path: Some("src/queue.ts".to_string()),
+                },
+                None,
+            ),
+        ),
+        (
+            "error-ask-delete-request",
+            error_ask(
+                ErrorSource::Delete {
+                    session: session(),
+                    repo: Some(changed_worktree().repo),
                 },
                 None,
             ),

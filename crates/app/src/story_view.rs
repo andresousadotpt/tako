@@ -196,7 +196,7 @@ impl StoryView {
                 };
                 Some((key, error.clone()))
             }
-            ErrorSource::Arm { .. } | ErrorSource::File { .. } => None,
+            ErrorSource::Arm { .. } | ErrorSource::File { .. } | ErrorSource::Delete { .. } => None,
         });
         if error == self.ask_error {
             return;

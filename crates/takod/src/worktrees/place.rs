@@ -33,7 +33,7 @@ pub fn of(removal: &Removal) -> Result<Place, GitError> {
             Ok(found) if found.is_dir() => {}
             Ok(_) => return Err(refused(&path, "isn't a folder tako made")),
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Place::Missing),
-            Err(error) => return Err(GitError::Io(error)),
+            Err(error) => return Err(GitError::Files(error)),
         }
     }
     place_of_folder(worktree)
@@ -57,13 +57,13 @@ fn place_of_folder(worktree: &Path) -> Result<Place, GitError> {
     let pointer = worktree.join(GIT_POINTER);
     match fs::symlink_metadata(&pointer) {
         Ok(found) if found.is_file() => {
-            let text = fs::read_to_string(&pointer).map_err(GitError::Io)?;
+            let text = fs::read_to_string(&pointer).map_err(GitError::Files)?;
             Ok(Place::Worktree {
                 repo: repo_in_pointer(worktree, &text),
             })
         }
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            if is_empty(worktree).map_err(GitError::Io)? {
+            if is_empty(worktree).map_err(GitError::Files)? {
                 Ok(Place::Empty)
             } else {
                 Err(refused(
@@ -73,7 +73,7 @@ fn place_of_folder(worktree: &Path) -> Result<Place, GitError> {
             }
         }
         Ok(_) => Err(refused(&pointer, "isn't the file git made")),
-        Err(error) => Err(GitError::Io(error)),
+        Err(error) => Err(GitError::Files(error)),
     }
 }
 
@@ -101,11 +101,7 @@ impl Place {
 }
 
 pub fn refused(path: &Path, reason: &str) -> GitError {
-    GitError::Failed {
-        command: "git worktree remove".to_string(),
-        exit: None,
-        output: format!("{} {reason}", path.display()),
-    }
+    GitError::Files(io::Error::other(format!("{} {reason}", path.display())))
 }
 
 #[cfg(test)]

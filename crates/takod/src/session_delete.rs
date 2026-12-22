@@ -7,8 +7,10 @@ use tako_protocol::session::{
     GoneRepo, KeptBranch, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
     UncommittedWorktree,
 };
+use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::TerminalsRunningData;
 use tako_protocol::types::SessionId;
+use tako_protocol::worktree::GitFailedData;
 
 use crate::arm_methods;
 use crate::arms::attach::arm_busy;
@@ -18,7 +20,7 @@ use crate::params::field;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
 use crate::terminal_methods;
-use crate::worktree_methods::git_failed;
+use crate::worktree_methods::git_failure;
 use crate::worktrees::WORKTREES;
 use crate::worktrees::live::{self, Target};
 use crate::worktrees::loss::{self, Loss};
@@ -148,7 +150,7 @@ async fn what_would_be_lost(
     for target in live::targets(file) {
         let removal = removal_of(daemon, file, &target);
         let git = daemon.git().await;
-        match blocking(daemon, move || loss::of(&git, &removal)).await? {
+        match in_the_worktree(daemon, &target.repo, move || loss::of(&git, &removal)).await? {
             Loss::Nothing => {}
             Loss::Work(work) => lost.worktrees.push(work),
             Loss::Unchecked(gone) if lost.gone.contains(&gone) => {}
@@ -171,7 +173,7 @@ async fn delete_everything(
         let removal = removal_of(daemon, file, &target);
         let git = daemon.git().await;
         let confirmed = params.clone();
-        let removed = blocking(daemon, move || {
+        let removed = in_the_worktree(daemon, &target.repo, move || {
             remove_if_confirmed(&git, &removal, &confirmed)
         });
         match removed.await? {
@@ -217,14 +219,20 @@ fn removal_of(daemon: &Daemon, file: &SessionFile, target: &Target) -> Removal {
     }
 }
 
-async fn blocking<T: Send + 'static>(
+async fn in_the_worktree<T: Send + 'static>(
     daemon: &Daemon,
+    repo: &RepoId,
     work: impl FnOnce() -> Result<T, GitError> + Send + 'static,
 ) -> Result<T, RpcError> {
     tokio::task::spawn_blocking(work)
         .await
-        .unwrap_or_else(|error| Err(GitError::Io(error.into())))
-        .map_err(|error| git_failed(daemon, error))
+        .unwrap_or_else(|error| Err(GitError::Files(error.into())))
+        .map_err(|error| {
+            RpcError::git_failed(GitFailedData {
+                repo: Some(repo.clone()),
+                ..git_failure(daemon, &error)
+            })
+        })
 }
 
 #[cfg(test)]

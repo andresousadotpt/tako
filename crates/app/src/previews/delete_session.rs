@@ -1,12 +1,15 @@
 use std::env;
 
 use gpui::point;
+use tako_protocol::arm::ArmId;
+use tako_protocol::attach::ArmBusyData;
 use tako_protocol::session::{
     GoneRepo, KeptBranch, SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::{Terminal, TerminalsRunningData};
 use tako_protocol::types::TerminalId;
+use tako_protocol::worktree::GitFailedData;
 
 use super::*;
 
@@ -16,6 +19,8 @@ const RUNNING_SESSION: &str = "flaky";
 enum Shown {
     Menu { session: &'static str, y: f32 },
     AfterDelete,
+    AfterConfirm(fn(&FakeTakod)),
+    WhileDeleting,
     Palette,
 }
 
@@ -181,6 +186,32 @@ fn with_running_shells() -> Arc<FakeTakod> {
     takod
 }
 
+fn git_fails(takod: &FakeTakod) {
+    let home = env::home_dir().unwrap_or_default();
+    let worktree = home.join(".tako/worktrees/github.com/acme/sync-service/retry/writer-1");
+    let failed = GitFailedData {
+        command: Some(format!(
+            "git worktree remove --force {}",
+            worktree.display()
+        )),
+        exit: Some(255),
+        output: format!(
+            "error: failed to delete '{}': Directory not empty",
+            worktree.display()
+        ),
+        repo: Some(repo("sync-service")),
+    };
+    takod.fail_with(method::SESSION_DELETE, RpcError::git_failed(failed));
+}
+
+fn the_writer_works(takod: &FakeTakod) {
+    let busy = ArmBusyData {
+        arm: ArmId("writer".to_string()),
+        attached: false,
+    };
+    takod.fail_with(method::SESSION_DELETE, RpcError::arm_busy(busy));
+}
+
 fn with_a_kept_branch() -> Arc<FakeTakod> {
     let takod = takod_with(SAMPLE_SESSION, false);
     let kept = KeptBranch {
@@ -218,7 +249,7 @@ fn render_deleting(mode: ThemeMode, takod: Arc<FakeTakod>, shown: Shown) -> Pict
                 let session = SessionId(session.to_string());
                 workspace.open_session_menu(session, point(px(151.), px(y)), window, cx)
             }
-            Shown::AfterDelete => {
+            Shown::AfterDelete | Shown::AfterConfirm(_) | Shown::WhileDeleting => {
                 workspace.delete_session(SessionId(SAMPLE_SESSION.to_string()), window, cx)
             }
             Shown::Palette => {
@@ -233,6 +264,21 @@ fn render_deleting(mode: ThemeMode, takod: Arc<FakeTakod>, shown: Shown) -> Pict
     })
     .expect("can't delete in the window");
     cx.run_until_parked();
+    if let Shown::AfterConfirm(answer) = shown {
+        answer(&takod);
+    }
+    if let Shown::AfterConfirm(_) | Shown::WhileDeleting = shown {
+        cx.update(|cx| {
+            window.update(cx, |workspace, window, cx| {
+                let deleting = workspace.deleting().clone();
+                deleting.update(cx, |delete, cx| delete.confirm(window, cx))
+            })
+        })
+        .expect("can't confirm in the window");
+    }
+    if let Shown::AfterConfirm(_) = shown {
+        cx.run_until_parked();
+    }
     let image = cx
         .capture_screenshot(window.into())
         .expect("can't render the window");
@@ -340,6 +386,22 @@ fn delete_question_screen_with_running_shells() {
         with_running_shells,
         Shown::AfterDelete,
     );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn failed_and_running_delete_screens() {
+    preview_deleting(
+        "95-delete-failed",
+        with_changes,
+        Shown::AfterConfirm(git_fails),
+    );
+    preview_deleting(
+        "96-delete-failed-arm-working",
+        with_changes,
+        Shown::AfterConfirm(the_writer_works),
+    );
+    preview_deleting("97-deleting", with_changes, Shown::WhileDeleting);
 }
 
 #[test]

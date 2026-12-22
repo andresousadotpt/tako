@@ -490,6 +490,10 @@ async fn a_delete_that_fails_half_way_keeps_the_session_and_works_again() {
     set_mode(&cache, 0o555);
     let error = two.delete(&[], &[]).await.unwrap_err();
     assert_eq!(error.code, code::GIT_FAILED);
+    let failed: GitFailedData = error.data_as().unwrap();
+    assert_eq!((failed.repo, failed.command), (Some(repo_id("web")), None));
+    let cant_delete = format!("Can't delete {}", cache.display());
+    assert!(failed.output.starts_with(&cant_delete), "{}", failed.output);
     two.assert_session_stays();
     assert!(!two.api_worktree().exists());
     assert!(web_record.is_file());

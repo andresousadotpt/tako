@@ -1,0 +1,1 @@
+{"error":{"code":-32025,"data":{"command":null,"exit":null,"output":"Can't delete the folder cache: Permission denied (os error 13)","repo":"github.com/acme/api"},"message":"Can't delete the folder cache: Permission denied (os error 13)"},"id":1,"jsonrpc":"2.0"}

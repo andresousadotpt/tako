@@ -34,15 +34,21 @@ pub async fn watch(
 }
 
 pub fn git_failed(daemon: &Daemon, error: GitError) -> RpcError {
+    RpcError::git_failed(git_failure(daemon, &error))
+}
+
+pub fn git_failure(daemon: &Daemon, error: &GitError) -> GitFailedData {
     let known_values = daemon.secret_values();
-    let (command, exit) = match &error {
-        GitError::Failed { command, exit, .. } => (command.as_str(), *exit),
-        GitError::TooSlow { command, .. } => (command.as_str(), None),
-        GitError::Io(_) => ("git", None),
+    let (command, exit) = match error {
+        GitError::Failed { command, exit, .. } => (Some(command.as_str()), *exit),
+        GitError::TooSlow { command, .. } => (Some(command.as_str()), None),
+        GitError::Io(_) => (Some("git"), None),
+        GitError::Files(_) => (None, None),
     };
-    RpcError::git_failed(GitFailedData {
-        command: tako_redact::redact(command, &known_values),
+    GitFailedData {
+        command: command.map(|command| tako_redact::redact(command, &known_values)),
         exit,
         output: tako_redact::redact(&error.to_string(), &known_values),
-    })
+        repo: None,
+    }
 }

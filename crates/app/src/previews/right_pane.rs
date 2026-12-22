@@ -223,7 +223,8 @@ fn files_with_no_lines() -> Arc<FakeTakod> {
     );
     takod.close_on_diff(&folder, CLIENT);
     let failed = GitFailedData {
-        command: "git cat-file".to_string(),
+        command: Some("git cat-file".to_string()),
+        repo: None,
         exit: Some(128),
         output: "fatal: unable to read tree 8f3c1a2e".to_string(),
     };

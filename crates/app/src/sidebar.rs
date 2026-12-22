@@ -3,8 +3,8 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Image, ImageFormat, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString,
+    AnyElement, App, Context, Div, Entity, FontWeight, Image, ImageFormat, InteractiveElement,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Window, div, img, px,
 };
 use gpui_component::input::{Input, InputState};
@@ -12,6 +12,8 @@ use gpui_component::{Icon, IconName, Sizable};
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 
 use crate::actions::ToggleCommandPalette;
+use crate::delete_session::DeleteSession;
+use crate::delete_session::row::{DeleteState, state_line};
 use crate::labels;
 use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
@@ -37,6 +39,7 @@ pub struct SidebarData<'a> {
     pub sessions: &'a [SessionSummary],
     pub search: &'a Entity<InputState>,
     pub lines: &'a BTreeMap<SessionId, StatusLine>,
+    pub deletes: &'a DeleteSession,
     pub arms: u32,
 }
 
@@ -272,6 +275,7 @@ fn group(
             summary,
             data.selection,
             data.lines.get(&summary.session),
+            data.deletes.state(&summary.session),
             cx,
         ))
     });
@@ -292,11 +296,87 @@ fn session_item(
     summary: &SessionSummary,
     selection: &Selection,
     line: Option<&StatusLine>,
+    delete: Option<DeleteState>,
+    cx: &Context<Workspace>,
+) -> AnyElement {
+    let is_selected = selection == &Selection::Session(summary.session.clone());
+    match delete {
+        Some(DeleteState::Deleting) => deleting_item(summary, cx),
+        Some(DeleteState::Failed) if !is_selected => failed_item(summary, cx),
+        _ => usual_item(summary, is_selected, line, cx),
+    }
+}
+
+fn deleting_item(summary: &SessionSummary, cx: &Context<Workspace>) -> AnyElement {
+    let id = session_element_id(summary);
+    let selector = id.to_string();
+    let content = div()
+        .id(id)
+        .flex_none()
+        .px_2()
+        .text_role(TextRole::Body, cx)
+        .debug_selector(move || selector);
+    delete_item(content, summary, DeleteState::Deleting, cx)
+}
+
+fn failed_item(summary: &SessionSummary, cx: &Context<Workspace>) -> AnyElement {
+    let session = summary.session.clone();
+    let id = session_element_id(summary);
+    let selector = id.to_string();
+    let content = with_menu(row(id, false, cx), summary, cx)
+        .debug_selector(move || selector)
+        .on_click(cx.listener(move |workspace, _, window, cx| {
+            workspace.show_delete_failure(&session, window, cx)
+        }));
+    delete_item(content, summary, DeleteState::Failed, cx)
+}
+
+fn delete_item(
+    item: Stateful<Div>,
+    summary: &SessionSummary,
+    state: DeleteState,
+    cx: &App,
+) -> AnyElement {
+    let color = match state {
+        DeleteState::Deleting => cx.palette().faint,
+        DeleteState::Failed => cx.palette().text,
+    };
+    item.flex()
+        .flex_col()
+        .gap(px(5.))
+        .py_2()
+        .child(
+            div()
+                .text_color(hsla(color))
+                .truncate()
+                .child(sessions::title(summary)),
+        )
+        .child(state_line(summary, state, cx))
+        .into_any_element()
+}
+
+fn with_menu(
+    item: Stateful<Div>,
+    summary: &SessionSummary,
+    cx: &Context<Workspace>,
+) -> Stateful<Div> {
+    let session = summary.session.clone();
+    item.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |workspace, event: &MouseDownEvent, window, cx| {
+            window.prevent_default();
+            workspace.open_session_menu(session.clone(), event.position, window, cx)
+        }),
+    )
+}
+
+fn usual_item(
+    summary: &SessionSummary,
+    selected: bool,
+    line: Option<&StatusLine>,
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let session = summary.session.clone();
-    let right_clicked = summary.session.clone();
-    let selected = selection == &Selection::Session(session.clone());
     let id = session_element_id(summary);
     let selector = id.to_string();
     let title_role = if selected {
@@ -304,18 +384,11 @@ fn session_item(
     } else {
         TextRole::Body
     };
-    row(id, selected, cx)
+    with_menu(row(id, selected, cx), summary, cx)
         .debug_selector(move || selector)
         .on_click(cx.listener(move |workspace, _, _, cx| {
             workspace.select(Selection::Session(session.clone()), cx)
         }))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |workspace, event: &MouseDownEvent, window, cx| {
-                window.prevent_default();
-                workspace.open_session_menu(right_clicked.clone(), event.position, window, cx)
-            }),
-        )
         .flex()
         .flex_col()
         .gap_1()
@@ -382,7 +455,7 @@ fn folder_chip(folder: &Path, cx: &App) -> impl IntoElement {
         )
 }
 
-fn row(id: SharedString, selected: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
+fn row(id: SharedString, selected: bool, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
     let hover = hsla(palette.nav_highlight);
     let row = div()

@@ -1,29 +1,40 @@
+mod confirmed;
 mod dialog;
+pub mod failure;
+mod failure_body;
 mod notice;
 pub mod question;
+mod question_body;
+pub mod row;
 mod terminals;
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::env;
+use std::time::Duration;
 
 use gpui::{
-    Context, Entity, EventEmitter, FocusHandle, IntoElement, ParentElement, Render, Styled, Window,
-    div,
+    Context, Entity, EventEmitter, FocusHandle, IntoElement, ParentElement, Render, Styled,
+    Subscription, Task, Window, div,
 };
 use gpui_kit_assets::IconName;
-use tako_protocol::session::{
-    ArmState, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
-};
-use tako_protocol::terminal::TerminalsRunningData;
-use tako_protocol::types::{SessionId, SessionState};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::session::{ArmState, SessionDeleteResult};
+use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_protocol::{CallError, code};
 
-use self::question::{KeptLine, Question, RepoFolders, kept_lines, questions, title};
-use self::terminals::about_terminals;
+use self::confirmed::{Confirmed, Unconfirmed};
+use self::failure::Failure;
+use self::question::{KeptLine, Question, RepoFolders, kept_lines};
+use self::row::{DeleteState, add_missing};
 use crate::actions::DeleteShownSession;
 use crate::connection::Connection;
+use crate::labels;
 use crate::palette::registry::{PaletteAction, When};
 use crate::sessions;
+
+const SLOW: Duration = Duration::from_millis(300);
 
 pub const PALETTE_ACTIONS: &[PaletteAction] = &[PaletteAction {
     name: question::DELETE_SESSION,
@@ -33,9 +44,18 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[PaletteAction {
     action: || Box::new(DeleteShownSession),
 }];
 
-pub struct SessionDeleted(pub SessionId);
+pub enum DeleteEvent {
+    Running(SessionId),
+    Stays(SessionId),
+    Deleted(SessionId),
+    Failed(SessionId),
+    AskAnAgent {
+        source: ErrorSource,
+        shown: ShownError,
+    },
+}
 
-impl EventEmitter<SessionDeleted> for DeleteSession {}
+impl EventEmitter<DeleteEvent> for DeleteSession {}
 
 #[derive(Clone)]
 struct Named {
@@ -43,83 +63,46 @@ struct Named {
     folders: RepoFolders,
 }
 
-#[derive(Clone)]
-struct Confirmed {
-    params: SessionDeleteParams,
-    takod: u64,
+struct Deleting {
+    summary: Option<(usize, SessionSummary)>,
+    is_shown: bool,
+    _shows_when_slow: Task<()>,
 }
 
-impl Confirmed {
-    fn still_true_for(mut self, takod: u64) -> Confirmed {
-        if self.takod != takod {
-            self.params.end_terminals.clear();
-            self.takod = takod;
-        }
-        self
-    }
+struct Failed {
+    named: Named,
+    confirmed: Confirmed,
+    failure: Failure,
+    at: String,
+    ask_error: Option<String>,
+    was_listed: bool,
 }
 
-enum Unconfirmed {
-    Terminals(TerminalsRunningData),
-    Work(UncommittedChangesData),
-}
-
-impl Unconfirmed {
-    fn of(error: &CallError) -> Option<Unconfirmed> {
-        let CallError::Rpc(error) = error else {
-            return None;
-        };
-        match error.code {
-            code::TERMINALS_RUNNING => {
-                let running: TerminalsRunningData = error.data_as()?;
-                (!running.terminals.is_empty()).then_some(Unconfirmed::Terminals(running))
-            }
-            code::UNCOMMITTED_CHANGES => {
-                let lost: UncommittedChangesData = error.data_as()?;
-                let has_work = !lost.worktrees.is_empty() || !lost.gone.is_empty();
-                has_work.then_some(Unconfirmed::Work(lost))
-            }
-            _ => None,
-        }
-    }
-
-    fn forget_in(&self, params: &mut SessionDeleteParams) {
-        match self {
-            Unconfirmed::Terminals(_) => params.end_terminals.clear(),
-            Unconfirmed::Work(_) => {
-                params.discard.clear();
-                params.delete_anyway.clear();
-            }
-        }
-    }
-
-    fn questions(self, folders: &RepoFolders) -> Vec<Question> {
-        match self {
-            Unconfirmed::Terminals(running) => vec![about_terminals(&running, folders)],
-            Unconfirmed::Work(lost) => questions(lost, folders, env::home_dir().as_deref()),
-        }
-    }
-}
-
-pub struct Asking {
+struct Asking {
     named: Named,
     questions: VecDeque<Question>,
     confirmed: Confirmed,
+}
+
+enum Content {
+    Asking(Asking),
+    Failed(SessionId),
+}
+
+struct Open {
+    content: Content,
     focus: FocusHandle,
     focus_before: Option<FocusHandle>,
 }
 
-impl Asking {
-    fn title(&self) -> String {
-        title(&self.named.title)
-    }
-}
-
 pub struct DeleteSession {
     connection: Entity<Connection>,
-    asking: Option<Asking>,
-    deleting: BTreeSet<SessionId>,
+    dialog: Option<Open>,
+    waiting: VecDeque<Asking>,
+    deleting: BTreeMap<SessionId, Deleting>,
+    failed: BTreeMap<SessionId, Failed>,
     kept: Vec<KeptLine>,
+    _subscription: Subscription,
 }
 
 pub fn has_a_busy_arm(connection: &Connection, session: &SessionId) -> bool {
@@ -135,35 +118,59 @@ pub fn has_a_busy_arm(connection: &Connection, session: &SessionId) -> bool {
     }
 }
 
-fn nothing_confirmed(session: SessionId, takod: u64) -> Confirmed {
-    Confirmed {
-        params: SessionDeleteParams {
-            session,
-            discard: Vec::new(),
-            delete_anyway: Vec::new(),
-            end_terminals: Vec::new(),
-        },
-        takod,
-    }
-}
-
 impl DeleteSession {
-    pub fn new(connection: Entity<Connection>) -> DeleteSession {
+    pub fn new(connection: Entity<Connection>, cx: &mut Context<DeleteSession>) -> DeleteSession {
+        let subscription = cx.observe(&connection, |delete, _, cx| delete.forget_gone_sessions(cx));
         DeleteSession {
             connection,
-            asking: None,
-            deleting: BTreeSet::new(),
+            dialog: None,
+            waiting: VecDeque::new(),
+            deleting: BTreeMap::new(),
+            failed: BTreeMap::new(),
             kept: Vec::new(),
+            _subscription: subscription,
         }
     }
 
-    pub fn is_asking(&self) -> bool {
-        self.asking.is_some()
+    pub fn has_dialog(&self) -> bool {
+        self.dialog.is_some()
+    }
+
+    pub fn state(&self, session: &SessionId) -> Option<DeleteState> {
+        if self.is_deleting(session) {
+            Some(DeleteState::Deleting)
+        } else {
+            self.failed
+                .contains_key(session)
+                .then_some(DeleteState::Failed)
+        }
+    }
+
+    pub fn is_deleting(&self, session: &SessionId) -> bool {
+        self.deleting
+            .get(session)
+            .is_some_and(|deleting| deleting.is_shown)
+    }
+
+    pub fn with_deleting(&self, sessions: Vec<SessionSummary>) -> Vec<SessionSummary> {
+        let deleting = self.deleting.values();
+        add_missing(sessions, deleting.filter_map(|one| one.summary.as_ref()))
     }
 
     #[cfg(test)]
     pub fn question(&self) -> Option<&Question> {
-        self.asking.as_ref()?.questions.front()
+        match &self.dialog.as_ref()?.content {
+            Content::Asking(asking) => asking.questions.front(),
+            Content::Failed(_) => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn failure(&self) -> Option<&Failure> {
+        match &self.dialog.as_ref()?.content {
+            Content::Asking(_) => None,
+            Content::Failed(session) => Some(&self.failed.get(session)?.failure),
+        }
     }
 
     #[cfg(test)]
@@ -172,9 +179,11 @@ impl DeleteSession {
     }
 
     pub fn start(&mut self, session: SessionId, window: &Window, cx: &mut Context<DeleteSession>) {
-        if self.asking.is_some() || !self.deleting.insert(session.clone()) {
+        if self.dialog.is_some() || self.deleting.contains_key(&session) {
             return;
         }
+        self.failed.remove(&session);
+        self.track(&session, false, cx);
         let loading = self.connection.update(cx, |connection, cx| {
             connection.load_session(session.clone(), cx)
         });
@@ -183,7 +192,7 @@ impl DeleteSession {
             this.update_in(cx, |delete, window, cx| {
                 let named = delete.named(&session, cx);
                 let takod = delete.connection.read(cx).generation();
-                delete.send(nothing_confirmed(session, takod), named, window, cx);
+                delete.call_takod(Confirmed::nothing(session, takod), named, window, cx);
             })
             .ok();
         })
@@ -202,7 +211,53 @@ impl DeleteSession {
         }
     }
 
+    pub fn track(&mut self, session: &SessionId, at_once: bool, cx: &mut Context<DeleteSession>) {
+        let sessions = self.connection.read(cx).sessions();
+        let summary = sessions
+            .iter()
+            .position(|summary| &summary.session == session)
+            .map(|place| (place, sessions[place].clone()));
+        let slow = session.clone();
+        let is_slow = cx.background_executor().timer(SLOW);
+        let shows_when_slow = cx.spawn(async move |this, cx| {
+            is_slow.await;
+            this.update(cx, |delete, cx| delete.show_deleting(&slow, cx))
+                .ok();
+        });
+        let deleting = Deleting {
+            summary,
+            is_shown: false,
+            _shows_when_slow: shows_when_slow,
+        };
+        self.deleting.insert(session.clone(), deleting);
+        if at_once {
+            self.show_deleting(session, cx);
+        }
+    }
+
+    pub fn show_deleting(&mut self, session: &SessionId, cx: &mut Context<DeleteSession>) {
+        let Some(deleting) = self.deleting.get_mut(session) else {
+            return;
+        };
+        if !deleting.is_shown {
+            deleting.is_shown = true;
+            cx.emit(DeleteEvent::Running(session.clone()));
+            cx.notify();
+        }
+    }
+
     fn send(
+        &mut self,
+        confirmed: Confirmed,
+        named: Named,
+        window: &Window,
+        cx: &mut Context<DeleteSession>,
+    ) {
+        self.track(&confirmed.params.session, !confirmed.is_nothing(), cx);
+        self.call_takod(confirmed, named, window, cx);
+    }
+
+    fn call_takod(
         &mut self,
         confirmed: Confirmed,
         named: Named,
@@ -211,12 +266,11 @@ impl DeleteSession {
     ) {
         let confirmed = confirmed.still_true_for(self.connection.read(cx).generation());
         let params = confirmed.params.clone();
-        self.deleting.insert(params.session.clone());
-        let sending = self
+        let calling = self
             .connection
             .update(cx, |connection, cx| connection.delete_session(params, cx));
         cx.spawn_in(window, async move |this, cx| {
-            let answer = sending.await;
+            let answer = calling.await;
             this.update_in(cx, |delete, window, cx| {
                 delete.answered(confirmed, named, answer, window, cx)
             })
@@ -241,14 +295,22 @@ impl DeleteSession {
                 if !kept.is_empty() {
                     self.kept = kept;
                 }
-                cx.emit(SessionDeleted(session));
+                cx.emit(DeleteEvent::Deleted(session));
+            }
+            Err(error) if self.is_gone(&session, &error, cx) => {
+                cx.emit(DeleteEvent::Deleted(session));
             }
             Err(error) => match Unconfirmed::of(&error) {
                 Some(unconfirmed) => self.ask(confirmed, named, unconfirmed, window, cx),
-                None => eprintln!("tako-app: can't delete the session {session}: {error}"),
+                None => self.fail(confirmed, named, &error, cx),
             },
         }
         cx.notify();
+    }
+
+    fn is_gone(&self, session: &SessionId, error: &CallError, cx: &Context<DeleteSession>) -> bool {
+        matches!(error, CallError::Rpc(error) if error.code == code::NOT_FOUND)
+            && self.connection.read(cx).session(session).is_none()
     }
 
     fn ask(
@@ -259,49 +321,184 @@ impl DeleteSession {
         window: &mut Window,
         cx: &mut Context<DeleteSession>,
     ) {
-        if self.asking.is_some() {
-            return;
-        }
         unconfirmed.forget_in(&mut confirmed.params);
-        let questions = unconfirmed.questions(&named.folders);
+        cx.emit(DeleteEvent::Stays(confirmed.params.session.clone()));
+        self.waiting.push_back(Asking {
+            questions: unconfirmed.questions(&named.folders).into(),
+            named,
+            confirmed,
+        });
+        self.show_next(window, cx);
+    }
+
+    fn fail(
+        &mut self,
+        confirmed: Confirmed,
+        named: Named,
+        error: &CallError,
+        cx: &mut Context<DeleteSession>,
+    ) {
+        let session = confirmed.params.session.clone();
+        eprintln!("tako-app: can't delete the session {session}: {error}");
+        let live = self.connection.read(cx).live_sessions().session(&session);
+        let arms = live.map(|live| live.info().arms.as_slice());
+        let failure = Failure::of(
+            error,
+            &named.folders,
+            arms.unwrap_or_default(),
+            env::home_dir().as_deref(),
+        );
+        let failed = Failed {
+            named,
+            confirmed,
+            failure,
+            at: labels::in_your_time(&Timestamp::now().to_string(), &TimeZone::system()),
+            ask_error: None,
+            was_listed: self.connection.read(cx).session(&session).is_some(),
+        };
+        if failed.failure.deleted_nothing() {
+            cx.emit(DeleteEvent::Stays(session.clone()));
+        }
+        self.failed.insert(session.clone(), failed);
+        cx.emit(DeleteEvent::Failed(session));
+    }
+
+    pub fn show_failure(
+        &mut self,
+        session: &SessionId,
+        window: &mut Window,
+        cx: &mut Context<DeleteSession>,
+    ) {
+        if self.dialog.is_none() && self.failed.contains_key(session) {
+            self.show(Content::Failed(session.clone()), window, cx);
+        }
+    }
+
+    fn show_next(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
+        if self.dialog.is_none()
+            && let Some(asking) = self.waiting.pop_front()
+        {
+            self.show(Content::Asking(asking), window, cx);
+        }
+    }
+
+    fn show(&mut self, content: Content, window: &mut Window, cx: &mut Context<DeleteSession>) {
         let focus = cx.focus_handle();
         let focus_before = window.focused(cx);
         focus.focus(window, cx);
-        self.asking = Some(Asking {
-            named,
-            questions: questions.into(),
-            confirmed,
+        self.dialog = Some(Open {
+            content,
             focus,
             focus_before,
         });
+        cx.notify();
     }
 
     pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
-        let Some(asking) = self.asking.as_mut() else {
+        let Some(Content::Asking(asking)) = self.dialog.as_mut().map(|dialog| &mut dialog.content)
+        else {
             return;
         };
         if let Some(question) = asking.questions.pop_front() {
             question.confirms.add_to(&mut asking.confirmed.params);
         }
         if asking.questions.is_empty()
-            && let Some(answered) = self.close(window, cx)
+            && let Some(Content::Asking(answered)) = self.close(window, cx)
         {
             self.send(answered.confirmed, answered.named, window, cx);
+            self.show_next(window, cx);
         }
         cx.notify();
     }
 
-    pub fn keep(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
-        self.close(window, cx);
+    pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
+        if let Some(Content::Failed(session)) = self.close(window, cx) {
+            self.failed.remove(&session);
+        }
+        self.show_next(window, cx);
+    }
+
+    pub fn try_again(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
+        if let Some(Content::Failed(session)) = self.close(window, cx)
+            && let Some(failed) = self.failed.remove(&session)
+        {
+            self.send(failed.confirmed, failed.named, window, cx);
+        }
+        self.show_next(window, cx);
+    }
+
+    pub fn ask_an_agent(&mut self, cx: &mut Context<DeleteSession>) {
+        if let Some((session, failed)) = self.shown_failure() {
+            cx.emit(DeleteEvent::AskAnAgent {
+                source: failed.failure.source(session),
+                shown: failed.failure.to_ask_about(failed.at.clone()),
+            });
+        }
+    }
+
+    pub fn asked(
+        &mut self,
+        source: &ErrorSource,
+        window: &mut Window,
+        cx: &mut Context<DeleteSession>,
+    ) {
+        if self.shows_failure_of(source) {
+            self.close(window, cx);
+            self.show_next(window, cx);
+        }
+    }
+
+    pub fn set_ask_error(
+        &mut self,
+        error: Option<&(ErrorSource, String)>,
+        cx: &mut Context<DeleteSession>,
+    ) {
+        for (session, failed) in &mut self.failed {
+            failed.ask_error = error
+                .filter(|(source, _)| is_the_delete_of(session, source))
+                .map(|(_, error)| error.clone());
+        }
         cx.notify();
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) -> Option<Asking> {
-        let asking = self.asking.take()?;
-        if let Some(before) = &asking.focus_before {
+    fn shown_failure(&self) -> Option<(&SessionId, &Failed)> {
+        match &self.dialog.as_ref()?.content {
+            Content::Asking(_) => None,
+            Content::Failed(session) => self.failed.get_key_value(session),
+        }
+    }
+
+    fn shows_failure_of(&self, source: &ErrorSource) -> bool {
+        self.shown_failure()
+            .is_some_and(|(session, _)| is_the_delete_of(session, source))
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) -> Option<Content> {
+        let dialog = self.dialog.take()?;
+        if dialog.focus.contains_focused(window, cx)
+            && let Some(before) = &dialog.focus_before
+        {
             before.focus(window, cx);
         }
-        Some(asking)
+        cx.notify();
+        Some(dialog.content)
+    }
+
+    fn forget_gone_sessions(&mut self, cx: &mut Context<DeleteSession>) {
+        let connection = self.connection.read(cx);
+        self.failed.retain(|session, failed| {
+            let is_listed = connection.session(session).is_some();
+            let is_gone = failed.was_listed && !is_listed;
+            failed.was_listed |= is_listed;
+            !is_gone
+        });
+        let shows_a_gone_one = self.dialog.as_ref().is_some_and(|open| {
+            matches!(&open.content, Content::Failed(session) if !self.failed.contains_key(session))
+        });
+        if shows_a_gone_one {
+            self.dialog = None;
+            cx.notify();
+        }
     }
 
     pub fn close_notice(&mut self, cx: &mut Context<DeleteSession>) {
@@ -310,17 +507,23 @@ impl DeleteSession {
     }
 }
 
+fn is_the_delete_of(session: &SessionId, source: &ErrorSource) -> bool {
+    matches!(source, ErrorSource::Delete { session: failed, .. } if failed == session)
+}
+
 impl Render for DeleteSession {
     fn render(&mut self, _: &mut Window, cx: &mut Context<DeleteSession>) -> impl IntoElement {
-        let question = self
-            .asking
-            .as_ref()
-            .and_then(|asking| Some(dialog::render(asking, asking.questions.front()?, cx)));
+        let dialog = self.dialog.as_ref().and_then(|open| {
+            let dialog = match &open.content {
+                Content::Asking(asking) => {
+                    let question = asking.questions.front()?;
+                    question_body::dialog(&asking.named.title, question, cx)
+                }
+                Content::Failed(session) => failure_body::dialog(self.failed.get(session)?, cx),
+            };
+            Some(dialog.render(&open.focus, cx))
+        });
         let notice = (!self.kept.is_empty()).then(|| notice::render(&self.kept, cx));
-        div()
-            .absolute()
-            .inset_0()
-            .children(notice)
-            .children(question)
+        div().absolute().inset_0().children(notice).children(dialog)
     }
 }

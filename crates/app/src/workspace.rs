@@ -16,7 +16,7 @@ use crate::actions::{
     AddFolder, CloseWindow, DeleteShownSession, NewSession, SetMode, StopSessionArms,
 };
 use crate::connection::Connection;
-use crate::delete_session::{DeleteSession, SessionDeleted};
+use crate::delete_session::{DeleteEvent, DeleteSession};
 use crate::link_state::{BannerAction, LinkState};
 use crate::pages::Page;
 use crate::palette::overlay;
@@ -59,6 +59,7 @@ pub struct Workspace {
     search: Entity<InputState>,
     focus_handle: FocusHandle,
     asking: bool,
+    left_for_a_delete: Option<SessionId>,
     palette: Option<OpenPalette>,
     _subscriptions: Vec<Subscription>,
 }
@@ -72,14 +73,19 @@ impl Workspace {
         let focus_handle = cx.focus_handle();
         let session_view = cx.new(|cx| SessionView::new(connection.clone(), window, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
-        let delete_session = cx.new(|_| DeleteSession::new(connection.clone()));
+        let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), cx));
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
         focus_handle.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
-            cx.subscribe(&session_view, |workspace, _, ask: &AskAnAgent, cx| {
-                workspace.ask_an_agent(ask.source.clone(), ask.shown.clone(), cx)
-            }),
+            cx.observe(&delete_session, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &session_view,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.source.clone(), ask.shown.clone(), window, cx)
+                },
+            ),
             cx.subscribe_in(
                 &session_menu,
                 window,
@@ -90,9 +96,7 @@ impl Workspace {
             cx.subscribe_in(
                 &delete_session,
                 window,
-                |workspace, _, deleted: &SessionDeleted, window, cx| {
-                    workspace.session_deleted(&deleted.0, window, cx)
-                },
+                |workspace, _, event, window, cx| workspace.on_delete_event(event, window, cx),
             ),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -110,6 +114,7 @@ impl Workspace {
             search,
             focus_handle,
             asking: false,
+            left_for_a_delete: None,
             palette: None,
             _subscriptions: subscriptions,
         }
@@ -131,6 +136,10 @@ impl Workspace {
     }
 
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Workspace>) {
+        if matches!(&selection, Selection::Session(session) if self.is_deleting(session, cx)) {
+            return;
+        }
+        self.left_for_a_delete = None;
         let shown = match &selection {
             Selection::Session(session) => Some(session.clone()),
             Selection::Home | Selection::Page(_) => None,
@@ -150,8 +159,68 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        if self.is_deleting(&session, cx) {
+            return;
+        }
         self.session_menu
             .update(cx, |menu, cx| menu.open(session, position, window, cx));
+    }
+
+    fn is_deleting(&self, session: &SessionId, cx: &Context<Workspace>) -> bool {
+        self.delete_session.read(cx).is_deleting(session)
+    }
+
+    pub fn show_delete_failure(
+        &mut self,
+        session: &SessionId,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.delete_session
+            .update(cx, |delete, cx| delete.show_failure(session, window, cx));
+    }
+
+    fn on_delete_event(
+        &mut self,
+        event: &DeleteEvent,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match event {
+            DeleteEvent::Running(session) => self.leave_for_a_delete(session, cx),
+            DeleteEvent::Stays(session) => self.come_back_to(session, cx),
+            DeleteEvent::Deleted(session) => self.session_deleted(session, window, cx),
+            DeleteEvent::Failed(session) => self.delete_failed(session, window, cx),
+            DeleteEvent::AskAnAgent { source, shown } => {
+                self.ask_an_agent(source.clone(), shown.clone(), window, cx)
+            }
+        }
+    }
+
+    fn leave_for_a_delete(&mut self, session: &SessionId, cx: &mut Context<Workspace>) {
+        if self.selection == Selection::Session(session.clone()) {
+            self.new_session(cx);
+            self.left_for_a_delete = Some(session.clone());
+        }
+    }
+
+    fn come_back_to(&mut self, session: &SessionId, cx: &mut Context<Workspace>) {
+        if self.left_for_a_delete.as_ref() == Some(session) {
+            self.select(Selection::Session(session.clone()), cx);
+        }
+    }
+
+    fn delete_failed(
+        &mut self,
+        session: &SessionId,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let is_in_another = matches!(&self.selection, Selection::Session(one) if one != session);
+        let has_a_row = self.connection.read(cx).session(session).is_some();
+        if !is_in_another || !has_a_row {
+            self.show_delete_failure(session, window, cx);
+        }
     }
 
     pub fn delete_session(
@@ -199,7 +268,7 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.delete_session.read(cx).is_asking() {
+        if self.delete_session.read(cx).has_dialog() {
             return;
         }
         self.session_menu.update(cx, |menu, cx| {
@@ -242,6 +311,11 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.close_palette(window, cx);
+        if let PaletteEvent::OpenSession(session) | PaletteEvent::StartTask { session, .. } = event
+            && self.is_deleting(session, cx)
+        {
+            return;
+        }
         match event {
             PaletteEvent::Closed => {}
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
@@ -339,6 +413,7 @@ impl Workspace {
         &mut self,
         source: ErrorSource,
         shown: ShownError,
+        window: &Window,
         cx: &mut Context<Workspace>,
     ) {
         if self.asking || self.connection.read(cx).state() != LinkState::Connected {
@@ -351,17 +426,19 @@ impl Workspace {
             shown,
             folder: None,
         };
-        self.send_ask(params, cx);
+        self.send_ask(params, window, cx);
     }
 
-    fn send_ask(&mut self, params: ErrorAskParams, cx: &mut Context<Workspace>) {
+    fn send_ask(&mut self, params: ErrorAskParams, window: &Window, cx: &mut Context<Workspace>) {
         let asking = self.connection.update(cx, |connection, cx| {
             connection.ask_about_error(params.clone(), cx)
         });
-        cx.spawn(async move |workspace, cx| {
+        cx.spawn_in(window, async move |workspace, cx| {
             let asked = asking.await;
             workspace
-                .update(cx, |workspace, cx| workspace.asked(params, asked, cx))
+                .update_in(cx, |workspace, window, cx| {
+                    workspace.asked(params, asked, window, cx)
+                })
                 .ok();
         })
         .detach();
@@ -371,38 +448,48 @@ impl Workspace {
         &mut self,
         params: ErrorAskParams,
         asked: Result<ErrorAskResult, CallError>,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
         let error = match asked {
             Err(CallError::Rpc(error)) if error.code == code::NO_FOLDER => {
-                return self.pick_ask_folder(params, cx);
+                return self.pick_ask_folder(params, window, cx);
             }
             Err(CallError::Rpc(error)) if error.code == code::NOT_FOUND => {
                 Some(labels::ERROR_GONE.to_string())
             }
             Err(error) => Some(error.to_string()),
-            Ok(_) => None,
+            Ok(_) => {
+                self.delete_session
+                    .update(cx, |delete, cx| delete.asked(&params.source, window, cx));
+                None
+            }
         };
         self.asking = false;
         self.show_ask_error(error.map(|error| (params.source, error)), cx);
     }
 
-    fn pick_ask_folder(&mut self, params: ErrorAskParams, cx: &mut Context<Workspace>) {
+    fn pick_ask_folder(
+        &mut self,
+        params: ErrorAskParams,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let picking = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
             prompt: Some(labels::FOLDER_FOR_THE_ERROR.into()),
         });
-        cx.spawn(async move |workspace, cx| {
+        cx.spawn_in(window, async move |workspace, cx| {
             let picked = match picking.await {
                 Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(_) => Ok(None),
             };
             workspace
-                .update(cx, |workspace, cx| {
-                    workspace.ask_folder_picked(params, picked, cx)
+                .update_in(cx, |workspace, window, cx| {
+                    workspace.ask_folder_picked(params, picked, window, cx)
                 })
                 .ok();
         })
@@ -413,6 +500,7 @@ impl Workspace {
         &mut self,
         params: ErrorAskParams,
         picked: Result<Option<PathBuf>, String>,
+        window: &Window,
         cx: &mut Context<Workspace>,
     ) {
         match picked {
@@ -421,6 +509,7 @@ impl Workspace {
                     folder: Some(folder),
                     ..params
                 },
+                window,
                 cx,
             ),
             Ok(None) => self.asking = false,
@@ -436,6 +525,8 @@ impl Workspace {
         error: Option<(ErrorSource, String)>,
         cx: &mut Context<Workspace>,
     ) {
+        self.delete_session
+            .update(cx, |delete, cx| delete.set_ask_error(error.as_ref(), cx));
         self.session_view
             .update(cx, |view, cx| view.set_ask_error(error, cx));
     }
@@ -457,7 +548,8 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         let connection = self.connection.read(cx);
-        let sessions = connection.sessions().to_vec();
+        let deletes = self.delete_session.read(cx);
+        let sessions = deletes.with_deleting(connection.sessions().to_vec());
         let lines = session_status::lines(connection);
         let arms = connection.status().arms;
         let banner = connection.state().banner();
@@ -484,6 +576,7 @@ impl Render for Workspace {
                     sessions: &sessions,
                     search: &self.search,
                     lines: &lines,
+                    deletes,
                     arms,
                 },
                 cx,

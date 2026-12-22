@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -15,7 +16,7 @@ use tako_protocol::session::{
     UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::types::{ClientKind, SessionId};
-use tako_protocol::worktree::{ChangedFile, FileStatus, Watching, Worktree};
+use tako_protocol::worktree::{ChangedFile, FileStatus, GitFailedData, Watching, Worktree};
 use tako_protocol::{Client, code, method};
 use tako_testkit::TempHome;
 
@@ -410,6 +411,39 @@ fn a_session_whose_repo_is_gone_goes_only_with_delete_anyway() {
     delete(&setup, &[], &[gone.folder]).unwrap();
     assert!(!setup.worktree.exists());
     assert_eq!(sessions_folder(&setup), 0);
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn a_delete_that_fails_names_the_repo_and_works_again() {
+    let setup = setup();
+    let locked = setup.worktree.join("target/locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("file"), "built\n").unwrap();
+    set_mode(&locked, 0o555);
+    let seen = confirmed(&asked_about(&setup, &[]));
+    let error = rpc_error(delete(&setup, &seen, &[]));
+    set_mode(&locked, 0o755);
+    assert_eq!(error.code, code::GIT_FAILED);
+    let failed: GitFailedData = error.data_as().unwrap();
+    let session = setup.viewer.get_session(&setup.arms.session).unwrap();
+    assert_eq!(failed.repo.as_ref(), Some(&session.arms[0].repo));
+    assert_eq!(failed.command, None);
+    assert!(
+        failed.output.starts_with("Can't delete "),
+        "{}",
+        failed.output
+    );
+    assert_eq!(setup.viewer.list_sessions().unwrap().sessions.len(), 1);
+
+    if delete(&setup, &seen, &[]).is_err() {
+        let left = confirmed(&asked_about(&setup, &[]));
+        delete(&setup, &left, &[]).unwrap();
+    }
+    assert!(!setup.worktree.exists());
 }
 
 #[test]

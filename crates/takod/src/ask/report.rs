@@ -4,6 +4,7 @@ use tako_platform::system;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::storage::{FileError, RepoId};
+use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, VERSION};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -45,6 +46,9 @@ pub fn fill(
         ErrorSource::File { path } => file_report(daemon, path, empty),
         ErrorSource::Worktree { worktree, path } => {
             worktree_report(daemon, worktree, path.as_deref(), empty)
+        }
+        ErrorSource::Delete { session, repo } => {
+            delete_report(daemon, session, repo.as_ref(), empty)
         }
     }
 }
@@ -126,6 +130,27 @@ fn worktree_report(
         branch: Some(record.branch.clone()),
         files: path.map(str::to_string).into_iter().collect(),
         versions: versions(agent_version(daemon, &record.agent)),
+        ..empty
+    })
+}
+
+fn delete_report(
+    daemon: &Daemon,
+    session: &SessionId,
+    repo: Option<&RepoId>,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let file = daemon.session_file(session)?;
+    let folder = match repo {
+        Some(repo) => folder_on_disk(&file, repo),
+        None => file.folders.iter().find(|folder| folder.is_dir()).cloned(),
+    };
+    Ok(ErrorReport {
+        headline: format!("tako couldn't delete the session “{session}”."),
+        what: format!("the delete of the session {session}"),
+        folder,
+        repo: repo.cloned(),
+        versions: versions(None),
         ..empty
     })
 }
@@ -473,6 +498,46 @@ mod tests {
         );
         assert!(report.files.is_empty());
         assert_eq!(report.folder, Some(setup.repo_folder()));
+    }
+
+    #[test]
+    fn a_failed_delete_gives_its_session_and_the_repo_that_failed() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        for named in [Some(repo()), None] {
+            let source = ErrorSource::Delete {
+                session: session.clone(),
+                repo: named.clone(),
+            };
+            let report = setup.fill(&source).unwrap();
+            assert_eq!(report.headline, "tako couldn't delete the session “api”.");
+            assert_eq!(report.what, "the delete of the session api");
+            assert_eq!(report.folder, Some(setup.repo_folder()));
+            assert_eq!(report.repo, named);
+            assert_eq!(report.output, "exit 9");
+        }
+    }
+
+    #[test]
+    fn a_failed_delete_in_a_gone_repo_has_no_folder() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        fs::remove_dir_all(setup.repo_folder()).unwrap();
+        let source = ErrorSource::Delete {
+            session,
+            repo: Some(repo()),
+        };
+        assert_eq!(setup.fill(&source).unwrap().folder, None);
+    }
+
+    #[test]
+    fn the_delete_of_a_session_nobody_knows_is_not_found() {
+        let source = ErrorSource::Delete {
+            session: SessionId("gone".to_string()),
+            repo: None,
+        };
+        let error = Setup::new().fill(&source).unwrap_err();
+        assert_eq!(error.code, code::NOT_FOUND);
     }
 
     #[test]

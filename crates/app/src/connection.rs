@@ -366,17 +366,23 @@ impl Connection {
         let deleting = self.call(cx, move |takod| takod.delete_session(&params));
         cx.spawn(async move |this, cx| {
             let deleted = deleting.await;
-            this.update(cx, |connection, cx| {
+            let refreshing = this.update(cx, |connection, cx| {
                 if deleted.is_ok() {
                     connection.live.forget(&session);
                     connection
                         .sessions
                         .retain(|summary| summary.session != session);
                 }
-                connection.refresh(cx).detach();
                 cx.notify();
-            })
-            .ok();
+                connection.refresh(cx)
+            });
+            if let Ok(refreshing) = refreshing {
+                if deleted.is_ok() {
+                    refreshing.detach();
+                } else {
+                    refreshing.await;
+                }
+            }
             deleted
         })
     }

@@ -31,7 +31,7 @@ pub fn of(git: &Git, removal: &Removal) -> Result<Option<Record>, GitError> {
     else {
         return Ok(None);
     };
-    find(&Path::new(&repo).join(super::WORKTREES), &removal.worktree).map_err(GitError::Io)
+    find(&Path::new(&repo).join(super::WORKTREES), &removal.worktree).map_err(GitError::Files)
 }
 
 fn find(records: &Path, worktree: &Path) -> io::Result<Option<Record>> {

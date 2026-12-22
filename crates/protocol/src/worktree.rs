@@ -66,14 +66,19 @@ pub enum Watching {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitFailedData {
-    pub command: String,
+    pub command: Option<String>,
     pub exit: Option<i32>,
     pub output: String,
+    pub repo: Option<RepoId>,
 }
 
 impl RpcError {
     pub fn git_failed(data: GitFailedData) -> RpcError {
-        RpcError::new(code::GIT_FAILED, format!("git failed: {}", data.output)).with_data(data)
+        let message = match &data.command {
+            Some(_) => format!("git failed: {}", data.output),
+            None => data.output.clone(),
+        };
+        RpcError::new(code::GIT_FAILED, message).with_data(data)
     }
 }
 

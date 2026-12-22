@@ -7,7 +7,8 @@ const GIT_SAYS: &str = "fatal: unable to read tree 8f3c1a2e";
 
 fn git_failed() -> RpcError {
     RpcError::git_failed(GitFailedData {
-        command: "git cat-file".to_string(),
+        command: Some("git cat-file".to_string()),
+        repo: None,
         exit: Some(128),
         output: format!("{GIT_SAYS}\n"),
     })

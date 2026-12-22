@@ -90,8 +90,8 @@ fn index_with(
 ) -> Result<tempfile::NamedTempFile, GitError> {
     let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
     let index = git.read_line(worktree, &args)?;
-    let copy = tempfile::NamedTempFile::new().map_err(GitError::Io)?;
-    std::fs::copy(&index, copy.path()).map_err(GitError::Io)?;
+    let copy = tempfile::NamedTempFile::new().map_err(GitError::Files)?;
+    std::fs::copy(&index, copy.path()).map_err(GitError::Files)?;
     let extra = Extra {
         env: &[
             ("GIT_INDEX_FILE", copy.path().as_os_str()),

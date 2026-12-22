@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, DirEntry};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -27,7 +27,7 @@ pub struct Removal {
 pub fn remove(git: &Git, removal: &Removal) -> Result<Vec<KeptBranch>, GitError> {
     let place = place::of(removal)?;
     if place == Place::Empty {
-        fs::remove_dir(&removal.worktree).map_err(GitError::Io)?;
+        fs::remove_dir(&removal.worktree).map_err(GitError::Files)?;
     }
     let has_files = matches!(place, Place::Worktree { .. });
     if place == Place::Elsewhere || !has_files && is_missing(&removal.folder) {
@@ -38,7 +38,7 @@ pub fn remove(git: &Git, removal: &Removal) -> Result<Vec<KeptBranch>, GitError>
     let for_detached = format!("{}-detached", removal.branch);
     keep_detached_commits(git, removal, &for_detached)?;
     if has_files {
-        delete_files(&removal.worktree).map_err(GitError::Io)?;
+        delete_files(&removal.worktree).map_err(GitError::Files)?;
     }
     remove_worktree(git, removal)?;
     remove_empty_parents(removal);
@@ -57,7 +57,7 @@ pub fn remove_unchecked(removal: &Removal) -> Result<(), GitError> {
     delete_files(&removal.worktree)
         .and_then(|()| fs::remove_file(removal.worktree.join(GIT_POINTER)))
         .and_then(|()| fs::remove_dir(&removal.worktree))
-        .map_err(GitError::Io)?;
+        .map_err(GitError::Files)?;
     remove_empty_parents(removal);
     Ok(())
 }
@@ -65,16 +65,24 @@ pub fn remove_unchecked(removal: &Removal) -> Result<(), GitError> {
 fn delete_files(worktree: &Path) -> io::Result<()> {
     for entry in fs::read_dir(worktree)? {
         let entry = entry?;
-        if entry.file_name() == GIT_POINTER {
-            continue;
-        }
-        if entry.file_type()?.is_dir() {
-            fs::remove_dir_all(entry.path())?;
-        } else {
-            fs::remove_file(entry.path())?;
+        if entry.file_name() != GIT_POINTER {
+            delete_file_or_folder(&entry).map_err(|error| cant_delete(&entry.path(), &error))?;
         }
     }
     Ok(())
+}
+
+fn delete_file_or_folder(entry: &DirEntry) -> io::Result<()> {
+    if entry.file_type()?.is_dir() {
+        fs::remove_dir_all(entry.path())
+    } else {
+        fs::remove_file(entry.path())
+    }
+}
+
+fn cant_delete(path: &Path, error: &io::Error) -> io::Error {
+    let message = format!("Can't delete {}: {error}", path.display());
+    io::Error::new(error.kind(), message)
 }
 
 fn with_the_repo_of_the_worktree(git: &Git, removal: &Removal) -> Result<Removal, GitError> {

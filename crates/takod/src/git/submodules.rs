@@ -69,7 +69,7 @@ fn add_checked_out(
     for path in Fields::new(&printed).filter_map(|line| gitlink_path(&line)) {
         let path = below(parent, &path);
         let pointer = worktree.join(&path).join(".git");
-        if pointer.try_exists().map_err(GitError::Io)? && paths.insert(path.clone()) {
+        if pointer.try_exists().map_err(GitError::Files)? && paths.insert(path.clone()) {
             add_checked_out(git, worktree, &path, paths)?;
         }
     }
@@ -120,10 +120,10 @@ fn every_submodule(git: &Git, parent: &Parent) -> Result<Vec<Submodule>, GitErro
         add_if_new(&mut submodules, path.clone(), git_dir)?;
     }
     let mut stored = Vec::new();
-    add_stored(&parent.git_dir.join(MODULES), "", &mut stored).map_err(GitError::Io)?;
+    add_stored(&parent.git_dir.join(MODULES), "", &mut stored).map_err(GitError::Files)?;
     for submodule in &submodules {
         let nested = submodule.git_dir.join(MODULES);
-        add_stored(&nested, &submodule.path, &mut stored).map_err(GitError::Io)?;
+        add_stored(&nested, &submodule.path, &mut stored).map_err(GitError::Files)?;
     }
     for submodule in stored {
         add_if_new(&mut submodules, submodule.path, submodule.git_dir)?;
@@ -136,7 +136,7 @@ fn add_if_new(
     path: String,
     git_dir: PathBuf,
 ) -> Result<(), GitError> {
-    let git_dir = git_dir.canonicalize().map_err(GitError::Io)?;
+    let git_dir = git_dir.canonicalize().map_err(GitError::Files)?;
     if submodules.iter().all(|known| known.git_dir != git_dir) {
         submodules.push(Submodule { path, git_dir });
     }

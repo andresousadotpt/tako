@@ -112,7 +112,7 @@ fn loss(removal: &Removal, work: Work) -> Result<Loss, GitError> {
     if work.files.is_empty() && work.ignored.is_empty() && work.submodules.is_empty() {
         return Ok(Loss::Nothing);
     }
-    let revision = revision(&removal.worktree, &work).map_err(GitError::Io)?;
+    let revision = revision(&removal.worktree, &work).map_err(GitError::Files)?;
     let (added, removed) = work.lines;
     Ok(Loss::Work(UncommittedWorktree {
         worktree: removal.worktree.clone(),

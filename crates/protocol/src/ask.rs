@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::storage::RepoId;
 use crate::types::SessionId;
 use crate::{code, method};
 
@@ -21,6 +22,10 @@ pub enum ErrorSource {
         worktree: PathBuf,
         path: Option<String>,
     },
+    Delete {
+        session: SessionId,
+        repo: Option<RepoId>,
+    },
 }
 
 impl ErrorSource {
@@ -29,6 +34,7 @@ impl ErrorSource {
             ErrorSource::Arm { .. } => "arm",
             ErrorSource::File { .. } => "file",
             ErrorSource::Worktree { .. } => "worktree",
+            ErrorSource::Delete { .. } => "delete",
         }
     }
 }

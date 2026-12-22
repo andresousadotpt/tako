@@ -41,7 +41,7 @@ fn versions(
         Ok(old) => old,
         Err(reason) => return Ok(Err(reason)),
     };
-    let new = match new_bytes(&worktree.join(&change.path)).map_err(GitError::Io)? {
+    let new = match new_bytes(&worktree.join(&change.path)).map_err(GitError::Files)? {
         Ok(new) => new,
         Err(reason) => return Ok(Err(reason)),
     };

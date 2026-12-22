@@ -1,3 +1,5 @@
+mod running;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -589,21 +591,6 @@ fn the_palette_stays_closed_behind_a_question(cx: &mut TestAppContext) {
     assert_eq!(harness.question(cx), None);
     harness.command_k(cx);
     assert!(harness.is_on_screen("palette-overlay", cx));
-}
-
-#[gpui::test]
-fn a_delete_that_fails_keeps_the_session_and_works_again(cx: &mut TestAppContext) {
-    let harness = start(cx);
-    harness.takod.fail_with(
-        method::SESSION_DELETE,
-        RpcError::new(code::GIT_FAILED, "git failed."),
-    );
-    harness.delete_from_the_menu(cx);
-    assert!(harness.is_on_screen("session-api", cx));
-    assert!(!harness.is_on_screen("delete-session-question", cx));
-    deletes(&harness, json!([]));
-    harness.delete_from_the_menu(cx);
-    assert!(!harness.is_on_screen("session-api", cx));
 }
 
 #[gpui::test]

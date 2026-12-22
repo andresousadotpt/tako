@@ -81,7 +81,7 @@ fn make_parent(worktree: &Path) -> Result<(), GitError> {
         .recursive(true)
         .mode(FOLDER_MODE)
         .create(parent)
-        .map_err(GitError::Io)
+        .map_err(GitError::Files)
 }
 
 #[cfg(test)]
