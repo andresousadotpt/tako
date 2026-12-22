@@ -1,4 +1,4 @@
-mod folder_menu;
+pub mod folder_menu;
 pub mod layout;
 
 use std::collections::BTreeMap;

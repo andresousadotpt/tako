@@ -30,6 +30,8 @@ const WIDTH: Pixels = px(340.);
 const LIST_ROOM: Pixels = px(254.);
 const CHECK_WIDTH: Pixels = px(11.);
 const DETAIL_WIDTH: Pixels = px(200.);
+const ROW_RADIUS: Pixels = px(6.);
+const YOUR_ROW_BORDER: Pixels = px(1.5);
 const CHECK: &str = "✓";
 const KEY_CONTEXT: &str = "FolderMenu";
 pub const FIELD_CONTEXT: Option<&str> = Some("FolderMenu > Input");
@@ -143,22 +145,24 @@ impl FolderMenu {
 
     fn line(&self, index: usize, id: SharedString, cx: &Context<FolderMenu>) -> Stateful<Div> {
         let selector = id.to_string();
-        let selected = self.selected == index;
+        let is_your_row = self.selected == index;
+        let border = is_your_row.then(|| your_row_border(&selector, cx));
         div()
             .id(id)
             .debug_selector(move || selector)
             .role(Role::ListBoxOption)
-            .aria_selected(selected)
+            .aria_selected(is_your_row)
+            .relative()
             .flex()
             .flex_none()
             .items_center()
             .gap_2()
             .h(px(30.))
             .px_2()
-            .rounded(px(6.))
+            .rounded(ROW_RADIUS)
             .text_role(TextRole::Body, cx)
             .cursor_pointer()
-            .when(selected, |line| line.bg(hsla(cx.palette().fill)))
+            .children(border)
             .on_mouse_move(cx.listener(move |menu, _, _, cx| menu.select(index, cx)))
             .on_click(cx.listener(move |menu, _, _, cx| {
                 menu.select(index, cx);
@@ -300,6 +304,17 @@ impl Render for FolderMenu {
             .child(div().h(px(1.)).bg(hsla(palette.border)))
             .child(self.choose_another(rows.len(), cx))
     }
+}
+
+fn your_row_border(row: &str, cx: &App) -> Div {
+    let selector = format!("your-row-{row}");
+    div()
+        .debug_selector(move || selector)
+        .absolute()
+        .inset_0()
+        .rounded(ROW_RADIUS)
+        .border(YOUR_ROW_BORDER)
+        .border_color(hsla(cx.palette().active))
 }
 
 pub fn folder_line_id(folder: &Path) -> String {

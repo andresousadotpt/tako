@@ -123,16 +123,16 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 
 **tako blue and primary**
 
-| Role             | Used for                                                                     | Light     | Dark      |
-| ---------------- | ---------------------------------------------------------------------------- | --------- | --------- |
-| `primary`        | The primary button and the send button: black in light, near-white in dark   | `#18181B` | `#F4F4F5` |
-| `primary_text`   | Text on `primary`, and on an `error` button                                  | `#FFFFFF` | `#18181B` |
-| `tako_blue`      | Fills: toggle on, the picked segment, the context ring, a key cap you picked | `#1C4D8D` | `#2F64B0` |
-| `on_tako_blue`   | Text on `tako_blue`                                                          | `#FFFFFF` | `#FFFFFF` |
-| `tako_blue_text` | Blue text and links: "1 guess for you", the guess card's head                | `#1C4D8D` | `#8DB8EE` |
-| `active`         | The selected arm chip's border and dot, the focus ring                       | `#4988C4` | `#6A9FDA` |
-| `ice`            | The guess card, the tour's "Try it" box                                      | `#F3F9FC` | `#15202B` |
-| `ice_strong`     | The guess card's border, the "Reader suggests it" tag                        | `#BDE8F5` | `#1F3D57` |
+| Role             | Used for                                                                            | Light     | Dark      |
+| ---------------- | ----------------------------------------------------------------------------------- | --------- | --------- |
+| `primary`        | The primary button and the send button: black in light, near-white in dark          | `#18181B` | `#F4F4F5` |
+| `primary_text`   | Text on `primary`, and on an `error` button                                         | `#FFFFFF` | `#18181B` |
+| `tako_blue`      | Fills: toggle on, the picked segment, the context ring, a key cap you picked        | `#1C4D8D` | `#2F64B0` |
+| `on_tako_blue`   | Text on `tako_blue`                                                                 | `#FFFFFF` | `#FFFFFF` |
+| `tako_blue_text` | Blue text and links: "1 guess for you", the guess card's head                       | `#1C4D8D` | `#8DB8EE` |
+| `active`         | The selected arm chip's border and dot, the focus ring, your row in the folder menu | `#4988C4` | `#6A9FDA` |
+| `ice`            | The guess card, the tour's "Try it" box                                             | `#F3F9FC` | `#15202B` |
+| `ice_strong`     | The guess card's border, the "Reader suggests it" tag                               | `#BDE8F5` | `#1F3D57` |
 
 **Status**
 

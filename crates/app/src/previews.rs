@@ -19,6 +19,7 @@ use tako_testkit::FakeTakod;
 use crate::appearance;
 use crate::connector::Connector;
 use crate::fake_connector::FakeConnector;
+use crate::new_session::folder_menu::SelectNext;
 use crate::pages::Page;
 use crate::parts::sheet::{self, PartsSheet};
 use crate::session_view::Target;
@@ -450,6 +451,7 @@ struct Screen {
     palette_state: PaletteState,
     typed: &'static str,
     folder_menu: Option<&'static [&'static str]>,
+    rows_down: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -473,6 +475,7 @@ impl Screen {
             palette_state: PaletteState::Open,
             typed: "",
             folder_menu: None,
+            rows_down: 0,
         }
     }
 
@@ -492,6 +495,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         palette_state,
         typed,
         folder_menu,
+        rows_down,
     } = screen;
     let mut cx = headless_app();
     let takod = takod();
@@ -577,6 +581,15 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         })
         .expect("can't open the folder menu");
         cx.run_until_parked();
+        for _ in 0..rows_down {
+            cx.update(|cx| {
+                window.update(cx, |_, window, cx| {
+                    window.dispatch_action(Box::new(SelectNext), cx)
+                })
+            })
+            .expect("can't go down in the folder menu");
+            cx.run_until_parked();
+        }
     }
     if let Some(text) = palette {
         if palette_state == PaletteState::TakodDown {
@@ -759,6 +772,27 @@ fn folder_menu_screen() {
             ..Screen::of(Selection::Home)
         },
     );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn folder_menu_row_screens() {
+    let rows = [
+        ("checked", 1),
+        ("not-checked", 2),
+        ("choose-another-folder", 4),
+    ];
+    for (name, rows_down) in rows {
+        preview_screen(
+            &format!("123-folder-menu-row-{name}"),
+            "ship-a-feature/123-folder-menu-row.png",
+            Screen {
+                folder_menu: Some(&["web"]),
+                rows_down,
+                ..Screen::of(Selection::Home)
+            },
+        );
+    }
 }
 
 fn takod_with_two_folders_named_api() -> Arc<FakeTakod> {

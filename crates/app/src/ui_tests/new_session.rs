@@ -113,20 +113,20 @@ fn the_app_opens_on_the_page_with_the_newest_folder_and_its_branch(cx: &mut Test
     assert!(opened(&harness).is_empty());
 }
 
-fn composer_place(harness: &Harness, cx: &mut TestAppContext) -> Bounds<Pixels> {
+fn place_of(harness: &Harness, part: &'static str, cx: &mut TestAppContext) -> Bounds<Pixels> {
     VisualTestContext::from_window(harness.window(cx).into(), cx)
-        .debug_bounds("composer")
-        .expect("the composer isn't on screen")
+        .debug_bounds(part)
+        .unwrap_or_else(|| panic!("{part} isn't on screen"))
 }
 
 #[gpui::test]
 fn the_composer_stays_in_place_after_you_send(cx: &mut TestAppContext) {
     let harness = start(cx);
     type_in_composer(&harness, TASK, cx);
-    let on_the_page = composer_place(&harness, cx);
+    let on_the_page = place_of(&harness, "composer", cx);
     harness.click("send-button", cx);
     assert!(harness.is_on_screen("new-arm-state", cx));
-    assert_eq!(composer_place(&harness, cx), on_the_page);
+    assert_eq!(place_of(&harness, "composer", cx), on_the_page);
 }
 
 #[gpui::test]
@@ -327,6 +327,55 @@ fn the_folder_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
     assert!(!harness.is_on_screen("folder-menu", cx));
     type_text(&harness, TASK, cx);
     assert_eq!(typed(&harness, cx), TASK);
+}
+
+const ON_API: &str = "your-row-use-folder-/Users/example/repos/api";
+const ON_WEB: &str = "your-row-use-folder-/Users/example/repos/web";
+const ON_CHOOSE_ANOTHER: &str = "your-row-choose-another-folder";
+
+fn is_on(harness: &Harness, row: &str, cx: &mut TestAppContext) -> bool {
+    let rows = [ON_API, ON_WEB, ON_CHOOSE_ANOTHER];
+    let marked: Vec<&str> = rows
+        .into_iter()
+        .filter(|row| harness.is_on_screen(row, cx))
+        .collect();
+    marked == [row]
+}
+
+#[gpui::test]
+fn the_border_follows_the_arrow_keys_and_a_check_stays_on_its_row(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("folder-button", cx);
+    assert!(is_on(&harness, ON_API, cx));
+    assert!(harness.is_on_screen(API_CHECK, cx));
+
+    press(&harness, "down", cx);
+    assert!(is_on(&harness, ON_WEB, cx));
+    assert!(harness.is_on_screen(API_CHECK, cx));
+    assert!(!harness.is_on_screen(WEB_CHECK, cx));
+
+    press(&harness, "enter", cx);
+    assert!(is_on(&harness, ON_WEB, cx));
+    assert!(harness.is_on_screen(WEB_CHECK, cx));
+
+    press(&harness, "down", cx);
+    assert!(is_on(&harness, ON_CHOOSE_ANOTHER, cx));
+}
+
+#[gpui::test]
+fn the_border_follows_the_mouse_and_moves_nothing_in_the_row(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("folder-button", cx);
+    harness.hover(WEB_ROW, cx);
+    assert!(is_on(&harness, ON_WEB, cx));
+    let check = place_of(&harness, API_CHECK, cx);
+    let row = place_of(&harness, API_ROW, cx);
+
+    harness.hover(API_ROW, cx);
+    assert!(is_on(&harness, ON_API, cx));
+    assert_eq!(place_of(&harness, API_CHECK, cx), check);
+    assert_eq!(place_of(&harness, API_ROW, cx), row);
+    assert_eq!(place_of(&harness, ON_API, cx), row);
 }
 
 #[gpui::test]
