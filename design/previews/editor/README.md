@@ -11,3 +11,13 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 7. [89-language-server-choice.png](89-language-server-choice.png): you choose when a language server runs, and what it may run
 8. [90-changed-program-file.png](90-changed-program-file.png): an arm changed a program file, so the server is off until you accept it
 9. [91-language-server-states.png](91-language-server-states.png): what the status line says when a server is off, missing, starting, running, or stopped
+10. [112-close-the-editor.png](112-close-the-editor.png): the × in the right pane and expanded, with the mouse on it, and with unsaved text
+11. [113-cant-read-a-file.png](113-cant-read-a-file.png): a file that isn't there anymore, permission denied, a folder that macOS blocks, and a path to a folder
+12. [114-narrow-editor.png](114-narrow-editor.png): the editor in the thread's place, under 1,180 px
+13. [115-narrow-thread.png](115-narrow-thread.png): the thread, with a file still open in the **Editor** tab
+14. [116-path-in-the-thread.png](116-path-in-the-thread.png): a path in a tool call, normal and with the mouse on it
+15. [117-search-in-a-file.png](117-search-in-a-file.png): ⌘F with matches, with no match, with replace, and in a read-only file
+16. [118-expanded-dark.png](118-expanded-dark.png): screen 75 in dark
+17. [119-limits-and-failed-save-dark.png](119-limits-and-failed-save-dark.png): screen 76 in dark
+18. [120-changed-on-disk-dark.png](120-changed-on-disk-dark.png): screen 77 in dark
+19. [121-menu-dark.png](121-menu-dark.png): screen 88 in dark

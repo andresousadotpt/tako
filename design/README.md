@@ -4,7 +4,7 @@ tako's mockups. Open [mockups.figcraft](mockups.figcraft) in FigCraft.
 
 > Draft. The base looks like tools you already use. Only the parts that are new to tako look new.
 
-To do after the ADRs: [fixes.md](fixes.md).
+To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.md).
 
 ## The idea
 
@@ -34,7 +34,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 10 Progress                      | 20                                                                     | [progress](previews/progress/README.md)                           |
 | 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111                                     | [scale](previews/scale/README.md)                                 |
 | 12 Terminal                      | 68–74                                                                  | [terminal](previews/terminal/README.md)                           |
-| 13 Editor                        | 75–79, 88–91                                                           | [editor](previews/editor/README.md)                               |
+| 13 Editor                        | 75–79, 88–91, 112–121                                                  | [editor](previews/editor/README.md)                               |
 
 ## Screens
 
@@ -150,6 +150,16 @@ The file has one page per journey. On each page, the screens go left to right in
 | 109 | [New session: no folder yet](previews/ship-a-feature/109-new-session-no-folder.png)                      | Claude, ChatGPT new chat    | **Pick a folder** is dashed. You can type first, and the send button is gray until you pick one           |
 | 110 | [The folder menu](previews/ship-a-feature/110-folder-menu.png)                                           | Claude, Cursor model picker | Check more than one folder. The chip and the top bar name each one                                        |
 | 111 | [Palette: actions that can't run now](previews/scale/111-palette-gray-actions.png)                       | Raycast                     | The action shows in gray, with a short reason at the right                                                |
+| 112 | [Close the editor](previews/editor/112-close-the-editor.png)                                             | VS Code, Zed                | The × at the end of the head does what ⌘W does. With unsaved text, it asks first                          |
+| 113 | [When tako can't read a file](previews/editor/113-cant-read-a-file.png)                                  | Zed                         | Why tako can't open it: not there anymore, permission denied, blocked by macOS, or a folder               |
+| 114 | [Narrow window: the editor](previews/editor/114-narrow-editor.png)                                       | A browser with tabs         | Under 1,180 px, the editor takes the thread's place. The tabs are **Thread** and **Editor**               |
+| 115 | [Narrow window: back in the thread](previews/editor/115-narrow-thread.png)                               | A browser with tabs         | The **Editor** tab stays while the file is open. Its blue dot means unsaved text                          |
+| 116 | [A path in the thread](previews/editor/116-path-in-the-thread.png)                                       | Zed                         | A path gets a line under it only with the mouse on it. A click opens the file at that line                |
+| 117 | [Search in a file](previews/editor/117-search-in-a-file.png)                                             | VS Code, Zed                | ⌘F. gpui-component's search: match case, whole word, and replace                                          |
+| 118 | [Editor, expanded, in dark](previews/editor/118-expanded-dark.png)                                       | VS Code, Zed                | Screen 75 in dark                                                                                         |
+| 119 | [Files with limits, and a failed save, in dark](previews/editor/119-limits-and-failed-save-dark.png)     | Zed                         | Screen 76 in dark                                                                                         |
+| 120 | [When a file changes on disk, in dark](previews/editor/120-changed-on-disk-dark.png)                     | VS Code, Zed                | Screen 77 in dark                                                                                         |
+| 121 | [The editor's menu, in dark](previews/editor/121-menu-dark.png)                                          | VS Code                     | Screen 88 in dark                                                                                         |
 
 ## Brain map
 

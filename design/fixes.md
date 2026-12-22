@@ -5,6 +5,23 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
+## Waiting for approval
+
+New drawings. Nobody builds them until the user approves them.
+
+| #   | Screen                                                                                               | Plan                                                     |
+| --- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 112 | [Close the editor](previews/editor/112-close-the-editor.png)                                         | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 113 | [When tako can't read a file](previews/editor/113-cant-read-a-file.png)                              | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 114 | [Narrow window: the editor](previews/editor/114-narrow-editor.png)                                   | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 115 | [Narrow window: back in the thread](previews/editor/115-narrow-thread.png)                           | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 116 | [A path in the thread](previews/editor/116-path-in-the-thread.png)                                   | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 117 | [Search in a file](previews/editor/117-search-in-a-file.png)                                         | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 118 | [Editor, expanded, in dark](previews/editor/118-expanded-dark.png)                                   | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 119 | [Files with limits, and a failed save, in dark](previews/editor/119-limits-and-failed-save-dark.png) | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 120 | [When a file changes on disk, in dark](previews/editor/120-changed-on-disk-dark.png)                 | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 121 | [The editor's menu, in dark](previews/editor/121-menu-dark.png)                                      | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).
