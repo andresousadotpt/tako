@@ -1,5 +1,5 @@
 use serde_json::json;
-use tako_integration::{TestTakod, next_notification, next_request};
+use tako_integration::{TestTakod, next_notification_named, next_request};
 use tako_protocol::types::{ClientKind, SessionOpenResult, ShowSessionParams, Status};
 use tako_protocol::{CallError, Outcome, code, method};
 
@@ -19,8 +19,7 @@ fn two_clients_call_methods_and_get_notifications() {
     });
 
     for app in [&first, &second] {
-        let notification = next_notification(app);
-        assert_eq!(notification.method, method::STATUS_CHANGED);
+        let notification = next_notification_named(app, method::STATUS_CHANGED);
         let status: Status = serde_json::from_value(notification.params.unwrap()).unwrap();
         assert_eq!(status.sessions, 1);
     }

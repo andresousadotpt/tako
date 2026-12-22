@@ -191,10 +191,6 @@ impl RawConnection {
     }
 }
 
-pub fn next_notification(client: &Client) -> Notification {
-    receive(&client.notifications(), "notification")
-}
-
 pub fn next_notification_named(client: &Client, method: &str) -> Notification {
     let started = Instant::now();
     loop {
