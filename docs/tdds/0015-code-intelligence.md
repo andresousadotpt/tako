@@ -400,7 +400,7 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 - **Answers are small.** `takod` sorts, filters, and caps them. The app reads them on a background thread, and only the drawing is on the main thread.
 - **Only visible lines** get hints and semantic colors.
 
-The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, median under 16 ms in CI, and 99th percentile under 16 ms on your Mac before each release. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
+The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, median under 30 ms in CI, and 99th percentile under 16 ms on your Mac before each release. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
 
 Also measured, as targets and not as a gate: completion shows within 100 ms of the key, and the list of uses within 300 ms, once the server is ready.
 

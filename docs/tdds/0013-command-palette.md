@@ -356,7 +356,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - `crates/search/examples/palette-speed.rs` makes the two sample lists and prints 10 times for each. One time is the slowest of five queries. `scripts/check-speed.sh` checks the medians, like it does for redaction. It opens no window.
     - `rank` uses one thread for the app's rows, and up to 4 for a list of over 2,000. On an Apple M4 Pro, 256,000 paths took 4.7 ms with 4 threads, and 14 ms with one.
     - It measures ranking, not the socket or the walk. A walk of 68,000 files took 0.5 to 1.1 seconds on a busy M4 Pro, so the first file search in a large folder shows "Finding files…".
-    - CI's runner is slower. If it misses the 16 ms, it gets its own limit, like start has.
+    - CI's runner is slower, so it checks the file paths against < 30 ms ([TDD 0004](0004-tests.md)). `make check-speed` on your Mac uses 16 ms.
 
 - **Security and privacy:**
     - tako gets one shortcut from macOS, and no other key you press.

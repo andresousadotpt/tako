@@ -7,6 +7,9 @@ RELEASE_FOLDER := target/aarch64-apple-darwin/release
 DEVELOPMENT_FOLDER := target/aarch64-apple-darwin/debug
 MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
+TYPING_LIMIT_MS ?= 16
+FILE_PATHS_LIMIT_MS ?= 16
+SPEED_LIMITS := START_LIMIT_MS=$(START_LIMIT_MS) TYPING_LIMIT_MS=$(TYPING_LIMIT_MS) FILE_PATHS_LIMIT_MS=$(FILE_PATHS_LIMIT_MS)
 ARGS ?=
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
@@ -46,7 +49,7 @@ check-speed:
 	cargo build --release --locked -p tako-redact --example speed
 	cargo build --release --locked -p tako-search --example palette-speed
 	cargo build --release --locked -p takod --example diff-speed
-	copy=$$(scripts/copy-build.sh $(RELEASE_FOLDER) tako-app tako) && START_LIMIT_MS=$(START_LIMIT_MS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START) "$$copy"
+	copy=$$(scripts/copy-build.sh $(RELEASE_FOLDER) tako-app tako) && $(SPEED_LIMITS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START) "$$copy"
 
 test-mac:
 	cargo test --locked -p tako-integration --test mac -- --ignored

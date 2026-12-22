@@ -652,8 +652,8 @@ language_servers:
 
 The target is under 16 ms from a key press to the screen. Two measures cover it:
 
-1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 16 ms or more. It prints the 99th percentile too. You decided on the median on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac.
-2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Here the 99th percentile it prints must be under 16 ms too. Also by hand: type and scroll in a real session with an arm at work.
+1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 30 ms or more. It prints the 99th percentile too. You decided on the median and on 30 ms on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac: it took 17.4 to 19.5 ms.
+2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Here the median and the 99th percentile must both be under 16 ms. Also by hand: type and scroll in a real session with an arm at work.
 
 **The measure in a real window hasn't passed yet.** Both tries on 2026-12-22 stopped with an error, because macOS didn't draw a frame for each key. In the second, 118 of 500 keys got one. The numbers below are all without a window, so they don't prove the target.
 
