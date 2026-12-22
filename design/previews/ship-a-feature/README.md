@@ -50,3 +50,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 46. [122-no-changes-yet.png](122-no-changes-yet.png): edge case: the right pane with no changed files, while an arm works, with no arms yet, and in a narrow window
 47. [122-no-changes-yet-dark.png](122-no-changes-yet-dark.png): edge case: the same in dark
 48. [123-folder-menu-row.png](123-folder-menu-row.png): edge case: the row you're on in the folder menu, checked or not, in light and dark
+49. [125-changes-cant-load.png](125-changes-cant-load.png): edge case: the Diff and Files tabs when tako can't load the changes, with and without details, and while it tries again
+50. [125-changes-cant-load-dark.png](125-changes-cant-load-dark.png): edge case: the same in dark

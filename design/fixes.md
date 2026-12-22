@@ -9,9 +9,10 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 
 New drawings. Nobody builds them until the user approves them.
 
-| #   | Screen                                                                                                        | Plan                                                     |
-| --- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 124 | [Markdown mode](previews/editor/124-markdown-mode.png), [in dark](previews/editor/124-markdown-mode-dark.png) | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| #   | Screen                                                                                                                                     | Plan                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| 124 | [Markdown mode](previews/editor/124-markdown-mode.png), [in dark](previews/editor/124-markdown-mode-dark.png)                              | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 125 | [Changes can't load](previews/ship-a-feature/125-changes-cant-load.png), [in dark](previews/ship-a-feature/125-changes-cant-load-dark.png) | [#37](https://github.com/andresousadotpt/tako/issues/37) |
 
 ## Every screen
 
