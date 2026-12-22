@@ -56,17 +56,16 @@ fn a_library_inserted_into_the_development_app_gets_no_terminal() {
         library_loaded: true,
         is_admitted: false,
     };
-    let kept_out = WithLibrary {
-        library_loaded: false,
-        is_admitted: true,
-    };
     let app = setup.apps.unsigned();
     assert_eq!(setup.apps.start_with_a_library(&app), refused);
     let ways_in = [TAKES_DYLD_VARIABLES, LOADS_ANY_LIBRARY];
     let app = setup.apps.signed(APP, HARDENED, &ways_in);
     assert_eq!(setup.apps.start_with_a_library(&app), refused);
     let app = setup.build.copy_app();
-    assert_eq!(setup.apps.start_with_a_library(&app), kept_out);
+    assert_eq!(
+        setup.apps.start_with_a_library(&app),
+        WithLibrary::in_an_app_with_no_way_in()
+    );
 }
 
 #[test]

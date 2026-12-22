@@ -201,6 +201,10 @@ One case is left. If a program had a copy of the app's checked connection, and t
 
 So you can't attach a debugger to an app from `make run-app`. Use `cargo run`, without terminals.
 
+**System Integrity Protection must be on.** This macOS setting is on by default. With it off, macOS doesn't keep other code out of an app, even with the Hardened Runtime. So `takod` asks macOS with `csr_get_active_config`, and refuses the app when any protection that `csrutil disable` turns off is off: "Terminals need System Integrity Protection, and it's off on this Mac." The rest of tako works. A Mac where macOS gives no answer gets no terminals either.
+
+The tests use a fixed answer, because GitHub's Mac runners have this setting off. The tests that put a library into an app use the Mac's real setting, so they check both cases.
+
 #### The private copy
 
 An ad hoc signature doesn't prove who built the app: anyone can make one, also an arm. So the place of the file must be safe. Cargo's build folder isn't: an arm's sandbox lets its commands write to its worktree, and to the session's folders of other repos. One of those can be your own clone of tako.
@@ -434,12 +438,12 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 
 ### Errors
 
-| Code     | Name               | When                                                                                               | `data`                                                                                 |
-| -------- | ------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left                             | `command`, `reason`                                                                    |
-| `-32031` | Terminals running  | `session.delete` would end shells                                                                  | `terminals`, and `changes_committed`: whether every change in the session is committed |
-| `-32032` | Too many terminals | The 51st terminal                                                                                  | `limit`                                                                                |
-| `-32033` | Only the app       | Another program calls a `terminal.*` method, or a development app that isn't the private copy does |                                                                                        |
+| Code     | Name               | When                                                                                                                                                      | `data`                                                                                 |
+| -------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left                                                                                    | `command`, `reason`                                                                    |
+| `-32031` | Terminals running  | `session.delete` would end shells                                                                                                                         | `terminals`, and `changes_committed`: whether every change in the session is committed |
+| `-32032` | Too many terminals | The 51st terminal                                                                                                                                         | `limit`                                                                                |
+| `-32033` | Only the app       | Another program calls a `terminal.*` method, or a development app that isn't the private copy does. Also the app, when System Integrity Protection is off |                                                                                        |
 
 Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist, `-32005` for a folder outside the session, and the codes of `arm.attach`.
 
@@ -489,7 +493,7 @@ At 60 Hz, expect about 9 ms to the painted frame and 25 ms to the refresh `[AI I
 2. It types 500 characters through GPUI's key path, 30 ms apart. For each one, it takes the time until the end of the first frame with that character. GPUI's own counter ends at the first frame after the key, which can be too early, so tako counts itself.
 3. It does this again while a second terminal prints a log.
 
-CI fails when the median is 16 ms or more, because its Mac is a virtual machine. On your Mac, before each release, the 99th percentile counts too. The step also prints the time from `terminal.attach` to the first frame, with no target.
+With System Integrity Protection off, `takod` refuses terminals, so the step says so and measures nothing. GitHub's Mac runners have it off, so CI doesn't measure terminals. On your Mac, the step fails when the median is 16 ms or more. Before each release, the 99th percentile counts too. The step also prints the time from `terminal.attach` to the first frame, with no target.
 
 The app and `takod` for this step run from [the private copy](#the-private-copy), and this `takod` is built with debug assertions. Only such a build takes an app with no team ID.
 
@@ -586,13 +590,16 @@ After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
 None. The user answered each question on 2026-12-22:
 
 - **The right pane shows in every session,** with the empty tabs of [screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png) ([Where terminals live](#where-terminals-live)).
+- **No terminals with System Integrity Protection off.** The other choices were a warning with a way to turn terminals on, or only a line in the docs ([Other code in the app](#other-code-in-the-app)).
 - **"Close this terminal?" names the program in front,** not the title ([Closing and ending](#closing-and-ending)).
 - **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
 - **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.
 
 ## Sources
 
-Read or run on 2026-12-21.
+- The flags that `csrutil disable` sets, `CSR_DISABLE_FLAGS` in xnu: https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/csr.h
+- `DYLD_INSERT_LIBRARIES` with System Integrity Protection off, from an Apple engineer: https://developer.apple.com/forums/thread/703757
+  Read or run on 2026-12-21.
 
 - The tako code at commit `fa8fd5a`: [`crates/takod/src`](../../crates/takod/src), [`crates/app/src`](../../crates/app/src), [`crates/protocol/src`](../../crates/protocol/src), and [`spikes/terminal`](../../spikes/terminal/README.md)
 - The mockups: screens 1, 2, 11, 12, and 29 in [`design/previews/`](../../design/previews/README.md), and [Design fixes](../../design/fixes.md)

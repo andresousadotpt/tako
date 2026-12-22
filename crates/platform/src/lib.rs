@@ -11,3 +11,4 @@ pub mod quit_event;
 pub mod sandbox;
 pub mod secrets;
 pub mod system;
+pub mod system_protection;

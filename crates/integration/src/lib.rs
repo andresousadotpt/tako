@@ -23,7 +23,7 @@ use serde_json::Value;
 use tako_protocol::storage::FileVaultState;
 use tako_protocol::types::{ClientKind, StopReason};
 use tako_protocol::{Client, Notification, Request};
-use tako_testkit::TempHome;
+use tako_testkit::{FixedSystemProtection, TempHome};
 use takod::{Config, DiskEncryption, ServeError};
 use tokio::sync::oneshot;
 
@@ -58,6 +58,7 @@ impl TestTakod {
         let mut config = Config::new(home.path().to_path_buf());
         config.arm_temp = arm_temp.path().to_path_buf();
         config.disk_encryption = Arc::new(FixedFileVault(FileVaultState::On));
+        config.system_protection = Arc::new(FixedSystemProtection::On);
         config.gh = PathBuf::from(NO_CLI);
         config.glab = PathBuf::from(NO_CLI);
         change(&mut config);

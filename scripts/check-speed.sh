@@ -165,6 +165,21 @@ check_terminal() {
     echo "$speed" | awk -v kind="$kind" '$1 == kind { print "    99th percentile " $3 " ms" }'
 }
 
+system_protection_is_on() {
+    csrutil status | grep -q "status: enabled"
+}
+
+check_terminals() {
+    local terminal
+    start_takod "$TERMINAL_BIN"
+    open_session >/dev/null
+    terminal=$(terminal_speed) || exit 1
+    check_terminal "$terminal" "Key press to screen in a terminal" quiet
+    check_terminal "$terminal" "Key press to screen next to a terminal that prints a log" log
+    echo "$terminal" | awk '$1 == "attach" { print "Attach to the first frame of a terminal: " $2 " ms, no target" }'
+    stop_takod
+}
+
 palette_times() {
     echo "$palette" | awk -v list="$1" '$1 == list { print $2 }'
 }
@@ -176,13 +191,11 @@ check "Rank 1,000 command palette rows" ms "$PALETTE_ROWS_LIMIT_MS" "$(palette_t
 check "Search 256,000 file paths" ms "$FILE_PATHS_LIMIT_MS" "$(palette_times paths)"
 diff=$(with_timeout "$BIN/examples/diff-speed")
 check "Compare a 10,000-line file" ms "$DIFF_LIMIT_MS" "$diff"
-start_takod "$TERMINAL_BIN"
-open_session >/dev/null
-terminal=$(terminal_speed)
-check_terminal "$terminal" "Key press to screen in a terminal" quiet
-check_terminal "$terminal" "Key press to screen next to a terminal that prints a log" log
-echo "$terminal" | awk '$1 == "attach" { print "Attach to the first frame of a terminal: " $2 " ms, no target" }'
-stop_takod
+if system_protection_is_on; then
+    check_terminals
+else
+    echo "Terminals: not measured, because System Integrity Protection is off on this Mac."
+fi
 start_takod "$BIN"
 open_session >/dev/null
 start=$(start_times)

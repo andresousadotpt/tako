@@ -65,7 +65,10 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
         daemon: Arc::clone(&daemon),
         outbox,
         phase: Phase::AwaitingHello,
-        gate: AppGate::new(daemon.config().app_rule.clone()),
+        gate: AppGate::new(
+            daemon.config().app_rule.clone(),
+            Arc::clone(&daemon.config().system_protection),
+        ),
     };
     let attach = connection.run(&mut reader).await;
     attach_methods::release(&daemon, connection.id);

@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
+use tako_platform::system_protection::{SystemIntegrityProtection, SystemProtection};
 use tako_protocol::code;
 use takod::app_check::AppRule;
 
@@ -31,6 +33,7 @@ pub struct SignedApps {
     app: PathBuf,
     fake_app: PathBuf,
     takod: TestTakod,
+    takod_with_real_protection: TestTakod,
 }
 
 impl SignedApps {
@@ -52,7 +55,11 @@ impl SignedApps {
             folder,
             app,
             fake_app: PathBuf::from(fake_app),
-            takod: TestTakod::start_with(|config| config.app_rule = rule),
+            takod: TestTakod::start_with(|config| config.app_rule = rule.clone()),
+            takod_with_real_protection: TestTakod::start_with(|config| {
+                config.app_rule = rule;
+                config.system_protection = Arc::new(SystemIntegrityProtection);
+            }),
         }
     }
 
@@ -84,7 +91,7 @@ impl SignedApps {
         let mark = self.folder.path().join("mark");
         let _ = fs::remove_file(&mark);
         let is_admitted = says_it_is_admitted(
-            fake_app("use", app, &self.takod.socket_path())
+            fake_app("use", app, &self.takod_with_real_protection.socket_path())
                 .env("DYLD_INSERT_LIBRARIES", self.library())
                 .env("TEST_MARK", &mark),
         );
@@ -105,10 +112,26 @@ impl SignedApps {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WithLibrary {
     pub library_loaded: bool,
     pub is_admitted: bool,
+}
+
+impl WithLibrary {
+    pub fn in_an_app_with_no_way_in() -> WithLibrary {
+        let is_kept_out = system_protection_is_on();
+        WithLibrary {
+            library_loaded: !is_kept_out,
+            is_admitted: is_kept_out,
+        }
+    }
+}
+
+pub fn system_protection_is_on() -> bool {
+    SystemIntegrityProtection
+        .is_on()
+        .expect("macOS doesn't say if System Integrity Protection is on")
 }
 
 pub fn is_admitted(app: &Path, socket: &Path) -> bool {

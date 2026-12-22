@@ -1,6 +1,7 @@
 pub mod fake_agent;
 pub mod fake_cli;
 mod fake_takod;
+mod fixed_system_protection;
 pub mod http;
 mod memory_secret_store;
 pub mod process;
@@ -13,6 +14,7 @@ use tako_protocol::home::{self, MAX_SOCKET_PATH_BYTES};
 use tempfile::TempDir;
 
 pub use fake_takod::{FAKE_PID, FakeTakod};
+pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
 pub use sample_task::{SAMPLE_TASKS, sample_task, sample_task_path};
 

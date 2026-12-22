@@ -1,11 +1,13 @@
 use std::io;
 use std::mem;
 use std::os::fd::BorrowedFd;
+use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use subtle::ConstantTimeEq;
 use tako_platform::caller::{AuditToken, SocketEnd, waiting_bytes};
+use tako_platform::system_protection::SystemProtection;
 use tako_protocol::RpcError;
 
 #[cfg(debug_assertions)]
@@ -99,14 +101,16 @@ enum Stage {
 
 pub struct AppGate {
     rule: AppRule,
+    system_protection: Arc<dyn SystemProtection>,
     stage: Stage,
     bytes_sent_too_early: usize,
 }
 
 impl AppGate {
-    pub fn new(rule: AppRule) -> AppGate {
+    pub fn new(rule: AppRule, system_protection: Arc<dyn SystemProtection>) -> AppGate {
         AppGate {
             rule,
+            system_protection,
             stage: Stage::NotChecked,
             bytes_sent_too_early: 0,
         }
@@ -123,11 +127,15 @@ impl AppGate {
         let caller = AuditToken::of_last_caller(socket).map_err(refuse)?;
         let caller_end = SocketEnd::of_caller(socket).map_err(refuse)?;
         let rule = self.rule.clone();
-        tokio::task::spawn_blocking(move || check_program(&rule, &caller, caller_end))
-            .await
-            .map_err(|error| Refusal::from(io::Error::other(error)))
-            .flatten()
-            .map_err(|error| refuse_caller(&caller, error))?;
+        let system_protection = Arc::clone(&self.system_protection);
+        tokio::task::spawn_blocking(move || {
+            check_program(&rule, &caller, caller_end)?;
+            require_system_protection(&*system_protection)
+        })
+        .await
+        .map_err(|error| Refusal::from(io::Error::other(error)))
+        .flatten()
+        .map_err(|error| refuse_caller(&caller, error))?;
         let code = new_code().map_err(refuse)?;
         self.stage = Stage::CodeSent {
             caller,
@@ -195,6 +203,14 @@ fn check_program(
     Ok(())
 }
 
+fn require_system_protection(protection: &dyn SystemProtection) -> Result<(), Refusal> {
+    if protection.is_on()? {
+        Ok(())
+    } else {
+        Err(Refusal::SystemProtectionIsOff)
+    }
+}
+
 fn require_same_caller(socket: BorrowedFd<'_>, expected: &AuditToken) -> Result<(), RpcError> {
     let caller = AuditToken::of_last_caller(socket).map_err(refuse)?;
     if caller == *expected {
@@ -233,6 +249,7 @@ mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::code;
+    use tako_testkit::FixedSystemProtection;
 
     use super::*;
 
@@ -243,8 +260,12 @@ mod tests {
             .block_on(future)
     }
 
+    fn gate(rule: AppRule) -> AppGate {
+        AppGate::new(rule, Arc::new(FixedSystemProtection::On))
+    }
+
     fn gate_for_this_program() -> AppGate {
-        AppGate::new(AppRule::ThisProcess)
+        gate(AppRule::ThisProcess)
     }
 
     fn connection_with_one_byte() -> (UnixStream, UnixStream) {
@@ -303,7 +324,23 @@ mod tests {
             AppRule::signed_by("ABCDE12345"),
             AppRule::NoProgram,
         ] {
-            assert_refused(run(AppGate::new(rule).send_code(ours.as_fd())));
+            assert_refused(run(gate(rule).send_code(ours.as_fd())));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_app_gets_no_code_unless_system_protection_is_on() {
+        let (ours, _theirs) = connection_with_one_byte();
+        for (protection, expected) in [
+            (
+                FixedSystemProtection::Off,
+                RpcError::system_protection_is_off(),
+            ),
+            (FixedSystemProtection::Unknown, RpcError::only_the_app()),
+        ] {
+            let mut gate = AppGate::new(AppRule::ThisProcess, Arc::new(protection));
+            assert_eq!(run(gate.send_code(ours.as_fd())), Err(expected));
         }
     }
 

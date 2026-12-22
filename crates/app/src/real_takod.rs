@@ -7,7 +7,7 @@ use std::time::Duration;
 use tako_platform::account::Account;
 use tako_protocol::Client;
 use tako_protocol::types::{ClientKind, SessionId};
-use tako_testkit::TempHome;
+use tako_testkit::{FixedSystemProtection, TempHome};
 use takod::Config;
 use takod::app_check::AppRule;
 use tempfile::TempDir;
@@ -30,6 +30,7 @@ impl RealTakod {
         };
         let mut config = Config::new(takod.home.path().to_path_buf());
         config.app_rule = AppRule::ThisProcess;
+        config.system_protection = Arc::new(FixedSystemProtection::On);
         config.account = Some(takod.account());
         thread::spawn(move || takod::run_until(config, std::future::pending()));
         while Client::connect(&takod.home.socket_path()).is_err() {

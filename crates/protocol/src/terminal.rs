@@ -139,6 +139,11 @@ impl RpcError {
         RpcError::new(code::ONLY_THE_APP, message)
     }
 
+    pub fn system_protection_is_off() -> RpcError {
+        let message = "Terminals need System Integrity Protection, and it's off on this Mac.";
+        RpcError::new(code::ONLY_THE_APP, message)
+    }
+
     pub fn cant_start_shell(data: CantStartShellData) -> RpcError {
         let message = format!("Can't start {}: {}.", data.command.display(), data.reason);
         RpcError::new(code::CANT_START_SHELL, message).with_data(data)

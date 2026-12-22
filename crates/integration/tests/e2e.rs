@@ -8,7 +8,7 @@ use tako_integration::development_build::{APP, DevelopmentBuild};
 use tako_integration::git::repo_with_readme;
 use tako_integration::program::TakodProgram;
 #[cfg(target_os = "macos")]
-use tako_integration::signed_apps::{is_admitted, refusal};
+use tako_integration::signed_apps::{is_admitted, refusal, system_protection_is_on};
 use tako_protocol::arm::{ArmId, ArmParams, ArmTurnEnded};
 use tako_protocol::method;
 use tako_protocol::trust::{RepoTrustNotice, TrustState};
@@ -141,7 +141,10 @@ fn a_copied_takod_gives_terminals_only_to_the_copied_app() {
     build.add("takod", &takod_program());
     let copy = build.copy(&["takod", APP]);
     let _takod = TakodProgram::start(&copy.join("takod"), home);
-    assert!(is_admitted(&copy.join(APP), &socket));
+    assert_eq!(
+        is_admitted(&copy.join(APP), &socket),
+        system_protection_is_on()
+    );
     let in_the_build_folder = build.add(APP, &copy.join(APP));
     assert!(!is_admitted(&in_the_build_folder, &socket));
     assert!(refusal(&in_the_build_folder, &socket).contains("make run-app"));

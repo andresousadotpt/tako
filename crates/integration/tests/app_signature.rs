@@ -45,16 +45,16 @@ fn an_app_that_lets_other_code_in_is_refused() {
 fn a_library_inserted_into_the_app_gets_no_terminal() {
     let apps = apps_with_our_signature();
     let open: &[&str] = &[TAKES_DYLD_VARIABLES, LOADS_ANY_LIBRARY];
-    for (options, entitlements, library_loaded) in [
-        (HARDENED, &[][..], false),
-        (HARDENED, open, true),
-        (NOT_HARDENED, &[][..], true),
+    let refused = WithLibrary {
+        library_loaded: true,
+        is_admitted: false,
+    };
+    for (options, entitlements, expected) in [
+        (HARDENED, &[][..], WithLibrary::in_an_app_with_no_way_in()),
+        (HARDENED, open, refused),
+        (NOT_HARDENED, &[][..], refused),
     ] {
         let app = apps.signed(IDENTIFIER, options, entitlements);
-        let expected = WithLibrary {
-            library_loaded,
-            is_admitted: !library_loaded,
-        };
         assert_eq!(
             apps.start_with_a_library(&app),
             expected,

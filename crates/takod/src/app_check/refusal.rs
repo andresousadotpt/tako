@@ -5,6 +5,7 @@ use tako_protocol::RpcError;
 #[derive(Debug)]
 pub enum Refusal {
     NotTheApp(io::Error),
+    SystemProtectionIsOff,
     #[cfg(debug_assertions)]
     NotTheDevelopmentApp(&'static str),
 }
@@ -17,6 +18,7 @@ impl Refusal {
     pub fn answer(&self) -> RpcError {
         match self {
             Refusal::NotTheApp(_) => RpcError::only_the_app(),
+            Refusal::SystemProtectionIsOff => RpcError::system_protection_is_off(),
             #[cfg(debug_assertions)]
             Refusal::NotTheDevelopmentApp(_) => RpcError::only_the_development_app(),
         }
@@ -33,6 +35,9 @@ impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::NotTheApp(error) => error.fmt(formatter),
+            Refusal::SystemProtectionIsOff => {
+                formatter.write_str("System Integrity Protection is off")
+            }
             #[cfg(debug_assertions)]
             Refusal::NotTheDevelopmentApp(reason) => formatter.write_str(reason),
         }

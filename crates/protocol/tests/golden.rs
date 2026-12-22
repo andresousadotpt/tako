@@ -1681,6 +1681,10 @@ fn app_check_messages() -> Vec<(&'static str, String)> {
             "error-only-the-development-app",
             error(RpcError::only_the_development_app()),
         ),
+        (
+            "error-system-protection-is-off",
+            error(RpcError::system_protection_is_off()),
+        ),
     ]
 }
 
