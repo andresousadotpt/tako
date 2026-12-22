@@ -72,6 +72,10 @@ pub struct ScrollPosition {
 }
 
 impl Screen {
+    pub fn is_at_end(&self) -> bool {
+        self.scroll.first_shown + self.rows.len() as u64 >= self.scroll.lines
+    }
+
     pub fn row_text(&self, row: usize) -> String {
         let mut text = String::new();
         let mut column = 0;

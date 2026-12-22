@@ -30,6 +30,7 @@ mod delete_session;
 mod editor;
 pub mod right_pane;
 mod start_again;
+mod terminal;
 
 const MOCKUPS: &str = "../../design/previews";
 

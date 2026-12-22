@@ -102,10 +102,21 @@ fn you_can_scroll_back_and_return() {
     let screen = screen_of(&mut core);
     assert_eq!(screen.row_text(0), "line 68");
     assert_eq!(screen.scroll.first_shown, 67);
+    assert!(!screen.is_at_end());
     core.scroll(Scroll::Top);
     assert_eq!(screen_of(&mut core).row_text(0), "line 1");
     core.scroll(Scroll::Bottom);
-    assert_eq!(screen_of(&mut core).row_text(0), "line 78");
+    let screen = screen_of(&mut core);
+    assert_eq!(screen.row_text(0), "line 78");
+    assert!(screen.is_at_end());
+}
+
+#[test]
+fn a_program_can_say_when_its_drawing_is_done() {
+    let mut core = core_with(b"\x1b[?2026hhalf");
+    assert!(core.is_mid_drawing());
+    core.feed(b" done\x1b[?2026l");
+    assert!(!core.is_mid_drawing());
 }
 
 #[test]

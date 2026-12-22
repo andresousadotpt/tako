@@ -8,11 +8,14 @@ pub const MONO_FONT_SETTING: &str = "mono_font";
 pub const DEFAULT_UI_FONT: &str = "Inter";
 pub const DEFAULT_MONO_FONT: &str = "JetBrains Mono";
 
-const BUNDLED: [&[u8]; 4] = [
+const BUNDLED: [&[u8]; 7] = [
     include_bytes!("../../../../assets/fonts/inter/Inter-Regular.ttf"),
     include_bytes!("../../../../assets/fonts/inter/Inter-SemiBold.ttf"),
     include_bytes!("../../../../assets/fonts/inter/Inter-Bold.ttf"),
     include_bytes!("../../../../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../../../../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../../../../assets/fonts/jetbrains-mono/JetBrainsMono-Italic.ttf"),
+    include_bytes!("../../../../assets/fonts/jetbrains-mono/JetBrainsMono-BoldItalic.ttf"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

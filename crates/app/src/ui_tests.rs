@@ -43,6 +43,7 @@ mod palette;
 mod side_pane;
 mod start_again;
 mod stop_and_folders;
+mod terminal;
 mod unsent_text;
 
 struct Harness {
@@ -125,6 +126,13 @@ impl Harness {
     fn is_on_screen(&self, selector: &'static str, cx: &mut TestAppContext) -> bool {
         let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
         window.debug_bounds(selector).is_some()
+    }
+
+    fn fits_the_window(&self, selector: &'static str, cx: &mut TestAppContext) -> bool {
+        let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
+        let width = window.update(|window, _| window.viewport_size().width);
+        let shown = window.debug_bounds(selector);
+        shown.is_some_and(|bounds| bounds.right() <= width)
     }
 }
 

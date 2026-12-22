@@ -145,6 +145,7 @@ impl SessionView {
         let side_pane = cx.new(|cx| SidePane::new(connection.clone(), cx));
         let story = side_pane.read(cx).story().clone();
         let editor = cx.new(|cx| EditorView::new(connection.clone(), window, cx));
+        let terminal = side_pane.read(cx).terminal().clone();
         let subscriptions = vec![
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
@@ -156,6 +157,7 @@ impl SessionView {
                 window,
                 |view, _, file: &OpenInEditor, window, cx| view.open_file(file.clone(), window, cx),
             ),
+            cx.subscribe(&terminal, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
                     view.send(window, cx);
@@ -570,6 +572,10 @@ impl SessionView {
         story.update(cx, |story, cx| story.set_ask_error(error.as_ref(), cx));
         self.editor
             .update(cx, |editor, cx| editor.set_ask_error(error.as_ref(), cx));
+        let terminal = self.side_pane.read(cx).terminal().clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.set_ask_error(error.as_ref(), cx)
+        });
         self.ask_error = error;
         self.sync_scroller(cx);
         cx.notify();
@@ -1788,13 +1794,16 @@ impl SessionView {
         } else {
             Place::NextToTheThread
         };
-        if self.editor.read(cx).is_open() {
+        let editor_is_open = self.editor.read(cx).is_open();
+        self.side_pane
+            .update(cx, |pane, cx| pane.put_under_the_editor(editor_is_open, cx));
+        if editor_is_open {
             return self.with_the_editor(thread, place, cx);
         }
         if !self.side_pane.read(cx).has_something_to_show(cx) {
             return thread;
         }
-        self.side_pane.update(cx, |pane, _| pane.put(place));
+        self.side_pane.update(cx, |pane, cx| pane.put(place, cx));
         match place {
             Place::NextToTheThread => next_to(thread, self.side_pane.clone(), cx),
             Place::InOneColumn => self.under_the_tabs(thread, cx),

@@ -3,6 +3,7 @@ set -euo pipefail
 
 readonly BIN=${1:?Give the folder with the release build of tako-app, takod, tako, and the speed examples.}
 readonly START_FLAG=${2:---measure-start}
+readonly TERMINAL_BIN=${3:?Give the private copy of tako-app, takod, and tako that can open terminals.}
 readonly RUNS=10
 readonly START_LIMIT_MS=${START_LIMIT_MS:-300}
 readonly CLI_LIMIT_MS=100
@@ -15,6 +16,7 @@ readonly TYPING_LIMIT_MS=16
 readonly IDLE_SECONDS=5
 readonly RUN_TIMEOUT=20
 readonly TYPING_TIMEOUT=60
+readonly TERMINAL_TIMEOUT=120
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tako-speed.XXXXXX")
 export TAKO_HOME="$work/home"
@@ -34,8 +36,12 @@ stop_all() {
 }
 trap stop_all EXIT
 
+within() {
+    perl -e 'alarm shift; exec @ARGV' "$@"
+}
+
 with_timeout() {
-    perl -e 'alarm shift; exec @ARGV' "$RUN_TIMEOUT" "$@"
+    within "$RUN_TIMEOUT" "$@"
 }
 
 time_ms() {
@@ -74,7 +80,7 @@ check() {
 check_typing() {
     local file=$1 name=$2
     local measured middle
-    measured=$(perl -e 'alarm shift; exec @ARGV' "$TYPING_TIMEOUT" "$BIN/tako-app" --measure-typing "$SAMPLE_FOLDER/$file") || exit 1
+    measured=$(within "$TYPING_TIMEOUT" "$BIN/tako-app" --measure-typing "$SAMPLE_FOLDER/$file") || exit 1
     middle=$(echo "$measured" | awk '{ print $1 }')
     echo "Type in $name: $measured"
     if awk -v middle="$middle" -v limit="$TYPING_LIMIT_MS" 'BEGIN { exit !(middle < limit) }'; then
@@ -86,8 +92,9 @@ check_typing() {
 }
 
 start_takod() {
+    local bin=$1
     mkdir -p "$TAKO_HOME" "$SAMPLE_FOLDER"
-    "$BIN/takod" &
+    "$bin/takod" &
     takod_pid=$!
     for _ in $(seq 100); do
         [ -S "$TAKO_HOME/takod.sock" ] && return
@@ -142,6 +149,22 @@ memory_mb() {
     awk -v app="$app" -v takod="$takod" 'BEGIN { printf "%.1f\n", (app + takod) / 1048576 }'
 }
 
+stop_takod() {
+    kill "$takod_pid"
+    wait "$takod_pid" 2>/dev/null || true
+    takod_pid=""
+}
+
+terminal_speed() {
+    within "$TERMINAL_TIMEOUT" "$TERMINAL_BIN/tako-app" --measure-terminal
+}
+
+check_terminal() {
+    local speed=$1 name=$2 kind=$3
+    check "$name" ms "$TYPING_LIMIT_MS" "$(echo "$speed" | awk -v kind="$kind" '$1 == kind { print $2 }')"
+    echo "$speed" | awk -v kind="$kind" '$1 == kind { print "    99th percentile " $3 " ms" }'
+}
+
 palette_times() {
     echo "$palette" | awk -v list="$1" '$1 == list { print $2 }'
 }
@@ -153,7 +176,14 @@ check "Rank 1,000 command palette rows" ms "$PALETTE_ROWS_LIMIT_MS" "$(palette_t
 check "Search 256,000 file paths" ms "$FILE_PATHS_LIMIT_MS" "$(palette_times paths)"
 diff=$(with_timeout "$BIN/examples/diff-speed")
 check "Compare a 10,000-line file" ms "$DIFF_LIMIT_MS" "$diff"
-start_takod
+start_takod "$TERMINAL_BIN"
+open_session >/dev/null
+terminal=$(terminal_speed)
+check_terminal "$terminal" "Key press to screen in a terminal" quiet
+check_terminal "$terminal" "Key press to screen next to a terminal that prints a log" log
+echo "$terminal" | awk '$1 == "attach" { print "Attach to the first frame of a terminal: " $2 " ms, no target" }'
+stop_takod
+start_takod "$BIN"
 open_session >/dev/null
 start=$(start_times)
 check "Start ($START_FLAG)" ms "$START_LIMIT_MS" "$start"

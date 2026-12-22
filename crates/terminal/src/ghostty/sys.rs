@@ -316,6 +316,7 @@ pub(super) const POINT_VIEWPORT: c_int = 1;
 pub(super) const MODE_FOCUS: u16 = 1004;
 pub(super) const MODE_WHEEL_SENDS_ARROWS: u16 = 1007;
 pub(super) const MODE_BRACKETED_PASTE: u16 = 2004;
+pub(super) const MODE_DRAWS_IN_ONE_GO: u16 = 2026;
 pub(super) const MODE_REPORT_COLOR_SCHEME: u16 = 2031;
 
 pub(super) const LIGHT: c_int = 0;

@@ -152,7 +152,7 @@ fn banner_diff() -> FileDiff {
     patch(&format!("@@ -1,14 +1,17 @@\n{above}{BANNER_CHANGE}"))
 }
 
-fn compared() -> Arc<FakeTakod> {
+pub fn compared() -> Arc<FakeTakod> {
     let client = json!([sample_changed_file(CLIENT, 9, 2)]);
     let banner = json!([sample_changed_file(BANNER, 4, 1)]);
     let takod = with_worktrees(&[

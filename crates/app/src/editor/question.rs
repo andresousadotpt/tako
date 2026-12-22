@@ -1,20 +1,18 @@
 use gpui::{
     Context, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div,
 };
 use tako_protocol::types::SessionId;
 
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::parts::button::{ButtonKind, button};
-use crate::parts::dialog::{dialog_box, over_the_window, title_line};
+use crate::parts::dialog::{dialog_box, dialog_rows, over_the_window, title_line};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const WIDTH: f32 = 460.;
-const LONGEST_LIST: f32 = 256.;
-const ROW_HEIGHT: f32 = 34.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Leaving {
@@ -124,36 +122,14 @@ fn question(asking: &Asking, cx: &Context<SaveQuestion>) -> impl IntoElement {
 }
 
 fn files(files: &[UnsavedFile], cx: &Context<SaveQuestion>) -> impl IntoElement {
-    let palette = cx.palette();
-    let border = hsla(palette.border);
-    div()
-        .id("unsaved-files")
-        .flex()
-        .flex_col()
-        .max_h(px(LONGEST_LIST))
-        .overflow_y_scroll()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(border)
-        .bg(hsla(palette.background))
-        .children(files.iter().enumerate().map(|(place, file)| {
-            let row = div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_2()
-                .h(px(ROW_HEIGHT))
-                .px_3()
-                .text_role(TextRole::Mono, cx)
-                .text_color(hsla(palette.text))
-                .child(repo_badge(&file.badge, BadgeSize::Medium, cx))
-                .child(div().min_w_0().truncate().child(file.path.clone()));
-            if place > 0 {
-                row.border_t_1().border_color(border)
-            } else {
-                row
-            }
-        }))
+    let rows = files.iter().map(|file| {
+        div()
+            .text_role(TextRole::Mono, cx)
+            .text_color(hsla(cx.palette().text))
+            .child(repo_badge(&file.badge, BadgeSize::Medium, cx))
+            .child(div().min_w_0().truncate().child(file.path.clone()))
+    });
+    dialog_rows("unsaved-files", rows, cx)
 }
 
 fn buttons(cx: &Context<SaveQuestion>) -> impl IntoElement {

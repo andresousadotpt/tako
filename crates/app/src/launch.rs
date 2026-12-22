@@ -7,6 +7,7 @@ const BACKGROUND: &str = "--background";
 const MEASURE_START: &str = "--measure-start";
 const MEASURE_START_WINDOW: &str = "--measure-start-window";
 const MEASURE_TYPING: &str = "--measure-typing";
+const MEASURE_TERMINAL: &str = "--measure-terminal";
 const PARTS_SHEET: &str = "--parts-sheet";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,7 @@ pub struct Launch {
     pub background: bool,
     pub measure_start: Option<StartMeasure>,
     pub measure_typing: Option<PathBuf>,
+    pub measure_terminal: bool,
     pub parts_sheet: bool,
 }
 
@@ -63,6 +65,7 @@ impl Launch {
                 MEASURE_START => launch.measure_start = Some(StartMeasure::NoDraw),
                 MEASURE_START_WINDOW => launch.measure_start = Some(StartMeasure::Window),
                 MEASURE_TYPING => launch.measure_typing = Some(read_file(args.next())?),
+                MEASURE_TERMINAL => launch.measure_terminal = true,
                 PARTS_SHEET => launch.parts_sheet = dev_only(PARTS_SHEET, dev_build)?,
                 _ => {}
             }
@@ -164,6 +167,12 @@ mod tests {
             parse(&["--measure-typing"], false),
             Err(LaunchError::MissingFile)
         );
+    }
+
+    #[test]
+    fn measure_terminal_works_in_a_release_build() {
+        let launch = parse(&["--measure-terminal"], false).unwrap();
+        assert!(launch.measure_terminal);
     }
 
     #[test]

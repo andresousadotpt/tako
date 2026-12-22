@@ -8,8 +8,10 @@ DEVELOPMENT_FOLDER := target/aarch64-apple-darwin/debug
 MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
 ARGS ?=
+TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
+APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-scroll check-typing check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -38,11 +40,13 @@ check-linux:
 	LIBSQLITE3_SYS_USE_PKG_CONFIG=1 cargo check --locked --target $(LINUX_TARGET) $(LINUX_CRATES)
 
 check-speed:
+	cargo build --release --locked -p takod $(TERMINALS_IN_RELEASE)
+	scripts/copy-build.sh $(RELEASE_FOLDER) takod
 	cargo build --release --locked -p tako-app -p takod -p tako --features tako-app/measure
 	cargo build --release --locked -p tako-redact --example speed
 	cargo build --release --locked -p tako-search --example palette-speed
 	cargo build --release --locked -p takod --example diff-speed
-	START_LIMIT_MS=$(START_LIMIT_MS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START)
+	copy=$$(scripts/copy-build.sh $(RELEASE_FOLDER) tako-app tako) && START_LIMIT_MS=$(START_LIMIT_MS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START) "$$copy"
 
 test-mac:
 	cargo test --locked -p tako-integration --test mac -- --ignored
@@ -73,3 +77,6 @@ check-scroll:
 
 check-typing:
 	cargo test --release --locked -p tako-app --bin tako-app typing_speed -- --ignored --nocapture
+
+check-terminal:
+	cargo test --release --locked $(APP_TESTS_WITH_TERMINALS) -p tako-app --bin tako-app terminal_tab::speed -- --ignored --nocapture --test-threads=1

@@ -130,6 +130,12 @@ pub const DISABLED_PAIRS: &[TextPair] = &[
     pair("faint on border", |p| p.faint, |p| p.border),
 ];
 
+pub fn terminal_ratios(palette: &Palette) -> [f32; 16] {
+    palette
+        .terminal_colors()
+        .map(|color| ratio(color, palette.background))
+}
+
 pub fn badge_ratios(palette: &Palette) -> [f32; BADGE_HUES] {
     palette.badges.map(|badge| ratio(badge.text, badge.fill))
 }
@@ -188,6 +194,19 @@ mod tests {
         for (mode, palette) in MODES {
             for (hue, value) in badge_ratios(palette).into_iter().enumerate() {
                 assert!(value >= AA_TEXT, "{mode}: badge {hue} is {value:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_terminal_color_but_black_in_dark_passes_aa() {
+        for (mode, palette) in MODES {
+            for (color, value) in terminal_ratios(palette).into_iter().enumerate() {
+                let is_black_in_dark = mode == "dark" && color == 0;
+                assert!(
+                    value >= AA_TEXT || is_black_in_dark,
+                    "{mode}: terminal color {color} is {value:.2}"
+                );
             }
         }
     }

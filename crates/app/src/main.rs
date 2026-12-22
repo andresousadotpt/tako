@@ -27,6 +27,8 @@ mod palette;
 mod parts;
 mod path_link;
 mod permission_prompt;
+#[cfg(all(test, debug_assertions))]
+mod real_takod;
 mod repo_trust;
 mod retry;
 mod session_header;
@@ -41,6 +43,7 @@ mod story_body;
 mod story_files;
 mod story_list;
 mod story_view;
+mod terminal_tab;
 mod theme;
 mod transcript_view;
 mod tray;
@@ -108,6 +111,7 @@ fn main() -> ExitCode {
             return;
         }
         match launch.measure_start {
+            _ if launch.measure_terminal => measure::terminal::start(connector, cx),
             Some(measure) => measure::start::start(measure, connector, cx),
             None if launch.background => {
                 shell::start_in_background(connector, Rc::new(|cx: &mut App| cx.quit()), cx)

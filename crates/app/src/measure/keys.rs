@@ -11,7 +11,7 @@ pub fn keys() -> impl Iterator<Item = Keystroke> {
     TYPED.chars().cycle().take(KEYS).map(keystroke)
 }
 
-fn keystroke(typed: char) -> Keystroke {
+pub fn keystroke(typed: char) -> Keystroke {
     let (key, key_char) = match typed {
         '\n' => ("enter".to_string(), None),
         ' ' => ("space".to_string(), Some(" ".to_string())),
@@ -70,7 +70,6 @@ impl Summary {
     }
 
     pub fn as_line(&self) -> String {
-        let milliseconds = |time: Duration| time.as_secs_f64() * 1000.;
         format!(
             "{:.1} ms, median of {} keys, 99th percentile {:.1} ms, slowest {:.1} ms",
             milliseconds(self.median),
@@ -79,6 +78,10 @@ impl Summary {
             milliseconds(self.slowest),
         )
     }
+}
+
+pub fn milliseconds(time: Duration) -> f64 {
+    time.as_secs_f64() * 1000.
 }
 
 #[cfg(test)]

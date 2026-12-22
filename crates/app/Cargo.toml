@@ -23,6 +23,7 @@ tako-crash.workspace = true
 tako-platform.workspace = true
 tako-protocol.workspace = true
 tako-search.workspace = true
+tako-terminal.workspace = true
 tako-trace.workspace = true
 agent-client-protocol-schema.workspace = true
 blake3.workspace = true

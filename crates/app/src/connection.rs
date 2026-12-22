@@ -1,13 +1,17 @@
+mod terminals;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
 use futures::channel::mpsc;
-use gpui::{AppContext, AsyncApp, Context, EventEmitter, Task, WeakEntity};
+use gpui::{AppContext, AsyncApp, Context, EventEmitter, Subscription, Task, WeakEntity};
+use gpui_component::Theme;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tako_app::live_sessions::{LiveSession, LiveSessions};
+use tako_app::terminal::TerminalLists;
 use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
@@ -23,6 +27,7 @@ use tako_protocol::storage::{
     ListedRepo, RepoBranchResult, RepoListResult, SettingsChanged, SettingsSetParams,
 };
 use tako_protocol::syntax_themes;
+use tako_protocol::terminal::{TerminalChanged, TerminalColors};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionOpenResult,
@@ -76,10 +81,14 @@ pub struct Connection {
     your_model: Option<ModelSetting>,
     trust: TrustPrompts,
     live: LiveSessions,
+    terminals: TerminalLists,
+    terminal_colors: Option<TerminalColors>,
+    takod_crashed: bool,
     watching: Task<()>,
     loading_syntax_themes: Task<()>,
     connecting: Option<Task<()>>,
     incoming: Option<Task<()>>,
+    _theme: Subscription,
 }
 
 impl EventEmitter<ConnectionEvent> for Connection {}
@@ -102,10 +111,14 @@ impl Connection {
             your_model: None,
             trust: TrustPrompts::default(),
             live: LiveSessions::default(),
+            terminals: TerminalLists::default(),
+            terminal_colors: None,
+            takod_crashed: false,
             watching: Task::ready(()),
             loading_syntax_themes: Task::ready(()),
             connecting: None,
             incoming: None,
+            _theme: cx.observe_global::<Theme>(Connection::send_terminal_colors),
         };
         connection.connect(RetryPlan::first_connect(), cx);
         connection
@@ -399,6 +412,7 @@ impl Connection {
             let refreshing = this.update(cx, |connection, cx| {
                 if deleted.is_ok() {
                     connection.live.forget(&session);
+                    connection.terminals.forget(&session);
                     connection
                         .sessions
                         .retain(|summary| summary.session != session);
@@ -795,7 +809,8 @@ impl Connection {
 
     fn said_hello(&mut self, hello: Result<HelloResult, CallError>, cx: &mut Context<Connection>) {
         match hello {
-            Ok(_) => {
+            Ok(hello) => {
+                self.meet_takod(&hello, cx);
                 self.set_state(LinkState::Connected, cx);
                 self.refresh(cx).detach();
                 self.load_settings(cx);
@@ -904,6 +919,11 @@ impl Connection {
                     self.session_changed(info, cx);
                 }
             }
+            method::TERMINAL_CHANGED => {
+                if let Some(changed) = read_params::<TerminalChanged>(notification.params) {
+                    self.terminals_changed(changed, cx);
+                }
+            }
             method::SESSION_STATE => {
                 if let Some(changed) = read_params::<SessionStateChanged>(notification.params) {
                     self.set_session_state(changed);
@@ -919,6 +939,7 @@ impl Connection {
     }
 
     fn lost(&mut self, cx: &mut Context<Connection>) {
+        self.takod_crashed = self.stop_reason.is_none();
         let stays_stopped =
             self.stop_reason == Some(StopReason::StopAll) && !self.restart_after_stop;
         if stays_stopped {

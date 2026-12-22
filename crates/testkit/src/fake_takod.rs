@@ -54,6 +54,7 @@ struct State {
     diffs: HashMap<(PathBuf, String), DiffReply>,
     replies: HashMap<&'static str, Result<Value, RpcError>>,
     sent: Vec<(&'static str, Value)>,
+    restarts: u32,
 }
 
 impl State {
@@ -192,6 +193,11 @@ impl FakeTakod {
         self.deliver(Incoming::Closed);
     }
 
+    pub fn crash(&self) {
+        self.state().restarts += 1;
+        self.close();
+    }
+
     fn deliver(&self, incoming: Incoming) {
         let listener = self.state().listener.clone();
         let listener = listener.expect("the app isn't listening to the fake takod");
@@ -229,12 +235,13 @@ impl FakeTakod {
 impl Takod for FakeTakod {
     fn hello(&self, _client: ClientKind) -> Result<HelloResult, CallError> {
         self.record(method::HELLO);
-        match &self.state().hello_error {
+        let state = self.state();
+        match &state.hello_error {
             Some(error) => Err(CallError::Rpc(error.clone())),
             None => Ok(HelloResult {
                 protocol: PROTOCOL,
                 version: VERSION.to_string(),
-                pid: FAKE_PID,
+                pid: FAKE_PID + state.restarts,
             }),
         }
     }

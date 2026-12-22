@@ -15,6 +15,7 @@ use crate::parts::file_header::{self, file_row, repo_note};
 use crate::parts::tabs::{tab, tab_bar};
 use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
+use crate::terminal_tab::TerminalTab;
 use crate::theme::{TakoTheme, hsla};
 
 const FILES_PADDING: f32 = 4.;
@@ -23,6 +24,7 @@ const FILES_PADDING: f32 = 4.;
 pub enum Tab {
     #[default]
     Story,
+    Terminal,
     Files,
 }
 
@@ -35,22 +37,30 @@ pub enum Place {
 
 pub struct SidePane {
     story: Entity<StoryView>,
+    terminal: Entity<TerminalTab>,
     tab: Tab,
     place: Place,
     thread_is_open: bool,
-    _subscription: Subscription,
+    is_under_the_editor: bool,
+    _subscriptions: [Subscription; 2],
 }
 
 impl SidePane {
     pub fn new(connection: Entity<Connection>, cx: &mut Context<SidePane>) -> SidePane {
-        let story = cx.new(|cx| StoryView::new(connection, cx));
-        let subscription = cx.observe(&story, |_, _, cx| cx.notify());
+        let story = cx.new(|cx| StoryView::new(connection.clone(), cx));
+        let terminal = cx.new(|cx| TerminalTab::new(connection, cx));
+        let subscriptions = [
+            cx.observe(&story, |_, _, cx| cx.notify()),
+            cx.observe(&terminal, |_, _, cx| cx.notify()),
+        ];
         SidePane {
             story,
+            terminal,
             tab: Tab::default(),
             place: Place::default(),
             thread_is_open: true,
-            _subscription: subscription,
+            is_under_the_editor: false,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -60,11 +70,26 @@ impl SidePane {
         }
         self.tab = Tab::default();
         self.thread_is_open = true;
-        self.story.update(cx, |story, cx| story.show(session, cx));
+        self.story
+            .update(cx, |story, cx| story.show(session.clone(), cx));
+        self.terminal
+            .update(cx, |terminal, cx| terminal.show_session(session, cx));
+        self.tell_the_terminal(cx);
     }
 
     pub fn story(&self) -> &Entity<StoryView> {
         &self.story
+    }
+
+    pub fn terminal(&self) -> &Entity<TerminalTab> {
+        &self.terminal
+    }
+
+    fn tell_the_terminal(&self, cx: &mut Context<SidePane>) {
+        let is_shown =
+            self.tab == Tab::Terminal && !self.shows_the_thread() && !self.is_under_the_editor;
+        self.terminal
+            .update(cx, |terminal, cx| terminal.set_shown(is_shown, cx));
     }
 
     pub fn shown_counts(&self, cx: &App) -> Option<SharedString> {
@@ -83,11 +108,21 @@ impl SidePane {
     }
 
     pub fn has_something_to_show(&self, cx: &App) -> bool {
-        !self.story.read(cx).list().is_empty()
+        !self.story.read(cx).list().is_empty() || self.terminal.read(cx).has_terminals(cx)
     }
 
-    pub fn put(&mut self, place: Place) {
-        self.place = place;
+    pub fn put(&mut self, place: Place, cx: &mut Context<SidePane>) {
+        if self.place != place {
+            self.place = place;
+            self.tell_the_terminal(cx);
+        }
+    }
+
+    pub fn put_under_the_editor(&mut self, is_under: bool, cx: &mut Context<SidePane>) {
+        if self.is_under_the_editor != is_under {
+            self.is_under_the_editor = is_under;
+            self.tell_the_terminal(cx);
+        }
     }
 
     pub fn shows_the_thread(&self) -> bool {
@@ -96,6 +131,7 @@ impl SidePane {
 
     pub fn open_thread(&mut self, cx: &mut Context<SidePane>) {
         self.thread_is_open = true;
+        self.tell_the_terminal(cx);
         cx.notify();
     }
 
@@ -103,6 +139,10 @@ impl SidePane {
         self.tab = tab;
         if self.place == Place::InOneColumn {
             self.thread_is_open = false;
+        }
+        self.tell_the_terminal(cx);
+        if tab == Tab::Terminal {
+            self.terminal.update(cx, TerminalTab::focus_terminal);
         }
         cx.notify();
     }
@@ -129,6 +169,13 @@ impl SidePane {
             open_tab == Some(Tab::Story),
             cx,
         );
+        let terminal = tab(
+            "terminal-tab-button",
+            labels::TERMINAL,
+            None,
+            open_tab == Some(Tab::Terminal),
+            cx,
+        );
         let files = tab(
             "files-tab",
             labels::FILES,
@@ -139,6 +186,7 @@ impl SidePane {
         tab_bar(cx)
             .children(thread)
             .child(story.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Story, cx))))
+            .child(terminal.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Terminal, cx))))
             .child(files.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Files, cx))))
     }
 
@@ -218,6 +266,11 @@ impl Render for SidePane {
                 .flex_1()
                 .min_h_0()
                 .child(self.story.clone())
+                .into_any_element(),
+            Tab::Terminal => div()
+                .flex_1()
+                .min_h_0()
+                .child(self.terminal.clone())
                 .into_any_element(),
             Tab::Files => self.files(cx).into_any_element(),
         });

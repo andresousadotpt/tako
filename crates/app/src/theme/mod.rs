@@ -8,6 +8,7 @@ pub mod type_scale;
 
 use gpui::{App, Hsla, rgb};
 use gpui_component::{ActiveTheme, Theme, ThemeMode};
+use tako_protocol::terminal::{Rgb, TerminalColors};
 
 use crate::theme::fonts::Fonts;
 use crate::theme::palette::{Color, DARK, LIGHT, Palette};
@@ -62,6 +63,28 @@ impl TakoTheme for App {
         } else {
             &LIGHT
         }
+    }
+}
+
+pub fn terminal_colors(cx: &App) -> TerminalColors {
+    terminal_colors_of(cx.palette(), cx.theme().is_dark())
+}
+
+pub fn terminal_colors_of(palette: &Palette, dark: bool) -> TerminalColors {
+    TerminalColors {
+        text: to_rgb(palette.text),
+        background: to_rgb(palette.background),
+        cursor: to_rgb(palette.text),
+        colors: palette.terminal_colors().map(to_rgb),
+        dark,
+    }
+}
+
+fn to_rgb(color: Color) -> Rgb {
+    Rgb {
+        red: color.red(),
+        green: color.green(),
+        blue: color.blue(),
     }
 }
 

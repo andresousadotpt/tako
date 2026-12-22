@@ -3,7 +3,7 @@ use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
 use crate::palette::view as palette_view;
-use crate::{editor, menus, new_session, shell};
+use crate::{editor, menus, new_session, shell, terminal_tab};
 
 actions!(
     tako,
@@ -19,6 +19,8 @@ actions!(
         ToggleCommandPalette,
         StopAllAndQuit,
         InstallCli,
+        PasteIntoTerminal,
+        ClearTerminal,
         UseSameAppearanceAsMacOs,
         UseLightAppearance,
         UseDarkAppearance,
@@ -37,6 +39,12 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
         KeyBinding::new("cmd-s", SaveFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("cmd-v", PasteIntoTerminal, Some(terminal_tab::KEY_CONTEXT)),
+        KeyBinding::new(
+            "shift-cmd-k",
+            ClearTerminal,
+            Some(terminal_tab::KEY_CONTEXT),
+        ),
     ]);
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);

@@ -294,7 +294,7 @@ Inter for UI, JetBrains Mono for code, unless you [pick your own](#your-own-font
 | `badge_code` | Inter Bold             | 7    | 8           | The two letters in a 14 px repo badge. 8 in a 16 or 18 px badge |
 | `search`     | Inter Regular          | 16   | 19          | The command palette's field                                     |
 
-- **Weights shipped:** Inter Regular, SemiBold, and Bold, and JetBrains Mono Regular. The mockups use Inter Medium once and JetBrains Mono Italic once. Those fall back to the nearest weight.
+- **Weights shipped:** Inter Regular, SemiBold, and Bold, and JetBrains Mono Regular, Bold, Italic, and Bold Italic. A program in the [terminal](0016-terminal.md#drawing) can ask for each of the four. The mockups use Inter Medium once. It falls back to the nearest weight.
 - **Line heights are set in pixels** on every role, so GPUI's 1.618 default never applies.
 
 ### Spacing, radii, and sizes
@@ -370,16 +370,19 @@ The main `ThemeColor` fields and their roles. `components.rs` sets the rest the 
 
 ### Fonts
 
-| File                        | Version | Size   | License |
-| --------------------------- | ------- | ------ | ------- |
-| `Inter-Regular.ttf`         | 4.1     | 411 KB | OFL-1.1 |
-| `Inter-SemiBold.ttf`        | 4.1     | 420 KB | OFL-1.1 |
-| `Inter-Bold.ttf`            | 4.1     | 420 KB | OFL-1.1 |
-| `JetBrainsMono-Regular.ttf` | 2.304   | 274 KB | OFL-1.1 |
+| File                           | Version | Size   | License |
+| ------------------------------ | ------- | ------ | ------- |
+| `Inter-Regular.ttf`            | 4.1     | 411 KB | OFL-1.1 |
+| `Inter-SemiBold.ttf`           | 4.1     | 420 KB | OFL-1.1 |
+| `Inter-Bold.ttf`               | 4.1     | 420 KB | OFL-1.1 |
+| `JetBrainsMono-Regular.ttf`    | 2.304   | 274 KB | OFL-1.1 |
+| `JetBrainsMono-Bold.ttf`       | 2.304   | 278 KB | OFL-1.1 |
+| `JetBrainsMono-Italic.ttf`     | 2.304   | 277 KB | OFL-1.1 |
+| `JetBrainsMono-BoldItalic.ttf` | 2.304   | 280 KB | OFL-1.1 |
 
 - **Where:** `assets/fonts/inter/` and `assets/fonts/jetbrains-mono/`, each with its license file. `assets/fonts/README.md` lists each file, its version, and its source.
 - **How:** `theme/fonts.rs` holds them as `include_bytes!` and passes them to `cx.text_system().add_fonts` once, before the first window. No file is read at run time.
-- **Size:** the app binary grows by about 1.5 MB.
+- **Size:** the app binary grows by about 2.3 MB.
 - **License:** the SIL Open Font License 1.1 lets you bundle the fonts with any software, as long as each copy holds the copyright notice and the license. tako ships both license files and credits both fonts in the About window. It doesn't rename or change the fonts, so the reserved font name rule doesn't apply. [ADR 0015](../adrs/0015-license.md) lists OFL-1.1 for fonts.
 
 #### Your own fonts
@@ -433,11 +436,13 @@ Each part is a function or a small view in `crates/app/src/parts/`. It reads onl
 | Banner                      | `banner.rs`            | One message across the editor: a title, a line under it, and buttons at the right. An error is on `error_box`, with its title in `error`. A question is on `soon_badge`, with its title in `text`                                                                          | #33            |
 | Status line                 | `status_line.rs`       | A 24 px line on `subtle`, in `small` `muted`: "Ln 9, Col 34", then a note in `label`                                                                                                                                                                                       | #33            |
 | Menu                        | `menu.rs`              | A box on `raised` with 28 px rows: a name, and its key in `small` `muted`. A row that can't run now is `faint`                                                                                                                                                             | #33            |
-| Dialog                      | `dialog.rs`            | A question over the dimmed window: a title, its content, and buttons at the right                                                                                                                                                                                          | #33            |
+| Dialog                      | `dialog.rs`            | A question over the dimmed window: a title, its content, and buttons at the right. A list in it has 34 px rows on `background`                                                                                                                                             | #33            |
 | Key cap                     | `key_cap.rs`           | The name of a key in a box, like `esc`: `small` `muted`, `border`, radius 4                                                                                                                                                                                                | #40            |
 | Tabs                        | `tabs.rs`              | A 40 px bar with a `border` line under it. The picked tab has a `fill` box and `button` text. The others are `detail` in `muted`. A count next to the name is in `mono_small` `label`                                                                                      | #37            |
 | File header                 | `file_header.rs`       | A 36 px row on `subtle`: a repo badge, the path in `mono`, then the counts in `success` and `error`, or "Writer is on it" in `tako_blue_text`. With a note in `detail` in place of the path, it says something about a repo                                                | #37            |
 | File row                    | `file_header.rs`       | The same content in a 32 px row on `background`. On hover, a `fill` box with radius 6, and the path in `text`                                                                                                                                                              | #37            |
+| Question                    | `question.rs`          | A 460 px dialog that asks something: a title, one line of text, an optional list, and the buttons. Esc answers no                                                                                                                                                          | #32            |
+| Terminal                    | `terminal.rs`          | The rows of a screen, 18 px high in `mono`, with a fixed cell width, and the cursor: the shape the program asks for, or an outline without focus                                                                                                                           | #32            |
 | Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                                                                               | #53            |
 | Tour card, checklist        | Later                  | From parts.png                                                                                                                                                                                                                                                             | #16            |
 
@@ -512,7 +517,7 @@ GPUI renders offscreen, so tako can check a screen with no window on screen.
 
 ## Checks
 
-- **Speed:** the fonts are in the binary, so loading them reads no file. `add_fonts` parses 1.5 MB once before the first window. `make check-speed` measures start, and must stay under 300 ms on a real Mac. A mode switch re-renders every window once, like a resize.
+- **Speed:** the fonts are in the binary, so loading them reads no file. `add_fonts` parses 2.3 MB once before the first window. `make check-speed` measures start, and must stay under 300 ms on a real Mac. A mode switch re-renders every window once, like a resize.
 - **Security and privacy:** nothing leaves your Mac. The fonts come from the official releases on GitHub. `assets/fonts/README.md` records each file's SHA-256, so a changed file shows in review.
 - **Tests:**
     - **Unit, palette:** every pair in the [Contrast](#contrast) table passes 4.5:1, in both modes. The test reads `contrast::TEXT_PAIRS`, the list of pairs the parts use. A new pair must go on the list, and must pass. `faint` pairs are checked only against a lower bound of 2:1, as disabled text.

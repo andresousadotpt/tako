@@ -12,6 +12,7 @@ use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::rule::RuleScope;
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
+use tako_protocol::terminal::TerminalExit;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
@@ -19,6 +20,16 @@ use crate::story_files::Modes;
 
 pub const THREAD: &str = "Thread";
 pub const DIFF: &str = "Diff";
+pub const TERMINAL: &str = "Terminal";
+pub const GO_TO_THE_END: &str = "Go to the end";
+pub const NO_TERMINAL: &str = "No terminal yet";
+pub const NO_TERMINAL_MEANS: &str =
+    "Your own shell, in this session. It keeps running when you quit tako.";
+pub const LOST_TERMINAL: &str = "Lost the terminal.";
+pub const CLOSE: &str = "Close";
+pub const ENDED: &str = "ended";
+pub const PASTE: &str = "Paste";
+pub const PASTE_RUNS_LINES: &str = "This program can run each line as soon as you paste it.";
 pub const FILES: &str = "Files";
 pub const LOADING_DIFF: &str = "Loading…";
 pub const TOO_BIG: &str = "Too big to show.";
@@ -115,6 +126,39 @@ pub const ADD_FOLDER_PROMPT: &str = "Add to the session";
 pub const ATTACH: &str = "Attach";
 pub const ATTACH_COPIED: &str = "Copied. Run it in a terminal, then pick the arm.";
 pub const CANT_ATTACH: &str = "This agent can't open in a terminal";
+
+pub fn new_terminal_in(folder: &str) -> String {
+    format!("New terminal in {folder}")
+}
+
+pub fn short_exit(exit: TerminalExit) -> String {
+    match exit {
+        TerminalExit::Code(code) => format!("exit {code}"),
+        TerminalExit::Signal(signal) => format!("signal {signal}"),
+    }
+}
+
+pub fn shell_ended(exit: TerminalExit) -> String {
+    match exit {
+        TerminalExit::Code(code) => format!("This shell ended with code {code}."),
+        TerminalExit::Signal(signal) => format!("Signal {signal} ended this shell."),
+    }
+}
+
+pub fn takod_crashed(shells: usize) -> String {
+    let ended = match shells {
+        1 => "Your shell".to_string(),
+        shells => format!("Your {shells} shells"),
+    };
+    format!("takod crashed and started again. {ended} in this session ended.")
+}
+
+pub fn paste_lines(lines: usize) -> String {
+    match lines {
+        1 => "Paste 1 line?".to_string(),
+        lines => format!("Paste {lines} lines?"),
+    }
+}
 
 pub fn added_lines(lines: u32) -> String {
     format!("+{}", thousands(lines))

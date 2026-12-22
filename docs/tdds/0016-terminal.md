@@ -381,6 +381,7 @@ tako uses **its own small binding** to the official prebuilt library.
 
 **Threads.** The terminal thread owns the core. It feeds output, and copies changed rows into a `Screen` under a lock. It wakes the view once per frame at most, so a fast log can't fill the UI thread. Keys go from the view to this thread, which encodes and sends them.
 
+- **Rows are 18 px high,** with 12 px text, as in the drawings.
 - **Only changed rows.** The core reports them. The view keeps the shaped text of each row, and shapes only the changed ones. Cells with the same style are one run, with a fixed cell width.
 - **A program that draws in one go** (mode 2026) shows no half-drawn screen. tako waits up to 1 second for its end.
 - **Fonts.** `mono_font` from the settings, at the size of the `mono` text role. tako adds JetBrains Mono Bold, Italic, and Bold Italic, about 0.3 MB each. No ligatures: a cell is a character. A missing character, like an emoji, comes from macOS.
@@ -483,6 +484,21 @@ At 60 Hz, expect about 9 ms to the painted frame and 25 ms to the refresh `[AI I
 3. It does this again while a second terminal prints a log.
 
 CI fails when the median is 16 ms or more, because its Mac is a virtual machine. On your Mac, before each release, the 99th percentile counts too. The step also prints the time from `terminal.attach` to the first frame, with no target.
+
+The app and `takod` for this step run from [the private copy](#the-private-copy), and this `takod` is built with debug assertions. Only such a build takes an app with no team ID.
+
+**The measure in a real window hasn't passed yet.** Both tries on 2026-12-22 stopped with an error. The second one said that macOS drew no frames for the window. [TDD 0012](0012-editor.md#speed) has the same problem. The numbers below are all without a window, so they don't prove the target.
+
+**`make check-terminal`** measures with no window. It isn't in CI. It fails when the 99th percentile is 16 ms or more. The time ends when the frame is drawn, before the GPU gets it. Seven runs of a release build on a Mac with an Apple chip, while other builds ran:
+
+| Drawn                                                | Median        | 99th percentile |
+| ---------------------------------------------------- | ------------- | --------------- |
+| The terminal, with `zsh`                             | 0.1 to 0.9 ms | 0.6 to 26.5 ms  |
+| The same, while a second terminal prints a log       | 0.3 to 0.4 ms | 0.4 to 9.5 ms   |
+| The whole window, with an echo in place of the shell | 0.6 to 0.9 ms | 1.0 to 25.2 ms  |
+
+- **Three of the seven runs failed:** two with 20.8 and 26.5 ms for `zsh`, and one with 25.2 ms for the echo. The other builds can explain that: on the same Mac, a byte that only went through eight waiting threads took up to 32.6 ms at the 99th percentile. Run it on a quiet Mac before you trust the 99th percentile.
+- **From `terminal.attach` to the first frame:** 1.0 to 2.5 ms.
 
 **What you check on a real Mac:**
 

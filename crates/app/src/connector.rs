@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use tako_app::terminal::Channel;
 use tako_platform::launch_agent::{self, AgentStatus};
+use tako_protocol::terminal::GridSize;
+use tako_protocol::types::{ClientKind, TerminalId};
 use tako_protocol::{Client, Takod};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +16,7 @@ pub enum StartError {
 pub trait Connector: Send + Sync {
     fn connect(&self) -> Result<Arc<dyn Takod>, String>;
     fn start_takod(&self) -> Result<(), StartError>;
+    fn attach_terminal(&self, terminal: &TerminalId, size: GridSize) -> Result<Channel, String>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +50,17 @@ impl Connector for SocketConnector {
             StartPolicy::Launchd => start_with_launchd(),
             StartPolicy::Never => Ok(()),
         }
+    }
+
+    fn attach_terminal(&self, terminal: &TerminalId, size: GridSize) -> Result<Channel, String> {
+        let client = Client::connect(&self.socket).map_err(|error| error.to_string())?;
+        client
+            .hello(ClientKind::App)
+            .map_err(|error| error.to_string())?;
+        let channel = client
+            .attach_terminal(terminal, size)
+            .map_err(|error| error.to_string())?;
+        Channel::try_from(channel).map_err(|error| error.to_string())
     }
 }
 

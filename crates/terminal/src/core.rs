@@ -10,6 +10,7 @@ pub trait TerminalCore: Sized {
     fn feed(&mut self, output: &[u8]) -> Vec<Request>;
     fn resize(&mut self, size: GridSize) -> Vec<Request>;
     fn set_colors(&mut self, colors: &TerminalColors) -> Vec<Request>;
+    fn is_mid_drawing(&self) -> bool;
     fn read_changed_rows(&mut self, screen: &mut Screen);
     fn scroll(&mut self, by: Scroll);
     fn encode(&mut self, input: Input) -> Result<Vec<u8>, UnsafePaste>;

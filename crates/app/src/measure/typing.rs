@@ -4,14 +4,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, WindowHandle, WindowOptions};
+use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, WindowHandle};
 use tako_protocol::types::SessionId;
 
 use crate::connector::Connector;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::measure::frames::{ReadFrames, frames_of};
 use crate::measure::keys::{KEYS, KeyTimes, Summary, keys};
-use crate::measure::{Measured, fail, start};
+use crate::measure::{Measured, at_full_speed_without_focus, fail, start};
 use crate::shell;
 
 const BETWEEN_TWO_KEYS: Duration = Duration::from_millis(30);
@@ -77,13 +77,6 @@ async fn open_editor(
     let window = opening.await.map_err(|error| error.to_string())?;
     let editor = window.entity(cx).map_err(|error| error.to_string())?;
     Ok((window, editor))
-}
-
-fn at_full_speed_without_focus(options: WindowOptions) -> WindowOptions {
-    WindowOptions {
-        inactive_frame_interval: None,
-        ..options
-    }
 }
 
 async fn open_file(

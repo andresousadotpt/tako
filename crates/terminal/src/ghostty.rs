@@ -231,6 +231,10 @@ impl TerminalCore for GhosttyCore {
         report.flatten().into_iter().collect()
     }
 
+    fn is_mid_drawing(&self) -> bool {
+        self.mode(sys::MODE_DRAWS_IN_ONE_GO)
+    }
+
     fn read_changed_rows(&mut self, screen: &mut Screen) {
         let size = self.size;
         let modes = self.modes();
