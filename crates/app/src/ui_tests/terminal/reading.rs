@@ -25,22 +25,26 @@ fn told<'a>(tree: &'a Value, element: &str, role: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+fn wait_for_row(harness: &Harness, row: &str, cx: &mut TestAppContext) {
+    wait_until(row, cx, |cx| {
+        let shown = tree(harness, cx);
+        let rows = told(&shown, "terminal-screen", "TextRun");
+        rows.iter().any(|told| told["value"] == row)
+    });
+}
+
 #[gpui::test]
 fn voiceover_gets_the_rows_on_screen(cx: &mut TestAppContext) {
     let harness = open_with_voiceover("ready\r\napi % ", cx);
+    wait_for_row(&harness, "ready\n", cx);
+    wait_for_row(&harness, "api % \n", cx);
     let shown = tree(&harness, cx);
     let terminals = told(&shown, "terminal-screen", "Terminal");
     assert_eq!(terminals.len(), 1);
     assert_eq!(terminals[0]["label"], "Terminal");
-    let rows = told(&shown, "terminal-screen", "TextRun");
-    assert!(rows.iter().any(|row| row["value"] == "ready\n"));
-    assert!(rows.iter().any(|row| row["value"] == "api % \n"));
 
     print(&harness, "make");
-    wait_for_text(&harness, "api % make", cx);
-    let shown = tree(&harness, cx);
-    let rows = told(&shown, "terminal-screen", "TextRun");
-    assert!(rows.iter().any(|row| row["value"] == "api % make\n"));
+    wait_for_row(&harness, "api % make\n", cx);
 }
 
 #[gpui::test]
