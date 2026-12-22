@@ -5,7 +5,6 @@ use agent_client_protocol_schema::v1::{ToolCallLocation, ToolCallStatus};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use tako_app::transcript::ToolContent;
 use tako_protocol::agent::{Agent, PermissionMode, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::diff::NoText;
@@ -22,6 +21,8 @@ pub const THREAD: &str = "Thread";
 pub const DIFF: &str = "Diff";
 pub const FILES: &str = "Files";
 pub const LOADING_DIFF: &str = "Loading…";
+pub const TOO_BIG: &str = "Too big to show.";
+pub const OPEN_IT_IN_THE_EDITOR: &str = "Open it in the editor";
 pub const DIFF_FAILED: &str = "tako couldn't load this diff";
 pub const TRY_AGAIN: &str = "Try again";
 pub const WORKTREE_GONE: &str = "The worktree is gone.";
@@ -124,7 +125,7 @@ pub fn arm_is_on_it(arm: &ArmId) -> String {
 pub fn no_text(reason: NoText) -> &'static str {
     match reason {
         NoText::Binary => "Binary file",
-        NoText::TooBig => "Too big to show. Open it in the editor.",
+        NoText::TooBig => TOO_BIG,
         NoText::Submodule => "Submodule. Its files are in a repo of their own.",
         NoText::Filtered => "Not shown. A git filter, like Git LFS, changes this file.",
     }
@@ -408,27 +409,19 @@ pub fn tool_status(status: ToolCallStatus) -> &'static str {
     }
 }
 
-pub fn tool_locations(locations: &[ToolCallLocation], worktree: &Path) -> String {
-    locations
-        .iter()
-        .map(|location| match location.line {
-            Some(line) => format!("{}:{line}", relative(&location.path, worktree)),
-            None => relative(&location.path, worktree),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+pub fn tool_location(location: &ToolCallLocation, worktree: &Path) -> String {
+    match location.line {
+        Some(line) => format!("{}:{line}", relative(&location.path, worktree)),
+        None => relative(&location.path, worktree),
+    }
 }
 
-pub fn tool_content(content: &ToolContent, worktree: &Path) -> String {
-    match content {
-        ToolContent::Text(text) => text.clone(),
-        ToolContent::Diff {
-            path,
-            added,
-            removed,
-        } => format!("{} +{added} −{removed}", relative(path, worktree)),
-        ToolContent::Terminal(terminal) => format!("Terminal {terminal}"),
-    }
+pub fn changed_lines(added: usize, removed: usize) -> String {
+    format!("+{added} −{removed}")
+}
+
+pub fn terminal(terminal: &str) -> String {
+    format!("Terminal {terminal}")
 }
 
 pub fn secrets_removed(removed: u32) -> String {
@@ -617,7 +610,7 @@ fn text_at<'a>(value: &'a Value, pointer: &str) -> Option<&'a str> {
     value.pointer(pointer).and_then(Value::as_str)
 }
 
-fn relative(path: &Path, worktree: &Path) -> String {
+pub fn relative(path: &Path, worktree: &Path) -> String {
     path.strip_prefix(worktree)
         .unwrap_or(path)
         .display()
@@ -909,14 +902,10 @@ mod tests {
     #[test]
     fn locations_show_relative_to_the_worktree() {
         let worktree = PathBuf::from(WORKTREE);
-        let locations = [
-            ToolCallLocation::new(worktree.join("src/net.ts")).line(12),
-            ToolCallLocation::new("/etc/hosts"),
-        ];
-        assert_eq!(
-            tool_locations(&locations, &worktree),
-            "src/net.ts:12, /etc/hosts"
-        );
+        let inside = ToolCallLocation::new(worktree.join("src/net.ts")).line(12);
+        let outside = ToolCallLocation::new("/etc/hosts");
+        assert_eq!(tool_location(&inside, &worktree), "src/net.ts:12");
+        assert_eq!(tool_location(&outside, &worktree), "/etc/hosts");
     }
 
     #[test]
@@ -951,15 +940,10 @@ mod tests {
 
     #[test]
     fn a_diff_shows_its_path_and_line_counts() {
-        let diff = ToolContent::Diff {
-            path: PathBuf::from(WORKTREE).join("src/sync/client.ts"),
-            added: 9,
-            removed: 2,
-        };
-        assert_eq!(
-            tool_content(&diff, Path::new(WORKTREE)),
-            "src/sync/client.ts +9 −2"
-        );
+        let worktree = Path::new(WORKTREE);
+        let path = worktree.join("src/sync/client.ts");
+        assert_eq!(relative(&path, worktree), "src/sync/client.ts");
+        assert_eq!(changed_lines(9, 2), "+9 −2");
     }
 
     #[test]

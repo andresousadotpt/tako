@@ -1,13 +1,17 @@
+pub mod banner;
 pub mod button;
 pub mod context_card;
 pub mod context_ring;
+pub mod dialog;
 pub mod dropdown;
 pub mod error_band;
 pub mod error_line;
 pub mod file_header;
 pub mod key_cap;
+pub mod menu;
 pub mod model_cell;
 pub mod repo_badge;
 pub mod sheet;
+pub mod status_line;
 pub mod tabs;
 pub mod toggle;

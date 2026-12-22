@@ -22,6 +22,7 @@ const HEIGHT: f32 = 40.;
 pub enum Body {
     Loading,
     NoLines(SharedString),
+    TooBig,
     Failed(SharedString),
     WorktreeGone,
 }
@@ -33,6 +34,7 @@ impl Body {
             Some(FileContent::Failed(failure)) => {
                 Some(Body::Failed(failure.message.clone().into()))
             }
+            Some(FileContent::NoText(NoText::TooBig)) => Some(Body::TooBig),
             Some(FileContent::NoText(reason)) => {
                 Some(Body::NoLines(labels::no_text(*reason).into()))
             }
@@ -63,8 +65,12 @@ pub struct BodyOf {
 impl BodyOf {
     pub fn render(self, body: Body, cx: &App) -> AnyElement {
         match body {
-            Body::Loading => line(labels::LOADING_DIFF.into(), cx),
-            Body::NoLines(why) => line(why, cx),
+            Body::Loading => line(labels::LOADING_DIFF, cx).into_any_element(),
+            Body::NoLines(why) => line(why, cx).into_any_element(),
+            Body::TooBig => line(labels::TOO_BIG, cx)
+                .child(self.open_in_the_editor(cx))
+                .child(".")
+                .into_any_element(),
             Body::Failed(message) => {
                 let buttons = vec![self.try_again(cx), self.ask(cx)];
                 let band = ErrorBand {
@@ -86,6 +92,23 @@ impl BodyOf {
                 error_band(band, buttons, cx).into_any_element()
             }
         }
+    }
+
+    fn open_in_the_editor(&self, cx: &App) -> Stateful<Div> {
+        let (view, key) = (self.view.clone(), self.key.clone());
+        let selector = format!("open-in-the-editor-{key}");
+        div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .pl_1()
+            .text_color(hsla(cx.palette().tako_blue_text))
+            .cursor_pointer()
+            .hover(|link| link.underline())
+            .on_click(move |_, _, cx| {
+                view.update(cx, |view, cx| view.open_in_the_editor(&key, cx))
+                    .ok();
+            })
+            .child(labels::OPEN_IT_IN_THE_EDITOR)
     }
 
     fn try_again(&self, cx: &App) -> Stateful<Div> {
@@ -113,7 +136,7 @@ impl BodyOf {
     }
 }
 
-fn line(text: SharedString, cx: &App) -> AnyElement {
+fn line(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .flex()
         .items_center()
@@ -123,6 +146,5 @@ fn line(text: SharedString, cx: &App) -> AnyElement {
         .pr_4()
         .text_role(TextRole::Detail, cx)
         .text_color(hsla(cx.palette().muted))
-        .child(text)
-        .into_any_element()
+        .child(text.into())
 }

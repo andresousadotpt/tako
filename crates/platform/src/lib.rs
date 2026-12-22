@@ -1,10 +1,13 @@
 pub mod account;
 pub mod caller;
+pub mod files;
 #[cfg(target_os = "macos")]
 pub mod launch_agent;
 #[cfg(target_os = "macos")]
 pub mod process;
 pub mod pty;
+#[cfg(target_os = "macos")]
+pub mod quit_event;
 pub mod sandbox;
 pub mod secrets;
 pub mod system;

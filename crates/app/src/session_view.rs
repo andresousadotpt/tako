@@ -29,6 +29,7 @@ use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
 use crate::composer;
 use crate::connection::Connection;
+use crate::editor::view::{EditorView, OpenInEditor};
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::main_area;
@@ -84,6 +85,7 @@ struct RowsNow {
 pub struct AskAnAgent {
     pub source: ErrorSource,
     pub shown: ShownError,
+    pub folder: Option<PathBuf>,
 }
 
 impl EventEmitter<AskAnAgent> for SessionView {}
@@ -91,6 +93,7 @@ impl EventEmitter<AskAnAgent> for SessionView {}
 pub struct SessionView {
     connection: Entity<Connection>,
     side_pane: Entity<SidePane>,
+    editor: Entity<EditorView>,
     session: Option<SessionId>,
     loaded: Option<(SessionId, u64)>,
     load_error: Option<String>,
@@ -142,10 +145,18 @@ impl SessionView {
         let mode_select = cx.new(|cx| SelectState::new(mode_options.clone(), None, window, cx));
         let side_pane = cx.new(|cx| SidePane::new(connection.clone(), cx));
         let story = side_pane.read(cx).story().clone();
+        let editor = cx.new(|_| EditorView::new(connection.clone()));
         let subscriptions = vec![
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
+            cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.subscribe(&story, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
+            cx.subscribe(&editor, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
+            cx.subscribe_in(
+                &story,
+                window,
+                |view, _, file: &OpenInEditor, window, cx| view.open_file(file.clone(), window, cx),
+            ),
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
                     view.send(window, cx);
@@ -161,6 +172,7 @@ impl SessionView {
         SessionView {
             connection,
             side_pane,
+            editor,
             session: None,
             loaded: None,
             load_error: None,
@@ -201,11 +213,34 @@ impl SessionView {
 
     pub fn leave(&mut self, cx: &mut Context<SessionView>) {
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
+        self.editor.update(cx, |editor, cx| editor.show(None, cx));
+    }
+
+    pub fn editor(&self) -> &Entity<EditorView> {
+        &self.editor
+    }
+
+    pub fn open_file(
+        &mut self,
+        file: OpenInEditor,
+        window: &Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        self.editor
+            .update(cx, |editor, cx| editor.open(file, window, cx));
+    }
+
+    pub fn shows_the_editor(&self, cx: &App) -> bool {
+        self.editor.read(cx).is_open()
+            && self.live(cx).is_some()
+            && matches!(self.target(cx), Target::Arm(_))
     }
 
     pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
         self.side_pane
             .update(cx, |pane, cx| pane.show(Some(session.clone()), cx));
+        self.editor
+            .update(cx, |editor, cx| editor.show(Some(session.clone()), cx));
         if self.session.as_ref() == Some(&session) {
             return;
         }
@@ -511,6 +546,7 @@ impl SessionView {
                 output: failure.stderr.clone(),
                 at: labels::in_your_time(&failure.at, &TimeZone::system()),
             },
+            folder: None,
         };
         cx.emit(ask);
     }
@@ -522,6 +558,8 @@ impl SessionView {
     ) {
         let story = self.side_pane.read(cx).story().clone();
         story.update(cx, |story, cx| story.set_ask_error(error.as_ref(), cx));
+        self.editor
+            .update(cx, |editor, cx| editor.set_ask_error(error.as_ref(), cx));
         self.ask_error = error;
         self.sync_scroller(cx);
         cx.notify();
@@ -1108,6 +1146,8 @@ impl SessionView {
         }
         self.sync_unsent(window, cx);
         self.unsent.remove(session);
+        self.editor
+            .update(cx, |editor, cx| editor.forget(session, cx));
         cx.notify();
     }
 
@@ -1732,19 +1772,42 @@ impl SessionView {
         window: &Window,
         cx: &mut Context<SessionView>,
     ) -> AnyElement {
-        if !self.side_pane.read(cx).has_something_to_show(cx) {
-            return thread;
-        }
         let place = if is_narrow(window) {
             Place::InOneColumn
         } else {
             Place::NextToTheThread
         };
+        if self.editor.read(cx).is_open() {
+            return self.with_the_editor(thread, place, cx);
+        }
+        if !self.side_pane.read(cx).has_something_to_show(cx) {
+            return thread;
+        }
         self.side_pane.update(cx, |pane, _| pane.put(place));
         match place {
-            Place::NextToTheThread => self.next_to_the_side_pane(thread, cx),
+            Place::NextToTheThread => next_to(thread, self.side_pane.clone(), cx),
             Place::InOneColumn => self.under_the_tabs(thread, cx),
         }
+    }
+
+    fn with_the_editor(
+        &self,
+        thread: AnyElement,
+        place: Place,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
+        let is_the_only_column = place == Place::InOneColumn;
+        self.editor.update(cx, |editor, _| {
+            editor.give_the_whole_area(is_the_only_column)
+        });
+        if is_the_only_column || self.editor.read(cx).is_expanded() {
+            return div()
+                .flex_1()
+                .min_h_0()
+                .child(self.editor.clone())
+                .into_any_element();
+        }
+        next_to(thread, self.editor.clone(), cx)
     }
 
     fn under_the_tabs(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
@@ -1763,30 +1826,6 @@ impl SessionView {
                         .max_w(px(THREAD_WIDTH))
                         .child(thread),
                 ),
-            )
-            .into_any_element()
-    }
-
-    fn next_to_the_side_pane(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
-        let column = |width: f32| {
-            div()
-                .flex()
-                .flex_col()
-                .flex_grow(1.)
-                .flex_shrink(1.)
-                .flex_basis(px(width))
-                .min_w_0()
-        };
-        div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .child(column(THREAD_WIDTH).child(thread))
-            .child(
-                column(SIDE_PANE_WIDTH)
-                    .border_l_1()
-                    .border_color(hsla(cx.palette().border))
-                    .child(self.side_pane.clone()),
             )
             .into_any_element()
     }
@@ -1945,6 +1984,30 @@ impl Render for SessionView {
             .child(main)
             .into_any_element()
     }
+}
+
+fn next_to(thread: AnyElement, pane: impl IntoElement, cx: &App) -> AnyElement {
+    let column = |width: f32| {
+        div()
+            .flex()
+            .flex_col()
+            .flex_grow(1.)
+            .flex_shrink(1.)
+            .flex_basis(px(width))
+            .min_w_0()
+    };
+    div()
+        .flex()
+        .flex_1()
+        .min_h_0()
+        .child(column(THREAD_WIDTH).child(thread))
+        .child(
+            column(SIDE_PANE_WIDTH)
+                .border_l_1()
+                .border_color(hsla(cx.palette().border))
+                .child(pane),
+        )
+        .into_any_element()
 }
 
 pub fn is_narrow(window: &Window) -> bool {

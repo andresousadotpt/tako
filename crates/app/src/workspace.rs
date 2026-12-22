@@ -8,7 +8,7 @@ use gpui_component::ActiveTheme;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_kit_assets::IconName;
 use tako_platform::launch_agent;
-use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, ShownError};
+use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
@@ -17,6 +17,8 @@ use crate::actions::{
 };
 use crate::connection::Connection;
 use crate::delete_session::{DeleteEvent, DeleteSession};
+use crate::editor::open_files::{FileKey, UnsavedFile};
+use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
 use crate::link_state::{BannerAction, LinkState};
 use crate::new_session::{NewSessionView, StartTask};
 use crate::pages::Page;
@@ -28,7 +30,7 @@ use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
 use crate::trust_view::{self, SessionTrust};
-use crate::{appearance, labels, main_area};
+use crate::{appearance, labels, main_area, shell};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Selection {
@@ -58,6 +60,7 @@ pub struct Workspace {
     new_session_view: Entity<NewSessionView>,
     session_menu: Entity<SessionMenu>,
     delete_session: Entity<DeleteSession>,
+    save_question: Entity<SaveQuestion>,
     search: Entity<InputState>,
     focus_handle: FocusHandle,
     asking: bool,
@@ -78,6 +81,7 @@ impl Workspace {
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), cx));
+        let save_question = cx.new(|_| SaveQuestion::default());
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
         focus_handle.focus(window, cx);
         let subscriptions = vec![
@@ -87,7 +91,7 @@ impl Workspace {
                 &session_view,
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
-                    workspace.ask_an_agent(ask.source.clone(), ask.shown.clone(), window, cx)
+                    workspace.ask_an_agent(ask.clone(), window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -109,6 +113,13 @@ impl Workspace {
                 window,
                 |workspace, _, event, window, cx| workspace.on_delete_event(event, window, cx),
             ),
+            cx.subscribe_in(
+                &save_question,
+                window,
+                |workspace, _, answered: &Answered, window, cx| {
+                    workspace.save_question_answered(answered, window, cx)
+                },
+            ),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -116,6 +127,7 @@ impl Workspace {
             }),
             cx.observe_window_appearance(window, |_, _, cx| appearance::follow_macos(cx)),
         ];
+        ask_before_the_window_closes(window, cx);
         Workspace {
             connection,
             selection: Selection::Home,
@@ -123,6 +135,7 @@ impl Workspace {
             new_session_view,
             session_menu,
             delete_session,
+            save_question,
             search,
             focus_handle,
             asking: false,
@@ -140,6 +153,11 @@ impl Workspace {
     #[cfg(test)]
     pub fn deleting(&self) -> &Entity<DeleteSession> {
         &self.delete_session
+    }
+
+    #[cfg(test)]
+    pub fn save_question(&self) -> &Entity<SaveQuestion> {
+        &self.save_question
     }
 
     #[cfg(test)]
@@ -224,7 +242,12 @@ impl Workspace {
             DeleteEvent::Deleted(session) => self.session_deleted(session, window, cx),
             DeleteEvent::Failed(session) => self.delete_failed(session, window, cx),
             DeleteEvent::AskAnAgent { source, shown } => {
-                self.ask_an_agent(source.clone(), shown.clone(), window, cx)
+                let ask = AskAnAgent {
+                    source: source.clone(),
+                    shown: shown.clone(),
+                    folder: None,
+                };
+                self.ask_an_agent(ask, window, cx)
             }
         }
     }
@@ -261,8 +284,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        self.delete_session
-            .update(cx, |delete, cx| delete.start(session, window, cx));
+        self.leave(Leaving::Session(session), window, cx);
     }
 
     fn session_deleted(
@@ -316,7 +338,7 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.delete_session.read(cx).has_dialog() {
+        if self.delete_session.read(cx).has_dialog() || self.save_question.read(cx).is_asking() {
             return;
         }
         self.session_menu.update(cx, |menu, cx| {
@@ -460,22 +482,16 @@ impl Workspace {
             .update(cx, |connection, cx| connection.review_trust(folder, cx));
     }
 
-    pub fn ask_an_agent(
-        &mut self,
-        source: ErrorSource,
-        shown: ShownError,
-        window: &Window,
-        cx: &mut Context<Workspace>,
-    ) {
+    pub fn ask_an_agent(&mut self, ask: AskAnAgent, window: &Window, cx: &mut Context<Workspace>) {
         if self.asking || self.connection.read(cx).state() != LinkState::Connected {
             return;
         }
         self.asking = true;
         self.show_ask_error(None, cx);
         let params = ErrorAskParams {
-            source,
-            shown,
-            folder: None,
+            source: ask.source,
+            shown: ask.shown,
+            folder: ask.folder,
         };
         self.send_ask(params, window, cx);
     }
@@ -591,9 +607,108 @@ impl Workspace {
         trust_view::session_trust(connection.trust_views(), folders)
     }
 
-    fn close_window(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Workspace>) {
-        window.remove_window();
+    fn close_window(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Workspace>) {
+        let leaving = if self.session_view.read(cx).shows_the_editor(cx) {
+            Leaving::Editor
+        } else {
+            Leaving::Window
+        };
+        self.leave(leaving, window, cx);
     }
+
+    pub fn leave(&mut self, leaving: Leaving, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.save_question.read(cx).is_asking() {
+            return;
+        }
+        let unsaved = self.unsaved_files(&leaving, cx);
+        if unsaved.is_empty() {
+            return self.left(leaving, window, cx);
+        }
+        self.close_palette(window, cx);
+        window.activate_window();
+        self.save_question.update(cx, |question, cx| {
+            question.ask(leaving, unsaved, window, cx)
+        });
+    }
+
+    fn unsaved_files(&self, leaving: &Leaving, cx: &Context<Workspace>) -> Vec<UnsavedFile> {
+        let editor = self.session_view.read(cx).editor().read(cx);
+        let shown = editor.shown_file().map(|file| file.key.clone());
+        let is_left = |key: &FileKey| match leaving {
+            Leaving::Editor => Some(key) == shown.as_ref(),
+            Leaving::Session(session) => &key.session == session,
+            Leaving::Window | Leaving::App | Leaving::AppAndArms => true,
+        };
+        editor
+            .unsaved_files()
+            .into_iter()
+            .filter(|file| is_left(&file.key))
+            .collect()
+    }
+
+    fn left(&mut self, leaving: Leaving, window: &mut Window, cx: &mut Context<Workspace>) {
+        match leaving {
+            Leaving::Editor => {
+                let editor = self.session_view.read(cx).editor().clone();
+                editor.update(cx, |editor, cx| editor.close(cx));
+                self.focus_handle.focus(window, cx);
+            }
+            Leaving::Window => window.remove_window(),
+            Leaving::App => shell::quit_now(cx),
+            Leaving::AppAndArms => shell::stop_all_then_quit(cx),
+            Leaving::Session(session) => self
+                .delete_session
+                .update(cx, |delete, cx| delete.start(session, window, cx)),
+        }
+    }
+
+    fn save_question_answered(
+        &mut self,
+        answered: &Answered,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let (leaving, files) = (answered.leaving.clone(), &answered.files);
+        let editor = self.session_view.read(cx).editor().clone();
+        if answered.answer == Answer::DontSave {
+            if !matches!(leaving, Leaving::Session(_)) {
+                editor.update(cx, |editor, _| editor.discard(files));
+            }
+            return self.left(leaving, window, cx);
+        }
+        let saving = editor.update(cx, |editor, cx| editor.save_all(files, cx));
+        cx.spawn_in(window, async move |workspace, cx| {
+            let not_saved = saving.await;
+            workspace
+                .update_in(cx, |workspace, window, cx| match not_saved {
+                    Some(file) => workspace.show_file(&file, window, cx),
+                    None => workspace.leave(leaving, window, cx),
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    fn show_file(&mut self, file: &FileKey, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.select(Selection::Session(file.session.clone()), cx);
+        let editor = self.session_view.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.show_file(file, window, cx));
+    }
+}
+
+fn ask_before_the_window_closes(window: &Window, cx: &mut Context<Workspace>) {
+    let workspace = cx.weak_entity();
+    window.on_window_should_close(cx, move |window, cx| {
+        workspace
+            .update(cx, |workspace, cx| {
+                let has_unsaved_files = !workspace.unsaved_files(&Leaving::Window, cx).is_empty();
+                if has_unsaved_files {
+                    workspace.leave(Leaving::Window, window, cx);
+                }
+                !has_unsaved_files
+            })
+            .unwrap_or(true)
+    });
 }
 
 impl Render for Workspace {
@@ -642,6 +757,7 @@ impl Render for Workspace {
             ))
             .child(self.session_menu.clone())
             .child(self.delete_session.clone())
+            .child(self.save_question.clone())
             .children(
                 self.palette
                     .as_ref()

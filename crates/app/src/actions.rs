@@ -3,13 +3,15 @@ use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
 use crate::palette::view as palette_view;
-use crate::{menus, new_session, shell};
+use crate::{editor, menus, new_session, shell};
 
 actions!(
     tako,
     [
         Quit,
         CloseWindow,
+        SaveFile,
+        GoBackAFile,
         NewSession,
         AddFolder,
         StopSessionArms,
@@ -33,6 +35,8 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-k", ToggleCommandPalette, None),
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
+        KeyBinding::new("cmd-s", SaveFile, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
     ]);
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);

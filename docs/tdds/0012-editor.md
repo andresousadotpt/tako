@@ -189,6 +189,10 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Editor view    | `view.rs`          | The head, the text, the banner, and the status line. In the right pane, or expanded     |
 | Open files     | `open_files.rs`    | One entry per open file: its text, its state on disk, and where you were                |
 | File store     | `file_store.rs`    | Read, check, and save a file. No UI                                                     |
+| Folders        | `folders.rs`       | The session's folders and worktrees, and which of them holds a path                     |
+| Text           | `text.rs`          | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                 |
+| Menu           | `menu.rs`          | **Cut**, **Copy**, and **Paste**                                                        |
+| Question       | `question.rs`      | The question about unsaved text                                                         |
 | Disk edits     | `disk_edits.rs`    | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure  |
 | Languages      | `languages.rs`     | Path to language, highlighting on or off, soft wrap on or off. Pure                     |
 | Language link  | `language_link.rs` | Send edits to `takod`. Fill the library's hover and definition hooks and its problems   |
@@ -213,12 +217,16 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 A file opens from a path in the thread's tool calls, from Cmd+click, from a file in the Story tab, and from the command palette.
 
+**An arm writes the paths in the thread, so tako doesn't trust them.** Only a path inside the session's folders is a link. A path with `..` never is. If the path is a link on disk that leads outside, the file opens read-only.
+
 1. The app reads it on a background thread, with its hash, size, times, and mode.
 2. The editor takes the right pane in place of its tabs. **Expand** gives it the whole area next to the sidebar, under the session's top bar ([screen 75](../../design/previews/editor/75-expanded.png)). **Collapse** puts it back.
 3. The head shows the repo badge and the path. A file in an arm's worktree also shows the arm's name, since the same path can exist in two worktrees.
 4. The language server hears about it, if there is one for this language.
 
-One file shows at a time. ⌃- goes back to the one before. tako keeps every file with unsaved text, and the last 10 without.
+One file shows at a time. ⌃- goes back to the one before. tako keeps every file with unsaved text, and the last 10 without. Each session keeps its own open file.
+
+In a window under 1,180 px, the editor takes the thread's place too, and has no **Expand**.
 
 | The file                                               | What happens                                                                                                            |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -242,10 +250,12 @@ One file shows at a time. ⌃- goes back to the one before. tako keeps every fil
 3. Write a temp file in the same folder, with the same mode, and flush it.
 4. Rename it over the old one. Keep the new hash, so tako knows this change was yours.
 
-- **A file with hard links** gets written in place, since a rename would cut the link.
+- **A file with hard links** gets written in place, since a rename would cut the link. So does a file whose owner tako can't keep. A stop halfway could break such a file, so a copy of the old text stays next to it until the write is done.
+- **A failed save** leaves the old file whole. The error band on [screen 76](../../design/previews/editor/76-limits-and-failed-save.png) says why, and your text stays. Until step 5 builds the banner, a file that changed or was deleted on disk shows this band too, and tako never writes over it.
 - **`\r\n` files stay that way.** The text uses `\n` while you edit, and gets `\r\n` back on save. A mixed file isn't changed. A byte order mark and a missing last line break stay too.
 - **A small gap remains:** an arm that writes between steps 2 and 4 loses its write. macOS has no rename that checks the old content `[AI INFERRED]`. The arm's version stays in its tool call in the thread.
-- **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. When you quit, one question covers every unsaved file and lists them ([screen 77](../../design/previews/editor/77-changed-on-disk.png)). ⌘W closes the editor first, and the window only when no editor is open.
+- **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. When you quit, one question covers every unsaved file and lists them ([screen 77](../../design/previews/editor/77-changed-on-disk.png)). ⌘W closes the editor first, and the window only when no editor is open. **Stop all and quit**, a quit from the Dock, a logout, and deleting a session ask too.
+- **Open in another app** opens only images, sounds, videos, and PDFs. An arm could write a file that runs when you open it, so tako shows every other file in Finder.
 
 ### A file that changes on disk
 

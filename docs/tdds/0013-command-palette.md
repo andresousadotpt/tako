@@ -179,7 +179,7 @@ To add one, a feature:
 2. Adds a `PaletteAction` to the `PALETTE_ACTIONS` list in its own file.
 3. Adds that list to `palette/registry.rs`, if the file is new.
 
-**A test keeps it complete.** It reads every action in the `tako` namespace from `cx.all_action_names()`. Each one must be in the registry or on a short list of actions left out, like "open the palette". So a new action fails the test until someone decides.
+**A test keeps it complete.** It reads every action in the `tako` namespace from `cx.all_action_names()`. Each one must be in the registry or on a short list of actions left out, like "open the palette", and the editor's Save and Go back, which work only in its text. So a new action fails the test until someone decides.
 
 ### Start a session from the palette
 

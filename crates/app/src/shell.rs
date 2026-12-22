@@ -1,16 +1,20 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use futures::StreamExt;
+use futures::channel::mpsc;
 use gpui::{
     App, AppContext, AsyncApp, Bounds, Entity, Global, PromptLevel, Task, TitlebarOptions,
     WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
 use gpui_kit_assets::IconName;
+use tako_platform::quit_event;
 use tako_protocol::types::{RunningTerminal, SessionId};
 
 use crate::actions::{CloseWindow, InstallCli, Quit, StopAllAndQuit};
 use crate::connection::{Connection, ConnectionEvent};
 use crate::connector::Connector;
+use crate::editor::question::Leaving;
 use crate::install_cli::{self, InstallError, Installed};
 use crate::palette::registry::{PaletteAction, When};
 use crate::workspace::{Selection, Workspace};
@@ -132,11 +136,45 @@ fn toggle_palette_in(window: WindowHandle<Workspace>, cx: &mut App) {
 }
 
 pub fn quit(cx: &mut App) {
+    leave(Leaving::App, quit_now, cx);
+}
+
+pub fn stop_all_and_quit(cx: &mut App) {
+    leave(Leaving::AppAndArms, stop_all_then_quit, cx);
+}
+
+pub fn ask_before_macos_quits_tako(cx: &mut App) {
+    let (send, mut asked) = mpsc::unbounded();
+    quit_event::when_quit_is_asked(move || {
+        send.unbounded_send(()).ok();
+    });
+    cx.spawn(async move |cx| {
+        while asked.next().await.is_some() {
+            cx.update(quit);
+        }
+    })
+    .detach();
+}
+
+fn leave(leaving: Leaving, with_no_window: fn(&mut App), cx: &mut App) {
+    cx.defer(move |cx| match window(cx) {
+        Some(window) => {
+            window
+                .update(cx, |workspace, window, cx| {
+                    workspace.leave(leaving, window, cx)
+                })
+                .ok();
+        }
+        None => with_no_window(cx),
+    });
+}
+
+pub fn quit_now(cx: &mut App) {
     let quit = Rc::clone(&cx.global::<Shell>().quit);
     quit(cx);
 }
 
-pub fn stop_all_and_quit(cx: &mut App) {
+pub fn stop_all_then_quit(cx: &mut App) {
     let stopping = connection(cx).update(cx, |connection, cx| connection.stop_all(cx));
     cx.spawn(async move |cx| {
         if let Err(error) = stopping.await {

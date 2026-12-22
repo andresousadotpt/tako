@@ -4,9 +4,10 @@ use gpui::{
 };
 
 use super::DeleteSession;
-use super::dialog::{Dialog, detail, title_line};
+use super::dialog::{Dialog, detail};
 use super::question::{KEEP_SESSION, NOT_FOUND, Note, Part, Question, QuestionKind, Row, title};
 use crate::parts::button::{ButtonKind, button};
+use crate::parts::dialog::title_line;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};

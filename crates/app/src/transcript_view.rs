@@ -1,5 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use agent_client_protocol_schema::v1::ToolCallLocation;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, WeakEntity, div, px,
@@ -7,13 +8,15 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use gpui_component::text::TextView;
 use tako_app::live_sessions::Ending;
-use tako_app::transcript::{Entry, ToolEntry};
+use tako_app::transcript::{Entry, ToolContent, ToolEntry};
 use tako_protocol::arm::ArmId;
 use tako_protocol::types::SessionId;
 
 use crate::arm_ending;
 use crate::connection::Connection;
+use crate::editor::folders::SessionFolders;
 use crate::labels;
+use crate::path_link::PathLinks;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -34,6 +37,7 @@ enum Row {
 
 struct ArmOf {
     worktree: PathBuf,
+    folders: SessionFolders,
 }
 
 impl Rows {
@@ -49,7 +53,7 @@ impl Rows {
             Row::Entry(Entry::You(text)) => you(text, cx),
             Row::Entry(Entry::Text(text)) => markdown(index, text, cx),
             Row::Entry(Entry::Thought(text)) => self.thought(index, text, open, cx),
-            Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm.worktree, open, cx),
+            Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm, open, cx),
             Row::Entry(Entry::Notice(text)) => notice(text, cx),
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
@@ -72,6 +76,7 @@ impl Rows {
                 .arm_info(&self.arm)
                 .map(|info| info.worktree.clone())
                 .unwrap_or_default(),
+            folders: SessionFolders::of(live.info()),
         };
         let arm = live.arm(&self.arm)?;
         let entries = arm.transcript().entries();
@@ -129,13 +134,18 @@ impl Rows {
         &self,
         index: usize,
         tool: &ToolEntry,
-        worktree: &Path,
+        arm: &ArmOf,
         open: bool,
         cx: &App,
     ) -> AnyElement {
         let line = format!("{} {}", labels::tool_status(tool.status), tool.title);
-        let locations = labels::tool_locations(&tool.locations, worktree);
-        let details = (!locations.is_empty()).then_some(locations);
+        let links = PathLinks {
+            view: &self.view,
+            folders: &arm.folders,
+            worktree: &arm.worktree,
+            entry: index,
+        };
+        let details = (!tool.locations.is_empty()).then(|| locations(&links, &tool.locations, cx));
         let content = open.then(|| {
             div()
                 .flex()
@@ -143,11 +153,10 @@ impl Rows {
                 .gap_1()
                 .pl_4()
                 .text_role(TextRole::Mono, cx)
-                .children(
-                    tool.content
-                        .iter()
-                        .map(|content| div().child(labels::tool_content(content, worktree))),
-                )
+                .children(tool.content.iter().enumerate().map(|(place, content)| {
+                    let place = tool.locations.len() + place;
+                    tool_content(&links, place, content, cx)
+                }))
         });
         div()
             .flex()
@@ -163,7 +172,7 @@ impl Rows {
         index: usize,
         open: bool,
         text: String,
-        details: Option<String>,
+        details: Option<AnyElement>,
         cx: &App,
     ) -> impl IntoElement {
         let view = self.view.clone();
@@ -188,6 +197,48 @@ impl Rows {
 
 pub fn waits_id(arm: &ArmId) -> String {
     format!("waits-{arm}")
+}
+
+fn locations(links: &PathLinks, locations: &[ToolCallLocation], cx: &App) -> AnyElement {
+    let last = locations.len().saturating_sub(1);
+    let shown = locations.iter().enumerate().map(|(place, location)| {
+        let text = labels::tool_location(location, links.worktree);
+        div()
+            .flex()
+            .max_w_full()
+            .min_w_0()
+            .child(links.link(place, &location.path, location.line, text, cx))
+            .children((place < last).then_some(","))
+    });
+    div()
+        .flex()
+        .flex_wrap()
+        .min_w_0()
+        .gap_x_1()
+        .children(shown)
+        .into_any_element()
+}
+
+fn tool_content(links: &PathLinks, place: usize, content: &ToolContent, cx: &App) -> AnyElement {
+    match content {
+        ToolContent::Text(text) => div().child(text.clone()).into_any_element(),
+        ToolContent::Terminal(terminal) => {
+            div().child(labels::terminal(terminal)).into_any_element()
+        }
+        ToolContent::Diff {
+            path,
+            added,
+            removed,
+        } => {
+            let shown = labels::relative(path, links.worktree);
+            div()
+                .flex()
+                .gap_2()
+                .child(links.link(place, path, None, shown, cx))
+                .child(labels::changed_lines(*added, *removed))
+                .into_any_element()
+        }
+    }
 }
 
 fn you(text: String, cx: &App) -> AnyElement {

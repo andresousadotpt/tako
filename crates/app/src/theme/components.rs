@@ -1,11 +1,12 @@
 use std::rc::Rc;
 
 use gpui::SharedString;
+use gpui_component::highlighter::HighlightThemeStyle;
 use gpui_component::{ThemeConfig, ThemeConfigColors, ThemeMode};
 
 use crate::theme::fonts::Fonts;
 use crate::theme::palette::{Color, DARK, LIGHT, Palette};
-use crate::theme::syntax;
+use crate::theme::{hsla, syntax};
 
 const FONT_SIZE: f32 = 16.0;
 const MONO_FONT_SIZE: f32 = 12.0;
@@ -30,8 +31,14 @@ pub fn config(mode: ThemeMode, fonts: &Fonts) -> Rc<ThemeConfig> {
     config.radius_lg = Some(RADIUS_LG);
     config.shadow = Some(false);
     config.colors = colors(palette);
-    config.highlight = syntax::style(mode);
+    config.highlight = syntax::style(mode).map(|style| on_the_window(style, palette));
     Rc::new(config)
+}
+
+fn on_the_window(mut style: HighlightThemeStyle, palette: &Palette) -> HighlightThemeStyle {
+    style.editor_background = Some(hsla(palette.background));
+    style.editor_active_line = Some(hsla(palette.ice));
+    style
 }
 
 fn hex(color: Color) -> Option<SharedString> {

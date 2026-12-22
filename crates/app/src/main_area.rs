@@ -36,6 +36,7 @@ pub fn render(
         .flex()
         .flex_col()
         .flex_1()
+        .min_w_0()
         .h_full()
         .children(banner.map(|banner| banner_bar(banner, cx)))
         .child(trusted_content(

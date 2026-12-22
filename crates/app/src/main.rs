@@ -9,6 +9,7 @@ mod composer;
 mod connection;
 mod connector;
 mod delete_session;
+mod editor;
 mod install_cli;
 mod labels;
 mod launch;
@@ -24,6 +25,7 @@ mod new_session;
 mod pages;
 mod palette;
 mod parts;
+mod path_link;
 mod permission_prompt;
 mod repo_trust;
 mod retry;
@@ -104,6 +106,7 @@ fn main() -> ExitCode {
             }
             None => shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx),
         }
+        shell::ask_before_macos_quits_tako(cx);
         if let Err(error) = tray::add(cx) {
             eprintln!("tako-app: can't add the menu bar item: {error}");
         }

@@ -1,0 +1,210 @@
+use std::ffi::{CString, OsStr};
+use std::fs::File;
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::Path;
+
+use libc::{c_int, mode_t};
+
+#[cfg(target_os = "macos")]
+const FOLLOW_NO_LINK: c_int = libc::O_NOFOLLOW_ANY;
+#[cfg(not(target_os = "macos"))]
+const FOLLOW_NO_LINK: c_int = libc::O_NOFOLLOW;
+
+const ONLY_YOU: mode_t = 0o600;
+const PERMISSION_BITS: u32 = 0o7777;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Read,
+    ReadAndWrite,
+}
+
+pub struct Folder {
+    folder: File,
+}
+
+impl Folder {
+    pub fn open(path: &Path) -> io::Result<Folder> {
+        let path = c_string(path.as_os_str())?;
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | FOLLOW_NO_LINK;
+        let opened = unsafe { libc::open(path.as_ptr(), flags) };
+        Ok(Folder {
+            folder: file(opened)?,
+        })
+    }
+
+    pub fn open_file(&self, name: &OsStr, access: Access) -> io::Result<File> {
+        let access = match access {
+            Access::Read => libc::O_RDONLY,
+            Access::ReadAndWrite => libc::O_RDWR,
+        };
+        self.open_at(name, access | libc::O_NONBLOCK)
+    }
+
+    pub fn create_file(&self, name: &OsStr) -> io::Result<File> {
+        self.open_at(name, libc::O_RDWR | libc::O_CREAT | libc::O_EXCL)
+    }
+
+    pub fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (c_string(from)?, c_string(to)?);
+        let folder = self.folder.as_raw_fd();
+        done(unsafe { libc::renameat(folder, from.as_ptr(), folder, to.as_ptr()) })
+    }
+
+    pub fn remove(&self, name: &OsStr) -> io::Result<()> {
+        let name = c_string(name)?;
+        done(unsafe { libc::unlinkat(self.folder.as_raw_fd(), name.as_ptr(), 0) })
+    }
+
+    pub fn flush(&self) -> io::Result<()> {
+        self.folder.sync_all()
+    }
+
+    fn open_at(&self, name: &OsStr, flags: c_int) -> io::Result<File> {
+        let name = c_string(name)?;
+        let flags = flags | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let folder = self.folder.as_raw_fd();
+        file(unsafe { libc::openat(folder, name.as_ptr(), flags, libc::c_uint::from(ONLY_YOU)) })
+    }
+}
+
+pub fn copy_permissions(from: &File, to: &File) -> io::Result<()> {
+    let old = from.metadata()?;
+    let new = to.metadata()?;
+    if (old.uid(), old.gid()) != (new.uid(), new.gid()) {
+        done(unsafe { libc::fchown(to.as_raw_fd(), old.uid(), old.gid()) })?;
+    }
+    copy_attributes(from, to)?;
+    let mode = old.permissions().mode() & PERMISSION_BITS;
+    to.set_permissions(PermissionsExt::from_mode(mode))
+}
+
+pub fn is_locked(file: &File) -> bool {
+    file.metadata().is_ok_and(|metadata| has_lock(&metadata))
+}
+
+#[cfg(target_os = "macos")]
+fn has_lock(metadata: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    metadata.st_flags() & (libc::UF_IMMUTABLE | libc::SF_IMMUTABLE) != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn has_lock(_: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn copy_attributes(from: &File, to: &File) -> io::Result<()> {
+    let copied = done(unsafe {
+        libc::fcopyfile(
+            from.as_raw_fd(),
+            to.as_raw_fd(),
+            std::ptr::null_mut(),
+            libc::COPYFILE_ACL | libc::COPYFILE_XATTR,
+        )
+    });
+    match copied {
+        Err(error) if error.raw_os_error() == Some(libc::ENOTSUP) => Ok(()),
+        copied => copied,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn copy_attributes(_: &File, _: &File) -> io::Result<()> {
+    Ok(())
+}
+
+fn c_string(text: &OsStr) -> io::Result<CString> {
+    CString::new(text.as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+}
+
+fn file(opened: c_int) -> io::Result<File> {
+    done(opened)?;
+    Ok(File::from(unsafe { OwnedFd::from_raw_fd(opened) }))
+}
+
+fn done(result: c_int) -> io::Result<()> {
+    if result < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    fn sample() -> (tempfile::TempDir, std::path::PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().canonicalize().unwrap().join("work");
+        fs::create_dir(&folder).unwrap();
+        (root, folder)
+    }
+
+    #[test]
+    fn a_folder_behind_a_link_does_not_open() {
+        let (_root, folder) = sample();
+        let link = folder.with_file_name("link");
+        symlink(&folder, &link).unwrap();
+        assert!(Folder::open(&folder).is_ok());
+        assert!(Folder::open(&link).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_folder_with_a_link_in_the_middle_of_its_path_does_not_open() {
+        let (_root, folder) = sample();
+        fs::create_dir(folder.join("lib")).unwrap();
+        let link = folder.with_file_name("link");
+        symlink(&folder, &link).unwrap();
+        assert!(Folder::open(&link.join("lib")).is_err());
+    }
+
+    #[test]
+    fn a_link_does_not_open_as_a_file() {
+        let (_root, folder) = sample();
+        fs::write(folder.join("a.txt"), "a").unwrap();
+        symlink("a.txt", folder.join("b.txt")).unwrap();
+        let folder = Folder::open(&folder).unwrap();
+        assert!(folder.open_file(OsStr::new("a.txt"), Access::Read).is_ok());
+        assert!(folder.open_file(OsStr::new("b.txt"), Access::Read).is_err());
+    }
+
+    #[test]
+    fn a_new_file_never_takes_the_place_of_another() {
+        let (_root, folder) = sample();
+        fs::write(folder.join("a.txt"), "a").unwrap();
+        let opened = Folder::open(&folder).unwrap();
+        assert!(opened.create_file(OsStr::new("a.txt")).is_err());
+        let mut created = opened.create_file(OsStr::new("b.txt")).unwrap();
+        created.write_all(b"b").unwrap();
+        opened
+            .rename(OsStr::new("b.txt"), OsStr::new("a.txt"))
+            .unwrap();
+        assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "b");
+        opened.remove(OsStr::new("a.txt")).unwrap();
+        assert!(!folder.join("a.txt").exists());
+    }
+
+    #[test]
+    fn the_copy_gets_the_mode() {
+        let (_root, folder) = sample();
+        fs::write(folder.join("a.sh"), "a").unwrap();
+        fs::set_permissions(folder.join("a.sh"), PermissionsExt::from_mode(0o750)).unwrap();
+        let opened = Folder::open(&folder).unwrap();
+        let from = opened.open_file(OsStr::new("a.sh"), Access::Read).unwrap();
+        let to = opened.create_file(OsStr::new("b.sh")).unwrap();
+        copy_permissions(&from, &to).unwrap();
+        let mode = to.metadata().unwrap().permissions().mode() & PERMISSION_BITS;
+        assert_eq!(mode, 0o750);
+    }
+}

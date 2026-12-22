@@ -1,0 +1,580 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use futures::future::join_all;
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Task, Window, div, px,
+};
+use gpui_component::Rope;
+use gpui_component::input::{Editor, GutterStyle, Position};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::types::SessionId;
+
+use crate::actions::{GoBackAFile, SaveFile};
+use crate::connection::Connection;
+use crate::editor::cant_open::cant_open;
+use crate::editor::file_store::{self, CantOpen, CantSave, DiskFile};
+use crate::editor::folders::{Place, SessionFolders};
+use crate::editor::head::{Head, head};
+use crate::editor::labels;
+use crate::editor::menu::OpenMenu;
+use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, shown_path};
+use crate::parts::banner::{Banner, error_banner};
+use crate::parts::button::{ButtonKind, button};
+use crate::parts::error_line::ASK_AN_AGENT;
+use crate::parts::status_line::status_line;
+use crate::session_view::AskAnAgent;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+
+pub const KEY_CONTEXT: &str = "FileEditor";
+const ROW_HEIGHT: f32 = 22.;
+const GAP_AFTER_THE_LINE_NUMBER: f32 = 14.;
+const FILES_AND_FOLDERS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenInEditor {
+    pub path: PathBuf,
+    pub line: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Shown {
+    File(FileKey),
+    CantOpen(Box<CantOpen>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Forward,
+    Back,
+}
+
+struct Opening {
+    number: u64,
+    session: SessionId,
+    folders: SessionFolders,
+    line: Option<u32>,
+    direction: Direction,
+}
+
+pub struct EditorView {
+    connection: Entity<Connection>,
+    session: Option<SessionId>,
+    files: OpenFiles,
+    shown: BTreeMap<SessionId, Shown>,
+    before: BTreeMap<SessionId, Vec<PathBuf>>,
+    openings: u64,
+    is_expanded: bool,
+    has_the_whole_area: bool,
+    ask_error: Option<(PathBuf, String)>,
+    pub(super) menu: Option<OpenMenu>,
+}
+
+impl EventEmitter<AskAnAgent> for EditorView {}
+
+impl EditorView {
+    pub fn new(connection: Entity<Connection>) -> EditorView {
+        EditorView {
+            connection,
+            session: None,
+            files: OpenFiles::default(),
+            shown: BTreeMap::new(),
+            before: BTreeMap::new(),
+            openings: 0,
+            is_expanded: false,
+            has_the_whole_area: false,
+            ask_error: None,
+            menu: None,
+        }
+    }
+
+    pub fn show(&mut self, session: Option<SessionId>, cx: &mut Context<EditorView>) {
+        if self.session == session {
+            return;
+        }
+        self.session = session;
+        self.openings += 1;
+        self.is_expanded = false;
+        self.menu = None;
+        cx.notify();
+    }
+
+    pub fn is_open(&self) -> bool {
+        match self.shown_now() {
+            Some(Shown::File(key)) => self.files.get(key).is_some(),
+            Some(Shown::CantOpen(_)) => true,
+            None => false,
+        }
+    }
+
+    pub fn is_expanded(&self) -> bool {
+        self.is_expanded
+    }
+
+    pub fn give_the_whole_area(&mut self, whole: bool) {
+        self.has_the_whole_area = whole;
+    }
+
+    pub fn shown_file(&self) -> Option<&OpenFile> {
+        match self.shown_now()? {
+            Shown::File(key) => self.files.get(key),
+            Shown::CantOpen(_) => None,
+        }
+    }
+
+    pub fn unsaved_files(&self) -> Vec<UnsavedFile> {
+        self.files.unsaved().map(OpenFile::as_unsaved).collect()
+    }
+
+    #[cfg(test)]
+    pub fn fail_the_save(&mut self, error: CantSave, cx: &mut Context<EditorView>) {
+        let shown = self.shown_file().map(|file| file.key.clone());
+        if let Some(file) = shown.and_then(|key| self.files.get_mut(&key)) {
+            file.save_error = Some(error);
+        }
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn kept_files(&self) -> Vec<PathBuf> {
+        self.files.paths()
+    }
+
+    pub fn open(&mut self, file: OpenInEditor, window: &Window, cx: &mut Context<EditorView>) {
+        self.open_file(&file.path, file.line, Direction::Forward, window, cx);
+    }
+
+    fn open_file(
+        &mut self,
+        path: &Path,
+        line: Option<u32>,
+        direction: Direction,
+        window: &Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        self.openings += 1;
+        let opening = Opening {
+            number: self.openings,
+            folders: self.folders(&session, cx),
+            session,
+            line,
+            direction,
+        };
+        let (path, folders) = (path.to_path_buf(), opening.folders.clone());
+        let reading = cx.background_spawn(async move { file_store::open(&path, &folders) });
+        cx.spawn_in(window, async move |view, cx| {
+            let read = reading.await;
+            view.update_in(cx, |view, window, cx| {
+                view.opened(opening, read, window, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn opened(
+        &mut self,
+        opening: Opening,
+        read: Result<(DiskFile, String), Box<CantOpen>>,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        if opening.number != self.openings {
+            return;
+        }
+        let shown = match read {
+            Ok((disk, text)) => {
+                let key = FileKey {
+                    session: opening.session.clone(),
+                    path: disk.path.clone(),
+                };
+                let can_stay = self
+                    .files
+                    .get(&key)
+                    .is_some_and(|file| file.is_unsaved || file.disk.has_the_text_of(&disk));
+                if can_stay {
+                    self.files.use_again(&key);
+                } else {
+                    let session = opening.session.clone();
+                    let file = OpenFile::new(session, disk, text, opening.folders, window, cx);
+                    self.files.put(file);
+                }
+                Shown::File(key)
+            }
+            Err(cant_open) => Shown::CantOpen(cant_open),
+        };
+        self.change_to(opening.session, shown, opening.direction);
+        self.menu = None;
+        if let (Some(line), Some(file)) = (opening.line, self.shown_file()) {
+            let start = Position::new(line.saturating_sub(1), 0);
+            file.text.clone().update(cx, |text, cx| {
+                text.set_cursor_position(start, window, cx);
+            });
+        }
+        self.focus_the_text(window, cx);
+        cx.notify();
+    }
+
+    fn change_to(&mut self, session: SessionId, shown: Shown, direction: Direction) {
+        let left = self.shown.insert(session.clone(), shown.clone());
+        let Some(Shown::File(left)) = left else {
+            return;
+        };
+        if direction == Direction::Forward && Shown::File(left.clone()) != shown {
+            self.before.entry(session).or_default().push(left.path);
+        }
+    }
+
+    pub fn go_back(&mut self, window: &Window, cx: &mut Context<EditorView>) {
+        let before = self
+            .session
+            .as_ref()
+            .and_then(|session| self.before.get_mut(session))
+            .and_then(Vec::pop);
+        if let Some(before) = before {
+            self.open_file(&before, None, Direction::Back, window, cx);
+        }
+    }
+
+    pub fn close(&mut self, cx: &mut Context<EditorView>) {
+        if let Some(session) = &self.session {
+            self.shown.remove(session);
+        }
+        self.openings += 1;
+        self.is_expanded = false;
+        self.menu = None;
+        cx.notify();
+    }
+
+    pub fn discard(&mut self, keys: &[FileKey]) {
+        for key in keys {
+            self.files.remove(key);
+        }
+    }
+
+    pub fn forget(&mut self, session: &SessionId, cx: &mut Context<EditorView>) {
+        self.files.forget(session);
+        self.shown.remove(session);
+        self.before.remove(session);
+        cx.notify();
+    }
+
+    pub fn show_file(&mut self, key: &FileKey, window: &mut Window, cx: &mut Context<EditorView>) {
+        self.openings += 1;
+        self.change_to(
+            key.session.clone(),
+            Shown::File(key.clone()),
+            Direction::Forward,
+        );
+        self.focus_the_text(window, cx);
+        cx.notify();
+    }
+
+    pub fn text_changed(&mut self, key: &FileKey, cx: &mut Context<EditorView>) {
+        if let Some(file) = self.files.get_mut(key) {
+            let now = file.text.read(cx).text().clone();
+            file.compare_with_saved(&now);
+        }
+    }
+
+    fn save_shown_file(&mut self, cx: &mut Context<EditorView>) {
+        if let Some(key) = self.shown_file().map(|file| file.key.clone()) {
+            self.save(&key, cx).detach();
+        }
+    }
+
+    pub fn save_all(
+        &mut self,
+        keys: &[FileKey],
+        cx: &mut Context<EditorView>,
+    ) -> Task<Option<FileKey>> {
+        let saving: Vec<_> = keys.iter().map(|key| self.save(key, cx)).collect();
+        let keys = keys.to_vec();
+        cx.background_spawn(async move {
+            let saved = join_all(saving).await;
+            keys.into_iter()
+                .zip(saved)
+                .find_map(|(key, is_saved)| (!is_saved).then_some(key))
+        })
+    }
+
+    fn save(&mut self, key: &FileKey, cx: &mut Context<EditorView>) -> Task<bool> {
+        let Some(file) = self.files.get(key) else {
+            return Task::ready(true);
+        };
+        let (key, turn) = (key.clone(), file.saving.clone());
+        cx.spawn(async move |view, cx| {
+            let _turn = turn.lock().await;
+            let Ok(Some((disk, folders, text))) =
+                view.update(cx, |view, cx| view.to_save(&key, cx))
+            else {
+                return true;
+            };
+            let to_write = text.clone();
+            let saved = cx
+                .background_spawn(async move {
+                    file_store::save(&disk, &to_write.to_string(), &folders)
+                })
+                .await;
+            let is_saved = saved.is_ok();
+            view.update(cx, |view, cx| view.finish_saving(&key, text, saved, cx))
+                .ok();
+            is_saved
+        })
+    }
+
+    fn to_save(&self, key: &FileKey, cx: &App) -> Option<(DiskFile, SessionFolders, Rope)> {
+        let file = self.files.get(key)?;
+        let is_needed = file.is_unsaved && !file.is_read_only();
+        let text = file.text.read(cx).text().clone();
+        is_needed.then(|| (file.disk.clone(), file.folders.clone(), text))
+    }
+
+    fn finish_saving(
+        &mut self,
+        key: &FileKey,
+        text: Rope,
+        saved: Result<DiskFile, CantSave>,
+        cx: &mut Context<EditorView>,
+    ) {
+        self.ask_error = self.ask_error.take().filter(|(path, _)| path != &key.path);
+        if let Some(file) = self.files.get_mut(key) {
+            let now = file.text.read(cx).text().clone();
+            match saved {
+                Ok(disk) => file.was_saved(disk, text, &now),
+                Err(error) => file.save_error = Some(error),
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn set_ask_error(
+        &mut self,
+        error: Option<&(ErrorSource, String)>,
+        cx: &mut Context<EditorView>,
+    ) {
+        self.ask_error = error.and_then(|(source, error)| match source {
+            ErrorSource::File { path } => Some((path.clone(), error.clone())),
+            ErrorSource::Arm { .. } | ErrorSource::Worktree { .. } | ErrorSource::Delete { .. } => {
+                None
+            }
+        });
+        cx.notify();
+    }
+
+    pub(super) fn focus_the_text(&self, window: &mut Window, cx: &mut Context<EditorView>) {
+        if let Some(file) = self.shown_file() {
+            file.text
+                .clone()
+                .update(cx, |text, cx| text.focus(window, cx));
+        }
+    }
+
+    pub fn toggle_expand(&mut self, cx: &mut Context<EditorView>) {
+        self.is_expanded = !self.is_expanded;
+        cx.notify();
+    }
+
+    fn shown_now(&self) -> Option<&Shown> {
+        self.shown.get(self.session.as_ref()?)
+    }
+
+    fn folders(&self, session: &SessionId, cx: &App) -> SessionFolders {
+        self.connection
+            .read(cx)
+            .live_sessions()
+            .session(session)
+            .map(|live| SessionFolders::of(live.info()))
+            .unwrap_or_default()
+    }
+
+    fn arm_of(&self, place: Option<&Place>, cx: &App) -> Option<String> {
+        let folder = &place.filter(|place| place.folder.is_worktree)?.folder.path;
+        let connection = self.connection.read(cx);
+        let live = connection.live_sessions().session(self.session.as_ref()?)?;
+        let arms = live.info().arms.iter();
+        let mut in_the_worktree = arms.filter(|arm| &arm.worktree == folder);
+        let first = in_the_worktree.next()?;
+        let works_on_it = [first]
+            .into_iter()
+            .chain(in_the_worktree)
+            .find(|arm| arm.in_turn);
+        Some(match works_on_it {
+            Some(arm) => crate::labels::arm_is_on_it(&arm.arm),
+            None => first.arm.to_string(),
+        })
+    }
+
+    fn head_of(&self, place: Option<&Place>, path: &Path, cx: &App) -> Head {
+        Head {
+            badge: place.map(|place| place.folder.badge.clone()),
+            path: shown_path(place, path),
+            is_unsaved: false,
+            is_read_only: false,
+            arm: self.arm_of(place, cx),
+            kind: SharedString::default(),
+            is_expanded: (!self.has_the_whole_area).then_some(self.is_expanded),
+        }
+    }
+
+    fn render_head(&self, shown: Head, cx: &Context<EditorView>) -> impl IntoElement {
+        let view = cx.weak_entity();
+        let on_expand = move |cx: &mut App| {
+            view.update(cx, |view, cx| view.toggle_expand(cx)).ok();
+        };
+        head(shown, on_expand, cx)
+    }
+
+    fn render_cant_open(&self, file: &CantOpen, cx: &Context<EditorView>) -> gpui::Div {
+        let shown = Head {
+            kind: labels::kind_and_size(&labels::kind_of(&file.path), file.size),
+            ..self.head_of(file.place.as_ref(), &file.path, cx)
+        };
+        div()
+            .child(self.render_head(shown, cx))
+            .child(cant_open(file, cx))
+    }
+
+    fn render_file(&self, file: &OpenFile, cx: &Context<EditorView>) -> gpui::Div {
+        let place = file.disk.place.as_ref();
+        let name = file.language.name;
+        let shown = Head {
+            is_unsaved: file.is_unsaved,
+            is_read_only: file.is_read_only(),
+            kind: match file.mode.is_plain {
+                true => labels::kind_and_size(name, Some(file.disk.size)),
+                false => name.into(),
+            },
+            ..self.head_of(place, &file.disk.path, cx)
+        };
+        let banner = file
+            .save_error
+            .as_ref()
+            .map(|error| self.save_banner(file, error, cx));
+        let caret = file.text.read(cx).cursor_position();
+        let note = if file.is_read_only() {
+            Some(labels::OUTSIDE_THE_FOLDERS)
+        } else {
+            file.mode.is_plain.then_some(labels::PLAIN_MODE)
+        };
+        let place_in_the_text = labels::place_in_the_text(caret.line, caret.character);
+        div()
+            .child(self.render_head(shown, cx))
+            .children(banner)
+            .child(self.render_text(file, cx))
+            .child(
+                status_line(place_in_the_text, note.map(SharedString::from), cx)
+                    .debug_selector(|| "editor-status".to_string()),
+            )
+    }
+
+    fn render_text(&self, file: &OpenFile, cx: &Context<EditorView>) -> impl IntoElement {
+        let palette = cx.palette();
+        let view = cx.weak_entity();
+        let gutter = GutterStyle::default()
+            .with_gap(px(GAP_AFTER_THE_LINE_NUMBER))
+            .with_line_number_color(hsla(palette.muted))
+            .with_active_line_number_color(hsla(palette.muted));
+        let editor = Editor::new(&file.text)
+            .readonly(file.is_read_only())
+            .appearance(false)
+            .bordered(false)
+            .gutter_style(gutter)
+            .context_menu(move |menu, window, cx| {
+                view.update(cx, |view, cx| view.open_menu(window, cx)).ok();
+                menu
+            })
+            .text_role(TextRole::Mono, cx)
+            .line_height(px(ROW_HEIGHT))
+            .size_full();
+        div()
+            .debug_selector(|| "editor-text".to_string())
+            .flex_1()
+            .min_h_0()
+            .child(editor)
+    }
+
+    fn save_banner(
+        &self,
+        file: &OpenFile,
+        error: &CantSave,
+        cx: &Context<EditorView>,
+    ) -> impl IntoElement {
+        let path = shown_path(file.disk.place.as_ref(), &file.disk.path);
+        let ask = button("ask-about-save", ASK_AN_AGENT, ButtonKind::Secondary, cx)
+            .debug_selector(|| "ask-about-save".to_string())
+            .on_click(cx.listener(|view, _, _, cx| view.ask_an_agent(cx)));
+        let settings = (*error == CantSave::BlockedByMacOs).then(|| {
+            button(
+                "open-system-settings",
+                labels::OPEN_SYSTEM_SETTINGS,
+                ButtonKind::Secondary,
+                cx,
+            )
+            .debug_selector(|| "open-system-settings".to_string())
+            .on_click(|_, _, cx| cx.open_url(FILES_AND_FOLDERS))
+        });
+        let ask_error = self
+            .ask_error
+            .as_ref()
+            .filter(|(about, _)| about == &file.disk.path);
+        let banner = Banner {
+            title: labels::cant_save(&path, error),
+            detail: labels::after_a_failed_save(error),
+            ask_error: ask_error.map(|(_, error)| error.clone().into()),
+        };
+        let buttons = [Some(ask), settings].into_iter().flatten().collect();
+        error_banner(banner, buttons, cx).debug_selector(|| "save-failed".to_string())
+    }
+
+    fn ask_an_agent(&self, cx: &mut Context<EditorView>) {
+        let Some(file) = self.shown_file() else {
+            return;
+        };
+        let (Some(error), Some(place)) = (&file.save_error, &file.disk.place) else {
+            return;
+        };
+        let path = shown_path(Some(place), &file.disk.path);
+        cx.emit(AskAnAgent {
+            source: ErrorSource::File {
+                path: file.disk.path.clone(),
+            },
+            shown: ShownError {
+                message: labels::cant_save(&path, error).to_string(),
+                output: String::new(),
+                at: crate::labels::in_your_time(&Timestamp::now().to_string(), &TimeZone::system()),
+            },
+            folder: Some(place.folder.ask_from.clone()),
+        });
+    }
+}
+
+impl Render for EditorView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
+        let content = match self.shown_now() {
+            Some(Shown::File(key)) => self.files.get(key).map(|file| self.render_file(file, cx)),
+            Some(Shown::CantOpen(file)) => Some(self.render_cant_open(file, cx)),
+            None => None,
+        };
+        content
+            .unwrap_or_else(div)
+            .id("editor")
+            .debug_selector(|| "editor".to_string())
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|view, _: &SaveFile, _, cx| view.save_shown_file(cx)))
+            .on_action(cx.listener(|view, _: &GoBackAFile, window, cx| view.go_back(window, cx)))
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(hsla(cx.palette().background))
+            .children(self.menu.as_ref().map(|menu| menu.render(cx)))
+    }
+}

@@ -1,0 +1,329 @@
+use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point};
+use gpui_component::input::Position;
+use tempfile::TempDir;
+
+use crate::editor::file_store::CantSave;
+use crate::editor::question::Leaving;
+use crate::editor::view::OpenInEditor;
+
+use super::*;
+
+const NET: &str = "lib/net.ts";
+const NET_TEXT: &str = r#"// Tries a call again when it fails. Waits longer each time.
+import { sleep } from "./time"
+
+const MAX_DELAY = 5_000
+
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  tries = 3,
+): Promise<T> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn()
+    } catch (err) {
+      if (i === tries - 1) throw err
+      await sleep(Math.min(200 * 2 ** i, MAX_DELAY)
+    }
+  }
+  throw new Error("unreachable")
+}
+"#;
+const LIBRARY_TEXT: &str = r#"/// <reference lib="es2015.symbol" />
+
+type Settled<T> = T | PromiseLike<T>;
+
+interface PromiseConstructor {
+  readonly prototype: Promise<any>;
+
+  // Makes a Promise that settles when every one does.
+  all<T>(values: Iterable<T>): Promise<T[]>;
+  reject<T = never>(reason?: any): Promise<T>;
+}
+"#;
+const BANNER: &str = "src/components/SyncBanner.tsx";
+const CHANGES: &str = "fixtures/changes.json";
+const CHANGES_SIZE: usize = 4_404_019;
+const ICON: &str = "public/icon.png";
+const ICON_SIZE: usize = 48 * 1024;
+const LIBRARY: &str = "typescript/lib/lib.es2015.promise.d.ts";
+const LAST_TYPED: Position = Position {
+    line: 14,
+    character: 51,
+};
+
+struct Files {
+    root: TempDir,
+}
+
+impl Files {
+    fn sample() -> Files {
+        let files = Files {
+            root: tempfile::tempdir().expect("can't make a temp folder"),
+        };
+        files.write("sync-service", NET, NET_TEXT.as_bytes());
+        files.write("web", BANNER, b"export function SyncBanner() {}\n");
+        files.write("web", ICON, &[0; ICON_SIZE]);
+        files.write("sync-service", CHANGES, changes().as_bytes());
+        files.write("outside", LIBRARY, LIBRARY_TEXT.as_bytes());
+        files
+    }
+
+    fn path(&self, repo: &str, file: &str) -> PathBuf {
+        self.root.path().join(repo).join(file)
+    }
+
+    fn write(&self, repo: &str, file: &str, text: &[u8]) {
+        let path = self.path(repo, file);
+        let folder = path.parent().expect("a file has a folder");
+        fs::create_dir_all(folder).expect("can't make a sample folder");
+        fs::write(path, text).expect("can't write a sample file");
+    }
+
+    fn takod(&self) -> Arc<FakeTakod> {
+        let takod = sample_takod();
+        let arm = |arm: &str, repo: &str, in_turn: bool| {
+            let mut sample = sample_arm(arm, "claude-code", in_turn);
+            sample["repo"] = json!(format!("github.com/acme/{repo}"));
+            sample["worktree"] = json!(self.root.path().join(repo));
+            sample
+        };
+        takod.set_reply(
+            method::SESSION_GET,
+            json!({
+                "session": SAMPLE_SESSION,
+                "folders": [sample_folder("sync-service"), sample_folder("web")],
+                "repos": [
+                    {"repo": "github.com/acme/sync-service", "folder": sample_folder("sync-service")},
+                    {"repo": "github.com/acme/web", "folder": sample_folder("web")},
+                ],
+                "mode": "ask",
+                "model": null,
+                "arms": [arm("writer", "sync-service", true), arm("tester", "web", false)],
+            }),
+        );
+        takod
+    }
+}
+
+fn changes() -> String {
+    let mut text = "{\n  \"cursor\": 1042,\n  \"changes\": [\n".to_string();
+    let kinds = [
+        ("insert", "notes"),
+        ("update", "notes"),
+        ("delete", "tags"),
+        ("insert", "notes"),
+        ("insert", "tags"),
+        ("update", "notes"),
+        ("insert", "notes"),
+    ];
+    let mut rows = (1..).zip(kinds.into_iter().cycle());
+    while text.len() < CHANGES_SIZE
+        && let Some((number, (change, table))) = rows.next()
+    {
+        text.push_str(&format!(
+            "    {{ \"id\": \"c_{number:02}\", \"op\": \"{change}\", \"table\": \"{table}\" }},\n"
+        ));
+    }
+    text.truncate(CHANGES_SIZE);
+    text
+}
+
+struct Preview {
+    cx: HeadlessAppContext,
+    window: WindowHandle<Workspace>,
+    files: Files,
+}
+
+impl Preview {
+    fn start(mode: ThemeMode, (width, height): (f32, f32)) -> Preview {
+        let files = Files::sample();
+        let takod = files.takod();
+        takod.set_settings_file(appearance_setting(mode));
+        let mut cx = headless_app();
+        let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
+        cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
+        cx.run_until_parked();
+        let window = cx
+            .open_window(size(px(width), px(height)), |window, cx| {
+                let connection = shell::connection(cx);
+                cx.new(|cx| Workspace::new(connection, window, cx))
+            })
+            .expect("can't open the headless window");
+        cx.run_until_parked();
+        let mut preview = Preview { cx, window, files };
+        preview.update(|workspace, _, cx| workspace.select(Screen::session().selection, cx));
+        preview
+    }
+
+    fn update(
+        &mut self,
+        change: impl FnOnce(&mut Workspace, &mut gpui::Window, &mut gpui::Context<Workspace>),
+    ) {
+        let window = self.window;
+        self.cx
+            .update(|cx| window.update(cx, change))
+            .expect("the window closed");
+        self.cx.run_until_parked();
+    }
+
+    fn open(&mut self, repo: &str, file: &str, line: u32) {
+        let file = OpenInEditor {
+            path: self.files.path(repo, file),
+            line: Some(line),
+        };
+        self.update(|workspace, window, cx| {
+            workspace
+                .session_view()
+                .update(cx, |view, cx| view.open_file(file, window, cx))
+        });
+    }
+
+    fn type_text(&mut self, at: Position, text: &'static str) {
+        self.update(|workspace, window, cx| {
+            let editor = workspace.session_view().read(cx).editor().read(cx);
+            let state = editor.shown_file().expect("no file is open").text.clone();
+            state.update(cx, |state, cx| {
+                state.set_cursor_position(at, window, cx);
+                state.insert(text, window, cx);
+            });
+        });
+    }
+
+    fn open_unsaved_net(&mut self) {
+        self.open("sync-service", NET, 1);
+        self.type_text(LAST_TYPED, ")");
+    }
+
+    fn right_click(&mut self, x: f32, y: f32) {
+        let position = point(px(x), px(y));
+        self.picture();
+        self.send(PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            ..MouseMoveEvent::default()
+        }));
+        self.send(PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Right,
+            position,
+            click_count: 1,
+            ..MouseDownEvent::default()
+        }));
+        self.send(PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Right,
+            position,
+            click_count: 1,
+            ..MouseUpEvent::default()
+        }));
+    }
+
+    fn send(&mut self, event: PlatformInput) {
+        self.update(|_, window, cx| {
+            window.dispatch_event(event, cx);
+        });
+    }
+
+    fn picture(&mut self) -> Picture {
+        let image = self
+            .cx
+            .capture_screenshot(self.window.into())
+            .expect("can't render the window");
+        Picture {
+            width: image.width(),
+            height: image.height(),
+            pixels: image.into_raw(),
+        }
+    }
+}
+
+fn preview_editor(name: &str, mockup: &str, window: (f32, f32), steps: fn(&mut Preview)) {
+    let folder = output_folder();
+    let [light, dark] = [ThemeMode::Light, ThemeMode::Dark].map(|mode| {
+        let mut preview = Preview::start(mode, window);
+        steps(&mut preview);
+        preview.picture()
+    });
+    write_png(&light, &folder.join(format!("{name}-light.png")));
+    write_png(&dark, &folder.join(format!("{name}-dark.png")));
+    let mockup = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(MOCKUPS)
+        .join(format!("{mockup}.png"));
+    write_png(
+        &side_by_side(&read_png(&mockup), &half_size(&light)),
+        &folder.join(format!("{name}-side-by-side.png")),
+    );
+}
+
+const WINDOW: (f32, f32) = (SCREEN_WIDTH, SCREEN_HEIGHT);
+const NARROW: (f32, f32) = (900., 780.);
+const LIMITS: &str = "editor/76-limits-and-failed-save";
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn editor_screens() {
+    let drawn = "ship-a-feature/12-editor";
+    preview_editor("12-editor", drawn, WINDOW, Preview::open_unsaved_net);
+    preview_editor("12-editor-narrow", drawn, NARROW, Preview::open_unsaved_net);
+    preview_editor("75-expanded", "editor/75-expanded", WINDOW, |preview| {
+        preview.open_unsaved_net();
+        preview.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.toggle_expand(cx));
+        });
+    });
+    preview_editor("88-menu", "editor/88-menu", WINDOW, |preview| {
+        preview.open_unsaved_net();
+        preview.right_click(1_020., 200.);
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn editor_limits_screens() {
+    preview_editor("76-read-only", LIMITS, WINDOW, |preview| {
+        preview.open("outside", LIBRARY, 5)
+    });
+    preview_editor("76-plain-mode", LIMITS, WINDOW, |preview| {
+        preview.open("sync-service", CHANGES, 1)
+    });
+    preview_editor("76-cant-edit", LIMITS, WINDOW, |preview| {
+        preview.open("web", ICON, 1)
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn failed_save_screens() {
+    preview_editor("76-permission-denied", LIMITS, WINDOW, |preview| {
+        show_failed_save(preview, CantSave::PermissionDenied)
+    });
+    preview_editor("76-macos-blocks", LIMITS, WINDOW, |preview| {
+        show_failed_save(preview, CantSave::BlockedByMacOs)
+    });
+    preview_editor("76-changed-on-disk", LIMITS, WINDOW, |preview| {
+        show_failed_save(preview, CantSave::ChangedOnDisk)
+    });
+}
+
+fn show_failed_save(preview: &mut Preview, error: CantSave) {
+    preview.open_unsaved_net();
+    preview.update(|workspace, _, cx| {
+        let editor = workspace.session_view().read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.fail_the_save(error, cx));
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn save_question_screens() {
+    let drawn = "editor/77-changed-on-disk";
+    preview_editor("77-save-question", drawn, WINDOW, |preview| {
+        preview.open_unsaved_net();
+        preview.open("web", BANNER, 1);
+        preview.type_text(Position::new(0, 0), "// Shows the sync state.\n");
+        preview.update(|workspace, window, cx| workspace.leave(Leaving::App, window, cx));
+    });
+    preview_editor("77-save-one-file", drawn, WINDOW, |preview| {
+        preview.open_unsaved_net();
+        preview.update(|workspace, window, cx| workspace.leave(Leaving::Editor, window, cx));
+    });
+}

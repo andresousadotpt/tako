@@ -1,0 +1,158 @@
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use tako_protocol::session::SessionInfo;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionFolder {
+    pub path: PathBuf,
+    pub badge: String,
+    pub is_worktree: bool,
+    pub ask_from: PathBuf,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionFolders {
+    folders: Vec<SessionFolder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub folder: SessionFolder,
+    pub path: PathBuf,
+}
+
+impl SessionFolders {
+    pub fn of(info: &SessionInfo) -> SessionFolders {
+        let worktrees = info.arms.iter().map(|arm| {
+            let repo = info.repos.iter().find(|repo| repo.repo == arm.repo);
+            SessionFolder {
+                path: arm.worktree.clone(),
+                badge: arm.repo.0.clone(),
+                is_worktree: true,
+                ask_from: repo.map_or_else(|| arm.worktree.clone(), |repo| repo.folder.clone()),
+            }
+        });
+        let folders = info.folders.iter().map(|folder| {
+            let repo = info.repos.iter().find(|repo| &repo.folder == folder);
+            SessionFolder {
+                path: folder.clone(),
+                badge: match repo {
+                    Some(repo) => repo.repo.0.clone(),
+                    None => name_of(folder),
+                },
+                is_worktree: false,
+                ask_from: folder.clone(),
+            }
+        });
+        SessionFolders {
+            folders: worktrees.chain(folders).collect(),
+        }
+    }
+
+    pub fn names(&self, path: &Path) -> bool {
+        is_plain(path)
+            && self
+                .folders
+                .iter()
+                .any(|folder| path != folder.path && path.starts_with(&folder.path))
+    }
+
+    pub fn place_of(&self, real_path: &Path) -> Option<Place> {
+        self.folders
+            .iter()
+            .filter_map(|folder| {
+                let real_folder = real_folder(folder)?;
+                let path = real_path.strip_prefix(real_folder).ok()?.to_path_buf();
+                let folder = folder.clone();
+                Some(Place { folder, path })
+            })
+            .min_by_key(|place| place.path.components().count())
+    }
+}
+
+fn real_folder(folder: &SessionFolder) -> Option<PathBuf> {
+    if folder.is_worktree && folder.path.is_symlink() {
+        return None;
+    }
+    fs::canonicalize(&folder.path).ok()
+}
+
+fn is_plain(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .components()
+            .all(|part| matches!(part, Component::RootDir | Component::Normal(_)))
+}
+
+fn name_of(folder: &Path) -> String {
+    folder
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+impl SessionFolders {
+    pub fn with(folders: &[(&Path, bool)]) -> SessionFolders {
+        SessionFolders {
+            folders: folders
+                .iter()
+                .map(|(path, is_worktree)| SessionFolder {
+                    path: path.to_path_buf(),
+                    badge: name_of(path),
+                    is_worktree: *is_worktree,
+                    ask_from: path.to_path_buf(),
+                })
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn a_path_outside_the_folders_is_not_named() {
+        let folders = SessionFolders::with(&[(Path::new("/work/api"), false)]);
+        let named = [
+            ("/work/api/src/net.ts", true),
+            ("/work/api", false),
+            ("/work/api-keys/a.txt", false),
+            ("/work/api/../other/a.txt", false),
+            ("src/net.ts", false),
+            ("/etc/hosts", false),
+        ];
+        for (path, is_named) in named {
+            assert_eq!(folders.names(Path::new(path)), is_named, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_deepest_folder_holds_the_file() {
+        let root = tempfile::tempdir().unwrap();
+        let outer = root.path().canonicalize().unwrap();
+        let inner = outer.join("packages/web");
+        fs::create_dir_all(&inner).unwrap();
+        let folders = SessionFolders::with(&[(&outer, false), (&inner, false)]);
+        let place = folders.place_of(&inner.join("src/a.ts")).unwrap();
+        assert_eq!(place.folder.path, inner);
+        assert_eq!(place.path, Path::new("src/a.ts"));
+    }
+
+    #[test]
+    fn a_worktree_that_became_a_link_holds_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (secret, worktree) = (root.join("secret"), root.join("worktree"));
+        fs::create_dir(&secret).unwrap();
+        symlink(&secret, &worktree).unwrap();
+        let as_worktree = SessionFolders::with(&[(&worktree, true)]);
+        let as_your_folder = SessionFolders::with(&[(&worktree, false)]);
+        assert_eq!(as_worktree.place_of(&secret.join("key")), None);
+        assert!(as_your_folder.place_of(&secret.join("key")).is_some());
+    }
+}

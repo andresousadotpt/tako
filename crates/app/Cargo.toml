@@ -24,6 +24,7 @@ tako-protocol.workspace = true
 tako-search.workspace = true
 tako-trace.workspace = true
 agent-client-protocol-schema.workspace = true
+blake3.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui-component = { workspace = true, features = [
@@ -43,6 +44,7 @@ gpui-component = { workspace = true, features = [
 gpui-kit-assets.workspace = true
 gpui_platform.workspace = true
 jiff.workspace = true
+libc.workspace = true
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true

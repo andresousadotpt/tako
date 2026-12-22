@@ -1,13 +1,14 @@
 use gpui::{
-    Anchor, AnyElement, BoxShadow, Context, Entity, EventEmitter, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, anchored, deferred, div, point, px,
+    Anchor, AnyElement, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, StatefulInteractiveElement,
+    Styled, Subscription, Window, anchored, deferred, div, px,
 };
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::delete_session::has_a_busy_arm;
 use crate::delete_session::question::{DELETE_SESSION, STOP_ITS_ARMS_FIRST};
+use crate::parts::menu::menu_box;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -86,11 +87,8 @@ impl SessionMenu {
     }
 
     fn menu(&self, open: &Open, cx: &Context<SessionMenu>) -> AnyElement {
-        let palette = cx.palette();
         let is_busy = has_a_busy_arm(self.connection.read(cx), &open.session);
-        let menu = div()
-            .id("session-menu")
-            .debug_selector(|| "session-menu".to_string())
+        let menu = menu_box("session-menu", WIDTH, cx)
             .track_focus(&open.focus)
             .on_key_down(cx.listener(|menu, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
@@ -100,22 +98,6 @@ impl SessionMenu {
             .on_mouse_down_out(cx.listener(|menu, _, window, cx| {
                 menu.close(window, cx);
             }))
-            .occlude()
-            .flex()
-            .flex_col()
-            .w(px(WIDTH))
-            .p(px(6.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(hsla(palette.border))
-            .bg(hsla(palette.raised))
-            .shadow(vec![BoxShadow {
-                color: Hsla::black().opacity(palette.shadow_alpha),
-                offset: point(px(0.), px(8.)),
-                blur_radius: px(24.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
             .child(if is_busy {
                 busy_row(cx)
             } else {

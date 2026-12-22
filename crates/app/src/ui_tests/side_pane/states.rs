@@ -82,11 +82,6 @@ fn a_file_with_no_lines_says_why(cx: &mut TestAppContext) {
     }
     let harness = open(takod, cx);
     for (path, why, shown_note) in [
-        (
-            "batches.json",
-            "Too big to show. Open it in the editor.",
-            counts(12_480, 1),
-        ),
         ("logo.png", "Binary file", None),
         ("moved.ts", "Renamed from wait.ts. No lines changed.", None),
         (
@@ -108,6 +103,9 @@ fn a_file_with_no_lines_says_why(cx: &mut TestAppContext) {
         assert_eq!(body(&harness, &format!("{API}/{path}"), cx), no_lines(why));
         assert_eq!(note(&harness, API, path, cx), shown_note, "{path}");
     }
+    let too_big = format!("{API}/batches.json");
+    assert_eq!(body(&harness, &too_big, cx), Some(Body::TooBig));
+    assert_eq!(note(&harness, API, "batches.json", cx), counts(12_480, 1));
     assert_eq!(read_files(&harness).len(), 6);
 }
 

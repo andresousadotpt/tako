@@ -1,0 +1,12 @@
+mod another_app;
+mod cant_open;
+pub mod file_store;
+pub mod folders;
+mod head;
+mod labels;
+mod languages;
+mod menu;
+pub mod open_files;
+pub mod question;
+mod text;
+pub mod view;

@@ -1,0 +1,139 @@
+use std::path::Path;
+
+use gpui::SharedString;
+
+use crate::editor::file_store::{CantSave, WhyNot};
+
+pub const EXPAND: &str = "Expand";
+pub const COLLAPSE: &str = "Collapse";
+pub const READ_ONLY: &str = "Read-only";
+pub const OUTSIDE_THE_FOLDERS: &str = "Read-only: outside this session's folders";
+pub const PLAIN_MODE: &str = "Plain mode, large file";
+pub const CANT_EDIT: &str = "tako can't edit this file";
+pub const OPEN_IN_ANOTHER_APP: &str = "Open in another app";
+pub const OPEN_SYSTEM_SETTINGS: &str = "Open System Settings";
+pub const CUT: &str = "Cut";
+pub const COPY: &str = "Copy";
+pub const PASTE: &str = "Paste";
+pub const SAVE: &str = "Save";
+pub const DONT_SAVE: &str = "Don't save";
+pub const YOU_LOSE_WHAT_YOU_TYPED: &str =
+    "If you don't save, you lose what you typed since the last save.";
+const WHAT_TAKO_EDITS: &str = "tako edits text files in UTF-8, up to 20 MB.";
+const YOUR_TEXT_STAYS: &str = "Your text stays here, not saved.";
+const TURN_ON_TAKO: &str = "Turn on tako in System Settings › Files and Folders.";
+const KILOBYTE: f64 = 1024.;
+
+pub fn place_in_the_text(line: u32, column: u32) -> SharedString {
+    format!("Ln {}, Col {}", line + 1, column + 1).into()
+}
+
+pub fn file_size(bytes: u64) -> String {
+    let kilobytes = bytes as f64 / KILOBYTE;
+    let megabytes = kilobytes / KILOBYTE;
+    if bytes < KILOBYTE as u64 {
+        format!("{bytes} bytes")
+    } else if kilobytes.round() < KILOBYTE {
+        format!("{kilobytes:.0} KB")
+    } else {
+        format!("{megabytes:.1} MB")
+    }
+}
+
+pub fn kind_and_size(kind: &str, size: Option<u64>) -> SharedString {
+    let size = size.map(file_size);
+    let kind = Some(kind.to_string()).filter(|kind| !kind.is_empty());
+    kind.into_iter()
+        .chain(size)
+        .collect::<Vec<_>>()
+        .join(" · ")
+        .into()
+}
+
+pub fn kind_of(path: &Path) -> String {
+    path.extension()
+        .map(|extension| extension.to_string_lossy().to_uppercase())
+        .unwrap_or_default()
+}
+
+pub fn why_not(reason: &WhyNot) -> SharedString {
+    let why = match reason {
+        WhyNot::Binary => "It isn't text.",
+        WhyNot::OtherEncoding => "Its text isn't UTF-8.",
+        WhyNot::TooBig => "It's too big.",
+        WhyNot::NotAFile => return "It isn't a file.".into(),
+        WhyNot::NotThere => return "The file isn't there anymore.".into(),
+        WhyNot::Failed(error) => return format!("tako can't read it: {error}.").into(),
+    };
+    format!("{why} {WHAT_TAKO_EDITS}").into()
+}
+
+pub fn cant_save(path: &str, error: &CantSave) -> SharedString {
+    let why = match error {
+        CantSave::ChangedOnDisk => "it changed on disk",
+        CantSave::DeletedOnDisk => "it was deleted on disk",
+        CantSave::OutsideTheSession => "it's outside this session's folders now",
+        CantSave::PermissionDenied => "permission denied",
+        CantSave::BlockedByMacOs => "macOS blocks this folder",
+        CantSave::StoppedHalfway { .. } => "it stopped halfway",
+        CantSave::Failed(error) => error,
+    };
+    format!("tako can't save {path}: {why}.").into()
+}
+
+pub fn after_a_failed_save(error: &CantSave) -> SharedString {
+    match error {
+        CantSave::BlockedByMacOs => TURN_ON_TAKO.into(),
+        CantSave::StoppedHalfway { old_text_is_in } => {
+            format!("The old text is in {old_text_is_in}, in the same folder. {YOUR_TEXT_STAYS}")
+                .into()
+        }
+        _ => YOUR_TEXT_STAYS.into(),
+    }
+}
+
+pub fn save_your_text(files: usize) -> String {
+    match files {
+        1 => "Save your text in 1 file?".to_string(),
+        files => format!("Save your text in {files} files?"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_has_a_short_unit() {
+        let sizes = [
+            (0, "0 bytes"),
+            (1_023, "1023 bytes"),
+            (49_152, "48 KB"),
+            (1_048_575, "1.0 MB"),
+            (4_404_019, "4.2 MB"),
+        ];
+        for (bytes, shown) in sizes {
+            assert_eq!(file_size(bytes), shown);
+        }
+    }
+
+    #[test]
+    fn a_failed_save_says_why_and_what_stays() {
+        let blocked = CantSave::BlockedByMacOs;
+        let title = "tako can't save lib/net.ts: macOS blocks this folder.";
+        assert_eq!(cant_save("lib/net.ts", &blocked), title);
+        assert_eq!(after_a_failed_save(&blocked), TURN_ON_TAKO);
+        let full = CantSave::Failed("no space left on device".to_string());
+        let title = "tako can't save lib/net.ts: no space left on device.";
+        assert_eq!(cant_save("lib/net.ts", &full), title);
+        assert_eq!(after_a_failed_save(&full), YOUR_TEXT_STAYS);
+    }
+
+    #[test]
+    fn a_file_with_no_extension_shows_only_its_size() {
+        let kind = kind_of(Path::new("bin/tool"));
+        assert_eq!(kind_and_size(&kind, Some(49_152)), "48 KB");
+        assert_eq!(kind_and_size("PNG", Some(49_152)), "PNG · 48 KB");
+        assert_eq!(kind_and_size("PNG", None), "PNG");
+    }
+}

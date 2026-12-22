@@ -6,16 +6,20 @@ use gpui::{
 };
 
 use crate::appearance;
+use crate::parts::banner::{Banner, error_banner};
 use crate::parts::button::{ButtonKind, button, shortcut_hint};
 use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
+use crate::parts::dialog::{dialog_box, title_line};
 use crate::parts::dropdown::dropdown;
 use crate::parts::error_band::{ErrorBand, error_band};
-use crate::parts::error_line::{ask_button, error_line};
+use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
 use crate::parts::key_cap::key_cap;
+use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::repo_badge::{BadgeSize, badge_chip, folder_chip, repo_badge};
+use crate::parts::status_line::status_line;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::toggle::toggle;
 use crate::story_list::LineCounts;
@@ -23,7 +27,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 1204.0;
+pub const HEIGHT: f32 = 1300.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -63,6 +67,7 @@ impl Render for PartsSheet {
                 cx,
             ))
             .child(tabs_and_file_headers(cx))
+            .child(editor_parts(cx))
     }
 }
 
@@ -242,6 +247,60 @@ fn tabs_and_file_headers(cx: &App) -> Div {
                 Some(counts),
                 cx,
             ))),
+        cx,
+    )
+}
+
+fn editor_parts(cx: &App) -> Div {
+    let banner = Banner {
+        title: "tako can't save lib/net.ts: permission denied.".into(),
+        detail: "Your text stays here, not saved.".into(),
+        ask_error: None,
+    };
+    let ask = button(
+        "sheet-ask-about-save",
+        ASK_AN_AGENT,
+        ButtonKind::Secondary,
+        cx,
+    );
+    let menu = menu_box("sheet-menu", 218., cx)
+        .child(menu_row(
+            MenuRow {
+                id: "sheet-cut",
+                label: "Cut",
+                keys: "⌘X",
+                is_on: false,
+            },
+            cx,
+        ))
+        .child(menu_row(
+            MenuRow {
+                id: "sheet-paste",
+                label: "Paste",
+                keys: "⌘V",
+                is_on: true,
+            },
+            cx,
+        ));
+    let question = dialog_box("sheet-dialog", 400., cx)
+        .child(title_line(cx).child("Save your text in 1 file?"))
+        .child("If you don't save, you lose what you typed since the last save.");
+    section(
+        "Banner, status line, menu, and dialog",
+        row()
+            .items_start()
+            .child(
+                div()
+                    .w(px(460.))
+                    .child(error_banner(banner, vec![ask], cx))
+                    .child(status_line(
+                        "Ln 1, Col 1".into(),
+                        Some("Plain mode, large file".into()),
+                        cx,
+                    )),
+            )
+            .child(menu)
+            .child(question),
         cx,
     )
 }

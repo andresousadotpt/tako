@@ -65,7 +65,11 @@ mod tests {
 
     use super::*;
 
-    const LEFT_OUT: [&str; 1] = ["tako::ToggleCommandPalette"];
+    const LEFT_OUT: [&str; 3] = [
+        "tako::GoBackAFile",
+        "tako::SaveFile",
+        "tako::ToggleCommandPalette",
+    ];
 
     #[gpui::test]
     fn every_tako_action_is_in_the_palette_or_left_out_by_name(cx: &mut TestAppContext) {

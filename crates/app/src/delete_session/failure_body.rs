@@ -3,10 +3,11 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px,
 };
 
-use super::dialog::{Dialog, detail, title_line};
+use super::dialog::{Dialog, detail};
 use super::failure::{BusyArm, Shown, title};
 use super::{DeleteSession, Failed};
 use crate::parts::button::{ButtonKind, button};
+use crate::parts::dialog::title_line;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};

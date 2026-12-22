@@ -23,6 +23,7 @@ use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
 
 use crate::connection::Connection;
+use crate::editor::view::OpenInEditor;
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::parts::file_header::{self, FileNote, file_header};
@@ -77,6 +78,8 @@ enum Reading {
 }
 
 impl EventEmitter<AskAnAgent> for StoryView {}
+
+impl EventEmitter<OpenInEditor> for StoryView {}
 
 impl StoryView {
     pub fn new(connection: Entity<Connection>, cx: &mut Context<StoryView>) -> StoryView {
@@ -180,7 +183,17 @@ impl StoryView {
                 output,
                 at: labels::in_your_time(&at.to_string(), &TimeZone::system()),
             },
+            folder: None,
         });
+    }
+
+    pub fn open_in_the_editor(&self, key: &SharedString, cx: &mut Context<StoryView>) {
+        if let Some(file) = self.list.file(key) {
+            cx.emit(OpenInEditor {
+                path: file.worktree.join(&file.changed.path),
+                line: None,
+            });
+        }
     }
 
     pub fn set_ask_error(

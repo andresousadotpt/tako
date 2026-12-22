@@ -68,7 +68,7 @@ Facts this design starts from, read on 2026-12-20:
 
 - **Loops, the plan, and the planner.** M4 picks arms from a loop ([TDD 0001](0001-token-use.md#planner)). Until then, you start arms by hand. [TDD 0014](0014-plan-compare.md) adds the plan view and the compare view to the session view.
 - **The context ring and token use.** TDD 0001 adds them to the chip.
-- **Diffs, the editor, and the terminal pane.** M3 builds them ([ADR 0004](../adrs/0004-code-views.md)). A tool call with a diff shows its path and line counts only.
+- **Diffs, the editor, and the terminal pane.** M3 builds them ([ADR 0004](../adrs/0004-code-views.md)). A tool call with a diff shows its path and line counts only. A click on a path in a tool call opens the [editor](0012-editor.md#open-a-file).
 - **Predict.** M5.
 - **Settings pages,** as above.
 - **PTY arms.** They need the terminal pane.
@@ -111,7 +111,7 @@ Facts this design starts from, read on 2026-12-20:
 
 ### Data
 
-All of it lives in the app's memory. The app writes no file.
+All of it lives in the app's memory. Only the [editor](0012-editor.md#save) writes files.
 
 ```rust
 pub struct LiveSessions {
@@ -434,7 +434,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - Redaction adds work to each `arm.update` in `takod`. `make check-speed` gets a redaction measure: the median time to redact one 16 KB tool call output with 20 values in the secret store. It took 0.24 ms on an Apple M4 Pro. The limit is < 2 ms, so a slower CI runner still passes, and it stays far inside the 50 ms batch.
 - **Security and privacy:**
     - The app shows what the agent sent, minus secrets: `takod` [redacts](#redaction) it first. A secret split across two updates can pass, since each update is checked alone. So can one that the 64 KB stderr limit cuts, when the last 20 lines hold all 64 KB.
-    - The app writes no file. Rules go through `permission_rule.add`, so `takod` keeps the trust record right ([TDD 0006](0006-gates.md#always-allow)).
+    - The session view writes no file. Rules go through `permission_rule.add`, so `takod` keeps the trust record right ([TDD 0006](0006-gates.md#always-allow)).
     - Nothing new leaves your Mac.
 - **Tests:**
     - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.

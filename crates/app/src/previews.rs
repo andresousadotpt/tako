@@ -26,6 +26,7 @@ use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
 mod delete_session;
+mod editor;
 pub mod right_pane;
 mod start_again;
 

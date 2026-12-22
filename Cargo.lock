@@ -7072,6 +7072,7 @@ name = "tako-app"
 version = "0.1.0"
 dependencies = [
  "agent-client-protocol-schema",
+ "blake3",
  "futures",
  "gpui",
  "gpui-component",
@@ -7079,6 +7080,7 @@ dependencies = [
  "gpui_platform",
  "gpui_platform_apple",
  "jiff 0.2.46",
+ "libc",
  "png",
  "serde",
  "serde_json",
