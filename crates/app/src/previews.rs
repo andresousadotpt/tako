@@ -19,6 +19,7 @@ use tako_testkit::FakeTakod;
 use crate::appearance;
 use crate::connector::Connector;
 use crate::fake_connector::FakeConnector;
+use crate::pages::Page;
 use crate::parts::sheet::{self, PartsSheet};
 use crate::session_view::Target;
 use crate::shell;
@@ -855,6 +856,50 @@ fn palette_screens() {
     preview_palette("44-palette-actions-files", "app", PaletteState::Open);
     preview_palette("45-palette-error", SAMPLE_TASK, PaletteState::FolderGone);
     preview_palette("47-palette-takod-down", "sync", PaletteState::TakodDown);
+}
+
+fn takod_with_an_idle_session() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let mut agent = sample_agent("claude-code", "Claude Code");
+    agent["modes"] = json!(["ask", "accept_edits"]);
+    takod.set_reply(method::AGENT_LIST, json!({"agents": [agent]}));
+    takod.set_reply(
+        method::SESSION_GET,
+        json!({
+            "session": SAMPLE_SESSION,
+            "folders": [sample_folder("sync-service")],
+            "repos": [],
+            "mode": "ask",
+            "model": null,
+            "arms": [],
+        }),
+    );
+    takod
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn palette_gray_action_screens() {
+    let palette = |text| Screen {
+        takod: takod_with_an_idle_session,
+        palette: Some(text),
+        ..Screen::session()
+    };
+    let states = [
+        ("no-arm", palette("stop all arms")),
+        (
+            "no-session",
+            Screen {
+                selection: Selection::Page(Page::Notes),
+                ..palette("add a folder")
+            },
+        ),
+        ("mode", palette("read only")),
+        ("another-action", palette("stop all")),
+    ];
+    for (name, screen) in states {
+        render_both(&format!("111-palette-{name}"), screen);
+    }
 }
 
 #[test]

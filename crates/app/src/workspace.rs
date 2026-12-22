@@ -343,13 +343,10 @@ impl Workspace {
             menu.close(window, cx);
         });
         let had_focus = window.focused(cx);
-        let session = match &self.selection {
-            Selection::Session(session) => Some(session.clone()),
-            Selection::Home | Selection::Page(_) => None,
-        };
+        let shown = self.selection.clone();
         let connection = self.connection.clone();
         let session_view = self.session_view.clone();
-        let view = cx.new(|cx| PaletteView::new(connection, session_view, session, window, cx));
+        let view = cx.new(|cx| PaletteView::new(connection, session_view, shown, window, cx));
         let events = cx.subscribe_in(&view, window, |workspace, _, event, window, cx| {
             workspace.on_palette_event(event, window, cx)
         });
@@ -420,8 +417,14 @@ impl Workspace {
         });
     }
 
-    fn on_add_folder(&mut self, _: &AddFolder, _: &mut Window, cx: &mut Context<Workspace>) {
-        self.session_view.update(cx, |view, cx| view.add_folder(cx));
+    fn on_add_folder(&mut self, _: &AddFolder, window: &mut Window, cx: &mut Context<Workspace>) {
+        match self.selection {
+            Selection::Home => self
+                .new_session_view
+                .update(cx, |view, cx| view.choose_folder(window, cx)),
+            Selection::Session(_) => self.session_view.update(cx, |view, cx| view.add_folder(cx)),
+            Selection::Page(_) => {}
+        }
     }
 
     fn on_set_mode(&mut self, set: &SetMode, _: &mut Window, cx: &mut Context<Workspace>) {

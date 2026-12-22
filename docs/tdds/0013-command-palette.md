@@ -153,7 +153,18 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 
 The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, and Delete session a trash can.
 
-**Delete session** deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)). While an arm is in a turn or attached, its row stays, gray, and says "Stop its arms first", like in the sidebar's menu.
+**Delete session** deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)). While an arm is in a turn or attached, it can't run.
+
+**An action that can't run now** shows in gray, with the reason at the right, as in [screen 111](../../design/previews/scale/111-palette-gray-actions.png). It shows only when it has every word you typed. The first reason in this table that fits is the one you see:
+
+| Reason                       | When                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| Waiting for takod…           | The link to `takod` is down, and the action needs a session                  |
+| Open a session first         | No session is on screen. **Add a folder** also works on the New session page |
+| No arm is running            | Stop all arms in this session, with no running arm                           |
+| Stop its arms first          | Delete session, while an arm is in a turn or attached                        |
+| Claude Code doesn't offer it | Set mode, before the first arm: the next arm's agent doesn't have that mode  |
+| No arm offers it             | Set mode, with arms: none of them can take that mode                         |
 
 ### Add an action
 
@@ -170,7 +181,7 @@ pub struct PaletteAction {
 ```
 
 - **`name`** is what the row says, with the same words as the button or menu item. **`keywords`** are other words that find it, like "theme" for Appearance.
-- **`when`** is `Always`, `SessionOpen`, `ArmRunning`, `NoArmWorks`, or `ModeOffered`: a session is open, and one of its agents has that mode. The palette hides an action that can't run now. Only `NoArmWorks`, for Delete session, shows a gray row that says why. It reads the app's state, not a window, so it works with the window closed. While the link to `takod` is down, it hides the actions that need a session.
+- **`when`** says when the action can run: `Always`, `TakesAFolder` (a session or the New session page is on screen), `ArmRunning`, `NoArmWorks`, or `ModeOffered`. When it can't, `when` gives the [reason](#what-the-palette-lists). It reads the app's state, not a window, so it works with the window closed.
 - **`action`** makes a GPUI action, the kind menus and shortcuts already use. The palette sends it to the main window. A row shows the action's shortcut, read from its key binding.
 
 To add one, a feature:
@@ -210,12 +221,14 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 2. Sessions: needs you, then running, then done.
 3. The newest first. Actions keep the registry's order.
 
+Actions that can't run go under the ones that can. They must have every word you typed, letter for letter.
+
 **The order of the groups:**
 
 - The group with the best row comes first. Files stay last, since they arrive later and mustn't push rows down.
 - **New session goes last** when the query is one word, or when some row has every word you typed, letter for letter. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
 - **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more. It also goes first when nothing else matches.
-- A group whose rows wait for `takod` goes under the ones that can run. ↑↓ skip its rows.
+- A group with only gray rows goes under the ones that can run. ↑↓ skip gray rows.
 - Each group shows at most 5 rows, and Files 10. A `/` at the start lists only loops.
 
 **With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now. With no sessions, the pages come after the actions.
@@ -355,7 +368,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
     - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
     - **Socket:** `repo.list` with two folders of one repo, with the cache deleted, and with `last_used` for a folder outside a repo. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
-    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. Every `tako` action is in the registry or left out by name.
+    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. A gray action says why, and **Add a folder** works on the New session page. Every `tako` action is in the registry or left out by name.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
 
 ## Plan
@@ -384,7 +397,7 @@ What the user decided on 2026-12-22, with screens 93 and 94:
 - **A task from the palette always opens a new session** ([Start a session from the palette](#start-a-session-from-the-palette)).
 - **Enter does nothing when your text matches only a gray action** ([Search and rank](#search-and-rank)).
 - **With no known folder, Tab opens macOS's folder picker** ([Start a session from the palette](#start-a-session-from-the-palette)).
-- **An action that can't run now shows in gray with the reason,** as [screen 111](../../design/previews/scale/111-palette-gray-actions.png) draws it, when it has every word you typed. It goes under the actions that can run. **Add a folder** also works on the New session page. This isn't built yet ([#40](https://github.com/andresousadotpt/tako/issues/40)).
+- **An action that can't run now shows in gray with the reason,** as [screen 111](../../design/previews/scale/111-palette-gray-actions.png) draws it, when it has every word you typed. It goes under the actions that can run ([What the palette lists](#what-the-palette-lists)). **Add a folder** also works on the New session page.
 - **The overlay's color stays as built** ([Overlay and panel](#overlay-and-panel)). So do the icons for Stop all, Close window, Install, and Quit ([What the palette lists](#what-the-palette-lists)).
 
 What the user decided on 2026-12-21:

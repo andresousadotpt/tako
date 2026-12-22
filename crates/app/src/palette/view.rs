@@ -30,6 +30,7 @@ use crate::session_status;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+use crate::workspace::Selection;
 
 actions!(
     command_palette,
@@ -89,6 +90,7 @@ pub struct PaletteView {
     connection: Entity<Connection>,
     session_view: Entity<SessionView>,
     session: Option<SessionId>,
+    on_new_session_page: bool,
     field: Entity<InputState>,
     folder_list: Option<FolderList>,
     picked_folder: Option<PathBuf>,
@@ -108,7 +110,7 @@ impl PaletteView {
     pub fn new(
         connection: Entity<Connection>,
         session_view: Entity<SessionView>,
-        session: Option<SessionId>,
+        shown: Selection,
         window: &mut Window,
         cx: &mut Context<PaletteView>,
     ) -> PaletteView {
@@ -123,10 +125,16 @@ impl PaletteView {
                 }
             }),
         ];
+        let on_new_session_page = shown == Selection::Home;
+        let session = match shown {
+            Selection::Session(session) => Some(session),
+            Selection::Home | Selection::Page(_) => None,
+        };
         let mut palette = PaletteView {
             connection,
             session_view,
             session,
+            on_new_session_page,
             field,
             folder_list: None,
             picked_folder: None,
@@ -256,13 +264,16 @@ impl PaletteView {
     fn now(&self, cx: &App) -> Now {
         let session_view = self.session_view.read(cx);
         Now {
-            session_open: self.linked(cx) && self.session.is_some(),
-            arm_running: session_view.can_stop_all(cx),
+            linked: self.linked(cx),
+            on_new_session_page: self.on_new_session_page,
+            session_open: self.session.is_some(),
+            arm_running: session_view.has_a_running_arm(cx),
             arm_works: self
                 .session
                 .as_ref()
                 .is_some_and(|session| has_a_busy_arm(self.connection.read(cx), session)),
             modes: session_view.offered_modes(),
+            why_no_mode: session_view.why_a_mode_isnt_offered(cx),
         }
     }
 

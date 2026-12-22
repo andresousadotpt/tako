@@ -463,6 +463,21 @@ impl SessionView {
         cx.notify();
     }
 
+    fn next_agent(&self, info: &SessionInfo, cx: &App) -> Option<&Agent> {
+        let your_model = self.connection.read(cx).your_model();
+        let name = agent_for_new_arm(info.model.as_ref(), your_model, &self.agents)?;
+        self.agents.iter().find(|agent| agent.name == name)
+    }
+
+    pub fn why_a_mode_isnt_offered(&self, cx: &App) -> String {
+        self.live(cx)
+            .map(|live| {
+                let info = live.info();
+                mode_picker::why_not_offered(&info.arms, self.next_agent(info, cx))
+            })
+            .unwrap_or_default()
+    }
+
     fn sync_mode_picker(
         &mut self,
         info: Option<&SessionInfo>,
@@ -472,11 +487,7 @@ impl SessionView {
         let Some(info) = info else {
             return;
         };
-        let session_model = info.model.as_ref();
-        let your_model = self.connection.read(cx).your_model();
-        let next_agent = agent_for_new_arm(session_model, your_model, &self.agents)
-            .and_then(|name| self.agents.iter().find(|agent| agent.name == name));
-        let options = mode_picker::header_modes(&info.arms, next_agent);
+        let options = mode_picker::header_modes(&info.arms, self.next_agent(info, cx));
         let shown = self.setting_mode.unwrap_or(info.mode);
         let changed = self.mode_options != options;
         let moved = self.mode_select.read(cx).selected_value() != Some(&shown);
@@ -586,9 +597,9 @@ impl SessionView {
         Some(StopAll::of(&live.info().arms, self.stopping_all))
     }
 
-    pub fn can_stop_all(&self, cx: &App) -> bool {
-        self.stop_all_state(cx)
-            .is_some_and(|stop_all| !stop_all.is_off())
+    pub fn has_a_running_arm(&self, cx: &App) -> bool {
+        self.live(cx)
+            .is_some_and(|live| live.info().arms.iter().any(|arm| arm.state.is_live()))
     }
 
     pub fn set_asking_to_stop_all(&mut self, asking: bool, cx: &mut Context<SessionView>) {
@@ -598,6 +609,7 @@ impl SessionView {
 
     pub fn ask_or_stop_all(&mut self, cx: &mut Context<SessionView>) {
         match self.stop_all_state(cx) {
+            Some(stop_all) if stop_all.is_off() => {}
             Some(stop_all) if stop_all.asks => self.set_asking_to_stop_all(true, cx),
             Some(_) => self.stop_all(cx),
             None => {}

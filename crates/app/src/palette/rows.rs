@@ -158,7 +158,8 @@ fn nothing_typed(lists: &Lists) -> Vec<Group> {
         (labels::SESSIONS, first_rows(others)),
         (
             labels::ACTIONS,
-            actions_now(lists)
+            registry::actions()
+                .filter(|action| action.when.is_now(lists.now))
                 .map(|action| action_row(action, lists.now))
                 .collect(),
         ),
@@ -292,13 +293,19 @@ fn new_session_row(prompt: &str, card: bool, lists: &Lists) -> Row {
 }
 
 fn best(query: &str, heading: &'static str, candidates: Vec<Candidate>) -> Option<Matched> {
-    let (rows, score) = ranked_rows(query, &candidates, ROWS_PER_GROUP);
+    let (waiting, that_run): (Vec<Candidate>, Vec<Candidate>) = candidates
+        .into_iter()
+        .partition(|candidate| candidate.row.waits);
+    let (mut rows, score) = ranked_rows(query, &that_run, ROWS_PER_GROUP);
+    let (rows_that_wait, waiting_score) = ranked_rows(query, &waiting, ROWS_PER_GROUP);
+    rows.extend(rows_that_wait);
+    rows.truncate(ROWS_PER_GROUP);
     Some(Matched {
         group: Group {
             heading: heading.into(),
             rows,
         },
-        score: score?,
+        score: score.or(waiting_score)?,
     })
 }
 
@@ -332,16 +339,13 @@ fn ranked_rows(query: &str, candidates: &[Candidate], limit: usize) -> (Vec<Row>
     (rows, score)
 }
 
-fn actions_now(lists: &Lists) -> impl Iterator<Item = &'static PaletteAction> {
-    registry::actions().filter(|action| action.when.is_now(lists.now))
-}
-
 fn action_candidates(query: &str, lists: &Lists) -> Vec<Candidate> {
-    actions_now(lists)
+    registry::actions()
         .map(|action| Candidate {
             names: names_of(action, query),
             row: action_row(action, lists.now),
         })
+        .filter(|candidate| !candidate.row.waits || candidate.has_every_word(query))
         .collect()
 }
 
@@ -366,9 +370,9 @@ fn action_row(action: &'static PaletteAction, now: &Now) -> Row {
         pick: Pick::Action(ListedAction(action)),
         mark: Mark::Icon(action.icon),
         title: action.name.to_string(),
-        detail: blocked.map(str::to_string),
-        badges: Vec::new(),
         waits: blocked.is_some(),
+        detail: blocked,
+        badges: Vec::new(),
         card: false,
     }
 }
@@ -612,27 +616,93 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_action_that_cant_run_now_isnt_found() {
-        let hidden = listed("add a folder", &Now::default(), &[]);
-        assert_eq!(headings(&hidden), ["New session"]);
-        let now = Now {
+    fn in_a_session() -> Now {
+        Now {
+            linked: true,
             session_open: true,
-            arm_running: false,
-            arm_works: false,
             modes: vec![PermissionMode::Ask],
+            why_no_mode: "Claude Code doesn't offer it".to_string(),
+            ..Now::default()
+        }
+    }
+
+    fn shown(group: &Group) -> Vec<(&str, Option<&str>, bool)> {
+        group
+            .rows
+            .iter()
+            .map(|row| (row.title.as_str(), row.detail.as_deref(), row.waits))
+            .collect()
+    }
+
+    #[test]
+    fn an_action_that_cant_run_now_is_gray_with_the_reason() {
+        for (query, title, reason) in [
+            (
+                "stop all arms",
+                "Stop all arms in this session",
+                "No arm is running",
+            ),
+            (
+                "read only",
+                "Set mode: Read only",
+                "Claude Code doesn't offer it",
+            ),
+        ] {
+            let groups = listed(query, &in_a_session(), &[]);
+            assert_eq!(headings(&groups), ["Actions", "New session"]);
+            assert_eq!(shown(&groups[0]), [(title, Some(reason), true)]);
+        }
+    }
+
+    #[test]
+    fn a_gray_action_needs_every_word_you_typed() {
+        let groups = listed("stop all the arms", &in_a_session(), &[]);
+        assert_eq!(headings(&groups), ["New session"]);
+        let groups = listed("stpallarms", &in_a_session(), &[]);
+        assert_eq!(headings(&groups), ["New session"]);
+    }
+
+    #[test]
+    fn a_gray_action_goes_under_the_ones_that_can_run() {
+        let groups = listed("stop all", &in_a_session(), &[]);
+        assert_eq!(
+            shown(&groups[0]),
+            [
+                ("Stop all and quit", None, false),
+                (
+                    "Stop all arms in this session",
+                    Some("No arm is running"),
+                    true
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_group_with_only_gray_actions_goes_under_the_ones_that_can_run() {
+        let sessions = [session("stop all arms today", SessionState::Done)];
+        let groups = listed("stop all arms", &in_a_session(), &sessions);
+        assert_eq!(headings(&groups), ["Sessions", "Actions", "New session"]);
+    }
+
+    #[test]
+    fn nothing_typed_lists_only_the_actions_that_can_run() {
+        let working = Now {
+            arm_works: true,
+            ..in_a_session()
         };
-        let groups = listed("add a folder", &now, &[]);
-        assert_eq!(titles(&groups[0]), ["Add a folder"]);
+        for now in [Now::default(), working] {
+            let groups = listed("", &now, &[]);
+            assert!(groups[0].rows.iter().all(|row| !row.waits));
+        }
     }
 
     #[test]
     fn a_blocked_action_counts_only_when_no_other_row_has_your_words() {
         let working = Now {
-            session_open: true,
             arm_running: true,
             arm_works: true,
-            modes: Vec::new(),
+            ..in_a_session()
         };
         let idle = Now {
             arm_works: false,

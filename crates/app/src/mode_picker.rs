@@ -39,11 +39,7 @@ pub fn note_id(mode: PermissionMode) -> String {
 }
 
 pub fn header_modes(arms: &[SessionArm], agent: Option<&Agent>) -> Vec<ModeOption> {
-    let reporting: Vec<&ArmMode> = arms
-        .iter()
-        .filter(|arm| arm.state.is_live())
-        .filter_map(|arm| arm.mode.as_ref())
-        .collect();
+    let reporting = reporting(arms);
     PermissionMode::ALL
         .into_iter()
         .map(|mode| {
@@ -53,6 +49,20 @@ pub fn header_modes(arms: &[SessionArm], agent: Option<&Agent>) -> Vec<ModeOptio
                 with_arms(mode, &reporting)
             }
         })
+        .collect()
+}
+
+pub fn why_not_offered(arms: &[SessionArm], agent: Option<&Agent>) -> String {
+    match agent {
+        Some(agent) if reporting(arms).is_empty() => labels::doesnt_offer_it(&agent.shown_name),
+        _ => labels::NO_ARM_OFFERS_IT.to_string(),
+    }
+}
+
+fn reporting(arms: &[SessionArm]) -> Vec<&ArmMode> {
+    arms.iter()
+        .filter(|arm| arm.state.is_live())
+        .filter_map(|arm| arm.mode.as_ref())
         .collect()
 }
 
@@ -307,6 +317,21 @@ mod tests {
             option(&options, PermissionMode::AcceptEdits)
                 .notes
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_agent_refuses_a_mode_before_its_arm_reports_one() {
+        let agent = agent(vec![PermissionMode::Ask]);
+        let no_mode_yet = [arm("codex-1", None)];
+        let with_a_mode = [arm("codex-1", Some(arm_mode("codex-1", &[], None)))];
+        assert_eq!(
+            why_not_offered(&no_mode_yet, Some(&agent)),
+            "Claude Code doesn't offer it"
+        );
+        assert_eq!(
+            why_not_offered(&with_a_mode, Some(&agent)),
+            "No arm offers it"
         );
     }
 

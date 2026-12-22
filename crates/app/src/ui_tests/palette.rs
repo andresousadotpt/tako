@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use gpui::TestAppContext;
 use serde_json::json;
 use tako_protocol::types::{SessionId, SessionState};
@@ -9,8 +11,10 @@ use super::{
     open_api_session, open_api_session_with, ready_agent, session, type_in_composer,
 };
 use crate::appearance::{self, Appearance};
+use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
+use crate::palette::rows::Row;
 use crate::shell;
 use crate::workspace::Selection;
 
@@ -314,22 +318,82 @@ fn an_action_runs_like_its_menu_item(cx: &mut TestAppContext) {
     assert_eq!(harness.calls_to(method::SETTINGS_SET), 1);
 }
 
+fn action(harness: &Harness, title: &str, cx: &mut TestAppContext) -> Option<Row> {
+    read_palette(harness, cx, |palette, _| {
+        palette
+            .groups()
+            .iter()
+            .flat_map(|group| &group.rows)
+            .find(|row| row.title == title)
+            .cloned()
+    })
+}
+
+fn gray_reason(harness: &Harness, title: &str, cx: &mut TestAppContext) -> Option<String> {
+    action(harness, title, cx)
+        .filter(|row| row.waits)
+        .and_then(|row| row.detail)
+}
+
+const ADD_A_FOLDER: &str = "Add a folder";
+const STOP_ALL_ARMS: &str = "Stop all arms in this session";
+
 #[gpui::test]
-fn session_actions_show_only_when_they_can_run(cx: &mut TestAppContext) {
+fn with_nothing_typed_actions_show_only_when_they_can_run(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
     press(&harness, "cmd-k", cx);
     let listed = titles(&harness, cx);
-    assert!(listed.contains(&"Add a folder".to_string()));
-    assert!(listed.contains(&"Stop all arms in this session".to_string()));
+    assert!(listed.contains(&ADD_A_FOLDER.to_string()));
+    assert!(listed.contains(&STOP_ALL_ARMS.to_string()));
     press(&harness, "escape cmd-n cmd-k", cx);
     let listed = titles(&harness, cx);
-    assert!(!listed.contains(&"Add a folder".to_string()));
-    assert!(!listed.contains(&"Stop all arms in this session".to_string()));
+    assert!(listed.contains(&ADD_A_FOLDER.to_string()));
+    assert!(!listed.contains(&STOP_ALL_ARMS.to_string()));
     assert!(!listed.iter().any(|title| title.starts_with("Set mode")));
 }
 
 #[gpui::test]
-fn a_mode_the_agent_doesnt_offer_isnt_listed(cx: &mut TestAppContext) {
+fn a_gray_action_says_why_and_enter_does_nothing(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "stop all arms", cx);
+    let reason = gray_reason(&harness, STOP_ALL_ARMS, cx);
+    assert_eq!(reason.as_deref(), Some("No arm is running"));
+    assert_eq!(selected(&harness, cx), None);
+    let hints = read_palette(&harness, cx, |palette, _| palette.footer_hints());
+    assert_eq!(hints, [labels::MOVE_HINT]);
+    press(&harness, "enter", cx);
+    assert!(is_open(&harness, cx));
+
+    press(&harness, "down", cx);
+    assert_eq!(
+        selected(&harness, cx).as_deref(),
+        Some("New session: “stop all arms”")
+    );
+}
+
+#[gpui::test]
+fn on_a_page_with_no_session_add_a_folder_is_gray(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    harness.click("page-notes", cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "add a folder", cx);
+    let reason = gray_reason(&harness, ADD_A_FOLDER, cx);
+    assert_eq!(reason.as_deref(), Some("Open a session first"));
+}
+
+#[gpui::test]
+fn with_takod_down_a_session_action_waits_in_gray(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    lose_takod(&harness, cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "stop all arms", cx);
+    let reason = gray_reason(&harness, STOP_ALL_ARMS, cx);
+    assert_eq!(reason.as_deref(), Some("Waiting for takod…"));
+}
+
+#[gpui::test]
+fn a_mode_the_agent_doesnt_offer_is_gray(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![], cx);
     press(&harness, "cmd-k", cx);
     let modes: Vec<String> = titles(&harness, cx)
@@ -337,6 +401,30 @@ fn a_mode_the_agent_doesnt_offer_isnt_listed(cx: &mut TestAppContext) {
         .filter(|title| title.starts_with("Set mode"))
         .collect();
     assert_eq!(modes, ["Set mode: Ask"]);
+
+    type_text(&harness, "read only", cx);
+    let reason = gray_reason(&harness, "Set mode: Read only", cx);
+    assert_eq!(reason.as_deref(), Some("Claude Code doesn't offer it"));
+}
+
+#[gpui::test]
+fn add_a_folder_works_on_the_new_session_page(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "add a folder", cx);
+    press(&harness, "enter", cx);
+    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("/Users/example/repos/infra")]));
+    cx.run_until_parked();
+    let folders = harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace
+                .new_session_view()
+                .read(cx)
+                .folder_names_and_branches()
+        })
+        .unwrap();
+    assert_eq!(folders[0].0, "infra");
 }
 
 #[gpui::test]

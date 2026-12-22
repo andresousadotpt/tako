@@ -663,11 +663,13 @@ fn the_palette_asks_before_it_loses_changes_and_gives_the_focus_back(cx: &mut Te
 }
 
 #[gpui::test]
-fn with_no_session_on_screen_the_palette_has_no_delete_session(cx: &mut TestAppContext) {
+fn with_no_session_on_screen_delete_session_is_gray(cx: &mut TestAppContext) {
     let harness = start(cx);
     search_delete_session(&harness, cx);
+    assert!(harness.is_on_screen("palette-action-Delete session", cx));
+    assert_eq!(selected_in_the_palette(&harness, cx), None);
+    harness.press_keys("enter", cx);
     assert!(harness.is_on_screen("command-palette", cx));
-    assert!(!harness.is_on_screen("palette-action-Delete session", cx));
 }
 
 #[gpui::test]

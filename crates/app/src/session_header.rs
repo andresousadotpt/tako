@@ -30,7 +30,7 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         name: "Add a folder",
         keywords: &["repo"],
         icon: IconName::Plus,
-        when: When::SessionOpen,
+        when: When::TakesAFolder,
         action: || Box::new(AddFolder),
     },
     PaletteAction {

@@ -55,6 +55,9 @@ pub const SESSIONS: &str = "Sessions";
 pub const ACTIONS: &str = "Actions";
 pub const REPOS: &str = "Repos";
 pub const WAITING_FOR_TAKOD: &str = "Waiting for takod…";
+pub const OPEN_A_SESSION_FIRST: &str = "Open a session first";
+pub const NO_ARM_IS_RUNNING: &str = "No arm is running";
+pub const NO_ARM_OFFERS_IT: &str = "No arm offers it";
 pub const PAGES: &str = "Pages";
 pub const COMMAND_PALETTE: &str = "Command palette";
 pub const PALETTE_PLACEHOLDER: &str = "Search, or type a new task…";
@@ -226,6 +229,10 @@ pub fn mode_note(arm: &SessionArm, outcome: Option<&ArmModeOutcome>) -> Option<S
             None => MODE_SET_BY_AGENT.to_string(),
         })
     })
+}
+
+pub fn doesnt_offer_it(agent: &str) -> String {
+    format!("{agent} doesn't offer it")
 }
 
 pub fn mode_not_offered(agent: &str, mode: PermissionMode) -> String {

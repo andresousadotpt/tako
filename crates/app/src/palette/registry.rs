@@ -3,12 +3,12 @@ use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
 
 use crate::delete_session::question::STOP_ITS_ARMS_FIRST;
-use crate::{appearance, delete_session, session_header, shell, workspace};
+use crate::{appearance, delete_session, labels, session_header, shell, workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
     Always,
-    SessionOpen,
+    TakesAFolder,
     ArmRunning,
     NoArmWorks,
     ModeOffered(PermissionMode),
@@ -36,24 +36,38 @@ pub fn actions() -> impl Iterator<Item = &'static PaletteAction> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Now {
+    pub linked: bool,
+    pub on_new_session_page: bool,
     pub session_open: bool,
     pub arm_running: bool,
     pub arm_works: bool,
     pub modes: Vec<PermissionMode>,
+    pub why_no_mode: String,
 }
 
 impl When {
     pub fn is_now(self, now: &Now) -> bool {
-        match self {
-            When::Always => true,
-            When::SessionOpen | When::NoArmWorks => now.session_open,
-            When::ArmRunning => now.session_open && now.arm_running,
-            When::ModeOffered(mode) => now.session_open && now.modes.contains(&mode),
-        }
+        self.blocked(now).is_none()
     }
 
-    pub fn blocked(self, now: &Now) -> Option<&'static str> {
-        (self == When::NoArmWorks && now.arm_works).then_some(STOP_ITS_ARMS_FIRST)
+    pub fn blocked(self, now: &Now) -> Option<String> {
+        let needs_no_session =
+            self == When::Always || (self == When::TakesAFolder && now.on_new_session_page);
+        if needs_no_session {
+            return None;
+        }
+        if !now.linked {
+            return Some(labels::WAITING_FOR_TAKOD.to_string());
+        }
+        if !now.session_open {
+            return Some(labels::OPEN_A_SESSION_FIRST.to_string());
+        }
+        match self {
+            When::ArmRunning if !now.arm_running => Some(labels::NO_ARM_IS_RUNNING.to_string()),
+            When::NoArmWorks if now.arm_works => Some(STOP_ITS_ARMS_FIRST.to_string()),
+            When::ModeOffered(mode) if !now.modes.contains(&mode) => Some(now.why_no_mode.clone()),
+            _ => None,
+        }
     }
 }
 
@@ -91,41 +105,98 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    #[test]
-    fn a_session_action_needs_a_session() {
-        let home = Now::default();
-        let session = Now {
+    const NEEDS_A_SESSION: [When; 4] = [
+        When::TakesAFolder,
+        When::ArmRunning,
+        When::NoArmWorks,
+        When::ModeOffered(PermissionMode::Ask),
+    ];
+
+    fn in_a_session() -> Now {
+        Now {
+            linked: true,
             session_open: true,
-            arm_running: false,
-            arm_works: false,
+            arm_running: true,
             modes: vec![PermissionMode::Ask],
-        };
-        assert!(When::Always.is_now(&home));
-        assert!(!When::SessionOpen.is_now(&home));
-        assert!(When::SessionOpen.is_now(&session));
-        assert!(!When::ArmRunning.is_now(&session));
-        assert!(When::ModeOffered(PermissionMode::Ask).is_now(&session));
-        assert!(!When::ModeOffered(PermissionMode::FullAccess).is_now(&session));
+            why_no_mode: "Claude Code doesn't offer it".to_string(),
+            ..Now::default()
+        }
+    }
+
+    fn reason(when: When, now: &Now) -> Option<String> {
+        when.blocked(now)
     }
 
     #[test]
-    fn delete_session_stays_but_is_blocked_while_an_arm_works() {
-        let idle = Now {
-            session_open: true,
+    fn every_action_can_run_in_a_session_with_an_idle_arm() {
+        for when in NEEDS_A_SESSION {
+            assert_eq!(reason(when, &in_a_session()), None, "{when:?}");
+        }
+    }
+
+    #[test]
+    fn with_no_session_an_action_that_needs_one_says_so() {
+        let now = Now {
+            session_open: false,
+            ..in_a_session()
+        };
+        assert_eq!(reason(When::Always, &now), None);
+        for when in NEEDS_A_SESSION {
+            let shown = reason(when, &now);
+            assert_eq!(shown.as_deref(), Some("Open a session first"), "{when:?}");
+        }
+    }
+
+    #[test]
+    fn with_takod_down_an_action_that_needs_a_session_waits() {
+        for session_open in [true, false] {
+            let now = Now {
+                linked: false,
+                session_open,
+                ..in_a_session()
+            };
+            assert_eq!(reason(When::Always, &now), None);
+            for when in NEEDS_A_SESSION {
+                let shown = reason(when, &now);
+                assert_eq!(shown.as_deref(), Some("Waiting for takod…"), "{when:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_new_session_page_takes_a_folder_with_no_session() {
+        let now = Now {
+            on_new_session_page: true,
             ..Now::default()
         };
-        let working = Now {
-            arm_works: true,
-            ..idle.clone()
+        assert_eq!(reason(When::TakesAFolder, &now), None);
+        assert!(reason(When::ArmRunning, &now).is_some());
+    }
+
+    #[test]
+    fn stop_all_needs_a_running_arm() {
+        let now = Now {
+            arm_running: false,
+            ..in_a_session()
         };
-        assert!(!When::NoArmWorks.is_now(&Now::default()));
-        assert!(When::NoArmWorks.is_now(&idle));
-        assert_eq!(When::NoArmWorks.blocked(&idle), None);
-        assert!(When::NoArmWorks.is_now(&working));
-        assert_eq!(
-            When::NoArmWorks.blocked(&working),
-            Some("Stop its arms first")
-        );
-        assert_eq!(When::SessionOpen.blocked(&working), None);
+        let shown = reason(When::ArmRunning, &now);
+        assert_eq!(shown.as_deref(), Some("No arm is running"));
+    }
+
+    #[test]
+    fn delete_session_is_blocked_while_an_arm_works() {
+        let now = Now {
+            arm_works: true,
+            ..in_a_session()
+        };
+        let shown = reason(When::NoArmWorks, &now);
+        assert_eq!(shown.as_deref(), Some("Stop its arms first"));
+        assert_eq!(reason(When::TakesAFolder, &now), None);
+    }
+
+    #[test]
+    fn a_mode_nobody_offers_says_who_refuses() {
+        let shown = reason(When::ModeOffered(PermissionMode::ReadOnly), &in_a_session());
+        assert_eq!(shown.as_deref(), Some("Claude Code doesn't offer it"));
     }
 }
