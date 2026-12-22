@@ -22,6 +22,7 @@ use crate::parts::repo_badge::{BadgeSize, badge_chip, folder_chip, repo_badge};
 use crate::parts::status_line::status_line;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::toggle::toggle;
+use crate::parts::unsaved_dot::unsaved_dot;
 use crate::story_list::LineCounts;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
@@ -221,7 +222,11 @@ fn tabs_and_file_headers(cx: &App) -> Div {
             .child(
                 tab_bar(cx)
                     .child(tab("sheet-tab-on", "Diff", Some("+9 −2".into()), true, cx))
-                    .child(tab("sheet-tab-off", "Files", None, false, cx)),
+                    .child(tab("sheet-tab-off", "Files", None, false, cx))
+                    .child(
+                        tab("sheet-tab-unsaved", "Editor", None, false, cx)
+                            .child(unsaved_dot("sheet-unsaved", cx)),
+                    ),
             )
             .child(file_header(
                 "sync-service",

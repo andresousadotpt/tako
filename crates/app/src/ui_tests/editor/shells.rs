@@ -1,11 +1,22 @@
 use std::time::Duration;
 
 use super::super::{mismatch, shell_status};
+use super::narrow::NARROW;
 use super::*;
+use crate::editor::view::OpenInEditor;
 use crate::link_state::LinkState;
 use crate::side_pane::Tab;
 
 fn with_unsaved_text_and_a_shell(cx: &mut TestAppContext) -> Repo {
+    let repo = with_a_shell(cx);
+    pick_the_terminal(&repo, cx);
+    assert!(shows_a_shell(&repo, cx));
+    repo.click("path-0-0", cx);
+    repo.type_text("mine ", cx);
+    repo
+}
+
+fn with_a_shell(cx: &mut TestAppContext) -> Repo {
     cx.executor().allow_parking();
     let repo = Repo::with_two_files(cx);
     let shell = json!({
@@ -22,11 +33,26 @@ fn with_unsaved_text_and_a_shell(cx: &mut TestAppContext) -> Repo {
     takod.set_reply(method::TERMINAL_LIST, terminals.clone());
     takod.notify_app(method::TERMINAL_CHANGED, Some(terminals));
     cx.run_until_parked();
-    pick_the_terminal(&repo, cx);
-    assert!(shows_a_shell(&repo, cx));
-    repo.click("path-0-0", cx);
-    repo.type_text("mine ", cx);
     repo
+}
+
+fn open_a_file_from_the_terminal(repo: &Repo, cx: &mut TestAppContext) {
+    pick_the_terminal(repo, cx);
+    assert!(shows_a_shell(repo, cx));
+    let file = OpenInEditor {
+        path: repo.file("lib/net.ts"),
+        line: None,
+    };
+    repo.harness
+        .window(cx)
+        .update(cx, |workspace, window, cx| {
+            workspace
+                .session_view()
+                .update(cx, |view, cx| view.open_file(file, window, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(!shows_a_shell(repo, cx));
 }
 
 fn pick_the_terminal(repo: &Repo, cx: &mut TestAppContext) {
@@ -135,4 +161,27 @@ fn an_open_file_covers_the_terminal_until_you_close_it(cx: &mut TestAppContext) 
     assert!(!repo.sees("editor", cx));
     assert!(shows_a_shell(&repo, cx));
     assert!(stops_no_shell(&repo));
+}
+
+#[gpui::test]
+fn in_a_narrow_window_the_terminal_comes_back_when_you_close_the_file(cx: &mut TestAppContext) {
+    let repo = with_a_shell(cx);
+    repo.resize(NARROW, cx);
+    open_a_file_from_the_terminal(&repo, cx);
+    assert!(!repo.sees("terminal-tab-button", cx));
+    repo.click("close-editor", cx);
+    assert!(shows_a_shell(&repo, cx));
+}
+
+#[gpui::test]
+fn closing_the_file_from_the_thread_keeps_the_thread(cx: &mut TestAppContext) {
+    let repo = with_a_shell(cx);
+    repo.resize(NARROW, cx);
+    open_a_file_from_the_terminal(&repo, cx);
+    repo.click("thread-tab", cx);
+    assert!(!shows_a_shell(&repo, cx));
+    repo.press("cmd-w", cx);
+    assert!(repo.sees("terminal-tab-button", cx));
+    assert!(repo.sees("transcript", cx));
+    assert!(!shows_a_shell(&repo, cx));
 }

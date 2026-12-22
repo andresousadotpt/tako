@@ -16,6 +16,7 @@ use crate::workspace::Selection;
 
 mod leaving;
 mod menu;
+mod narrow;
 mod on_disk;
 mod shells;
 

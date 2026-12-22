@@ -20,6 +20,7 @@ use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
 
 pub const THREAD: &str = "Thread";
+pub const EDITOR: &str = "Editor";
 pub const DIFF: &str = "Diff";
 pub const TERMINAL: &str = "Terminal";
 pub const GO_TO_THE_END: &str = "Go to the end";

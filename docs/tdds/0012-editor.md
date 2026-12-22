@@ -62,6 +62,8 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                                 |
 | [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                         | The × at the end of the head                                                                                                |
 | [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder                              |
+| [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                                  |
+| [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)           | The thread, with the **Editor** tab still there                                                                             |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -233,7 +235,11 @@ A file opens from a path in the thread's tool calls, from Cmd+click, from a file
 
 One file shows at a time. ⌃- goes back to the one before. tako keeps every file with unsaved text, and the last 10 without. Each session keeps its own open file.
 
-In a window under 1,180 px, the editor takes the thread's place too, and has no **Expand**.
+**In a window under 1,180 px,** the editor takes the thread's place, and has no **Expand**. While a file is open, the tabs are only **Thread** and **Editor** ([screen 114](../../design/previews/editor/114-narrow-editor.png) and [screen 115](../../design/previews/editor/115-narrow-thread.png)).
+
+- The blue dot on **Editor** means unsaved text.
+- A path you click opens in **Editor**. A session you come back to starts with **Thread**.
+- ⌘W closes the file from both tabs. Then the tabs of the right pane come back, with the one you used last.
 
 | The file                                                  | What happens                                                                                                            |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |

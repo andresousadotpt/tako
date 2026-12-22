@@ -4,9 +4,10 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter,
+    Anchor, AnyElement, App, AppContext, ClipboardItem, Context, Div, Entity, EventEmitter,
     InteractiveElement, IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render,
-    StyleRefinement, Styled, Subscription, Task, WeakEntity, Window, div, px,
+    StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window,
+    div, px,
 };
 use gpui_component::Size;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
@@ -29,6 +30,7 @@ use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
 use crate::composer;
 use crate::connection::Connection;
+use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
@@ -38,6 +40,8 @@ use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, ModelPicks, Picker};
 use crate::new_session::layout;
 use crate::parts::error_line::ASK_AN_AGENT;
+use crate::parts::tabs::{tab, tab_bar};
+use crate::parts::unsaved_dot::unsaved_dot;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
 use crate::side_pane::{Place, SidePane};
@@ -1821,7 +1825,10 @@ impl SessionView {
         self.editor.update(cx, |editor, _| {
             editor.give_the_whole_area(is_the_only_column)
         });
-        if is_the_only_column || self.editor.read(cx).is_expanded() {
+        if is_the_only_column {
+            return self.under_the_editor_tabs(thread, cx);
+        }
+        if self.editor.read(cx).is_expanded() {
             return div()
                 .flex_1()
                 .min_h_0()
@@ -1831,6 +1838,45 @@ impl SessionView {
         next_to(thread, self.editor.clone(), cx)
     }
 
+    fn under_the_editor_tabs(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
+        let shows_the_thread = self.editor.read(cx).is_behind_the_thread();
+        let body = if shows_the_thread {
+            in_the_middle(thread)
+        } else {
+            div().flex_1().min_h_0().child(self.editor.clone())
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(self.editor_tabs(shows_the_thread, cx))
+            .child(body)
+            .into_any_element()
+    }
+
+    fn editor_tabs(&self, shows_the_thread: bool, cx: &Context<SessionView>) -> Div {
+        let shown_file = self.editor.read(cx).shown_file();
+        let is_unsaved = shown_file.is_some_and(OpenFile::is_unsaved);
+        let thread = tab("thread-tab", labels::THREAD, None, shows_the_thread, cx)
+            .on_click(cx.listener(|view, _, window, cx| view.show_the_thread(window, cx)));
+        let editor = tab("editor-tab", labels::EDITOR, None, !shows_the_thread, cx)
+            .children(is_unsaved.then(|| unsaved_dot("editor-tab-unsaved", cx)))
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.editor
+                    .update(cx, |editor, cx| editor.come_to_the_front(window, cx))
+            }));
+        tab_bar(cx).child(thread).child(editor)
+    }
+
+    fn show_the_thread(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
+        self.editor
+            .update(cx, |editor, cx| editor.go_behind_the_thread(cx));
+        self.side_pane.update(cx, |pane, cx| pane.open_thread(cx));
+        self.composer
+            .update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
     fn under_the_tabs(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
         let column = div().flex().flex_col().flex_1().min_h_0();
         if !self.side_pane.read(cx).shows_the_thread() {
@@ -1838,16 +1884,7 @@ impl SessionView {
         }
         column
             .child(div().flex_none().child(self.side_pane.clone()))
-            .child(
-                div().flex().flex_1().min_h_0().justify_center().child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .w_full()
-                        .max_w(px(THREAD_WIDTH))
-                        .child(thread),
-                ),
-            )
+            .child(in_the_middle(thread))
             .into_any_element()
     }
 
@@ -2016,6 +2053,17 @@ impl Render for SessionView {
             .child(main)
             .into_any_element()
     }
+}
+
+fn in_the_middle(thread: AnyElement) -> Div {
+    div().flex().flex_1().min_h_0().justify_center().child(
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .max_w(px(THREAD_WIDTH))
+            .child(thread),
+    )
 }
 
 fn next_to(thread: AnyElement, pane: impl IntoElement, cx: &App) -> AnyElement {

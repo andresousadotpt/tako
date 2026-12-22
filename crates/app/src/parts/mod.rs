@@ -17,3 +17,4 @@ pub mod status_line;
 pub mod tabs;
 pub mod terminal;
 pub mod toggle;
+pub mod unsaved_dot;

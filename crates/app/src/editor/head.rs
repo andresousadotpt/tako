@@ -9,11 +9,11 @@ use gpui_kit_assets::IconName;
 use crate::actions::CloseWindow;
 use crate::editor::labels;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::unsaved_dot::unsaved_dot;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const HEIGHT: f32 = 36.;
-const DOT: f32 = 6.;
 const CLOSE_BUTTON: f32 = 20.;
 const CLOSE_ICON: f32 = 14.;
 const GAP: f32 = 14.;
@@ -74,7 +74,7 @@ pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div
                         .text_color(hsla(palette.text))
                         .child(head.path),
                 )
-                .children(head.is_unsaved.then(|| unsaved_dot(cx)))
+                .children(head.is_unsaved.then(|| unsaved_dot("unsaved", cx)))
                 .children(head.pill.map(|pill| pill.render(cx)))
                 .children(head.arm.map(|arm| {
                     div()
@@ -97,16 +97,6 @@ pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div
                 .children(can_close.then(|| close_button(cx)))
                 .children(head.buttons),
         )
-}
-
-fn unsaved_dot(cx: &App) -> AnyElement {
-    div()
-        .debug_selector(|| "unsaved".to_string())
-        .flex_none()
-        .size(px(DOT))
-        .rounded_full()
-        .bg(hsla(cx.palette().tako_blue_text))
-        .into_any_element()
 }
 
 impl Pill {

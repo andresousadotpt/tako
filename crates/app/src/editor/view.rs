@@ -87,6 +87,7 @@ pub struct EditorView {
     openings: u64,
     is_expanded: bool,
     has_the_whole_area: bool,
+    is_behind_the_thread: bool,
     ask_error: Option<(PathBuf, String)>,
     pub(super) menu: Option<OpenMenu>,
     _window_activation: Subscription,
@@ -127,6 +128,7 @@ impl EditorView {
             openings: 0,
             is_expanded: false,
             has_the_whole_area: false,
+            is_behind_the_thread: false,
             ask_error: None,
             menu: None,
             _window_activation: window_activation,
@@ -140,6 +142,7 @@ impl EditorView {
         self.session = session;
         self.openings += 1;
         self.is_expanded = false;
+        self.is_behind_the_thread = true;
         self.menu = None;
         self.watch(cx);
         cx.notify();
@@ -155,6 +158,22 @@ impl EditorView {
 
     pub fn is_expanded(&self) -> bool {
         self.is_expanded
+    }
+
+    pub fn is_behind_the_thread(&self) -> bool {
+        self.is_behind_the_thread
+    }
+
+    pub fn go_behind_the_thread(&mut self, cx: &mut Context<EditorView>) {
+        self.is_behind_the_thread = true;
+        self.menu = None;
+        cx.notify();
+    }
+
+    pub fn come_to_the_front(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
+        self.is_behind_the_thread = false;
+        self.focus_the_text(window, cx);
+        cx.notify();
     }
 
     pub fn give_the_whole_area(&mut self, whole: bool) {
@@ -281,9 +300,8 @@ impl EditorView {
                 text.set_cursor_position(start, window, cx);
             });
         }
-        self.focus_the_text(window, cx);
+        self.come_to_the_front(window, cx);
         self.watch(cx);
-        cx.notify();
     }
 
     fn change_to(&mut self, session: SessionId, shown: Shown, direction: Direction) {
@@ -343,9 +361,8 @@ impl EditorView {
             Shown::File(key.clone()),
             Direction::Forward,
         );
-        self.focus_the_text(window, cx);
+        self.come_to_the_front(window, cx);
         self.watch(cx);
-        cx.notify();
     }
 
     pub fn text_changed(&mut self, key: &FileKey, cx: &mut Context<EditorView>) {

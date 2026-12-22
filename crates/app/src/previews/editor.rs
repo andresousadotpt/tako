@@ -319,7 +319,6 @@ const LIMITS: &str = "editor/76-limits-and-failed-save";
 fn editor_screens() {
     let drawn = "ship-a-feature/12-editor";
     preview_editor("12-editor", drawn, WINDOW, Preview::open_unsaved_net);
-    preview_editor("12-editor-narrow", drawn, NARROW, Preview::open_unsaved_net);
     preview_editor("75-expanded", "editor/75-expanded", WINDOW, |preview| {
         preview.open_unsaved_net();
         preview.expand();
@@ -373,6 +372,26 @@ fn failed_save_screens() {
     });
     preview_editor("76-macos-blocks", LIMITS, WINDOW, |preview| {
         show_failed_save(preview, CantSave::BlockedByMacOs)
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn narrow_screens() {
+    let editor = "editor/114-narrow-editor";
+    let thread = "editor/115-narrow-thread";
+    preview_editor(
+        "114-narrow-editor",
+        editor,
+        NARROW,
+        Preview::open_unsaved_net,
+    );
+    preview_editor("115-narrow-thread", thread, NARROW, |preview| {
+        preview.open_unsaved_net();
+        preview.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.go_behind_the_thread(cx));
+        });
     });
 }
 
