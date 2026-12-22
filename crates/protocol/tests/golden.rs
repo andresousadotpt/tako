@@ -8,8 +8,8 @@ use tako_protocol::agent::{
 };
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
-    ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, SessionStopParams,
-    SessionStopResult,
+    ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, NEW_AGENT_SESSION,
+    SessionStopParams, SessionStopResult,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, NoAttachData};
@@ -870,6 +870,11 @@ fn arm_messages() -> Vec<(&'static str, String)> {
         ("arm-stop-request", request(method::ARM_STOP, arm_params())),
         ("arm-stop-result", result(Empty {})),
         (
+            "arm-start-again-request",
+            request(method::ARM_START_AGAIN, arm_params()),
+        ),
+        ("arm-start-again-result", result(Empty {})),
+        (
             "arm-history-request",
             request(method::ARM_HISTORY, arm_params()),
         ),
@@ -909,6 +914,16 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                 ArmUpdate {
                     arm: arm(),
                     update: text_chunk(),
+                },
+            ),
+        ),
+        (
+            "arm-update-new-agent-session",
+            notification(
+                method::ARM_UPDATE,
+                ArmUpdate {
+                    arm: arm(),
+                    update: json!({"sessionUpdate": NEW_AGENT_SESSION}),
                 },
             ),
         ),

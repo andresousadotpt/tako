@@ -416,6 +416,12 @@ impl Takod for FakeTakod {
         self.answer(method::ARM_STOP, json!({"arm": arm}), || Ok(Empty {}))
     }
 
+    fn start_arm_again(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        self.answer(method::ARM_START_AGAIN, json!({"arm": arm}), || {
+            Ok(Empty {})
+        })
+    }
+
     fn arm_history(&self, arm: &ArmId) -> Result<ArmHistoryResult, CallError> {
         self.answer(method::ARM_HISTORY, json!({"arm": arm}), || {
             Ok(ArmHistoryResult::default())

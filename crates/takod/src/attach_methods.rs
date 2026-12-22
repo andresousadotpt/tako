@@ -14,7 +14,6 @@ use tako_protocol::{RpcError, method};
 use tokio::sync::oneshot;
 
 use crate::agents::env::AgentEnv;
-use crate::arm_methods;
 use crate::arms::Command;
 use crate::arms::attach::arm_busy;
 use crate::clients::ConnectionId;
@@ -82,20 +81,6 @@ pub fn release(daemon: &Daemon, connection: ConnectionId) {
     for arm in daemon.arms().unlock_every_arm_of(connection) {
         notify_session_changed(daemon, &arm);
     }
-}
-
-pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
-    if daemon.arms().is_running(arm) || daemon.arms().is_attached(arm) {
-        return;
-    }
-    let Ok((file, record)) = arm_record(daemon, arm) else {
-        return;
-    };
-    if record.agent_session.is_none() || record.failure.is_some() {
-        return;
-    }
-    let identified = identify_folders(daemon, file.folders.clone()).await;
-    arm_methods::restore_arm(daemon, &file, &record, &identified).await;
 }
 
 pub fn arm_record(daemon: &Daemon, arm: &ArmId) -> Result<(SessionFile, ArmRecord), RpcError> {

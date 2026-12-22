@@ -14,9 +14,16 @@ pub enum Workplace {
     Join(Worktree),
     Restore {
         worktree: Worktree,
-        agent_session: String,
+        agent_session: OldAgentSession,
         context: Option<String>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OldAgentSession {
+    None,
+    Load(String),
+    LoadOrReplace(String),
 }
 
 impl Workplace {

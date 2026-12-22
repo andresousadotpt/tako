@@ -43,6 +43,12 @@ impl Arms {
     }
 }
 
+impl Arms {
+    pub fn refuse_attached(&self, arm: &ArmId) -> Result<(), RpcError> {
+        self.registry().refuse_attached(arm)
+    }
+}
+
 impl Registry {
     pub(super) fn refuse_attached(&self, arm: &ArmId) -> Result<(), RpcError> {
         if self.attached.contains_key(arm) {

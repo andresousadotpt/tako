@@ -29,7 +29,7 @@ use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, Waiting};
 use super::queued::QueuedPrompt;
 use super::redaction::redact_shown;
-use super::workplace::{self, Workplace};
+use super::workplace::{self, OldAgentSession, Workplace};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
     self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, Restore, SessionSetup,
@@ -52,6 +52,7 @@ use crate::mcp::sign_in::Owner;
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
 pub const LAST_WORDS_WAIT: Duration = Duration::from_secs(1);
+pub const AGENT_SESSION_NOT_FOUND: i32 = -32002;
 pub const CANCELLED: &str = "cancelled";
 pub const MODE_SET_WAIT: Duration = Duration::from_secs(10);
 
@@ -218,7 +219,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 batch: Batch::default(),
                 flush_at: None,
                 opened,
-                holds_work: opened != Opened::New,
+                holds_work: opened.has_old_work(),
                 turn: None,
             };
             runner.live(commands).await;
@@ -386,30 +387,51 @@ async fn open_agent_session(
     setup: &SessionSetup,
 ) -> Result<(AgentSession, Opened), Failure> {
     let Workplace::Restore { agent_session, .. } = &spec.workplace else {
-        return client
-            .new_session(setup)
-            .await
-            .map(|session| (session, Opened::New))
-            .map_err(|error| agent_failure(&error));
+        return new_agent_session(client, setup, Opened::New).await;
     };
-    let id = SessionId::new(agent_session.as_str());
-    let restored = client
-        .restore(capabilities, &id, setup)
+    let (id, may_replace) = match agent_session {
+        OldAgentSession::None => return new_agent_session(client, setup, Opened::New).await,
+        OldAgentSession::Load(id) => (id, false),
+        OldAgentSession::LoadOrReplace(id) => (id, true),
+    };
+    let id = SessionId::new(id.as_str());
+    match client.restore(capabilities, &id, setup).await {
+        Ok(Some(session)) => Ok((session, opened_by_restore(capabilities))),
+        Ok(None) if !may_replace => Err(cant_restore(spec)),
+        Err(error) if !may_replace || i32::from(error.code) != AGENT_SESSION_NOT_FOUND => {
+            Err(agent_failure(&error))
+        }
+        Ok(None) | Err(_) => new_agent_session(client, setup, Opened::Replaced).await,
+    }
+}
+
+async fn new_agent_session(
+    client: &AcpClient,
+    setup: &SessionSetup,
+    opened: Opened,
+) -> Result<(AgentSession, Opened), Failure> {
+    client
+        .new_session(setup)
         .await
-        .map_err(|error| agent_failure(&error))?;
-    let opened = match client::restore_kind(capabilities) {
+        .map(|session| (session, opened))
+        .map_err(|error| agent_failure(&error))
+}
+
+fn opened_by_restore(capabilities: &AgentCapabilities) -> Opened {
+    match client::restore_kind(capabilities) {
         Restore::Resume => Opened::Resumed,
         Restore::Load | Restore::StartAgain => Opened::Loaded,
-    };
-    restored
-        .map(|session| (session, opened))
-        .ok_or_else(|| Failure {
-            code: code::INTERNAL_ERROR,
-            message: format!(
-                "{} can't load or resume its agent session. Start the arm again.",
-                spec.shown_name
-            ),
-        })
+    }
+}
+
+fn cant_restore(spec: &ArmSpec) -> Failure {
+    Failure {
+        code: code::INTERNAL_ERROR,
+        message: format!(
+            "{} can't load or resume its agent session. Start the arm again.",
+            spec.shown_name
+        ),
+    }
 }
 
 async fn set_mode(

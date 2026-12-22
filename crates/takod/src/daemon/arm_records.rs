@@ -89,6 +89,7 @@ impl Daemon {
                 .sessions
                 .record(arm)
                 .ok_or_else(|| arms::arm_not_found(arm))?;
+            self.arms.refuse_attached(arm)?;
             if self.arms.is_running(arm) || record.failure != wanted.record.failure {
                 return Ok(Claim::Taken);
             }

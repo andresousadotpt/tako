@@ -287,7 +287,7 @@ impl Arms {
         let in_turn = registry
             .arms
             .values()
-            .filter(|entry| entry.in_turn || entry.starts_again)
+            .filter(|entry| entry.is_working())
             .map(|entry| &entry.session);
         state::derive(in_turn, registry.permissions.sessions())
     }
@@ -340,6 +340,10 @@ impl Arms {
 
     pub fn in_turn(&self) -> Vec<ArmId> {
         self.select(|entry| entry.in_turn)
+    }
+
+    pub fn working(&self) -> Vec<ArmId> {
+        self.select(ArmEntry::is_working)
     }
 
     pub fn of_session(&self, session: &SessionId) -> Vec<ArmId> {
@@ -471,6 +475,10 @@ impl Arms {
 }
 
 impl ArmEntry {
+    fn is_working(&self) -> bool {
+        self.in_turn || self.starts_again
+    }
+
     fn last_work(&self) -> LastWork {
         LastWork {
             session: self.session.clone(),
@@ -749,6 +757,26 @@ mod tests {
         );
         arms.forget_histories_of(&api());
         assert!(arms.history(&arm).is_err());
+    }
+
+    #[test]
+    fn an_arm_works_from_the_moment_it_starts_again() {
+        let arms = Arms::default();
+        let arm = ArmId("codex-1".to_string());
+        let restored = Restored {
+            session: &api(),
+            repo: &api_repo(),
+            agent: "codex",
+            arm: &arm,
+            queue: Vec::new(),
+            new_prompt: None,
+            has_failed: true,
+        };
+        let _commands = arms.restore(restored).unwrap();
+        assert_eq!(arms.working(), [arm.clone()]);
+        assert!(arms.in_turn().is_empty());
+        arms.has_started_again(&arm);
+        assert!(arms.working().is_empty());
     }
 
     fn over_at_once() -> RateLimit {

@@ -1,9 +1,11 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
-use tako_protocol::arm::ArmId;
+use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::method;
 use tako_protocol::session::SessionArm;
 use tako_protocol::types::SessionSummary;
 use tako_testkit::TempHome;
@@ -14,6 +16,14 @@ use crate::git::repo_with_readme;
 
 const AGENT: &str = "fake";
 const LOG: &str = "requests.jsonl";
+const WRAPPED: &str = "wrapped-agent";
+
+pub const LOADS: &str = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true } }\n";
+pub const NEW: &str = "    - expect: session/new\n";
+pub const TURN: &str = "    - expect: session/prompt\n    - text: Done\n    - end_turn\n";
+pub const CRASH: &str = "    - expect: session/prompt\n    - crash\n";
+pub const CRASH_AFTER_AN_UPDATE: &str =
+    "    - expect: session/prompt\n    - text: Reading\n    - crash\n";
 
 pub struct OneAgent {
     pub home: Arc<TempHome>,
@@ -22,11 +32,15 @@ pub struct OneAgent {
 
 impl OneAgent {
     pub fn new(program: &Path, script: &str) -> OneAgent {
+        OneAgent::with_profile(program, script, "")
+    }
+
+    pub fn with_profile(program: &Path, script: &str, extra: &str) -> OneAgent {
         let home = Arc::new(TempHome::new());
         let agent = FakeAgent {
             name: AGENT,
             script: "steps: []\n",
-            extra: "",
+            extra,
         };
         write_agents(home.path(), program, &[agent]);
         let one = OneAgent {
@@ -35,6 +49,14 @@ impl OneAgent {
         };
         one.write_script(script);
         one
+    }
+
+    pub fn crashed(program: &Path, script: &str) -> (OneAgent, Arms, ArmId) {
+        let agent = OneAgent::new(program, script);
+        let arms = agent.open();
+        let arm = arms.start(AGENT, "Fix the bug");
+        let _: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+        (agent, arms, arm)
     }
 
     pub fn write_script(&self, script: &str) {
@@ -90,6 +112,29 @@ impl OneAgent {
     fn log(&self) -> PathBuf {
         self.home.path().join(LOG)
     }
+}
+
+pub fn wrapped_agent(folder: &Path, fake_agent: &str, first: &str) -> PathBuf {
+    let path = folder.join(WRAPPED);
+    let script = format!("#!/bin/sh\n{first}\nexec '{fake_agent}' \"$@\"\n");
+    fs::write(&path, script).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+pub fn written_pid(program: &Path) -> i32 {
+    let file = program.with_file_name(format!("{WRAPPED}.pid"));
+    fs::read_to_string(file).unwrap().trim().parse().unwrap()
+}
+
+pub fn texts(updates: &[Value]) -> Vec<String> {
+    updates
+        .iter()
+        .map(|update| match update["content"]["text"].as_str() {
+            Some(text) => text.to_string(),
+            None => update["sessionUpdate"].as_str().unwrap().to_string(),
+        })
+        .collect()
 }
 
 pub fn text_of(content: &Value) -> String {

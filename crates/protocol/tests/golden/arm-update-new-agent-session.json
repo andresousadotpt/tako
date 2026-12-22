@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"arm.update","params":{"arm":"claude-code-1","update":{"sessionUpdate":"_tako/new_agent_session"}}}

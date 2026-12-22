@@ -9,6 +9,7 @@ mod atomic;
 mod attach_methods;
 pub mod bots;
 mod clients;
+mod comeback_methods;
 mod config;
 mod connection;
 mod daemon;

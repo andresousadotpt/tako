@@ -518,6 +518,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.prompt`         | Request      | `arm`, `prompt`                                          | `{}` once sent or queued. Brings a stopped or failed arm back                                                               |
 | `arm.cancel`         | Request      | `arm`                                                    | `{}`                                                                                                                        |
 | `arm.stop`           | Request      | `arm`                                                    | `{}` once the process exits. A failed arm becomes `stopped`                                                                 |
+| `arm.start_again`    | Request      | `arm`                                                    | `{}` once the agent starts, or if the arm already runs. See [Start again](#start-again)                                     |
 | `arm.history`        | Request      | `arm`                                                    | `updates`: every `arm.update` so far, your prompts too. Brings a stopped arm back, but not a failed one                     |
 | `arm.attach`         | Request      | `arm`                                                    | `command`, `args`, `folder`, `env`, and `note` if the profile has one                                                       |
 | `arm.detach`         | Request      | `arm`                                                    | `{}`                                                                                                                        |
@@ -538,6 +539,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `permission.closed`  | Notification |                                                          | `permission`, `outcome`                                                                                                     |
 
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
+- **One update is tako's own:** `{"sessionUpdate": "_tako/new_agent_session"}`. `takod` puts it in an arm's history when the arm [starts again](#start-again) with a new agent session after earlier work. The prompts it sends next follow it.
 - **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, and `failure` (the last `arm.failed`, or `null`). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure`. So an app that connects late learns each arm's state with one call.
 - **Your prompts** go into the arm's history as `user_message_chunk` updates. `arm.prompt` sends one as `arm.update` at once. The prompt of `arm.start` comes as `arm.update` right after `arm.started`.
 - **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` says whether the profile has an `attach` command. See [TDD 0008](0008-session-view.md#what-takod-adds).
@@ -550,14 +552,14 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 New error codes:
 
-| Code     | Name               | When                                                                                   | `data`                            |
-| -------- | ------------------ | -------------------------------------------------------------------------------------- | --------------------------------- |
-| `-32009` | Agent not ready    | `arm.start` on an agent that isn't `ready`                                             | `agent`, `state`, `reason`        |
-| `-32010` | Arm busy           | `arm.attach` during a turn or while a prompt waits, or `arm.prompt` to an attached arm | `arm`, `attached`                 |
-| `-32011` | No attach          | `arm.attach` on a profile with no `attach`                                             | `agent`                           |
-| `-32012` | Mode not offered   | `session.set_mode` that no arm in the session can take                                 | `mode`                            |
-| `-32019` | Model not offered  | `arm.start` with a model setting for another agent                                     | `agent`, `from`                   |
-| `-32020` | Option not offered | `permission.answer` with an option ID the prompt didn't offer                          | `permission`, `option`, `offered` |
+| Code     | Name               | When                                                                                                        | `data`                            |
+| -------- | ------------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `-32009` | Agent not ready    | `arm.start` or `arm.start_again` on an agent that isn't `ready`                                             | `agent`, `state`, `reason`        |
+| `-32010` | Arm busy           | `arm.attach` during a turn or while a prompt waits, or `arm.prompt` or `arm.start_again` to an attached arm | `arm`, `attached`                 |
+| `-32011` | No attach          | `arm.attach` on a profile with no `attach`                                                                  | `agent`                           |
+| `-32012` | Mode not offered   | `session.set_mode` that no arm in the session can take                                                      | `mode`                            |
+| `-32019` | Model not offered  | `arm.start` with a model setting for another agent                                                          | `agent`, `from`                   |
+| `-32020` | Option not offered | `permission.answer` with an option ID the prompt didn't offer                                               | `permission`, `option`, `offered` |
 
 An arm that can't take the session's mode fails with `arm.failed` and code `-32012`. An arm whose model the agent doesn't offer fails with `arm.failed` and code `-32019`.
 

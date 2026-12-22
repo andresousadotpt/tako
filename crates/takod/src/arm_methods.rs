@@ -19,32 +19,26 @@ use tokio::time::timeout;
 
 use crate::agents::delivery;
 use crate::agents::start::StartPlan;
-use crate::arms::failure::{Failing, Failure};
 use crate::arms::model::ModelPlan;
 use crate::arms::runner::{self, ArmSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, StopKind};
 use crate::attach_methods;
+use crate::comeback_methods::{self, Revived};
 use crate::daemon::Daemon;
-use crate::daemon::arm_records::{Claim, Wanted};
 use crate::model_settings::{self, Resolved};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
-use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::sessions::file::SessionFile;
 use crate::trust_methods;
 use crate::worktrees::{NewWorktree, Worktree};
 
 pub const STOP_EVERY_ARM_LIMIT: Duration = Duration::from_secs(10);
 
-struct Placement {
-    repo: RepoId,
-    workplace: Workplace,
-    additional_directories: Vec<PathBuf>,
-}
-
-enum Revived {
-    Now(Option<Value>),
-    Taken,
+pub struct Placement {
+    pub repo: RepoId,
+    pub workplace: Workplace,
+    pub additional_directories: Vec<PathBuf>,
 }
 
 struct Target {
@@ -142,7 +136,7 @@ fn chosen_repo(asked: Option<&RepoId>, identified: &Identified) -> Result<RepoId
         .ok_or_else(|| RpcError::invalid_params("repo"))
 }
 
-fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<PathBuf> {
+pub fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<PathBuf> {
     identified
         .iter()
         .filter(|(_, folder_repo)| folder_repo.as_ref() != Some(repo))
@@ -150,7 +144,7 @@ fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<PathBuf> {
         .collect()
 }
 
-fn arm_spec(
+pub fn arm_spec(
     daemon: &Daemon,
     file: &SessionFile,
     arm: &ArmId,
@@ -182,84 +176,6 @@ fn arm_spec(
         plan,
         temp: daemon.config().arm_temp.join(&arm.0),
     }
-}
-
-pub async fn restore_queued_arms(
-    daemon: &Arc<Daemon>,
-    file: &SessionFile,
-    identified: &Identified,
-) {
-    let queued = file.arms.iter().filter(|record| {
-        record.agent_session.is_some()
-            && record.failure.is_none()
-            && !record.queue.is_empty()
-            && !is_live(daemon, &record.arm)
-    });
-    for record in queued {
-        restore_arm(daemon, file, record, identified).await;
-    }
-}
-
-fn is_live(daemon: &Daemon, arm: &ArmId) -> bool {
-    daemon.arms().is_running(arm) || daemon.arms().is_attached(arm)
-}
-
-pub async fn restore_arm(
-    daemon: &Arc<Daemon>,
-    file: &SessionFile,
-    record: &ArmRecord,
-    identified: &Identified,
-) {
-    if let Err(error) = revive(daemon, file, record, identified, None).await {
-        let failing = Failing {
-            arm: &record.arm,
-            agent: &record.agent,
-            shown_name: &daemon.agents().shown_name(&record.agent),
-            process: None,
-        };
-        failing.arm_didnt_come_back(daemon, &Failure::from(error));
-    }
-}
-
-async fn revive(
-    daemon: &Arc<Daemon>,
-    file: &SessionFile,
-    record: &ArmRecord,
-    identified: &Identified,
-    new_prompt: Option<&str>,
-) -> Result<Revived, RpcError> {
-    let agent_session = record
-        .agent_session
-        .clone()
-        .ok_or_else(|| arms::arm_not_found(&record.arm))?;
-    trust_methods::check_unchecked(daemon, identified).await;
-    let plan = plan(daemon, &record.agent).await?;
-    let plan = trust_methods::fit_plan(daemon, &file.folders, &record.agent, plan);
-    let wanted = Wanted { record, new_prompt };
-    let won = match daemon.claim_arm(&wanted)? {
-        Claim::Won(won) => *won,
-        Claim::Taken => return Ok(Revived::Taken),
-    };
-    let placement = Placement {
-        repo: won.record.repo.clone(),
-        workplace: Workplace::Restore {
-            worktree: won.record.worktree(),
-            agent_session,
-            context: won.record.context.clone(),
-        },
-        additional_directories: other_folders(identified, &won.record.repo),
-    };
-    let spec = arm_spec(
-        daemon,
-        &won.file,
-        &won.record.arm,
-        &won.record.agent,
-        placement,
-        plan,
-        won.record.model.clone(),
-    );
-    tokio::spawn(runner::run(Arc::clone(daemon), spec, won.commands));
-    Ok(Revived::Now(won.shown_prompt))
 }
 
 pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
@@ -297,7 +213,7 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         arm: field(params.as_ref(), "arm")?,
         prompt: field(params.as_ref(), "prompt")?,
     };
-    let update = match bring_back_with(&daemon, &params).await? {
+    let update = match comeback_methods::prompt_an_ended_arm(&daemon, &params).await? {
         Revived::Now(Some(shown)) => shown,
         Revived::Now(None) | Revived::Taken => {
             arms::submit_yours(&daemon, &params.arm, params.prompt)?
@@ -309,18 +225,6 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
     };
     daemon.notify_apps(method::ARM_UPDATE, update);
     Ok(Empty {})
-}
-
-async fn bring_back_with(
-    daemon: &Arc<Daemon>,
-    params: &ArmPromptParams,
-) -> Result<Revived, RpcError> {
-    if is_live(daemon, &params.arm) {
-        return Ok(Revived::Taken);
-    }
-    let (file, record) = attach_methods::arm_record(daemon, &params.arm)?;
-    let identified = identify_folders(daemon, file.folders.clone()).await;
-    revive(daemon, &file, &record, &identified, Some(&params.prompt)).await
 }
 
 pub fn cancel(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
@@ -338,7 +242,7 @@ pub async fn history(
     let params = ArmParams {
         arm: field(params.as_ref(), "arm")?,
     };
-    attach_methods::bring_back(&daemon, &params.arm).await;
+    comeback_methods::bring_back(&daemon, &params.arm).await;
     let updates = match daemon.arms().history(&params.arm) {
         Err(_) if has_failed(&daemon, &params.arm) => Vec::new(),
         history => history?,

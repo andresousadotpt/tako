@@ -13,6 +13,7 @@ use crate::types::{Empty, SessionId};
 use crate::{code, method};
 
 pub const QUEUED: &str = "queued";
+pub const NEW_AGENT_SESSION: &str = "_tako/new_agent_session";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -133,6 +134,10 @@ impl Client {
 
     pub fn stop_arm(&self, arm: &ArmId) -> Result<Empty, CallError> {
         self.call_with(method::ARM_STOP, &arm_params(arm))
+    }
+
+    pub fn start_arm_again(&self, arm: &ArmId) -> Result<Empty, CallError> {
+        self.call_with(method::ARM_START_AGAIN, &arm_params(arm))
     }
 
     pub fn arm_history(&self, arm: &ArmId) -> Result<ArmHistoryResult, CallError> {

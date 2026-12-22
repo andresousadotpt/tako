@@ -43,6 +43,7 @@ pub const ARM_START: &str = "arm.start";
 pub const ARM_PROMPT: &str = "arm.prompt";
 pub const ARM_CANCEL: &str = "arm.cancel";
 pub const ARM_STOP: &str = "arm.stop";
+pub const ARM_START_AGAIN: &str = "arm.start_again";
 pub const ARM_HISTORY: &str = "arm.history";
 pub const ARM_ATTACH: &str = "arm.attach";
 pub const ARM_DETACH: &str = "arm.detach";

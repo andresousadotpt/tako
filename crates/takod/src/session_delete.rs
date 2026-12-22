@@ -74,11 +74,11 @@ fn refuse_busy(daemon: &Daemon, file: &SessionFile) -> Result<(), RpcError> {
     {
         return Err(arm_busy(&attached.arm, true));
     }
-    let in_turn = arms.in_turn();
+    let at_work = arms.working();
     let working = arms
         .of_session(&file.session)
         .into_iter()
-        .find(|arm| in_turn.contains(arm) || file.arm(arm).is_none());
+        .find(|arm| at_work.contains(arm) || file.arm(arm).is_none());
     working.map_or(Ok(()), |arm| Err(arm_busy(&arm, false)))
 }
 

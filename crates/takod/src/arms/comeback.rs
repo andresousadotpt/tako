@@ -1,4 +1,5 @@
-use serde_json::Value;
+use serde_json::{Value, json};
+use tako_protocol::arm::NEW_AGENT_SESSION;
 
 use super::YOUR_MESSAGE;
 use super::queued::QueuedPrompt;
@@ -6,8 +7,15 @@ use super::queued::QueuedPrompt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opened {
     New,
+    Replaced,
     Loaded,
     Resumed,
+}
+
+impl Opened {
+    pub fn has_old_work(self) -> bool {
+        matches!(self, Opened::Loaded | Opened::Resumed)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,14 +47,32 @@ impl Comeback {
         let since = history.split_off(self.before.min(history.len()));
         let kept = std::mem::take(history);
         *history = match opened {
-            Opened::New | Opened::Resumed if self.has_kept => joined(kept, replay),
-            Opened::New => joined(replay, self.queue.iter().filter_map(shown).collect()),
+            Opened::Resumed if self.has_kept => joined(kept, replay),
             Opened::Loaded | Opened::Resumed => {
                 joined(with_resent(replay, &self.queue), yours(&self.queue))
             }
+            Opened::Replaced => self.below_a_marker(kept, replay),
+            Opened::New if has_agent_work(&kept) => self.below_a_marker(kept, replay),
+            Opened::New if self.has_kept => joined(kept, replay),
+            Opened::New => joined(replay, self.sent_next()),
         };
         history.extend(since);
     }
+
+    fn below_a_marker(&self, kept: Vec<Value>, replay: Vec<Value>) -> Vec<Value> {
+        let above = if self.has_kept { kept } else { Vec::new() };
+        let marked = joined(above, vec![json!({"sessionUpdate": NEW_AGENT_SESSION})]);
+        joined(joined(marked, replay), self.sent_next())
+    }
+
+    fn sent_next(&self) -> Vec<Value> {
+        self.queue.iter().filter_map(shown).collect()
+    }
+}
+
+fn has_agent_work(kept: &[Value]) -> bool {
+    kept.iter()
+        .any(|update| update["sessionUpdate"] != YOUR_MESSAGE)
 }
 
 fn joined(mut first: Vec<Value>, then: Vec<Value>) -> Vec<Value> {
@@ -88,8 +114,6 @@ fn ends_with_your(replay: &[Value], prompt: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn message(who: &str, text: &str) -> Value {
@@ -168,6 +192,42 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(history, kept);
+    }
+
+    fn marker() -> Value {
+        json!({"sessionUpdate": NEW_AGENT_SESSION})
+    }
+
+    #[test]
+    fn a_new_agent_session_after_work_shows_a_line_and_your_prompt_again() {
+        let kept = vec![you("Fix the bug"), agent("Half an answer")];
+        for how in [Opened::New, Opened::Replaced] {
+            let queue = vec![queued(fix().going_on())];
+            let history = opened(queue, Some(kept.clone()), how, Vec::new());
+            assert_eq!(
+                history,
+                [
+                    you("Fix the bug"),
+                    agent("Half an answer"),
+                    marker(),
+                    you("Fix the bug"),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_agent_session_before_any_work_shows_your_prompt_once() {
+        let kept = vec![you("Fix the bug")];
+        let queue = vec![queued(fix().sent_again())];
+        let history = opened(queue, Some(kept.clone()), Opened::New, Vec::new());
+        assert_eq!(history, kept);
+    }
+
+    #[test]
+    fn a_replaced_agent_session_with_nothing_kept_still_shows_the_line() {
+        let history = opened(resent_and_yours(), None, Opened::Replaced, Vec::new());
+        assert_eq!(history, [marker(), you("Fix the bug"), you("Add a test")]);
     }
 
     #[test]

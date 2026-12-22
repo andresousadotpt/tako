@@ -11,7 +11,7 @@ use tako_protocol::session::{
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
 
-use crate::arm_methods;
+use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::index::Job;
 use crate::params::field;
@@ -114,7 +114,7 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
         let identified = identify_folders(&daemon, file.folders.clone()).await;
         daemon.add_repos(&session, &identified);
         trust_methods::check_all(Arc::clone(&daemon), identified.clone()).await;
-        arm_methods::restore_queued_arms(&daemon, &file, &identified).await;
+        comeback_methods::restore_queued_arms(&daemon, &file, &identified).await;
     });
 }
 

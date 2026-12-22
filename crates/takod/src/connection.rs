@@ -19,6 +19,7 @@ use crate::arm_methods;
 use crate::ask_methods;
 use crate::attach_methods;
 use crate::clients::{self, ConnectionId, Outbox};
+use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::diff_methods;
 use crate::file_methods;
@@ -219,6 +220,10 @@ impl Connection {
             method::ARM_STOP => self.reply_later(
                 id,
                 arm_methods::stop(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::ARM_START_AGAIN => self.reply_later(
+                id,
+                comeback_methods::start_again(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::ARM_ATTACH => self.reply_later(
                 id,
