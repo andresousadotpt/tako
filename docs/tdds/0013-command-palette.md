@@ -28,7 +28,7 @@ It follows these docs:
 | [6 Command palette](../../design/previews/scale/6-palette.png)        | A card over the dimmed workspace. You typed "login sometimes fails on the first try". The first row starts a new session with that text, with chips for the folder, the loop, and the learning. Under it: the same task as urgent, and related sessions, tours, and questions. A footer lists the keys |
 | [28 General](../../design/previews/repos-and-settings/28-general.png) | The setting "Open tako from any app", with a `⌥ Space` dropdown                                                                                                                                                                                                                                        |
 
-Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut. Screens 93 and 94 show the folder of a new session, and wait for approval.
+Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut. Screens 93 and 94 show the folder of a new session.
 
 ### What exists today
 
@@ -125,7 +125,7 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 
 ### Overlay and panel
 
-- **Overlay.** `Workspace` draws the view over itself: 600 px wide, 150 px from the top, on a dimmed background. It doesn't use gpui-component's `Dialog`, which needs its `Root` view. Closing it gives the focus back to what had it, so a half-written prompt stays.
+- **Overlay.** `Workspace` draws the view over itself: 600 px wide, 150 px from the top, on the `dim` color of [TDD 0009](0009-theme.md#color-roles). It doesn't use gpui-component's `Dialog`, which needs its `Root` view. Closing it gives the focus back to what had it, so a half-written prompt stays.
 - **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. It closes on Esc, on ⌥ Space, and when it loses the focus. It's a new view each time, so it always opens empty.
 - **Enter in the panel** closes it. If the row needs the main window, tako opens or shows that window, brings tako to the front, and runs the row there.
 - **A click outside the card** closes the overlay. It doesn't reach what's below.
@@ -151,7 +151,7 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 
 "-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
 
-The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit.
+The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, and both Quit rows an arrow out of a door.
 
 **Delete session** ships with #36. It deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)).
 
@@ -184,9 +184,9 @@ To add one, a feature:
 ### Start a session from the palette
 
 1. You type "login sometimes fails on the first try". The New session row shows your text and a folder chip, like `AP in api`.
-2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens macOS's folder picker.
-3. **Tab** changes the chip, once you approve the mockup of its list. See [Open](#open). The list shows your repo folders, and the field filters them. Enter picks one, and Esc goes back with your text kept.
-4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. `session.open` gives back the session that has only that folder, if there is one, so the arm starts there. See [Open](#open).
+2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens macOS's folder picker. The folder you pick only fills the chip. Enter then starts the session.
+3. **Tab** changes the chip. It lists your repo folders ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)), and the field filters them ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Enter picks one, and Esc goes back with your text kept. For now, the list leaves out folders tako doesn't know yet.
+4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. A task always gets a new session. Today, `session.open` gives back the session that has only that folder, if there is one, so `takod` must change first.
 5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you hadn't sent there stays, above the new text.
 
 Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the learning chip, "which you never read", and "Learn: Balanced" (#53). Tab then goes from the loop to the folder to the learning, so the footer's "Tab change loop" is true.
@@ -222,14 +222,14 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 
 ### Keys
 
-| Key         | What it does                                                      |
-| ----------- | ----------------------------------------------------------------- |
-| ↑ ↓         | Move. It goes around at the ends                                  |
-| Enter       | Run the row                                                       |
-| ⌘↵          | Start the text as an urgent task (#45)                            |
-| Tab         | Change the New session row's chips, once approved ([Open](#open)) |
-| Esc         | Go back from the folder list. Else clear the text. Else close     |
-| ⌘K, ⌥ Space | Close                                                             |
+| Key         | What it does                                                  |
+| ----------- | ------------------------------------------------------------- |
+| ↑ ↓         | Move. It goes around at the ends                              |
+| Enter       | Run the row                                                   |
+| ⌘↵          | Start the text as an urgent task (#45)                        |
+| Tab         | Change the New session row's chips                            |
+| Esc         | Go back from the folder list. Else clear the text. Else close |
+| ⌘K, ⌥ Space | Close                                                         |
 
 These keys mean other things in a text field, so the palette binds its own for the field inside its `CommandPalette` key context.
 
@@ -367,8 +367,14 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-- **The folder list that Tab opens has drawings that wait for approval:** the list ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)) and its other states ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Tab does nothing until the user approves them.
-- **Does New session always make a new session?** Today `session.open` reuses the one that has only that folder. A new one each time needs a change in `takod`.
+None. The user answered each question on 2026-12-21 and 2026-12-22.
+
+What the user decided on 2026-12-22, with screens 93 and 94:
+
+- **With no session yet, picking a folder only fills the chip.** Enter then starts the session ([Start a session from the palette](#start-a-session-from-the-palette)).
+- **The folder list leaves out folders tako doesn't know yet,** for now ([Start a session from the palette](#start-a-session-from-the-palette)).
+- **A task from the palette always opens a new session** ([Start a session from the palette](#start-a-session-from-the-palette)).
+- **The overlay's color stays as built** ([Overlay and panel](#overlay-and-panel)). So do the icons for Stop all, Close window, Install, and Quit ([What the palette lists](#what-the-palette-lists)).
 
 What the user decided on 2026-12-21:
 

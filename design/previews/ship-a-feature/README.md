@@ -26,21 +26,21 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 22. [62-second-pr-fails.png](62-second-pr-fails.png): edge case: the second of three PRs fails
 23. [63-session-menu.png](63-session-menu.png): edge case: a session's right-click menu
 24. [64-delete-ignored-files.png](64-delete-ignored-files.png): edge case: delete a session when only ignored files would be lost
-25. [65-delete-folder-gone.png](65-delete-folder-gone.png): edge case: delete a session when a repo's folder is gone (the words "or its branches" wait for approval)
+25. [65-delete-folder-gone.png](65-delete-folder-gone.png): edge case: delete a session when a repo's folder is gone
 26. [66-kept-branch.png](66-kept-branch.png): edge case: the note about a kept branch after a delete
 27. [67-session-menu-arm-working.png](67-session-menu-arm-working.png): edge case: the same menu while an arm works
 28. [85-delete-gone-and-changes.png](85-delete-gone-and-changes.png): edge case: delete a session when a repo's folder is gone and another repo has uncommitted changes
 29. [86-worktree-kept.png](86-worktree-kept.png): edge case: after a merge, tako kept a worktree with an ignored file
 30. [87-worktree-question.png](87-worktree-question.png): edge case: after a merge, a worktree has uncommitted changes
-31. [95-delete-failed.png](95-delete-failed.png): edge case: git couldn't delete a worktree, so the session stays (waits for approval)
-32. [96-delete-failed-arm-working.png](96-delete-failed-arm-working.png): edge case: an arm started to work before the delete (waits for approval)
-33. [97-deleting.png](97-deleting.png): edge case: a delete is running (waits for approval)
-34. [98-delete-submodule-commits.png](98-delete-submodule-commits.png): edge case: delete a session when only commits in submodules would be lost (waits for approval)
-35. [99-delete-changes-and-submodules.png](99-delete-changes-and-submodules.png): edge case: delete a session with uncommitted changes and commits in submodules (waits for approval)
-36. [100-delete-gone-and-ignored-files.png](100-delete-gone-and-ignored-files.png): edge case: delete a session when a repo's folder is gone and the other repos have only ignored files (waits for approval)
-37. [101-files-tab.png](101-files-tab.png): the Files tab, with the mouse over a row (waits for approval)
-38. [102-files-with-no-lines.png](102-files-with-no-lines.png): edge case: what a file shows instead of a diff (waits for approval)
-39. [103-changed-words.png](103-changed-words.png): the changed words inside a line, in a diff as gpui-component draws it (waits for approval)
-40. [104-worktree-gone-and-too-many-files.png](104-worktree-gone-and-too-many-files.png): edge case: the right pane when a worktree is gone, and with more than 5,000 changed files (waits for approval)
-41. [105-narrow-thread.png](105-narrow-thread.png): edge case: a narrow window, with the thread open (waits for approval)
-42. [106-narrow-diff.png](106-narrow-diff.png): edge case: a narrow window, with the diff open (waits for approval)
+31. [95-delete-failed.png](95-delete-failed.png): edge case: git couldn't delete a worktree, so the session stays
+32. [96-delete-failed-arm-working.png](96-delete-failed-arm-working.png): edge case: an arm started to work before the delete
+33. [97-deleting.png](97-deleting.png): edge case: a delete is running
+34. [98-delete-submodule-commits.png](98-delete-submodule-commits.png): edge case: delete a session when only commits in submodules would be lost
+35. [99-delete-changes-and-submodules.png](99-delete-changes-and-submodules.png): edge case: delete a session with uncommitted changes and commits in submodules
+36. [100-delete-gone-and-ignored-files.png](100-delete-gone-and-ignored-files.png): edge case: delete a session when a repo's folder is gone and the other repos have only ignored files
+37. [101-files-tab.png](101-files-tab.png): the Files tab, with the mouse over a row
+38. [102-files-with-no-lines.png](102-files-with-no-lines.png): edge case: what a file shows instead of a diff
+39. [103-changed-words.png](103-changed-words.png): the changed words inside a line, in a diff as gpui-component draws it
+40. [104-worktree-gone-and-too-many-files.png](104-worktree-gone-and-too-many-files.png): edge case: the right pane when a worktree is gone, and with more than 5,000 changed files
+41. [105-narrow-thread.png](105-narrow-thread.png): edge case: a narrow window, with the thread open
+42. [106-narrow-diff.png](106-narrow-diff.png): edge case: a narrow window, with the diff open

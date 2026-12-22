@@ -5,32 +5,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
-## Waiting for approval
-
-New drawings, and one change to a screen you approved. Nobody builds them until the user approves them.
-
-| #   | Screen                                                                                                   | Plan                                                                                                      |
-| --- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 65  | [Delete: a repo's folder is gone](previews/ship-a-feature/65-delete-folder-gone.png), a new sentence     | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
-| 93  | [Palette: pick a folder](previews/scale/93-palette-pick-folder.png)                                      | [Start a session from the palette](../docs/tdds/0013-command-palette.md#start-a-session-from-the-palette) |
-| 94  | [Palette: the folder's other states](previews/scale/94-palette-folder-states.png)                        | [Start a session from the palette](../docs/tdds/0013-command-palette.md#start-a-session-from-the-palette) |
-| 95  | [A delete failed](previews/ship-a-feature/95-delete-failed.png)                                          | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
-| 96  | [A delete failed: an arm works](previews/ship-a-feature/96-delete-failed-arm-working.png)                | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
-| 97  | [A delete is running](previews/ship-a-feature/97-deleting.png)                                           | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
-| 98  | [Delete: commits in submodules](previews/ship-a-feature/98-delete-submodule-commits.png)                 | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
-| 99  | [Delete: changes and submodules](previews/ship-a-feature/99-delete-changes-and-submodules.png)           | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
-| 100 | [Delete: a gone folder and ignored files](previews/ship-a-feature/100-delete-gone-and-ignored-files.png) | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
-| 101 | [Files tab](previews/ship-a-feature/101-files-tab.png)                                                   | [The Story tab](../docs/tdds/0011-git.md#the-story-tab)                                                   |
-| 102 | [Files with no lines to show](previews/ship-a-feature/102-files-with-no-lines.png)                       | [The Story tab](../docs/tdds/0011-git.md#the-story-tab)                                                   |
-| 103 | [Changed words](previews/ship-a-feature/103-changed-words.png)                                           | [The Story tab](../docs/tdds/0011-git.md#the-story-tab)                                                   |
-| 104 | [A gone worktree, and too many files](previews/ship-a-feature/104-worktree-gone-and-too-many-files.png)  | [The Story tab](../docs/tdds/0011-git.md#the-story-tab)                                                   |
-| 105 | [Narrow window: the thread](previews/ship-a-feature/105-narrow-thread.png)                               | [The Story tab](../docs/tdds/0011-git.md#the-story-tab)                                                   |
-| 106 | [Narrow window: the diff](previews/ship-a-feature/106-narrow-diff.png)                                   | [The Story tab](../docs/tdds/0011-git.md#the-story-tab)                                                   |
-
-Screen 65 said "web's folder is gone, so tako can't check its files." It now says "…its files or its branches.", like screen 85.
-
-Screen 103 also shows three parts of the diff as gpui-component draws them. Screens 2 and 11 don't have them, so they wait for approval too: two columns of line numbers, 19 px rows, and a row for unchanged lines.
-
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).

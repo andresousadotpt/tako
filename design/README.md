@@ -4,7 +4,7 @@ tako's mockups. Open [mockups.figcraft](mockups.figcraft) in FigCraft.
 
 > Draft. The base looks like tools you already use. Only the parts that are new to tako look new.
 
-To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.md).
+To do after the ADRs: [fixes.md](fixes.md).
 
 ## The idea
 
