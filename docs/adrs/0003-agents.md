@@ -404,6 +404,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-22:** You decided that tako also checks an agent's `repo_config` in the arm's worktree when the agent starts or its CLI opens, and asks you first if it isn't what you trusted. Until you answer, the arm starts with [`untrusted`](#untrusted). An agent with no `untrusted` doesn't start. This isn't built yet. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
 - **2026-12-22:** You decided that repo trust also covers Claude Code's hook scripts, the files in `.claude/hooks/`. A repo that has them asks once more. See [Repo config](#repo-config).
 - **2026-12-22:** You decided that an arm opens in its CLI only after you trust its repo in tako ([#32](https://github.com/andresousadotpt/tako/issues/32)).
 - **2026-12-21:** You decided that a profile can have a name to show, in the new optional [`shown_name`](#shown-name) field. tako says "Claude Code", not `claude-code` ([#145](https://github.com/andresousadotpt/tako/issues/145)).

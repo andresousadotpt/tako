@@ -409,6 +409,109 @@ An agent loads its own config from the repo, like Claude Code's `.claude/setting
 - **Readers check trust first.** The gate reads `.tako/permissions.yaml` only from `trusted` folders (#27). [TDD 0007](0007-mcp.md#plan) step 2 does the same for servers, and `secrets::fill` waits for the server list too.
 - **Always allow in a repo** keeps the repo trusted. In a `trusted` repo, `record_own_write` updates the record only when the file still matched it. In a repo with no config (`none`), tako's or any agent's, tako writes a first record that holds only the new file. In an `untrusted` or `changed` repo, tako refuses with `-32015` and writes nothing.
 
+#### The arm's worktree
+
+**Not built yet.** You decided the rule on 2026-12-22: when an agent starts, or its CLI opens, tako also checks the agent's config in the arm's worktree. If it isn't what you trusted, tako asks you first. You also decided what an arm does until you answer. The rest of this section is a proposal until you accept it.
+
+**What tako compares.** Only the paths in the `repo_config` of the agent that starts, read in the worktree. The same reader, the same `blake3` hashes, and the same rules for files that aren't plain as in the session folder. tako's own files stay out: tako never reads them from a worktree.
+
+tako checks each file on its own. A file passes when its hash is one of these:
+
+1. **Trusted in the repo now:** the hash in `trust.yaml`.
+2. **Passed here last:** the hash that passed in this worktree at the last check, or that you trusted here.
+3. **From git, and trusted before:** the file is still as git made it with the worktree, and you trusted that content at that path before.
+
+A file that's gone passes when this worktree never had it, or when `trust.yaml` doesn't have it now. A file tako can't read never passes. If one file doesn't pass, tako asks.
+
+| What differs from your folder                                           | What happens                                                                           |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Nothing                                                                 | Passes                                                                                 |
+| A file git ignores, like `settings.local.json`, isn't in the worktree   | Passes                                                                                 |
+| Your folder has changes that aren't committed, and you trusted them     | Passes if you trusted the committed content before. If not, asks once for that content |
+| The worktree started from another branch or an older commit             | The same                                                                               |
+| You trusted a newer version in your folder after the worktree was made  | Passes: the worktree's file didn't change                                              |
+| A merge or rebase brings in the version your folder has                 | Passes                                                                                 |
+| A merge or rebase brings in another version                             | Asks                                                                                   |
+| A file was added, changed, or removed in the worktree, by an arm or you | Asks, unless the new content is what your folder has and you trusted it                |
+| A file went back to an older version you trusted once                   | Asks, unless it's the version your folder has now                                      |
+
+**Data.** Two new files, which only `takod` writes. Both are outside every worktree.
+
+| File                                          | What it holds                                                                                                                                                                                 |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `~/.tako/sessions/<session>/trust/<arm>.yaml` | One per worktree, named after the arm that made it. `files`: the hash of each file that passed. `new`: the hash of each file git put there that hasn't passed yet. Goes with the session      |
+| `~/.tako/repos/<repo ID>/trusted-before.yaml` | Per path, the last 20 hashes you trusted, in your folder or in a worktree. A copy of each goes in `trusted-before/<hash>`, for the diff. It starts with what `trust.yaml` and `trusted/` hold |
+
+- **`new` is written when git makes the worktree,** before any agent starts in it. It covers the `repo_config` of every profile, so an agent that joins the worktree later has it too.
+- **When a file passes,** its hash goes in `files` and leaves `new`. When a file that's gone passes, it leaves both. So going back to older content asks.
+- **Arms that share a worktree** share its record.
+- **A worktree made before this is built** has no record. tako compares it with `trust.yaml` alone, so it may ask once.
+
+**When tako checks.** At one point: after the worktree is ready, and before the agent's process starts. Every way an arm starts goes through it:
+
+| How the agent starts                                                         | Checks                                                                                                        |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `arm.start`, in a new worktree or with `worktree_of`                         | Before the process starts                                                                                     |
+| **Start again**, or a prompt or an opened transcript that brings an arm back | The same                                                                                                      |
+| An arm that comes back after a `takod` restart or `arm.detach`               | The same, after the session folder's own check                                                                |
+| A saved agent session, with `session/load` or `session/resume`               | The same: `untrusted` goes on those calls too                                                                 |
+| `tako attach` and **Open in terminal**, both through `arm.attach`            | Before `takod` locks the arm, and again after it closes the agent session, just before it returns the command |
+| A bot run, once the bot runner exists                                        | The same point as an arm                                                                                      |
+
+A process that tako starts in its own home, like an MCP server's sign-in, reads no worktree and needs no check. The check runs at each start: config that changes while an agent runs counts at the next one.
+
+**Until you answer.** You decided both on 2026-12-22:
+
+- **The arm starts with the profile's `untrusted`,** as in a session folder you haven't trusted.
+- **An agent with no `untrusted` doesn't start** until you trust the config, since it can't skip it. The arm gets `arm.failed` with `-32015`. Both shipped profiles have the field.
+
+`{folder}` stands for the worktree's real path too. Codex looks up trust by the folder first and by the repo after, so it finds the worktree. For Claude Code that also leaves out the project's `CLAUDE.md` and skills. `arm.attach` always refuses with `-32015`, and the arm stays in tako. If the second check refuses, the agent session is already closed, so `takod` unlocks the arm and the next prompt brings it back.
+
+If the session folder itself isn't `trusted`, tako asks about the folder first. The arm gets `untrusted`, and the worktree's check waits for the next start.
+
+**Your answer.**
+
+- **Trust** saves the hashes the prompt showed in the worktree's record, and adds them to `trusted-before.yaml`. It never writes `trust.yaml` or `trusted/`. So your folder still asks when the change gets there.
+- **Not now** saves nothing. The next start asks again.
+- **The same content in another new worktree** passes there through rule 3. In a worktree where an arm made the change, tako asks.
+- **A file that changes while the prompt is open** gets `-32014`, and the prompt reloads.
+- **An arm that already runs** keeps `untrusted` until it starts again, as in the session folder.
+
+**Interfaces.**
+
+- `repo_trust.get` and `repo_trust.set` take `arm` in place of `folder`, for that arm's worktree. An arm that isn't in an open session gets `-32004`.
+- `repo_trust.asked` and `repo_trust.changed` get an `arm`, or `null` for a session folder. So does the `data` of `-32014` and `-32015`.
+- The diff compares with the hash that passed here last, then with the copy in `trusted/`. A file with neither shows as new.
+
+**Speed.** The agent's own start isn't in the [speed budget](../adrs/README.md#speed-budget), and the check adds little to it. `session.open` doesn't change. Reading and hashing Claude Code's paths, release build, on one Mac on 2026-12-22, with files of 2 to 4 KB already in the file cache:
+
+| Config files | Median | Slowest of 20 |
+| ------------ | ------ | ------------- |
+| 5            | 0.2 ms | 0.3 ms        |
+| 100          | 4 ms   | 12 ms         |
+| 1,000        | 34 ms  | 42 ms         |
+| 9,000        | 302 ms | 348 ms        |
+
+It runs on a blocking thread. Attach reads twice.
+
+**What you see.** [Screen 130](../../design/previews/terminal/130-arm-cant-open.png) shows an arm that can't open since its repo isn't trusted, with **Review**. It fits **Open in terminal** here, but its text names the repo. [Screen 90](../../design/previews/editor/90-changed-program-file.png) asks about a file that an arm changed, for language servers. The trust prompt itself has no mockup yet ([New screens](../../design/fixes.md#new-screens)). These need one, and your OK, before the build:
+
+1. The prompt for an arm's worktree: which arm, and a file that's new, changed, or gone.
+2. The banner after **Not now**, for an arm.
+3. Several arms that wait for an answer at once.
+4. An arm that runs without its config, and the start it needs after **Trust**.
+5. Screen 130's text when the repo is trusted but the arm's config isn't.
+6. An arm that can't start, since its agent has no `untrusted`.
+7. The prompt when it reloads because a file changed.
+
+`tako attach` also needs a line for case 5.
+
+**Tests.**
+
+- **Unit:** every row of the table above. The record moves `new` to `files`. The history keeps 20. A worktree with no record.
+- **Socket,** with the fake agent: a changed setting in the worktree gives `untrusted` on `session/new`, `session/load`, and `session/resume`, and not after **Trust** and a new start. The same after a `takod` restart and with `worktree_of`. `arm.attach` refuses, then opens after **Trust**. **Trust** for an arm leaves `trust.yaml` as it was. An old `digest` gets `-32014`.
+- **UI:** each new screen, next to its mockup.
+
 ### Keychain values
 
 `${keychain:name}` works only in files under the tako home ([ADR 0014](../adrs/0014-trust-sandbox.md#secrets)).
@@ -625,45 +728,54 @@ New error codes, after TDD 0005's:
 
 ## Options
 
-| Option                                                                   | Verdict                                                                                                                             |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Split shell commands, and give up to "not covered" on what's unclear** | **Chosen.** A prefix match on the whole line lets `npm test && curl … \| sh` through. Same rules as Claude Code                     |
-| Match `run` rules on the whole command line                              | No: one allowed prefix allows anything after `&&`                                                                                   |
-| A full shell parser crate                                                | No: a bigger attack surface, and it still can't know what `eval` or `xargs` runs `[AI INFERRED]`                                    |
-| **A `requests` field in the profile, with JSON Pointers**                | **Chosen.** Reads any agent's `rawInput` with no agent names in code. A new agent is a profile line                                 |
-| Read `title` as the command                                              | No: Codex's title is a summary, not the command. A title is for people                                                              |
-| Only ACP's own fields                                                    | No: `run`, `fetch`, and `mcp` rules would never match. `run(npm test *)` would still ask                                            |
-| **tako's own buttons on a prompt. The agent gets `allow_once`**          | **Chosen.** ADR 0013: "always" lives in tako, so it holds on every agent                                                            |
-| Pass the agent's `allow_always`                                          | No: the rule would live in the agent, out of tako's list                                                                            |
-| **Deny rules passed in every mode**                                      | **Chosen.** Covers what the agent doesn't ask about, like Claude Code's reads in its working folders, and a mode change mid-session |
-| Deny rules passed only in Auto review and Full access                    | No: `read(.env)` never reaches the gate in Ask, and a switch to those modes starts the agent again                                  |
-| **Shipped deny rules as their own scope, plus `permissions.drop`**       | **Chosen.** A new `permissions` key in your file can't drop them by accident. Only the global file can turn one off                 |
-| Write them into `settings.yaml` at first run                             | No: tako never writes a full settings file ([TDD 0003](0003-storage.md#first-run)), and a new shipped rule wouldn't reach you       |
-| **A profile field, `untrusted`, sent only in an untrusted repo**         | **Chosen.** The agent doesn't trust a repo tako doesn't trust. Your own settings still load                                         |
-| The profile's `isolate` in an untrusted repo                             | No: it also drops your own settings, like Claude Code's `settingSources: []`                                                        |
-| **Each profile's `repo_config` in the trust set**                        | **Chosen.** A repo with only `.claude/settings.json` gets a prompt, and you can trust it. A repo with no config at all needs none   |
-| Trust only tako's files                                                  | No: a repo with only agent config is never asked about, yet always gets `untrusted`, and you can never trust it                     |
-| Instruction files, like `CLAUDE.md`, in `repo_config`                    | No: the agent reads them as guidance. They don't run code, and they change often                                                    |
-| **A copy of each trusted file, for the diff**                            | **Chosen.** A real line diff, even for files git doesn't track. The files are small                                                 |
-| Hashes only                                                              | No: tako could say what changed, not how                                                                                            |
-| The diff from git, at the commit you trusted                             | No: misses changes that aren't committed, and a branch switch confuses it                                                           |
-| **Fall back on two clear signs only**                                    | **Chosen.** A broken profile fails loudly instead of running with less                                                              |
-| Fall back on any early exit                                              | No: a bug in tako's profile would quietly drop every bot to the agent's sandbox                                                     |
-| **Refuse a bot whose agent has no sandbox, when tako's is missing**      | **Chosen.** ADR 0014 promises a sandbox for every bot                                                                               |
-| Run it with your rules only, and show "No sandbox"                       | No: the bot would run with no sandbox at all                                                                                        |
-| **Warn that host rules hold only for the web tool. A proxy later**       | **Chosen** for now. No new code. The proxy needs its own ADR, then a spike on both shipped agents                                   |
-| A local HTTP and SOCKS proxy per bot now, like Claude Code's             | Not yet: a proxy in `takod`, and agents whose runtime ignores `HTTPS_PROXY` break                                                   |
-| An allow list of IP addresses                                            | No: hosts change their addresses, and a CDN shares one with many hosts                                                              |
-| **`sandbox.bot.protect`, and a check of watched keys after each run**    | **Chosen.** The list lives in the profile, not in code. A new MCP server in `~/.claude.json` pauses the bot                         |
-| A config folder per bot, like `CLAUDE_CONFIG_DIR`                        | No: the agent would likely sign in again, per bot, which breaks bot logins `[AI INFERRED]`                                          |
-| **`takod` commits for bots**                                             | **Chosen.** The smallest hole, and it matches "Only `takod` pushes"                                                                 |
-| Allow the repo's `.git`, except `hooks/` and `config`                    | No: fragile. git writes many paths, like `packed-refs` and logs, and a bot could move any branch                                    |
-| A separate clone per bot, with `git clone --shared`                      | No: changes TDD 0005's worktrees for bots                                                                                           |
-| **Wrap each stdio MCP server tako sends to a `use_own` bot**             | **Chosen.** A Codex bot's servers can't read `~/.ssh`                                                                               |
-| Accept that they run outside any sandbox                                 | No: they can read your keys, and likely reach the network `[AI INFERRED]`                                                           |
-| Run Codex bots in tako's sandbox in `agent-full-access`                  | No: the spike showed no rule holds there                                                                                            |
-| **Paths as `-D` parameters**                                             | **Chosen.** A path with `"` or `)` can't change the profile                                                                         |
-| Paths written into the profile text                                      | No: needs escaping for Seatbelt's syntax. One mistake opens a hole                                                                  |
+| Option                                                                       | Verdict                                                                                                                             |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Split shell commands, and give up to "not covered" on what's unclear**     | **Chosen.** A prefix match on the whole line lets `npm test && curl … \| sh` through. Same rules as Claude Code                     |
+| Match `run` rules on the whole command line                                  | No: one allowed prefix allows anything after `&&`                                                                                   |
+| A full shell parser crate                                                    | No: a bigger attack surface, and it still can't know what `eval` or `xargs` runs `[AI INFERRED]`                                    |
+| **A `requests` field in the profile, with JSON Pointers**                    | **Chosen.** Reads any agent's `rawInput` with no agent names in code. A new agent is a profile line                                 |
+| Read `title` as the command                                                  | No: Codex's title is a summary, not the command. A title is for people                                                              |
+| Only ACP's own fields                                                        | No: `run`, `fetch`, and `mcp` rules would never match. `run(npm test *)` would still ask                                            |
+| **tako's own buttons on a prompt. The agent gets `allow_once`**              | **Chosen.** ADR 0013: "always" lives in tako, so it holds on every agent                                                            |
+| Pass the agent's `allow_always`                                              | No: the rule would live in the agent, out of tako's list                                                                            |
+| **Deny rules passed in every mode**                                          | **Chosen.** Covers what the agent doesn't ask about, like Claude Code's reads in its working folders, and a mode change mid-session |
+| Deny rules passed only in Auto review and Full access                        | No: `read(.env)` never reaches the gate in Ask, and a switch to those modes starts the agent again                                  |
+| **Shipped deny rules as their own scope, plus `permissions.drop`**           | **Chosen.** A new `permissions` key in your file can't drop them by accident. Only the global file can turn one off                 |
+| Write them into `settings.yaml` at first run                                 | No: tako never writes a full settings file ([TDD 0003](0003-storage.md#first-run)), and a new shipped rule wouldn't reach you       |
+| **A profile field, `untrusted`, sent only in an untrusted repo**             | **Chosen.** The agent doesn't trust a repo tako doesn't trust. Your own settings still load                                         |
+| The profile's `isolate` in an untrusted repo                                 | No: it also drops your own settings, like Claude Code's `settingSources: []`                                                        |
+| **Each profile's `repo_config` in the trust set**                            | **Chosen.** A repo with only `.claude/settings.json` gets a prompt, and you can trust it. A repo with no config at all needs none   |
+| Trust only tako's files                                                      | No: a repo with only agent config is never asked about, yet always gets `untrusted`, and you can never trust it                     |
+| Instruction files, like `CLAUDE.md`, in `repo_config`                        | No: the agent reads them as guidance. They don't run code, and they change often                                                    |
+| **A copy of each trusted file, for the diff**                                | **Chosen.** A real line diff, even for files git doesn't track. The files are small                                                 |
+| Hashes only                                                                  | No: tako could say what changed, not how                                                                                            |
+| The diff from git, at the commit you trusted                                 | No: misses changes that aren't committed, and a branch switch confuses it                                                           |
+| **Check the worktree at each start, file by file, against what you trusted** | **Proposed.** It asks only about content you never saw at that path, or that changed in the worktree                                |
+| Compare the worktree's whole digest with `trust.yaml`                        | No: every ignored file, uncommitted change, or older branch would ask                                                               |
+| Pass any content you ever trusted                                            | No: a file could go back to a version you replaced, and tako wouldn't ask                                                           |
+| Ask git which files the arm changed                                          | No: git doesn't list ignored files the same way, and a commit or merge in the worktree changes the answer                           |
+| Copy your folder's trusted config into the worktree                          | No: it changes files in the arm's branch, and they end up in its diff                                                               |
+| **Start with `untrusted` until you answer**                                  | **Chosen.** The same as in the session folder. The arm works while you're away                                                      |
+| Wait until you answer                                                        | No: an arm you left alone would stop, and it needs a new arm state                                                                  |
+| **Don't start an agent with no `untrusted` until you trust the config**      | **Chosen.** It can't skip the config, so tako asks first                                                                            |
+| Start it with a warning                                                      | No: tako asks before an arm uses config you haven't trusted                                                                         |
+| **Fall back on two clear signs only**                                        | **Chosen.** A broken profile fails loudly instead of running with less                                                              |
+| Fall back on any early exit                                                  | No: a bug in tako's profile would quietly drop every bot to the agent's sandbox                                                     |
+| **Refuse a bot whose agent has no sandbox, when tako's is missing**          | **Chosen.** ADR 0014 promises a sandbox for every bot                                                                               |
+| Run it with your rules only, and show "No sandbox"                           | No: the bot would run with no sandbox at all                                                                                        |
+| **Warn that host rules hold only for the web tool. A proxy later**           | **Chosen** for now. No new code. The proxy needs its own ADR, then a spike on both shipped agents                                   |
+| A local HTTP and SOCKS proxy per bot now, like Claude Code's                 | Not yet: a proxy in `takod`, and agents whose runtime ignores `HTTPS_PROXY` break                                                   |
+| An allow list of IP addresses                                                | No: hosts change their addresses, and a CDN shares one with many hosts                                                              |
+| **`sandbox.bot.protect`, and a check of watched keys after each run**        | **Chosen.** The list lives in the profile, not in code. A new MCP server in `~/.claude.json` pauses the bot                         |
+| A config folder per bot, like `CLAUDE_CONFIG_DIR`                            | No: the agent would likely sign in again, per bot, which breaks bot logins `[AI INFERRED]`                                          |
+| **`takod` commits for bots**                                                 | **Chosen.** The smallest hole, and it matches "Only `takod` pushes"                                                                 |
+| Allow the repo's `.git`, except `hooks/` and `config`                        | No: fragile. git writes many paths, like `packed-refs` and logs, and a bot could move any branch                                    |
+| A separate clone per bot, with `git clone --shared`                          | No: changes TDD 0005's worktrees for bots                                                                                           |
+| **Wrap each stdio MCP server tako sends to a `use_own` bot**                 | **Chosen.** A Codex bot's servers can't read `~/.ssh`                                                                               |
+| Accept that they run outside any sandbox                                     | No: they can read your keys, and likely reach the network `[AI INFERRED]`                                                           |
+| Run Codex bots in tako's sandbox in `agent-full-access`                      | No: the spike showed no rule holds there                                                                                            |
+| **Paths as `-D` parameters**                                                 | **Chosen.** A path with `"` or `)` can't change the profile                                                                         |
+| Paths written into the profile text                                          | No: needs escaping for Seatbelt's syntax. One mistake opens a hole                                                                  |
 
 ## Checks
 
@@ -705,6 +817,7 @@ Each step ships on its own and leaves tako working.
 8. **Sandbox.** The `Sandbox` trait, the Seatbelt backend, `check`, `sandbox.check`, the policy with `protect` and `except`, the wrap, the fallback, and the refusal with no sandbox at all. Needs the bot runner. First, a spike checks Claude Code's memory folder name.
 9. **Watched agent config.** The check before and after each bot run, and the pause with the diff.
 10. **`use_own` bots.** No wrap, the agent's sandbox on, every request through the gate, and each stdio MCP server tako sends wrapped in `sandbox-exec`.
+11. **The arm's worktree,** after you accept [its section](#the-arms-worktree). First the mockups it lists, with your OK. Then the worktree's record and `trusted-before.yaml`, which nothing reads yet. Then the check, the prompt for an arm, and `arm.attach`, together: a check with no prompt would leave you no way to answer. The same change updates the file tables in [TDD 0003](0003-storage.md#tako), `arm.attach` in [TDD 0005](0005-agents.md#attach), and the glossary. It ends with a side-by-side check against the mockups, in light and dark.
 
 **What #29 built.** The bot runner doesn't exist yet, so steps 8 to 10 are a library with tests, and nothing calls it so far:
 
@@ -732,4 +845,6 @@ Read on 2026-12-19.
 - `globset`: https://docs.rs/globset
 - JSON Pointer, RFC 6901: https://www.rfc-editor.org/rfc/rfc6901
 - The sandbox spike and its open points: [ADR 0014 › Spike results](../adrs/0014-trust-sandbox.md#spike-results)
+- Claude Code worktrees, which config comes from the worktree and which from the main checkout, read on 2026-12-22: https://code.claude.com/docs/en/worktrees#what-worktrees-share-with-the-main-checkout
+- Codex rust-v0.178.0, `codex-rs/config/src/loader/mod.rs`, the order it looks up a project's trust, read on 2026-12-22: https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/config/src/loader/mod.rs
 - The fake agent: [TDD 0004 › Fake agent](0004-tests.md#fake-agent), and `crates/testkit/src/fake_agent/`

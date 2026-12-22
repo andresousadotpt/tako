@@ -291,6 +291,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-21:** A bot in tako's sandbox can't read your other terminals either, so it can't take what you type there. The profile now denies reads of `/dev/ttys*`, also for an MCP server that tako wraps. Claude Code 2.1.311 starts and reaches its API call the same way, with the same test. `ls -l /dev` in a bot prints an error for each of these files. See [The profile](#the-profile).
 - **2026-12-21:** You decided that language servers follow a choice per repo, with several levels, not one switch. A test showed that a repo's `rust-analyzer.toml` beats the settings tako sends, so files like it need your yes. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
 - **2026-12-22:** You decided that repo trust also covers Claude Code's hook scripts, the files in `.claude/hooks/`, through its profile's [`repo_config`](0003-agents.md#repo-config). A repo that has them asks once more, and a changed script asks again.
+- **2026-12-22:** You decided that repo trust also covers the arm's worktree. When an agent starts there, or its CLI opens, tako asks you first if the agent's config isn't what you trusted. This isn't built yet. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
 
 ## Sources
 
