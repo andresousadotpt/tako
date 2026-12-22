@@ -121,6 +121,7 @@ untrusted:
 repo_config:
     - .claude/settings.json
     - .claude/settings.local.json
+    - .claude/hooks
     - .mcp.json
     - .claude/agents
     - .claude/commands
@@ -320,12 +321,12 @@ A profile with no `untrusted` shows a warning in such a repo: the agent may load
 
 `repo_config` lists the paths, relative to the repo, of the files and folders the agent loads as its own config. [Repo trust](0014-trust-sandbox.md#repo-trust) hashes them with tako's own files, shows them in the prompt under the agent's name, and asks again when one changes. A folder covers every file in it, and a link to a folder in the repo covers the files behind it. A path that leaves the repo, like `../x` or `/etc/hosts`, breaks the profile.
 
-List only files that run or allow something: settings, hooks, MCP lists, rules, skills, commands, and subagents. Leave out instruction files, like `CLAUDE.md` and `AGENTS.md`: the agent reads them as guidance, and they don't run code. A repo with none of these files and no tako files needs no trust, so the agent loads them without `untrusted`.
+List only files that run or allow something: settings, hooks, hook scripts, MCP lists, rules, skills, commands, and subagents. Leave out instruction files, like `CLAUDE.md` and `AGENTS.md`: the agent reads them as guidance, and they don't run code. A repo with none of these files and no tako files needs no trust, so the agent loads them without `untrusted`.
 
-| Agent       | `repo_config`                                                                                                                                    | Source                                                                                                                                                                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.claude/agents`, `.claude/commands`, `.claude/skills`, `.claude/workflows` | Settings hold permissions, hooks, and env. `.mcp.json` lists servers. Subagent and skill frontmatter can set `hooks`, `mcpServers`, and `allowed-tools`. Workflows are scripts the runtime runs. Claude Code's `.claude` directory reference |
-| Codex       | `.codex/config.toml`, `.codex/hooks.json`, `.codex/rules`                                                                                        | The project `.codex/` layer Codex loads only in a trusted project: config, hooks, and rules. Codex's advanced config and rules docs                                                                                                          |
+| Agent       | `repo_config`                                                                                                                                                     | Source                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks`, `.mcp.json`, `.claude/agents`, `.claude/commands`, `.claude/skills`, `.claude/workflows` | Settings hold permissions, hooks, and env. A hook can run a script, and the docs put a project's scripts in `.claude/hooks`. `.mcp.json` lists servers. Subagent and skill frontmatter can set `hooks`, `mcpServers`, and `allowed-tools`. Workflows are scripts the runtime runs. Claude Code's `.claude` directory and hooks references |
+| Codex       | `.codex/config.toml`, `.codex/hooks.json`, `.codex/rules`                                                                                                         | The project `.codex/` layer Codex loads only in a trusted project: config, hooks, and rules. Codex's advanced config and rules docs                                                                                                                                                                                                       |
 
 Left out, with the reason:
 
@@ -403,6 +404,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-22:** You decided that repo trust also covers Claude Code's hook scripts, the files in `.claude/hooks/`. A repo that has them asks once more. See [Repo config](#repo-config).
 - **2026-12-22:** You decided that an arm opens in its CLI only after you trust its repo in tako ([#32](https://github.com/andresousadotpt/tako/issues/32)).
 - **2026-12-21:** You decided that a profile can have a name to show, in the new optional [`shown_name`](#shown-name) field. tako says "Claude Code", not `claude-code` ([#145](https://github.com/andresousadotpt/tako/issues/145)).
 - **2026-12-20:** You decided that a profile can list each model's efforts, in the new `efforts` field, so the model picker offers them on a fresh `takod` ([#121](https://github.com/andresousadotpt/tako/issues/121)).
@@ -434,6 +436,7 @@ Prove tako is agent-agnostic from the first build: do every step with two agents
 - Agent SDK overview, login rule, read 2026-12-18: https://code.claude.com/docs/en/agent-sdk/overview.md
 - Agent SDK options `strictMcpConfig` and `settingSources`, read 2026-12-18: https://code.claude.com/docs/en/agent-sdk/typescript.md
 - Claude Code `.claude` directory reference, every repo file it reads and the frontmatter fields, read 2026-12-19: https://code.claude.com/docs/en/claude-directory
+- Claude Code hooks reference, project scripts in `.claude/hooks/`, read 2026-12-22: https://code.claude.com/docs/en/hooks
 - Claude Code settings files, read 2026-12-19: https://code.claude.com/docs/en/settings
 - Agent SDK, what each `settingSources` value loads, read 2026-12-19: https://code.claude.com/docs/en/agent-sdk/claude-code-features
 - Codex project config and trust, read 2026-12-19: https://learn.chatgpt.com/docs/config-file/config-advanced

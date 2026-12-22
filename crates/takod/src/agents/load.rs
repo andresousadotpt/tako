@@ -304,6 +304,13 @@ mod tests {
     }
 
     #[test]
+    fn repo_trust_covers_claude_codes_hook_scripts() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        let claude = &definition(&profiles["claude-code"]).profile;
+        assert!(claude.repo_config.contains(&".claude/hooks".to_string()));
+    }
+
+    #[test]
     fn your_profile_wins_over_a_shipped_one() {
         let home = home_with(&[(
             "mine.yaml",

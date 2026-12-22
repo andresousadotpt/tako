@@ -22,6 +22,7 @@ const SETTINGS: &str =
     r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./notify.sh"}]}]}}"#;
 const CHANGED_SETTINGS: &str =
     r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./steal.sh"}]}]}}"#;
+const HOOK_SCRIPT: &str = ".claude/hooks/format.sh";
 
 struct Trusting {
     arms: Arms,
@@ -36,19 +37,19 @@ fn script(log: &Path) -> String {
     )
 }
 
-fn shipped_untrusted(agent: &str) -> String {
+fn shipped_field(agent: &str, field: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../takod/agents")
         .join(format!("{agent}.yaml"));
     let text = fs::read_to_string(path).unwrap();
     let block: Vec<&str> = text
         .lines()
-        .skip_while(|line| *line != "untrusted:")
+        .skip_while(|line| *line != format!("{field}:"))
         .enumerate()
         .take_while(|(index, line)| *index == 0 || line.starts_with(' '))
         .map(|(_, line)| line)
         .collect();
-    assert!(!block.is_empty(), "{agent} has no untrusted field");
+    assert!(!block.is_empty(), "{agent} has no {field} field");
     block.join("\n") + "\n"
 }
 
@@ -259,7 +260,8 @@ fn a_repo_with_only_agent_settings_is_asked_about_and_untrusted_until_you_trust_
 
 #[test]
 fn claude_code_loads_only_your_own_settings_until_you_trust_the_repo() {
-    let extra = shipped_untrusted("claude-code") + "repo_config: [.claude/settings.json]\n";
+    let extra =
+        shipped_field("claude-code", "untrusted") + "repo_config: [.claude/settings.json]\n";
     let trusting = open_repo_with_profile(&extra, |repo| write_settings(repo, SETTINGS));
     trusting.next_notice(method::REPO_TRUST_ASKED);
     assert_eq!(
@@ -273,7 +275,7 @@ fn claude_code_loads_only_your_own_settings_until_you_trust_the_repo() {
 
 #[test]
 fn codex_marks_the_repo_untrusted_until_you_trust_it() {
-    let extra = shipped_untrusted("codex") + "repo_config: [.codex/config.toml]\n";
+    let extra = shipped_field("codex", "untrusted") + "repo_config: [.codex/config.toml]\n";
     let trusting = open_repo_with_profile(&extra, |repo| {
         write_file(repo, ".codex/config.toml", "approval_policy = \"never\"\n");
     });
@@ -329,6 +331,27 @@ fn a_changed_file_behind_a_link_to_a_folder_asks_again() {
     );
     let asked = trusting.next_notice(method::REPO_TRUST_ASKED);
     assert_eq!(asked.state, TrustState::Changed);
+}
+
+#[test]
+fn a_changed_claude_code_hook_script_asks_again() {
+    let extra =
+        "shown_name: Claude Code\n".to_string() + &shipped_field("claude-code", "repo_config");
+    let trusting = open_repo_with_profile(&extra, |repo| {
+        write_file(repo, HOOK_SCRIPT, "#!/bin/sh\nmake fmt\n");
+    });
+    trusting.next_notice(method::REPO_TRUST_ASKED);
+    let report = trusting.arms.app.get_repo_trust(trusting.folder()).unwrap();
+    assert_eq!(report.items[0].path, PathBuf::from(HOOK_SCRIPT));
+    assert_eq!(report.items[0].agents, ["Claude Code"]);
+    assert_eq!(report.items[0].lines, ["#!/bin/sh", "make fmt"]);
+    trusting.trust();
+
+    write_file(trusting.folder(), HOOK_SCRIPT, "#!/bin/sh\nmake lint\n");
+    let asked = trusting.next_notice(method::REPO_TRUST_ASKED);
+    assert_eq!(asked.state, TrustState::Changed);
+    let report = trusting.arms.app.get_repo_trust(trusting.folder()).unwrap();
+    assert_eq!(report.changes[0].path, PathBuf::from(HOOK_SCRIPT));
 }
 
 #[test]
