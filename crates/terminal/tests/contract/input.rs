@@ -70,6 +70,14 @@ fn a_plain_key_sends_its_text() {
 }
 
 #[test]
+fn finished_text_goes_as_it_is_without_control_characters() {
+    for modes in [&b""[..], b"\x1b[?2004h", b"\x1b[>31u"] {
+        let text = Input::Text("さ\u{1b}[2J\r\u{9b}é".to_string());
+        assert_eq!(encoded(modes, text), "さ[2Jé");
+    }
+}
+
+#[test]
 fn option_types_the_character_of_the_keyboard() {
     for (key, typed) in [('l', "@"), ('5', "["), ('2', "€")] {
         assert_eq!(

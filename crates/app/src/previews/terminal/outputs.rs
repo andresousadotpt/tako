@@ -133,6 +133,9 @@ pub const MAIL_LINK: &str = "\
 Ask \u{1b}]8;;mailto:reports@example.com\u{1b}\\the report team\u{1b}]8;;\u{1b}\\\r\n\
 \u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % ";
 
+pub const COMMIT_MESSAGE: &str = "\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % git commit -m \"";
+
 pub const FIVE_LINES_COPIED: &str = "\u{1b}]52;c;YQpiCmMKZAplCg==\u{7}";
 
 pub const VIM: &str = "\

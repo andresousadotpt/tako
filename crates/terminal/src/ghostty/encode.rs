@@ -151,6 +151,7 @@ impl GhosttyCore {
     pub(super) fn encode_input(&mut self, input: Input) -> Result<Vec<u8>, UnsafePaste> {
         Ok(match input {
             Input::Key(press) => self.encode_key(&press),
+            Input::Text(text) => without_control_characters(&text).into_bytes(),
             Input::Mouse(event) => self.encode_mouse(event),
             Input::Paste { text, confirmed } => return self.encode_paste(text, confirmed),
             Input::Focus(focused) => self.encode_focus(focused),
@@ -279,10 +280,14 @@ fn typed_text(press: &KeyPress) -> String {
     if press.modifiers.control {
         return character.to_string();
     }
-    let typed = press.typed.clone();
-    typed
-        .unwrap_or_else(|| character.to_string())
-        .chars()
+    match &press.typed {
+        Some(typed) => without_control_characters(typed),
+        None => without_control_characters(&character.to_string()),
+    }
+}
+
+fn without_control_characters(text: &str) -> String {
+    text.chars()
         .filter(|character| !character.is_control())
         .collect()
 }

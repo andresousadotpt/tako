@@ -8,7 +8,7 @@ use super::owned::{Owned, check};
 use super::sys::{self, cell_data, render_data, row_data, style_flag};
 use crate::core::CoreFailed;
 use crate::screen::{Cursor, CursorShape, Look, Row, RowBuilder, Screen};
-use crate::{GridSize, Rgb};
+use crate::{Cell, GridSize, Rgb};
 
 const USUAL_CELL_BYTES: usize = 64;
 
@@ -47,7 +47,11 @@ impl View {
         let is_new_to_screen = screen.revision == 0 || screen.revision != self.revision;
         self.revision += 1;
         screen.fit(size);
-        screen.cursor = self.cursor();
+        let cursor = self.cursor_on_screen();
+        screen.types_at = cursor.as_ref().map(cell_of);
+        screen.cursor = cursor
+            .filter(|cursor| cursor.visible)
+            .map(|cursor| self.look_of(&cursor));
         if let Some(text) = self.color(render_data::TEXT) {
             screen.text = text;
         }
@@ -186,7 +190,7 @@ impl View {
         }
     }
 
-    fn cursor(&self) -> Option<Cursor> {
+    fn cursor_on_screen(&self) -> Option<sys::RenderCursor> {
         let asked = sys::RenderCursor {
             size: mem::size_of::<sys::RenderCursor>(),
             in_viewport: false,
@@ -198,12 +202,15 @@ impl View {
             password_input: false,
             shape: 0,
         };
-        let cursor = self
-            .state_value(render_data::CURSOR, asked)
-            .filter(|cursor| cursor.in_viewport && cursor.visible)?;
-        Some(Cursor {
-            column: cursor.column - u16::from(cursor.wide_tail),
-            row: cursor.row,
+        self.state_value(render_data::CURSOR, asked)
+            .filter(|cursor| cursor.in_viewport)
+    }
+
+    fn look_of(&self, cursor: &sys::RenderCursor) -> Cursor {
+        let Cell { column, row } = cell_of(cursor);
+        Cursor {
+            column,
+            row,
             shape: match cursor.shape {
                 sys::CURSOR_BAR => CursorShape::Bar,
                 sys::CURSOR_UNDERLINE => CursorShape::Underline,
@@ -211,7 +218,7 @@ impl View {
             },
             blinks: cursor.blinking,
             color: self.color(render_data::CURSOR_COLOR),
-        })
+        }
     }
 
     fn color(&self, data: c_int) -> Option<Rgb> {
@@ -236,5 +243,12 @@ impl View {
         let code =
             unsafe { sys::ghostty_render_state_row_cells_get(self.cells.raw(), data, out_pointer) };
         (code == sys::SUCCESS).then_some(out)
+    }
+}
+
+fn cell_of(cursor: &sys::RenderCursor) -> Cell {
+    Cell {
+        column: cursor.column - u16::from(cursor.wide_tail),
+        row: cursor.row,
     }
 }

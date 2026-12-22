@@ -12,11 +12,11 @@ use tako_terminal::{Cell, Cursor, CursorShape, LinkCells, Look, Row, Screen, Spa
 use crate::theme::type_scale::TextRole;
 use crate::theme::{TakoTheme, hsla};
 
-const ROW_HEIGHT: f32 = 18.;
+pub(super) const ROW_HEIGHT: f32 = 18.;
 const LEFT: f32 = 16.;
 const TOP: f32 = 12.;
-const CURSOR_HEIGHT: f32 = 16.;
-const LINE_CURSOR: f32 = 2.;
+pub(super) const CURSOR_HEIGHT: f32 = 16.;
+pub(super) const LINE_CURSOR: f32 = 2.;
 const FAINT_OPACITY: f32 = 0.6;
 const THUMB_WIDTH: f32 = 5.;
 const THUMB_RIGHT: f32 = 7.;
@@ -347,7 +347,12 @@ fn cells_at(row: Point<Pixels>, column: u16, columns: u16, style: &GridStyle) ->
     )
 }
 
-fn paint_line(line: &ShapedLine, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
+pub(super) fn paint_line(
+    line: &ShapedLine,
+    origin: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let painted = line.paint(origin, px(ROW_HEIGHT), TextAlign::Left, None, window, cx);
     if painted.is_err() {
         tracing::debug!("can't paint a row of a terminal");
@@ -489,7 +494,7 @@ fn shape_text(
         .shape_line(text.into(), font_size, &[run], glyph_width)
 }
 
-fn styled_font(family: SharedString, look: Look) -> Font {
+pub(super) fn styled_font(family: SharedString, look: Look) -> Font {
     Font {
         family,
         features: FontFeatures::disable_ligatures(),

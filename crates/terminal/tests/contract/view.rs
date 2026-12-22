@@ -1,4 +1,4 @@
-use tako_terminal::{CursorShape, GhosttyCore, GridSize, Rgb, Screen, Scroll, TerminalCore};
+use tako_terminal::{Cell, CursorShape, GhosttyCore, GridSize, Rgb, Screen, Scroll, TerminalCore};
 
 use crate::support::{
     SIZE, colors, core_with, lines, numbered_lines, screen_of, without_revisions,
@@ -28,6 +28,14 @@ fn the_cursor_has_the_shape_the_program_asks_for() {
     assert_eq!((cursor.shape, cursor.blinks), (CursorShape::Bar, true));
     core.feed(b"\x1b[?25l");
     assert_eq!(screen_of(&mut core).cursor, None);
+}
+
+#[test]
+fn a_hidden_cursor_still_has_the_place_where_you_type() {
+    let mut core = core_with(b"a\xe5\xad\x97b\x1b[?25l\x1b[1;3H");
+    let screen = screen_of(&mut core);
+    assert_eq!(screen.cursor, None);
+    assert_eq!(screen.types_at, Some(Cell { column: 1, row: 0 }));
 }
 
 #[test]

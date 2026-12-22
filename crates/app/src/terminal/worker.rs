@@ -115,6 +115,7 @@ impl<Core: TerminalCore> Worker<Core> {
     fn follow(&mut self, command: Command) {
         match command {
             Command::Key(press) => self.type_in(Input::Key(press)),
+            Command::Text(text) => self.type_in(Input::Text(text)),
             Command::Paste { text, confirmed } => self.paste(text, confirmed),
             Command::Focus(focused) => self.send(Input::Focus(focused)),
             Command::Scroll(by) => self.scroll(by),

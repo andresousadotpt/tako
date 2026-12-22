@@ -19,9 +19,11 @@ use crate::terminal_tab::{TerminalTab, TerminalView};
 
 mod attached;
 mod clipboard;
+mod composing;
 mod errors;
 mod links;
 mod mouse;
+mod reading;
 #[cfg(debug_assertions)]
 mod real_shell;
 mod several;

@@ -48,6 +48,7 @@ impl TryFrom<TerminalChannel> for Channel {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Key(KeyPress),
+    Text(String),
     Paste { text: String, confirmed: bool },
     Focus(bool),
     Scroll(Scroll),

@@ -1,6 +1,7 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     Key(KeyPress),
+    Text(String),
     Mouse(MouseEvent),
     Paste { text: String, confirmed: bool },
     Focus(bool),

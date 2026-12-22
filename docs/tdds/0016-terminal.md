@@ -402,7 +402,11 @@ tako uses **its own small binding** to the official prebuilt library.
 
 - **⌘ belongs to tako.** ⌘C copies, ⌘V pastes, ⌘K opens the palette ([TDD 0013](0013-command-palette.md)), and ⇧⌘K clears the terminal. Every other key goes to the program, Ctrl+C too. Ctrl+L also clears in most shells, but keeps the scrollback.
 - **⌥ types characters,** like `@` or `[` on many keyboards. ⌥ with an arrow or ⌫ moves or deletes by word.
-- **Input methods:** the text you compose shows at the cursor. Only the finished text goes to the program. Dead keys work the same way.
+- **Input methods:** the text you compose shows at the cursor, underlined, in place of the program's cursor. Only the finished text goes to the program. Dead keys work the same way: `´` and then `e` gives `é`.
+    - macOS gets each key that types text first, because GPUI doesn't say which keys are dead. The view keeps the key, so a program that asks for key codes still gets them.
+    - macOS puts its list at the text, also when the program hides its cursor.
+    - Composing scrolls to the end, like typing. A click or a move to another part of tako drops the text you haven't finished.
+    - Finished text with a line break, like dictated text, counts as a paste, so it can ask first.
 - **Paste** goes in as one block when the program supports it (bracketed paste). See [Security](#security-and-privacy) for line breaks.
 
 **Mouse:**
@@ -415,7 +419,7 @@ tako uses **its own small binding** to the official prebuilt library.
     - Near an edge, the box moves left, or above the link. It stays inside the pane.
 - **When a program sets your clipboard,** a notice shows for 4 seconds: "vim copied 5 lines to your clipboard". For one line, it says "1 line". With no program in front, it says "A program". A new copy replaces the old notice. When you're scrolled up, it sits above **Go to the end**. Your own copies show no notice.
 
-**Accessibility:** the view has the terminal role. VoiceOver reads the rows on screen, and the cursor's line when it changes. Color is never the only sign in tako's own parts.
+**Accessibility:** the view has the terminal role. VoiceOver reads the rows on screen, and the cursor's line when it changes. It gets the selected text too, but no text that a program hides. With VoiceOver off, tako doesn't prepare any of this. Color is never the only sign in tako's own parts.
 
 ### Interfaces
 
@@ -519,7 +523,7 @@ The app and `takod` for this step run from [the private copy](#the-private-copy)
 - `--measure-terminal` on a 60 Hz and a 120 Hz display.
 - Type, scroll, and resize in `zsh`, `vim`, and `less`, while an arm works and a log runs in another terminal.
 - Leave a dev server and `vim` open, press Cmd+Q, and open tako again.
-- Type with an input method, like Japanese, and with dead keys.
+- Type with an input method, like Japanese, with dead keys, and with Caps Lock. Hold a key down: it repeats.
 - VoiceOver, light and dark, and a contrast check by eye.
 
 ### Security and privacy

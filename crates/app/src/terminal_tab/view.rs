@@ -1,6 +1,8 @@
+mod composing;
 mod copy_notice;
 mod links;
 mod pointer;
+mod reading;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,7 +14,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use gpui::{
     AnyWindowHandle, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, HitboxBehavior,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role,
     StatefulInteractiveElement, Styled, Task, WeakEntity, Window, canvas, div, px,
 };
 #[cfg(test)]
@@ -23,9 +25,11 @@ use tako_protocol::terminal::{GridSize, TerminalColors};
 use tako_terminal::{Cell, Link};
 use tako_terminal::{Scroll, SelectStep};
 
+use self::composing::Typing;
 use self::copy_notice::CopyNotice;
 use self::links::Links;
 use self::pointer::Pointer;
+use self::reading::SharedReading;
 use super::keys;
 use crate::actions::{CopyFromTerminal, PasteIntoTerminal};
 use crate::labels;
@@ -76,6 +80,8 @@ pub struct TerminalView {
     area: Option<Bounds<Pixels>>,
     pointer: Pointer,
     links: Links,
+    typing: Typing,
+    reading: SharedReading,
     copy_notice: Option<CopyNotice>,
     wheel: Pixels,
     cursor_is_on: bool,
@@ -101,6 +107,8 @@ impl TerminalView {
             area: None,
             pointer: Pointer::default(),
             links: Links::default(),
+            typing: Typing::default(),
+            reading: Rc::default(),
             copy_notice: None,
             wheel: Pixels::ZERO,
             cursor_is_on: true,
@@ -263,9 +271,14 @@ impl TerminalView {
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.typing.forget_the_key();
         let Some(press) = keys::press_of(event) else {
             return;
         };
+        if self.takes_text() && keys::types_text(event) {
+            self.typing.press(press);
+            return;
+        }
         self.blink = None;
         self.cursor_is_on = true;
         self.send(Command::Key(press));
@@ -310,7 +323,9 @@ impl TerminalView {
 
     fn cursor_look(&self, is_focused: bool) -> CursorLook {
         match (is_focused, self.cursor_is_on) {
-            _ if self.is_muted || self.has_ended => CursorLook::Hidden,
+            _ if self.is_muted || self.has_ended || self.typing.is_composing() => {
+                CursorLook::Hidden
+            }
             (false, _) => CursorLook::Outline,
             (true, true) => CursorLook::Filled,
             (true, false) => CursorLook::Hidden,
@@ -366,6 +381,9 @@ impl Render for TerminalView {
         if !window.is_window_active() {
             self.forget_the_link(cx);
         }
+        if !self.takes_text() || !self.focus.is_focused(window) {
+            self.typing.stop_composing();
+        }
         let (is_at_end, blinks) = self.live.as_ref().map_or((true, false), |live| {
             live.read_screen(|screen| {
                 let blinks = screen.cursor.is_some_and(|cursor| cursor.blinks);
@@ -378,11 +396,16 @@ impl Render for TerminalView {
         let laid_out = cx.weak_entity();
         let listening = laid_out.clone();
         let grid = Rc::clone(&self.grid);
+        let view = cx.entity();
+        let reading = Rc::clone(&self.reading);
         div()
             .id("terminal-screen")
             .debug_selector(|| "terminal-screen".to_string())
             .relative()
             .size_full()
+            .role(Role::Terminal)
+            .aria_label(labels::TERMINAL)
+            .a11y_synthetic_children(move |builder| reading.borrow().tell(builder))
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(TerminalView::on_copy))
@@ -393,16 +416,24 @@ impl Render for TerminalView {
             .child(
                 canvas(
                     move |bounds, window, cx| {
-                        laid_out
+                        let composed = laid_out
                             .update(cx, |view, cx| {
                                 view.laid_out(bounds, window, cx);
                                 view.shape(window, cx);
+                                view.read_for_voiceover(window);
+                                view.placed_text(window, cx)
                             })
-                            .ok();
-                        window.insert_hitbox(bounds, HitboxBehavior::Normal)
+                            .ok()
+                            .flatten();
+                        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+                        (hitbox, composed)
                     },
-                    move |bounds, hitbox, window, cx| {
+                    move |bounds, (hitbox, composed), window, cx| {
                         grid.borrow().paint(bounds, cursor, window, cx);
+                        if let Some(composed) = composed {
+                            composed.paint(window, cx);
+                        }
+                        composing::listen(view, bounds, window, cx);
                         window.set_cursor_style(pointer, &hitbox);
                         pointer::listen(&listening, &hitbox, window);
                     },

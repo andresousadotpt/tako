@@ -20,6 +20,13 @@ pub fn press_of(event: &KeyDownEvent) -> Option<KeyPress> {
     })
 }
 
+pub fn types_text(event: &KeyDownEvent) -> bool {
+    let is_text = |typed: &String| !typed.chars().any(char::is_control);
+    !event.is_held
+        && !event.keystroke.modifiers.platform
+        && typed_text(&event.keystroke).is_some_and(|typed| is_text(&typed))
+}
+
 fn typed_text(stroke: &Keystroke) -> Option<String> {
     stroke.key_char.clone().filter(|_| {
         let modifiers = &stroke.modifiers;
@@ -66,14 +73,18 @@ fn character(name: &str) -> Option<Key> {
 mod tests {
     use super::*;
 
-    fn press(keystroke: &'static str, typed: Option<&str>) -> Option<KeyPress> {
+    fn key_down(keystroke: &'static str, typed: Option<&str>, is_held: bool) -> KeyDownEvent {
         let mut keystroke = Keystroke::parse(keystroke).unwrap();
         keystroke.key_char = typed.map(str::to_string);
-        press_of(&KeyDownEvent {
+        KeyDownEvent {
             keystroke,
-            is_held: false,
+            is_held,
             prefer_character_input: false,
-        })
+        }
+    }
+
+    fn press(keystroke: &'static str, typed: Option<&str>) -> Option<KeyPress> {
+        press_of(&key_down(keystroke, typed, false))
     }
 
     #[test]
@@ -109,6 +120,23 @@ mod tests {
             ("escape", Key::Escape),
         ] {
             assert_eq!(press(name, None).unwrap().key, key, "{name}");
+        }
+    }
+
+    #[test]
+    fn macos_reads_the_keys_that_type_text_first() {
+        for (keystroke, typed, is_held, expected) in [
+            ("a", Some("a"), false, true),
+            ("alt-e", Some("´"), false, true),
+            ("space", Some(" "), false, true),
+            ("a", Some("a"), true, false),
+            ("enter", Some("\n"), false, false),
+            ("ctrl-c", None, false, false),
+            ("cmd-j", Some("j"), false, false),
+            ("up", None, false, false),
+        ] {
+            let event = key_down(keystroke, typed, is_held);
+            assert_eq!(types_text(&event), expected, "{keystroke}");
         }
     }
 

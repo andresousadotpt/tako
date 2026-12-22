@@ -1,12 +1,13 @@
 use std::ops::Range;
 
-use crate::{GridSize, Rgb};
+use crate::{Cell, GridSize, Rgb};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Screen {
     pub columns: u16,
     pub rows: Vec<Row>,
     pub cursor: Option<Cursor>,
+    pub types_at: Option<Cell>,
     pub modes: Modes,
     pub text: Rgb,
     pub background: Rgb,

@@ -1,5 +1,7 @@
 use std::io::Write;
 
+use gpui::EntityInputHandler;
+
 use super::*;
 
 const LINKS_AND_CLIPBOARD: &str = "terminal/74-links-and-clipboard.png";
@@ -53,6 +55,20 @@ fn print(stage: &mut Stage, output: &str) {
 fn copy_five_lines(stage: &mut Stage) {
     focus_the_terminal(stage);
     print(stage, outputs::FIVE_LINES_COPIED);
+}
+
+fn compose(stage: &mut Stage, text: &'static str) {
+    focus_the_terminal(stage);
+    stage.change(|workspace, window, cx| {
+        let pane = workspace.session_view().read(cx).side_pane().clone();
+        let tab = pane.read(cx).terminal().clone();
+        let view = tab.read(cx).picked_view().cloned();
+        view.expect("no terminal is on screen")
+            .update(cx, |view, cx| {
+                view.replace_and_mark_text_in_range(None, text, None, window, cx);
+            });
+    });
+    stage.settle();
 }
 
 fn drawn(area: Area) -> Mockup {
@@ -134,6 +150,25 @@ fn terminal_long_link_screens() {
         drawn(TOP_LEFT),
         PANEL_WITHOUT_TABS,
         &in_the_corner,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn terminal_input_method_screens() {
+    let composing = shell_with(outputs::COMMIT_MESSAGE, |stage| compose(stage, "さいし"));
+    preview_terminal(
+        "74-input-method",
+        drawn(TOP_RIGHT),
+        PANEL_WITHOUT_TABS,
+        &composing,
+    );
+    let dead_key = shell_with(outputs::COMMIT_MESSAGE, |stage| compose(stage, "´"));
+    preview_terminal(
+        "74-dead-key",
+        drawn(TOP_RIGHT),
+        PANEL_WITHOUT_TABS,
+        &dead_key,
     );
 }
 
