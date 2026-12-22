@@ -5,12 +5,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
-## Waiting for approval
-
-Nobody builds a new drawing until the user approves it.
-
-- **[After a merge: commits in a submodule](previews/ship-a-feature/107-worktree-submodule-commits.png).** For [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees).
-
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).
