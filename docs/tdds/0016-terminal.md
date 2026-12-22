@@ -232,11 +232,14 @@ Two more limits:
 
 ### Where terminals live
 
-Every session screen has a **Terminal** tab in its right pane, also next to **Story**.
+Every session screen has a **Terminal** tab in its right pane, also next to **Story**. The pane shows in every session, so you can always open a terminal.
+
+**Not built yet:** the pane shows only once an arm changed a file, or while the session has a terminal. A session with neither needs an empty **Diff** tab first ([TDD 0011](0011-git.md#the-story-tab)).
 
 - **A row under the tabs** has the session's terminals, each with its repo badge and its title ([screen 68](../../design/previews/terminal/68-terminal.png)). **×** closes one. It shows on the one you see and under the pointer. When they don't all fit, an item like "2 more ⌄" opens the whole list. The one you see always stays in the row. A title longer than 200 px ends with "…".
-- **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others.
+- **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others. With one folder, the button isn't there.
 - **+ New** lists the session's folders and the worktrees of the arms.
+- **A long menu scrolls.**
 - **Esc or a click outside** closes a menu, and the keys go to the terminal again.
 - **An open file covers the pane** ([TDD 0012](0012-editor.md#open-a-file)). The terminal counts as hidden until you close the file.
 
@@ -306,17 +309,17 @@ For a moment, output for the old size can arrive at the new size, as over `ssh`.
 
 The questions are on [screen 73](../../design/previews/terminal/73-questions.png), and what an ended shell shows is on [screen 71](../../design/previews/terminal/71-shell-ends.png).
 
-| What happens               | Your shells                                                                                                                                                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **The shell exits**        | `takod` closes the channel and sends `terminal.exited`. If the shell ends with code 0 while you look at it, like after `exit`, its terminal closes. Otherwise it stays with its last screen until you close it, so you see why your dev server stopped. A line says "This shell ended with code 1.", with **Close** |
-| **You close a terminal**   | It ends. If a program runs in front of the shell, like `npm`, the app asks first and names it                                                                                                                                                                                                                       |
-| **Cmd+Q**                  | They go on, with no question                                                                                                                                                                                                                                                                                        |
-| **Stop all and quit**      | They all end                                                                                                                                                                                                                                                                                                        |
-| **You delete the session** | They end. `session.delete` first returns `-32031` with the running ones. The app lists them, you confirm, and it sends `end_terminals` with the IDs you saw. If files would be lost too, the app asks about those next, and nothing ends until you confirmed both                                                   |
-| **A pull request merges**  | `takod` keeps a worktree while a shell that started there runs. The session's line about it names the terminal                                                                                                                                                                                                      |
-| **The app crashes**        | They go on                                                                                                                                                                                                                                                                                                          |
-| **`takod` restarts**       | They end. The app asks first and lists them, in its own dialog ([TDD 0002](0002-takod.md#protocol-version))                                                                                                                                                                                                         |
-| **`takod` crashes**        | They end, because macOS hangs up their PTYs. The app keeps the last screen while it's open. It says "takod crashed and started again. Your 2 shells in this session ended.", with **Ask an agent** and **Close**                                                                                                    |
+| What happens               | Your shells                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **The shell exits**        | `takod` closes the channel and sends `terminal.exited`. If the shell ends with code 0 while you look at it, like after `exit`, its terminal closes. Otherwise it stays with its last screen until you close it, so you see why your dev server stopped. A line says "This shell ended with code 1." or "Signal 9 ended this shell.", with **Close**. Its item in the row has a muted "exit 0", or a red "exit 1" or "signal 9" |
+| **You close a terminal**   | It ends. If a program runs in front of the shell, like `npm`, the app asks "Close this terminal?" first and names that program, because the title is often only "zsh"                                                                                                                                                                                                                                                          |
+| **Cmd+Q**                  | They go on, with no question                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Stop all and quit**      | They all end                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **You delete the session** | They end. `session.delete` first returns `-32031` with the running ones. The app lists them, you confirm, and it sends `end_terminals` with the IDs you saw. If files would be lost too, the app asks about those next, and nothing ends until you confirmed both                                                                                                                                                              |
+| **A pull request merges**  | `takod` keeps a worktree while a shell that started there runs. The session's line about it names the terminal                                                                                                                                                                                                                                                                                                                 |
+| **The app crashes**        | They go on                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **`takod` restarts**       | They end. The app asks first and lists them, in its own dialog ([TDD 0002](0002-takod.md#protocol-version))                                                                                                                                                                                                                                                                                                                    |
+| **`takod` crashes**        | They end, because macOS hangs up their PTYs. The app keeps the last screen while it's open. It says "takod crashed and started again. Your 2 shells in this session ended.", with **Ask an agent** and **Close**                                                                                                                                                                                                               |
 
 **How `takod` ends a shell:** SIGHUP, as when a terminal window closes, because an interactive shell ignores SIGINT and SIGTERM. After 2 seconds, SIGTERM to every process of the shell's session. After 2 more, SIGKILL. The session is macOS's name for the shell and all it started. `takod` looks there and not on the PTY, because macOS takes the PTY away from the other processes when the shell ends first. A program that left the session on purpose, like a Docker container, goes on.
 
@@ -444,6 +447,7 @@ Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a termin
 | --------------------------------------- | --------------------------------------------------------------------------------------- |
 | The shell doesn't start                 | "Can't start /bin/zsh: permission denied." with **Ask an agent**                        |
 | The 51st terminal                       | "50 terminals are open, the most tako can run. Close one first."                        |
+| Opening one fails for another reason    | The error, in the red band                                                              |
 | The channel closes while the shell runs | Nothing. The app attaches again. After 3 tries: "Lost the terminal." with **Try again** |
 | The snapshot can't be read              | The same. The log names the terminal, never its content                                 |
 
@@ -576,6 +580,15 @@ Each step ships on its own and leaves tako working. Steps 2 to 5 show nothing on
 After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
 
 **Docs that change with the build:** TDD 0002 (methods and codes), TDD 0005 (what holds the lock), TDD 0009 (color roles, fonts, and the new part), TDD 0011 (`session.delete` and merged worktrees), and `crates/README.md`.
+
+## Open
+
+None. The user answered each question on 2026-12-22:
+
+- **The right pane shows in every session.** The empty **Diff** tab gets a drawing first, and the user approves it before the build ([Where terminals live](#where-terminals-live)).
+- **"Close this terminal?" names the program in front,** not the title ([Closing and ending](#closing-and-ending)).
+- **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
+- **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.
 
 ## Sources
 
