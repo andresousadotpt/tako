@@ -54,8 +54,12 @@ impl Sessions {
     pub fn open(&mut self, folders: Vec<PathBuf>, mode: PermissionMode) -> io::Result<Opened> {
         match self.position_of(&folders) {
             Some(position) => Ok(self.bring_to_front(position)),
-            None => self.add(SessionFile::new(self.free_id(&folders), mode, folders)),
+            None => self.open_new(folders, mode),
         }
+    }
+
+    pub fn open_new(&mut self, folders: Vec<PathBuf>, mode: PermissionMode) -> io::Result<Opened> {
+        self.add(SessionFile::new(self.free_id(&folders), mode, folders))
     }
 
     pub fn open_with_first_message(
@@ -318,6 +322,20 @@ mod tests {
         assert!(!again.is_new);
         assert_eq!(sessions.count(), 2);
         assert_eq!(sessions.list(&States::new())[0].session, first.session);
+    }
+
+    #[test]
+    fn a_new_session_never_reuses_one_with_the_same_folders() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let first = open(&mut sessions, &["/repos/api"]);
+        let new = sessions
+            .open_new(folders(&["/repos/api"]), DEFAULT_MODE)
+            .unwrap();
+        assert!(new.is_new);
+        assert_ne!(new.session, first.session);
+        assert_eq!(sessions.count(), 2);
+        assert_eq!(open(&mut sessions, &["/repos/api"]).session, new.session);
     }
 
     #[test]

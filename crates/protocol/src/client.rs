@@ -204,6 +204,16 @@ impl Client {
         let params = SessionOpenParams {
             folders,
             model: None,
+            new: false,
+        };
+        self.open_session_with(&params)
+    }
+
+    pub fn open_new_session(&self, folders: Vec<PathBuf>) -> Result<SessionOpenResult, CallError> {
+        let params = SessionOpenParams {
+            folders,
+            model: None,
+            new: true,
         };
         self.open_session_with(&params)
     }

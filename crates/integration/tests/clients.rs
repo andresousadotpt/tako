@@ -92,6 +92,19 @@ fn session_list_is_newest_first() {
 }
 
 #[test]
+fn a_new_session_in_the_same_folder_is_another_session() {
+    let takod = TestTakod::start();
+    let cli = takod.connect_as(ClientKind::Cli);
+    let api = tempfile::tempdir().unwrap();
+    let folders = vec![api.path().to_path_buf()];
+    let first = cli.open_session(folders.clone()).unwrap().session;
+    let new = cli.open_new_session(folders.clone()).unwrap().session;
+    assert_ne!(new, first);
+    assert_eq!(cli.open_session(folders).unwrap().session, new);
+    assert_eq!(cli.status().unwrap().sessions, 2);
+}
+
+#[test]
 fn a_missing_folder_is_a_bad_folder() {
     let takod = TestTakod::start();
     let cli = takod.connect_as(ClientKind::Cli);

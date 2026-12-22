@@ -21,8 +21,9 @@ use tako_protocol::session::{
 use tako_protocol::storage::{ListedRepo, SettingsChanged, SettingsSetParams};
 use tako_protocol::trust::RepoTrustNotice;
 use tako_protocol::types::{
-    ClientKind, Empty, HelloResult, MismatchData, SessionId, SessionStateChanged, SessionSummary,
-    ShowSessionParams, Status, StopAllResult, StopReason, Stopping, Terminal,
+    ClientKind, Empty, HelloResult, MismatchData, SessionId, SessionOpenResult,
+    SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason,
+    Stopping, Terminal,
 };
 use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
@@ -294,6 +295,23 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<SessionId, CallError>> {
         let opening = self.call(cx, move |takod| takod.open_session(&[folder]));
+        self.opened_session(opening, cx)
+    }
+
+    pub fn open_new_session(
+        &mut self,
+        folder: PathBuf,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionId, CallError>> {
+        let opening = self.call(cx, move |takod| takod.open_new_session(&[folder]));
+        self.opened_session(opening, cx)
+    }
+
+    fn opened_session(
+        &self,
+        opening: Task<Result<SessionOpenResult, CallError>>,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionId, CallError>> {
         cx.spawn(async move |this, cx| {
             let opened = opening.await?;
             if let Ok(refresh) = this.update(cx, |connection, cx| connection.refresh(cx)) {

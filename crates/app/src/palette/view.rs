@@ -442,7 +442,11 @@ impl PaletteView {
         }
         self.error = None;
         let opening = self.connection.update(cx, |connection, cx| {
-            connection.open_session(folder.clone(), cx)
+            if prompt.is_some() {
+                connection.open_new_session(folder.clone(), cx)
+            } else {
+                connection.open_session(folder.clone(), cx)
+            }
         });
         self.opening = Some(cx.spawn(async move |palette, cx| {
             let opened = opening.await;

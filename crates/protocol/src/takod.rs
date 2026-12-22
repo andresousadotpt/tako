@@ -38,6 +38,7 @@ pub trait Takod: Send + Sync {
     fn list_sessions(&self) -> Result<SessionListResult, CallError>;
     fn list_repos(&self) -> Result<RepoListResult, CallError>;
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError>;
+    fn open_new_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError>;
     fn stop_all(&self) -> Result<StopAllResult, CallError>;
     fn quit_when_idle(&self) -> Result<Empty, CallError>;
     fn get_settings(&self) -> Result<SettingsGetResult, CallError>;
@@ -129,6 +130,10 @@ impl Takod for Client {
 
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
         Client::open_session(self, folders.to_vec())
+    }
+
+    fn open_new_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
+        Client::open_new_session(self, folders.to_vec())
     }
 
     fn stop_all(&self) -> Result<StopAllResult, CallError> {

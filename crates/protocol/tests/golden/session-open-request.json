@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"session.open","params":{"folders":["/Users/example/repos/api"],"model":{"agent":"claude-code","name":"sonnet"}}}
+{"id":1,"jsonrpc":"2.0","method":"session.open","params":{"folders":["/Users/example/repos/api"],"model":{"agent":"claude-code","name":"sonnet"},"new":true}}

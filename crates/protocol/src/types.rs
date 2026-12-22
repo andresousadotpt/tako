@@ -84,6 +84,7 @@ pub struct StopAllResult {
 pub struct SessionOpenParams {
     pub folders: Vec<PathBuf>,
     pub model: Option<ModelSetting>,
+    pub new: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

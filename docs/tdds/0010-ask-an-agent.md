@@ -128,7 +128,7 @@ arms: []
 
 `takod` keeps the text already redacted, so the file holds no secret.
 
-`session.open` with the same folders reuses the newest session, but never one that still has a `first_message`. So `tako <folder>` doesn't open an error you haven't sent yet.
+Without `new`, `session.open` with the same folders reuses the newest session, but never one that still has a `first_message`. So `tako <folder>` doesn't open an error you haven't sent yet.
 
 ### Interfaces
 

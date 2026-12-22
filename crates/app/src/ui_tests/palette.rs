@@ -103,6 +103,29 @@ fn error(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
 
 const TASK: &str = "login sometimes fails on the first try";
 
+const NEW_SESSION: &str = "opened-2";
+
+fn start_a_task(harness: &Harness, cx: &mut TestAppContext) {
+    let mut new_session = super::api_session(vec![]);
+    new_session["session"] = json!(NEW_SESSION);
+    harness.takod.set_reply(method::SESSION_GET, new_session);
+    press(harness, "cmd-k", cx);
+    type_text(harness, TASK, cx);
+    press(harness, "enter", cx);
+}
+
+fn refuse_new_arms(harness: &Harness) {
+    let error = RpcError::not_found("agent", "claude-code");
+    harness.takod.fail_with(method::ARM_START, error);
+}
+
+fn show_the_api_session(harness: &Harness, cx: &mut TestAppContext) {
+    harness
+        .takod
+        .set_reply(method::SESSION_GET, super::api_session(vec![]));
+    harness.click("session-api", cx);
+}
+
 fn started_arms(harness: &Harness) -> Vec<serde_json::Value> {
     harness.takod.sent(method::ARM_START)
 }
@@ -507,13 +530,24 @@ fn a_task_starts_an_arm_in_the_session_on_screen_s_folder(cx: &mut TestAppContex
     assert!(!is_open(&harness, cx));
     assert_eq!(
         harness.takod.sent(method::SESSION_OPEN),
-        [json!({"folders": [API_FOLDER]})]
+        [json!({"folders": [API_FOLDER], "new": true})]
     );
+}
+
+#[gpui::test]
+fn a_task_always_opens_a_new_session(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![], cx);
+    start_a_task(&harness, cx);
+    assert_eq!(
+        harness.selection(cx),
+        Selection::Session(SessionId(NEW_SESSION.to_string()))
+    );
+    assert!(harness.is_on_screen("session-api", cx));
     let started = started_arms(&harness);
     assert_eq!(started.len(), 1);
     assert_eq!(started[0]["prompt"], TASK);
     assert_eq!(started[0]["agent"], "claude-code");
-    assert_eq!(started[0]["session"], "api");
+    assert_eq!(started[0]["session"], NEW_SESSION);
     assert_eq!(composer_text(&harness, cx), "");
 }
 
@@ -525,7 +559,7 @@ fn with_no_session_on_screen_a_task_uses_the_newest_session_s_folder(cx: &mut Te
     press(&harness, "enter", cx);
     assert_eq!(
         harness.takod.sent(method::SESSION_OPEN),
-        [json!({"folders": [API_FOLDER]})]
+        [json!({"folders": [API_FOLDER], "new": true})]
     );
 }
 
@@ -549,42 +583,41 @@ fn a_canceled_folder_picker_keeps_the_text(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_task_that_cant_start_waits_in_the_composer(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
-    harness.takod.fail_with(
-        method::ARM_START,
-        RpcError::not_found("agent", "claude-code"),
-    );
-    press(&harness, "cmd-k", cx);
-    type_text(&harness, TASK, cx);
-    press(&harness, "enter", cx);
+    refuse_new_arms(&harness);
+    start_a_task(&harness, cx);
     assert_eq!(composer_text(&harness, cx), TASK);
     assert!(composer_error(&harness, cx));
     press(&harness, "cmd-n", cx);
-    harness.click("session-api", cx);
+    harness.click("session-opened-2", cx);
     assert_eq!(composer_text(&harness, cx), TASK);
 }
 
 #[gpui::test]
-fn a_task_that_cant_start_keeps_your_unsent_text(cx: &mut TestAppContext) {
+fn text_you_typed_while_a_task_starts_stays_above_it(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![], cx);
+    refuse_new_arms(&harness);
     type_in_composer(&harness, "Add retry", cx);
-    harness.takod.fail_with(
-        method::ARM_START,
-        RpcError::not_found("agent", "claude-code"),
-    );
-    press(&harness, "cmd-k", cx);
-    type_text(&harness, TASK, cx);
-    press(&harness, "enter", cx);
+    harness
+        .window(cx)
+        .update(cx, |workspace, window, cx| {
+            workspace.session_view().update(cx, |view, cx| {
+                let session = SessionId("api".to_string());
+                view.start_task(session, TASK.to_string(), window, cx)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
     assert_eq!(composer_text(&harness, cx), format!("Add retry\n\n{TASK}"));
 }
 
 #[gpui::test]
-fn a_task_leaves_your_unsent_text_in_the_composer(cx: &mut TestAppContext) {
+fn a_task_leaves_your_unsent_text_in_its_own_session(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![], cx);
     type_in_composer(&harness, "Add retry", cx);
-    press(&harness, "cmd-k", cx);
-    type_text(&harness, TASK, cx);
-    press(&harness, "enter", cx);
+    start_a_task(&harness, cx);
     assert_eq!(started_arms(&harness).len(), 1);
+    assert_eq!(composer_text(&harness, cx), "");
+    show_the_api_session(&harness, cx);
     assert_eq!(composer_text(&harness, cx), "Add retry");
 }
 

@@ -367,7 +367,11 @@ impl Connection {
     fn open_session(&mut self, id: u64, params: Option<&Value>) {
         let opened = field::<Vec<PathBuf>>(params, "folders").and_then(|folders| {
             let model = field(params, "model")?;
-            self.daemon.open_session(folders, model)
+            if field::<Option<bool>>(params, "new")?.unwrap_or_default() {
+                self.daemon.open_new_session(folders, model)
+            } else {
+                self.daemon.open_session(folders, model)
+            }
         });
         match opened {
             Ok(session) => {

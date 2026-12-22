@@ -429,10 +429,24 @@ impl Daemon {
         model: Option<ModelSetting>,
     ) -> Result<SessionId, RpcError> {
         let session = self.open_session_file(folders, Sessions::open)?;
-        if let Some(model) = model {
-            self.change_session(&session, |file| file.model = Some(model));
-        }
+        self.set_model_of(&session, model);
         Ok(session)
+    }
+
+    pub fn open_new_session(
+        &self,
+        folders: Vec<PathBuf>,
+        model: Option<ModelSetting>,
+    ) -> Result<SessionId, RpcError> {
+        let session = self.open_session_file(folders, Sessions::open_new)?;
+        self.set_model_of(&session, model);
+        Ok(session)
+    }
+
+    fn set_model_of(&self, session: &SessionId, model: Option<ModelSetting>) {
+        if let Some(model) = model {
+            self.change_session(session, |file| file.model = Some(model));
+        }
     }
 
     pub fn open_session_to_ask(

@@ -60,6 +60,7 @@ impl<D: Connect> Arms<D> {
         let params = SessionOpenParams {
             folders: folders.iter().map(|folder| folder.to_path_buf()).collect(),
             model,
+            new: false,
         };
         let opening = thread::spawn(move || test.open_session_with(&params).unwrap().session);
         let show = next_request(&app);

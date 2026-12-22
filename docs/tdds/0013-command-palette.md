@@ -188,8 +188,8 @@ To add one, a feature:
 3. **Tab** changes the chip. It lists your repo folders ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)), and the field filters them ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Enter picks one, and Esc goes back with your text kept. For now, the list leaves out folders tako doesn't know yet.
     - The chip's folder is selected first. The field finds a folder by its name or its repo ID. Your text stays in the heading.
     - With no known folder, Tab does nothing, and "Tab to change" isn't next to the chip.
-4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. A task always gets a new session. Today, `session.open` gives back the session that has only that folder, if there is one, so `takod` must change first.
-5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you hadn't sent there stays, above the new text.
+4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. A task always gets a new session. So the palette sends [`new`](#takod) with `session.open`.
+5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you typed there while the arm was starting stays, above the task.
 
 Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the learning chip, "which you never read", and "Learn: Balanced" (#53). Tab then goes from the loop to the folder to the learning, so the footer's "Tab change loop" is true.
 
@@ -262,7 +262,9 @@ It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `nu
 - **Memory.** 256,000 paths took 10.8 MB in the benchmark. `takod` drops a list 5 minutes after its last use, so it's gone when tako is idle.
 - **One call at a time.** The app sends the newest query when the last answer arrives, and drops an answer to an old query.
 
-**`PROTOCOL` bumps once** for each step that adds a method. The snapshot test enforces it.
+**`session.open`** gets an optional `new`. With `true`, `takod` makes a new session, even when one has the same folders. Without it, `takod` reuses the newest one, as `tako <folder>` and the palette's repo rows do.
+
+**`PROTOCOL` bumps once** for each step that adds a method or a field. The snapshot test enforces it.
 
 ### Look
 
@@ -349,7 +351,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - **Unit, search:** the order for exact, start, and fuzzy matches. Ties. Several words. No match. Text that isn't ASCII.
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
     - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
-    - **Socket:** `repo.list` with two folders of one repo, and with the cache deleted. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
+    - **Socket:** `repo.list` with two folders of one repo, and with the cache deleted. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
     - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. Every `tako` action is in the registry or left out by name.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
 

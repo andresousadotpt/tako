@@ -59,6 +59,10 @@ impl State {
         if let Some(open) = open {
             return open.session.clone();
         }
+        self.new_session_with(folders)
+    }
+
+    fn new_session_with(&mut self, folders: &[PathBuf]) -> SessionId {
         let session = SessionId(format!("opened-{}", self.sessions.len() + 1));
         let opened = SessionSummary {
             session: session.clone(),
@@ -225,6 +229,16 @@ impl Takod for FakeTakod {
         self.answer(method::SESSION_OPEN, json!({"folders": folders}), || {
             Ok(SessionOpenResult {
                 session: self.state().session_with(folders),
+                shown: true,
+            })
+        })
+    }
+
+    fn open_new_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
+        let params = json!({"folders": folders, "new": true});
+        self.answer(method::SESSION_OPEN, params, || {
+            Ok(SessionOpenResult {
+                session: self.state().new_session_with(folders),
                 shown: true,
             })
         })
@@ -612,6 +626,16 @@ mod tests {
         let sessions = takod.list_sessions().unwrap().sessions;
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].session, opened.session);
+    }
+
+    #[test]
+    fn a_new_session_is_never_one_you_have() {
+        let takod = FakeTakod::new();
+        let folders = [PathBuf::from("/Users/example/repos/api")];
+        let opened = takod.open_session(&folders).unwrap();
+        let new = takod.open_new_session(&folders).unwrap();
+        assert_ne!(new.session, opened.session);
+        assert_eq!(takod.list_sessions().unwrap().sessions.len(), 2);
     }
 
     #[test]

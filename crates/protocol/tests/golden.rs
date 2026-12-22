@@ -1639,6 +1639,7 @@ fn core_messages() -> Vec<(&'static str, String)> {
                         name: Some("sonnet".to_string()),
                         effort: None,
                     }),
+                    new: true,
                 })),
             ),
         ),
