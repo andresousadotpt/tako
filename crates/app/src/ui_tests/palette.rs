@@ -14,6 +14,8 @@ use crate::pages::Page;
 use crate::shell;
 use crate::workspace::Selection;
 
+mod folders;
+
 fn press(harness: &Harness, keys: &str, cx: &mut TestAppContext) {
     let window = harness.window(cx);
     cx.simulate_keystrokes(window.into(), keys);
@@ -30,9 +32,13 @@ fn is_open(harness: &Harness, cx: &mut TestAppContext) -> bool {
     harness.is_on_screen("command-palette", cx)
 }
 
-fn headings(harness: &Harness, cx: &mut TestAppContext) -> Vec<&'static str> {
+fn headings(harness: &Harness, cx: &mut TestAppContext) -> Vec<String> {
     read_palette(harness, cx, |palette, _| {
-        palette.groups().iter().map(|group| group.heading).collect()
+        palette
+            .groups()
+            .iter()
+            .map(|group| group.heading.to_string())
+            .collect()
     })
 }
 
@@ -521,23 +527,6 @@ fn with_no_session_on_screen_a_task_uses_the_newest_session_s_folder(cx: &mut Te
         harness.takod.sent(method::SESSION_OPEN),
         [json!({"folders": [API_FOLDER]})]
     );
-}
-
-#[gpui::test]
-fn with_no_session_enter_opens_the_folder_picker_first(cx: &mut TestAppContext) {
-    let harness = Harness::start(cx);
-    press(&harness, "cmd-k", cx);
-    type_text(&harness, TASK, cx);
-    press(&harness, "enter", cx);
-    assert!(is_open(&harness, cx));
-    assert_eq!(harness.calls_to(method::SESSION_OPEN), 0);
-    cx.simulate_path_prompt_response(|_| Some(vec![SYNC_FOLDER.into()]));
-    cx.run_until_parked();
-    assert_eq!(
-        harness.takod.sent(method::SESSION_OPEN),
-        [json!({"folders": [SYNC_FOLDER]})]
-    );
-    assert!(!is_open(&harness, cx));
 }
 
 #[gpui::test]

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use gpui::SharedString;
 use gpui_kit_assets::IconName;
 use tako_protocol::storage::ListedRepo;
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
@@ -52,6 +53,7 @@ pub enum Pick {
     Page(Page),
     Session(SessionId),
     Repo(PathBuf),
+    Folder(PathBuf),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,7 +75,7 @@ pub struct Row {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
-    pub heading: &'static str,
+    pub heading: SharedString,
     pub rows: Vec<Row>,
 }
 
@@ -115,6 +117,22 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
     }
 }
 
+pub fn folders(query: &str, task: &str, lists: &Lists) -> Group {
+    let candidates = folder_candidates(lists);
+    let rows = if query.trim().is_empty() {
+        candidates
+            .into_iter()
+            .map(|candidate| candidate.row)
+            .collect()
+    } else {
+        ranked_rows(query, &candidates, candidates.len()).0
+    };
+    Group {
+        heading: labels::folder_for(task).into(),
+        rows,
+    }
+}
+
 fn nothing_typed(lists: &Lists) -> Vec<Group> {
     let (needs_you, others): (Vec<&SessionSummary>, Vec<&SessionSummary>) = lists
         .sessions
@@ -142,7 +160,10 @@ fn nothing_typed(lists: &Lists) -> Vec<Group> {
         (labels::PAGES, pages),
     ]
     .into_iter()
-    .map(|(heading, rows)| Group { heading, rows })
+    .map(|(heading, rows)| Group {
+        heading: heading.into(),
+        rows,
+    })
     .filter(|group| !group.rows.is_empty())
     .collect()
 }
@@ -170,7 +191,7 @@ fn matching(query: &str, lists: &Lists) -> Vec<Group> {
     let mut groups: Vec<Group> = related.iter().cloned().chain(found).collect();
     let first = lists.linked && (is_a_task || groups.is_empty());
     let new_session = Group {
-        heading: labels::NEW_SESSION,
+        heading: labels::NEW_SESSION.into(),
         rows: vec![new_session_row(query.trim(), first, lists)],
     };
     let place = if first { 0 } else { groups.len() };
@@ -214,7 +235,7 @@ fn related(words: &BTreeSet<String>, lists: &Lists) -> Group {
         .map(|summary| session_row(summary, lists))
         .collect();
     Group {
-        heading: labels::RELATED,
+        heading: labels::RELATED.into(),
         rows,
     }
 }
@@ -251,6 +272,17 @@ fn new_session_row(prompt: &str, card: bool, lists: &Lists) -> Row {
 }
 
 fn best(query: &str, heading: &'static str, candidates: Vec<Candidate>) -> Option<Matched> {
+    let (rows, score) = ranked_rows(query, &candidates, ROWS_PER_GROUP);
+    Some(Matched {
+        group: Group {
+            heading: heading.into(),
+            rows,
+        },
+        score: score?,
+    })
+}
+
+fn ranked_rows(query: &str, candidates: &[Candidate], limit: usize) -> (Vec<Row>, Option<u32>) {
     let (owners, names): (Vec<usize>, Vec<&str>) = candidates
         .iter()
         .enumerate()
@@ -262,14 +294,14 @@ fn best(query: &str, heading: &'static str, candidates: Vec<Candidate>) -> Optio
         })
         .unzip();
     let ranked = rank(query, &names, names.len());
-    let score = ranked.first()?.score;
+    let score = ranked.first().map(|found| found.score);
     let mut shown: Vec<usize> = Vec::new();
     for found in ranked {
         let owner = owners[found.index];
         if !shown.contains(&owner) {
             shown.push(owner);
         }
-        if shown.len() == ROWS_PER_GROUP {
+        if shown.len() == limit {
             break;
         }
     }
@@ -277,10 +309,7 @@ fn best(query: &str, heading: &'static str, candidates: Vec<Candidate>) -> Optio
         .into_iter()
         .map(|owner| candidates[owner].row.clone())
         .collect();
-    Some(Matched {
-        group: Group { heading, rows },
-        score,
-    })
+    (rows, score)
 }
 
 fn actions_now(lists: &Lists) -> impl Iterator<Item = &'static PaletteAction> {
@@ -362,31 +391,49 @@ fn by_urgency<'a>(lists: &Lists<'a>) -> Vec<&'a SessionSummary> {
 }
 
 fn repo_candidates(lists: &Lists) -> Vec<Candidate> {
+    each_folder(lists, |folder| repo_row(folder, lists))
+}
+
+fn folder_candidates(lists: &Lists) -> Vec<Candidate> {
+    each_folder(lists, |folder| folder_row(folder, lists))
+}
+
+fn each_folder(lists: &Lists, row: impl Fn(&Path) -> Row) -> Vec<Candidate> {
     lists
         .repos
         .iter()
-        .flat_map(|repo| {
-            repo.folders.iter().map(|folder| Candidate {
-                names: vec![sessions::folder_name(folder), repo.repo.0.clone()],
-                row: repo_row(folder, lists),
-            })
+        .flat_map(|repo| repo.folders.iter().map(move |folder| (repo, folder)))
+        .map(|(repo, folder)| Candidate {
+            names: vec![sessions::folder_name(folder), repo.repo.0.clone()],
+            row: row(folder),
         })
         .collect()
 }
 
 fn repo_row(folder: &Path, lists: &Lists) -> Row {
-    let detail = if lists.linked {
-        labels::home_path(folder, lists.home)
-    } else {
-        labels::WAITING_FOR_TAKOD.to_string()
-    };
-    Row {
+    let row = Row {
         pick: Pick::Repo(folder.to_path_buf()),
+        ..folder_row(folder, lists)
+    };
+    if lists.linked {
+        row
+    } else {
+        Row {
+            detail: Some(labels::WAITING_FOR_TAKOD.to_string()),
+            waits: true,
+            ..row
+        }
+    }
+}
+
+fn folder_row(folder: &Path, lists: &Lists) -> Row {
+    Row {
+        pick: Pick::Folder(folder.to_path_buf()),
         mark: Mark::Icon(IconName::GitBranch),
         title: sessions::folder_name(folder),
-        detail: Some(detail),
+        detail: Some(labels::home_path(folder, lists.home)),
         badges: vec![folder.display().to_string()],
-        waits: !lists.linked,
+        waits: false,
         card: false,
     }
 }
@@ -454,8 +501,8 @@ mod tests {
         groups(query, &lists)
     }
 
-    fn headings(groups: &[Group]) -> Vec<&'static str> {
-        groups.iter().map(|group| group.heading).collect()
+    fn headings(groups: &[Group]) -> Vec<&str> {
+        groups.iter().map(|group| group.heading.as_ref()).collect()
     }
 
     fn titles(group: &Group) -> Vec<&str> {
@@ -582,14 +629,18 @@ mod tests {
         }
     }
 
-    fn with_repos(query: &str, linked: bool, sessions: &[SessionSummary]) -> Vec<Group> {
-        let repos = [
+    fn two_repos() -> [ListedRepo; 2] {
+        [
             repo(
                 "github.com/acme/api",
                 &["/Users/example/code/api", "/Users/example/old/api"],
             ),
             repo("github.com/acme/sync-service", &["/srv/sync"]),
-        ];
+        ]
+    }
+
+    fn with_repos(query: &str, linked: bool, sessions: &[SessionSummary]) -> Vec<Group> {
+        let repos = two_repos();
         let lists = Lists {
             now: &Now::default(),
             sessions,
@@ -605,7 +656,7 @@ mod tests {
     #[test]
     fn a_repo_has_one_row_per_folder() {
         let groups = with_repos("api", true, &[]);
-        assert_eq!(groups[0].heading, "Repos");
+        assert_eq!(groups[0].heading.as_ref(), "Repos");
         assert_eq!(titles(&groups[0]), ["api", "api"]);
         let details: Vec<Option<&str>> = groups[0]
             .rows
@@ -626,6 +677,57 @@ mod tests {
     fn nothing_typed_shows_no_repos() {
         let groups = with_repos("", true, &[]);
         assert!(!headings(&groups).contains(&"Repos"));
+    }
+
+    fn folders_of(query: &str, repos: &[ListedRepo], linked: bool) -> Group {
+        let lists = Lists {
+            now: &Now::default(),
+            sessions: &[],
+            asking: &BTreeMap::new(),
+            repos,
+            home: Some(Path::new("/Users/example")),
+            linked,
+            folder: None,
+        };
+        folders(query, TASK, &lists)
+    }
+
+    fn details(group: &Group) -> Vec<&str> {
+        group
+            .rows
+            .iter()
+            .filter_map(|row| row.detail.as_deref())
+            .collect()
+    }
+
+    #[test]
+    fn the_folder_list_shows_every_folder_under_your_text() {
+        let group = folders_of("", &two_repos(), true);
+        assert_eq!(group.heading.as_ref(), format!("Folder for “{TASK}”"));
+        assert_eq!(details(&group), ["~/code/api", "~/old/api", "/srv/sync"]);
+    }
+
+    #[test]
+    fn the_folder_list_isnt_cut_at_five_rows() {
+        let folders: Vec<String> = (0..8).map(|index| format!("/srv/api-{index}")).collect();
+        let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
+        let repos = [repo("github.com/acme/api", &folders)];
+        assert_eq!(folders_of("", &repos, true).rows.len(), 8);
+        assert_eq!(folders_of("api", &repos, true).rows.len(), 8);
+    }
+
+    #[test]
+    fn the_folder_list_filters_on_the_name_and_the_repo_id() {
+        let repos = two_repos();
+        assert_eq!(titles(&folders_of("syn", &repos, true)), ["sync"]);
+        assert_eq!(titles(&folders_of("acme/sync", &repos, true)), ["sync"]);
+        assert!(folders_of("mobile", &repos, true).rows.is_empty());
+    }
+
+    #[test]
+    fn you_can_pick_a_folder_while_takod_is_down() {
+        let group = folders_of("", &two_repos(), false);
+        assert!(group.rows.iter().all(|row| !row.waits));
     }
 
     #[test]

@@ -49,10 +49,14 @@ pub const MOVE_HINT: &str = "↑↓ move";
 pub const OPEN_HINT: &str = "↵ open";
 pub const RUN_HINT: &str = "↵ run";
 pub const START_HINT: &str = "↵ start";
+pub const PICK_HINT: &str = "↵ pick";
+pub const PICK_A_FOLDER_HINT: &str = "↵ pick a folder";
+pub const BACK_HINT: &str = "Esc back";
+pub const TAB_TO_CHANGE: &str = "Tab to change";
+pub const FOLDERS_PLACEHOLDER: &str = "Search your folders…";
 pub const ENTER_KEY: &str = "↵";
 pub const RELATED: &str = "Related";
 pub const PICK_A_FOLDER: &str = "Pick a folder";
-pub const TASK_FOLDER_PROMPT: &str = "Start the session here";
 pub const NEW_SESSION: &str = "New session";
 pub const NEW_SESSION_KEYS: &str = "⌘N";
 pub const SEARCH_SESSIONS: &str = "Search sessions";
@@ -220,6 +224,14 @@ pub fn cant_open(folder: &str, error: &CallError) -> String {
 
 pub fn new_session_with(task: &str) -> String {
     format!("{NEW_SESSION}: “{task}”")
+}
+
+pub fn folder_for(task: &str) -> String {
+    format!("Folder for “{task}”")
+}
+
+pub fn no_folder_matches(query: &str) -> String {
+    format!("No folder matches “{query}”")
 }
 
 pub fn in_folder(folder: &str) -> String {

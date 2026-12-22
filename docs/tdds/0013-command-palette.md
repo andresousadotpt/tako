@@ -186,6 +186,8 @@ To add one, a feature:
 1. You type "login sometimes fails on the first try". The New session row shows your text and a folder chip, like `AP in api`.
 2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens macOS's folder picker. The folder you pick only fills the chip. Enter then starts the session.
 3. **Tab** changes the chip. It lists your repo folders ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)), and the field filters them ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Enter picks one, and Esc goes back with your text kept. For now, the list leaves out folders tako doesn't know yet.
+    - The chip's folder is selected first. The field finds a folder by its name or its repo ID. Your text stays in the heading.
+    - With no known folder, Tab does nothing, and "Tab to change" isn't next to the chip.
 4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. A task always gets a new session. Today, `session.open` gives back the session that has only that folder, if there is one, so `takod` must change first.
 5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you hadn't sent there stays, above the new text.
 
@@ -268,7 +270,7 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 
 - **Card:** `raised`, `border`, radius 12, and its own [shadow](0009-theme.md#color-roles). The selected row is `fill`, with its detail in `label`.
 - **Text:** rows in `body`, group headings in `section` `muted`, details in `detail` `muted`, and the footer in `small` `muted`. The mockup's lighter gray fails contrast ([TDD 0009](0009-theme.md#contrast)).
-- **New session first:** a taller row with your text, and a folder chip under it: `raised`, `border`, and fully round. In any other place it's a normal row, with the folder at the right.
+- **New session first:** a taller row with your text, and a folder chip under it: `raised`, `border`, and fully round. Next to it, "Tab to change" while the row is selected. "Pick a folder" has a dashed `border_strong` outline. In any other place it's a normal row, with the folder at the right.
 - **Chips:** the folder chip. The learning chip later is `tako_blue_text` on `ice_strong`.
 - **New in TDD 0009:** a `dim` color role for the overlay's background, a `search` text role for the 16 px field, and a `key_cap.rs` part for the `esc` box.
 
@@ -277,6 +279,7 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 | When                           | What you see                                                                                                                 |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | Nothing matches                | Only the New session row, with your text                                                                                     |
+| No folder matches              | "No folder matches “mobile”" under the heading. The footer says only "Esc back"                                              |
 | No sessions and no repos yet   | The actions and pages. New session says "Pick a folder"                                                                      |
 | The first file walk still runs | "Finding files…" in the Files group. The other groups work                                                                   |
 | `file.find` fails              | "tako can't search files: " and the error, in the Files group                                                                |
@@ -347,7 +350,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
     - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
     - **Socket:** `repo.list` with two folders of one repo, and with the cache deleted. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
-    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Every `tako` action is in the registry or left out by name.
+    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. Every `tako` action is in the registry or left out by name.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
 
 ## Plan

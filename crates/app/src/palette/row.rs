@@ -29,6 +29,7 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::Page(page) => format!("palette-{}", page.id()),
         Pick::Session(session) => format!("palette-session-{session}"),
         Pick::Repo(folder) => format!("palette-repo-{}", folder.display()),
+        Pick::Folder(folder) => format!("palette-folder-{}", folder.display()),
     }
 }
 
@@ -44,7 +45,7 @@ pub fn heading_height(group: &Group) -> Pixels {
     }
 }
 
-pub fn heading(label: &'static str, height: Pixels, cx: &App) -> AnyElement {
+pub fn heading(label: SharedString, height: Pixels, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -54,11 +55,25 @@ pub fn heading(label: &'static str, height: Pixels, cx: &App) -> AnyElement {
         .pb(px(6.))
         .text_role(TextRole::Section, cx)
         .text_color(hsla(cx.palette().muted))
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
         .into_any_element()
 }
 
-pub fn row(row: &Row, selected: bool, shortcut: Option<String>, cx: &App) -> Stateful<Div> {
+pub fn no_match(text: String, cx: &App) -> AnyElement {
+    div()
+        .debug_selector(|| "palette-no-match".to_string())
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(ROW_HEIGHT)
+        .px_3()
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(div().min_w_0().truncate().child(text))
+        .into_any_element()
+}
+
+pub fn row(row: &Row, selected: bool, keys: Option<String>, cx: &App) -> Stateful<Div> {
     let id = row_id(&row.pick);
     let selector = id.clone();
     let line = div()
@@ -73,9 +88,9 @@ pub fn row(row: &Row, selected: bool, shortcut: Option<String>, cx: &App) -> Sta
         .px_3()
         .when(selected, |line| line.bg(hsla(cx.palette().fill)));
     if row.card {
-        fill_card(line, row, selected, cx)
+        fill_card(line, row, selected, keys, cx)
     } else {
-        fill_line(line, row, selected, shortcut, cx)
+        fill_line(line, row, selected, keys, cx)
     }
 }
 
@@ -83,7 +98,7 @@ fn fill_line(
     line: Stateful<Div>,
     row: &Row,
     selected: bool,
-    shortcut: Option<String>,
+    keys: Option<String>,
     cx: &App,
 ) -> Stateful<Div> {
     let palette = cx.palette();
@@ -122,14 +137,20 @@ fn fill_line(
                 .text_color(hsla(detail_color))
                 .child(detail)
         }))
-        .children(shortcut.map(|keys| {
+        .children(keys.map(|keys| {
             shortcut_hint(keys, cx)
                 .flex_none()
                 .text_color(hsla(detail_color))
         }))
 }
 
-fn fill_card(card: Stateful<Div>, row: &Row, selected: bool, cx: &App) -> Stateful<Div> {
+fn fill_card(
+    card: Stateful<Div>,
+    row: &Row,
+    selected: bool,
+    keys: Option<String>,
+    cx: &App,
+) -> Stateful<Div> {
     let palette = cx.palette();
     let title = div()
         .flex()
@@ -158,30 +179,43 @@ fn fill_card(card: Stateful<Div>, row: &Row, selected: bool, cx: &App) -> Statef
         .pt(px(10.))
         .rounded(px(8.))
         .child(title)
-        .child(folder_pill(row, cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(folder_pill(row, cx))
+                .children(keys.map(|keys| {
+                    shortcut_hint(keys, cx)
+                        .debug_selector(|| "palette-task-keys".to_string())
+                        .text_color(hsla(palette.label))
+                })),
+        )
 }
 
 fn folder_pill(row: &Row, cx: &App) -> Div {
     let palette = cx.palette();
-    div().flex().child(
-        div()
-            .debug_selector(|| "palette-task-folder".to_string())
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .h(px(23.))
-            .px_2()
-            .when(!row.badges.is_empty(), |pill| pill.pl_1())
-            .rounded_full()
-            .border_1()
-            .border_color(hsla(palette.border))
-            .bg(hsla(palette.raised))
-            .text_role(TextRole::Detail, cx)
-            .text_color(hsla(palette.text))
-            .children(badges(row, cx))
-            .children(row.detail.clone()),
-    )
+    let pill = div()
+        .debug_selector(|| "palette-task-folder".to_string())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .h(px(23.))
+        .px_2()
+        .rounded_full()
+        .border_1()
+        .bg(hsla(palette.raised))
+        .text_role(TextRole::Detail, cx)
+        .text_color(hsla(palette.text))
+        .children(badges(row, cx))
+        .children(row.detail.clone());
+    if row.badges.is_empty() {
+        pill.border_dashed()
+            .border_color(hsla(palette.border_strong))
+    } else {
+        pill.pl_1().border_color(hsla(palette.border))
+    }
 }
 
 fn badges(row: &Row, cx: &App) -> Vec<Div> {

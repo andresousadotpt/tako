@@ -273,6 +273,7 @@ fn sample_takod() -> Arc<FakeTakod> {
             {"repo": "github.com/acme/sync-service", "folders": [sample_folder("sync-service")]},
             {"repo": "github.com/acme/web", "folders": [sample_folder("web")]},
             {"repo": "github.com/acme/api", "folders": [sample_folder("api")]},
+            {"repo": "github.com/acme/infra", "folders": [sample_folder("infra")]},
         ]}),
     );
     takod.set_reply(
@@ -444,6 +445,8 @@ enum PaletteState {
     Open,
     FolderGone,
     TakodDown,
+    ListsFolders(&'static str),
+    PickedTheFolder(&'static str),
 }
 
 impl Screen {
@@ -545,13 +548,32 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
             let gone = RpcError::bad_folder(&sample_folder("sync-service"));
             takod.fail_with(method::SESSION_OPEN, gone);
             cx.update(|cx| {
-                window.update(cx, |workspace, _, cx| {
+                window.update(cx, |workspace, window, cx| {
                     if let Some(palette) = workspace.palette() {
-                        palette.update(cx, |palette, cx| palette.pick(cx));
+                        palette.update(cx, |palette, cx| palette.pick(window, cx));
                     }
                 })
             })
             .expect("can't pick the row");
+            cx.run_until_parked();
+        }
+        if let PaletteState::ListsFolders(name) | PaletteState::PickedTheFolder(name) =
+            palette_state
+        {
+            cx.update(|cx| {
+                window.update(cx, |workspace, window, cx| {
+                    if let Some(palette) = workspace.palette() {
+                        palette.update(cx, |palette, cx| {
+                            palette.open_folder_list(window, cx);
+                            palette.type_text(name, window, cx);
+                            if matches!(palette_state, PaletteState::PickedTheFolder(_)) {
+                                palette.pick(window, cx);
+                            }
+                        });
+                    }
+                })
+            })
+            .expect("can't open the folder list");
             cx.run_until_parked();
         }
     }
@@ -712,6 +734,41 @@ fn palette_screens() {
     preview_palette("44-palette-actions-files", "app", PaletteState::Open);
     preview_palette("45-palette-error", SAMPLE_TASK, PaletteState::FolderGone);
     preview_palette("47-palette-takod-down", "sync", PaletteState::TakodDown);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn palette_folder_screens() {
+    let folders = |palette_state| Screen {
+        palette: Some(SAMPLE_TASK),
+        palette_state,
+        ..Screen::session()
+    };
+    preview_screen(
+        "93-palette-pick-folder",
+        "scale/93-palette-pick-folder.png",
+        folders(PaletteState::ListsFolders("")),
+    );
+    render_both(
+        "94-palette-folder-filtered",
+        folders(PaletteState::ListsFolders("we")),
+    );
+    render_both(
+        "94-palette-folder-no-match",
+        folders(PaletteState::ListsFolders("mobile")),
+    );
+    render_both(
+        "94-palette-folder-picked",
+        folders(PaletteState::PickedTheFolder("web")),
+    );
+    render_both(
+        "94-palette-no-session",
+        Screen {
+            takod: FakeTakod::new,
+            palette: Some(SAMPLE_TASK),
+            ..Screen::of(Selection::Home)
+        },
+    );
 }
 
 #[test]
