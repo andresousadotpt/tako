@@ -23,7 +23,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | -------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
 | 0 Shared                         | Sidebar, colors, patterns                                    | [shared](previews/shared/README.md)                               |
 | 1 Onboarding                     | 21, 25, 26; below: 27                                        | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–100 | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–106 | [ship-a-feature](previews/ship-a-feature/README.md)               |
 | 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84                         | [fix-an-error](previews/fix-an-error/README.md)                   |
 | 4 Learn a new codebase           | 4, 3                                                         | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
 | 5 Practice and learning sessions | 16, 17                                                       | [practice-and-learning](previews/practice-and-learning/README.md) |
@@ -139,6 +139,12 @@ The file has one page per journey. On each page, the screens go left to right in
 | 98  | [Delete: commits in submodules](previews/ship-a-feature/98-delete-submodule-commits.png)                 | GitHub Desktop              | The commits you lose, per submodule. The branch tako keeps doesn't have them                              |
 | 99  | [Delete: changes and submodules](previews/ship-a-feature/99-delete-changes-and-submodules.png)           | GitHub Desktop              | One question for the files and the commits                                                                |
 | 100 | [Delete: a gone folder and ignored files](previews/ship-a-feature/100-delete-gone-and-ignored-files.png) | GitHub Desktop              | One question for both. **Delete anyway** or **Keep session**                                              |
+| 101 | [Files tab](previews/ship-a-feature/101-files-tab.png)                                                   | VS Code, Zed                | Every changed file, A to Z per repo, with its counts or the arm that works on it                          |
+| 102 | [Files with no lines to show](previews/ship-a-feature/102-files-with-no-lines.png)                       | GitHub                      | One line says why: loading, failed, binary, too big, a submodule, a git filter, a rename, or a new mode   |
+| 103 | [Changed words](previews/ship-a-feature/103-changed-words.png)                                           | GitHub, Zed                 | A stronger color behind the words that changed                                                            |
+| 104 | [A gone worktree, and too many files](previews/ship-a-feature/104-worktree-gone-and-too-many-files.png)  | A code review               | The other repo's files still show. A list over 5,000 files says so                                        |
+| 105 | [Narrow window: the thread](previews/ship-a-feature/105-narrow-thread.png)                               | A browser with tabs         | Under 1,180 px, the thread is the first tab                                                               |
+| 106 | [Narrow window: the diff](previews/ship-a-feature/106-narrow-diff.png)                                   | A browser with tabs         | You see one tab at a time, down to 900 px                                                                 |
 
 ## Brain map
 
