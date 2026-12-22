@@ -129,15 +129,8 @@ fn shown_text(harness: &Harness, cx: &mut TestAppContext) -> String {
 }
 
 fn text_of(tab: &Entity<TerminalTab>, cx: &mut TestAppContext) -> String {
-    cx.read_entity(tab, |tab, cx| {
-        let view = tab.picked_view()?;
-        let live = view.read(cx).live()?;
-        Some(live.read_screen(|screen| {
-            let rows = (0..screen.rows.len()).map(|row| screen.row_text(row));
-            rows.collect::<Vec<_>>().join("\n")
-        }))
-    })
-    .unwrap_or_default()
+    cx.read_entity(tab, |tab, cx| tab.picked_view()?.read(cx).drawn_text())
+        .unwrap_or_default()
 }
 
 fn wait_until(

@@ -126,8 +126,8 @@ impl TerminalView {
     }
 
     #[cfg(test)]
-    pub fn live(&self) -> Option<&LiveTerminal> {
-        self.live.as_ref()
+    pub fn drawn_text(&self) -> Option<String> {
+        self.grid.borrow().drawn_text(self.channel)
     }
 
     #[cfg(test)]

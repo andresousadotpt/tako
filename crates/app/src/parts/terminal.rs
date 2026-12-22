@@ -172,6 +172,15 @@ impl Grid {
         self.style = Some(style);
     }
 
+    #[cfg(test)]
+    pub fn drawn_text(&self, channel: u32) -> Option<String> {
+        self.style
+            .as_ref()
+            .filter(|style| style.channel == channel)?;
+        let rows: Vec<String> = self.rows.iter().map(ShapedRow::text).collect();
+        Some(rows.join("\n"))
+    }
+
     pub fn cell_width(&self) -> Option<Pixels> {
         self.style.as_ref().map(|style| style.cell_width)
     }
@@ -236,6 +245,19 @@ impl Grid {
 }
 
 impl ShapedRow {
+    #[cfg(test)]
+    fn text(&self) -> String {
+        let mut text = String::new();
+        let mut column = 0;
+        for span in &self.spans {
+            let blanks = usize::from(span.column.saturating_sub(column));
+            text.push_str(&" ".repeat(blanks));
+            text.push_str(&span.line.text);
+            column = span.column + span.columns;
+        }
+        text
+    }
+
     fn paint_background(&self, origin: Point<Pixels>, style: &GridStyle, window: &mut Window) {
         let mut paint = |column: u16, columns: u16, color: Hsla| {
             let cells = cells_at(origin, column, columns, style);
