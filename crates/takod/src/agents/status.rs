@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn a_version_command_that_hangs_shows_no_version() {
         let bin = tempfile::tempdir().unwrap();
-        script(bin.path(), "gemini", "echo 0.75.0\nexec sleep 30");
+        script(bin.path(), "gemini", "echo 0.75.0\nexec /bin/sleep 30");
         let loaded = loaded("name: gemini\nstart:\n    command: gemini\n    version: 0.74.1\n");
         let agent = agent_within(
             Path::new("/unused"),
