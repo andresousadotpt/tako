@@ -12,3 +12,5 @@ Exports of the page "11 Scale" in [mockups.figcraft](../../mockups.figcraft). Th
 8. [47-palette-takod-down.png](47-palette-takod-down.png): edge case: rows that wait for `takod`
 9. [48-palette-over-app.png](48-palette-over-app.png): edge case: ⌥ Space opens the palette over another app
 10. [49-palette-shortcut-taken.png](49-palette-shortcut-taken.png): edge case: another app uses ⌥ Space
+11. [93-palette-pick-folder.png](93-palette-pick-folder.png): edge case: Tab lists your repo folders for a new session (waits for approval)
+12. [94-palette-folder-states.png](94-palette-folder-states.png): edge case: the folder list as you type, no match, a picked folder, and no session yet (waits for approval)

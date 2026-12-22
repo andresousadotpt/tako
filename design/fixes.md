@@ -5,6 +5,24 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
+## Waiting for approval
+
+New drawings, and one change to a screen you approved. Nobody builds them until the user approves them.
+
+| #   | Screen                                                                                                   | Plan                                                                                                      |
+| --- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 65  | [Delete: a repo's folder is gone](previews/ship-a-feature/65-delete-folder-gone.png), a new sentence     | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
+| 93  | [Palette: pick a folder](previews/scale/93-palette-pick-folder.png)                                      | [Start a session from the palette](../docs/tdds/0013-command-palette.md#start-a-session-from-the-palette) |
+| 94  | [Palette: the folder's other states](previews/scale/94-palette-folder-states.png)                        | [Start a session from the palette](../docs/tdds/0013-command-palette.md#start-a-session-from-the-palette) |
+| 95  | [A delete failed](previews/ship-a-feature/95-delete-failed.png)                                          | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
+| 96  | [A delete failed: an arm works](previews/ship-a-feature/96-delete-failed-arm-working.png)                | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
+| 97  | [A delete is running](previews/ship-a-feature/97-deleting.png)                                           | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
+| 98  | [Delete: commits in submodules](previews/ship-a-feature/98-delete-submodule-commits.png)                 | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
+| 99  | [Delete: changes and submodules](previews/ship-a-feature/99-delete-changes-and-submodules.png)           | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
+| 100 | [Delete: a gone folder and ignored files](previews/ship-a-feature/100-delete-gone-and-ignored-files.png) | [Removing worktrees](../docs/tdds/0011-git.md#removing-worktrees)                                         |
+
+Screen 65 said "web's folder is gone, so tako can't check its files." It now says "…its files or its branches.", like screen 85.
+
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).

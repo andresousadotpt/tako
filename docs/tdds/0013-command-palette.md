@@ -28,7 +28,7 @@ It follows these docs:
 | [6 Command palette](../../design/previews/scale/6-palette.png)        | A card over the dimmed workspace. You typed "login sometimes fails on the first try". The first row starts a new session with that text, with chips for the folder, the loop, and the learning. Under it: the same task as urgent, and related sessions, tours, and questions. A footer lists the keys |
 | [28 General](../../design/previews/repos-and-settings/28-general.png) | The setting "Open tako from any app", with a `⌥ Space` dropdown                                                                                                                                                                                                                                        |
 
-Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut.
+Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut. Screens 93 and 94 show the folder of a new session, and wait for approval.
 
 ### What exists today
 
@@ -185,7 +185,7 @@ To add one, a feature:
 
 1. You type "login sometimes fails on the first try". The New session row shows your text and a folder chip, like `AP in api`.
 2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, the chip says "Pick a folder", and Enter opens macOS's folder picker.
-3. **Tab** changes the chip, once a mockup shows its list. See [Open](#open). The list shows your repo folders, and the field filters them. Enter picks one, and Esc goes back with your text kept.
+3. **Tab** changes the chip, once you approve the mockup of its list. See [Open](#open). The list shows your repo folders, and the field filters them. Enter picks one, and Esc goes back with your text kept.
 4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. `session.open` gives back the session that has only that folder, if there is one, so the arm starts there. See [Open](#open).
 5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you hadn't sent there stays, above the new text.
 
@@ -222,14 +222,14 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 
 ### Keys
 
-| Key         | What it does                                                   |
-| ----------- | -------------------------------------------------------------- |
-| ↑ ↓         | Move. It goes around at the ends                               |
-| Enter       | Run the row                                                    |
-| ⌘↵          | Start the text as an urgent task (#45)                         |
-| Tab         | Change the New session row's chips, once drawn ([Open](#open)) |
-| Esc         | Go back from the folder list. Else clear the text. Else close  |
-| ⌘K, ⌥ Space | Close                                                          |
+| Key         | What it does                                                      |
+| ----------- | ----------------------------------------------------------------- |
+| ↑ ↓         | Move. It goes around at the ends                                  |
+| Enter       | Run the row                                                       |
+| ⌘↵          | Start the text as an urgent task (#45)                            |
+| Tab         | Change the New session row's chips, once approved ([Open](#open)) |
+| Esc         | Go back from the folder list. Else clear the text. Else close     |
+| ⌘K, ⌥ Space | Close                                                             |
 
 These keys mean other things in a text field, so the palette binds its own for the field inside its `CommandPalette` key context.
 
@@ -367,7 +367,7 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-- **The folder list that Tab opens has no mockup.** Tab does nothing until the user approves one.
+- **The folder list that Tab opens has drawings that wait for approval:** the list ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)) and its other states ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Tab does nothing until the user approves them.
 - **Does New session always make a new session?** Today `session.open` reuses the one that has only that folder. A new one each time needs a change in `takod`.
 
 What the user decided on 2026-12-21:
