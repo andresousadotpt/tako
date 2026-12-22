@@ -2,7 +2,7 @@ use gpui::{
     AnyElement, Context, Div, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
-use tako_protocol::types::{RunningTerminal, SessionSummary};
+use tako_protocol::types::{RunningCli, RunningTerminal, SessionSummary};
 
 use crate::connection::Connection;
 use crate::editor::question::SaveQuestion;
@@ -39,7 +39,7 @@ impl Asking {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct EndingShell {
+struct EndingTerminal {
     badge: String,
     title: String,
     session: String,
@@ -109,14 +109,14 @@ impl RestartQuestion {
     ) -> AnyElement {
         let connection = self.connection.read(cx);
         let rows = connection
-            .shells_a_restart_ends()
+            .terminals_a_restart_ends()
             .iter()
-            .map(|terminal| shell_row(ending_shell(terminal, connection.sessions()), cx));
+            .map(|terminal| terminal_row(ending_terminal(terminal, connection.sessions()), cx));
         let shown = QuestionDialog {
             id: "restart-question",
             title: labels::RESTART_TAKOD.into(),
-            text: labels::RESTART_ENDS_SHELLS.into(),
-            rows: Some(dialog_rows("shells-that-end", rows, cx)),
+            text: what_ends(connection.terminals_a_restart_ends()).into(),
+            rows: Some(dialog_rows("terminals-that-end", rows, cx)),
             buttons: vec![
                 button(
                     "restart-not-now",
@@ -141,7 +141,19 @@ impl RestartQuestion {
     }
 }
 
-fn ending_shell(terminal: &RunningTerminal, sessions: &[SessionSummary]) -> EndingShell {
+fn what_ends(terminals: &[RunningTerminal]) -> String {
+    let clis: Vec<&RunningCli> = terminals
+        .iter()
+        .filter_map(|terminal| terminal.cli.as_ref())
+        .collect();
+    match clis.as_slice() {
+        [] => labels::RESTART_ENDS_SHELLS.to_string(),
+        [cli] if terminals.len() == 1 => labels::restart_ends_the_cli_of(&cli.arm),
+        _ => labels::RESTART_ENDS_TERMINALS.to_string(),
+    }
+}
+
+fn ending_terminal(terminal: &RunningTerminal, sessions: &[SessionSummary]) -> EndingTerminal {
     let first_folder = || {
         let summary = sessions
             .iter()
@@ -149,20 +161,28 @@ fn ending_shell(terminal: &RunningTerminal, sessions: &[SessionSummary]) -> Endi
         summary.folders.first().cloned()
     };
     let folder = terminal.folder.clone().or_else(first_folder);
-    EndingShell {
-        badge: folder.map_or_else(
-            || terminal.session.to_string(),
-            |folder| folder.display().to_string(),
+    let badge = folder.map_or_else(
+        || terminal.session.to_string(),
+        |folder| folder.display().to_string(),
+    );
+    let (badge, title) = match &terminal.cli {
+        Some(cli) => (
+            cli.repo.0.clone(),
+            format!("{} · {}", cli.arm, cli.agent_name),
         ),
-        title: terminal.title.clone(),
+        None => (badge, terminal.title.clone()),
+    };
+    EndingTerminal {
+        badge,
+        title,
         session: title_of(&terminal.session, sessions),
     }
 }
 
-fn shell_row(shell: EndingShell, cx: &Context<RestartQuestion>) -> Div {
+fn terminal_row(terminal: EndingTerminal, cx: &Context<RestartQuestion>) -> Div {
     let palette = cx.palette();
     div()
-        .child(repo_badge(&shell.badge, BadgeSize::Medium, cx))
+        .child(repo_badge(&terminal.badge, BadgeSize::Medium, cx))
         .child(
             div()
                 .flex_1()
@@ -170,7 +190,7 @@ fn shell_row(shell: EndingShell, cx: &Context<RestartQuestion>) -> Div {
                 .truncate()
                 .text_role(TextRole::Mono, cx)
                 .text_color(hsla(palette.text))
-                .child(shell.title),
+                .child(terminal.title),
         )
         .child(
             div()
@@ -178,7 +198,7 @@ fn shell_row(shell: EndingShell, cx: &Context<RestartQuestion>) -> Div {
                 .truncate()
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(palette.muted))
-                .child(shell.session),
+                .child(terminal.session),
         )
 }
 
@@ -200,6 +220,8 @@ impl Render for RestartQuestion {
 mod tests {
     use std::path::PathBuf;
 
+    use tako_protocol::arm::ArmId;
+    use tako_protocol::storage::RepoId;
     use tako_protocol::types::{SessionId, SessionState, TerminalId};
 
     use super::*;
@@ -229,17 +251,52 @@ mod tests {
     #[test]
     fn a_shell_shows_its_folder_and_its_session() {
         let web = "/Users/example/repos/web";
-        let shell = ending_shell(&running("1", Some(web)), &sessions());
-        assert_eq!(shell.badge, web);
-        assert_eq!(shell.title, "npm run dev");
-        assert_eq!(shell.session, "api, web");
+        let terminal = ending_terminal(&running("1", Some(web)), &sessions());
+        assert_eq!(terminal.badge, web);
+        assert_eq!(terminal.title, "npm run dev");
+        assert_eq!(terminal.session, "api, web");
+    }
+
+    fn running_cli() -> RunningTerminal {
+        RunningTerminal {
+            cli: Some(RunningCli {
+                arm: ArmId("writer".to_string()),
+                agent_name: "Claude Code".to_string(),
+                repo: RepoId("github.com/acme/api".to_string()),
+            }),
+            ..running("1", Some("/w/api"))
+        }
+    }
+
+    #[test]
+    fn a_cli_shows_its_arm_its_agent_and_its_repo() {
+        let terminal = ending_terminal(&running_cli(), &sessions());
+        assert_eq!(terminal.title, "writer · Claude Code");
+        assert_eq!(terminal.badge, "github.com/acme/api");
+    }
+
+    #[test]
+    fn the_question_says_what_ends() {
+        let shell = running("1", None);
+        assert_eq!(
+            what_ends(std::slice::from_ref(&shell)),
+            "These shells will end. Arms that work now finish first."
+        );
+        assert_eq!(
+            what_ends(&[running_cli()]),
+            "writer's CLI will end. Arms that work in tako finish first."
+        );
+        assert_eq!(
+            what_ends(&[running_cli(), shell]),
+            "These terminals will end. Arms that work in tako finish first."
+        );
     }
 
     #[test]
     fn an_older_takod_sends_no_folder() {
-        let shell = ending_shell(&running("1", None), &sessions());
-        assert_eq!(shell.badge, "/Users/example/repos/api");
-        let unknown = ending_shell(&running("9", None), &sessions());
+        let terminal = ending_terminal(&running("1", None), &sessions());
+        assert_eq!(terminal.badge, "/Users/example/repos/api");
+        let unknown = ending_terminal(&running("9", None), &sessions());
         assert_eq!((unknown.badge, unknown.session), ("9".into(), "9".into()));
     }
 }

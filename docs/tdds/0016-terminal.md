@@ -43,7 +43,12 @@ A PTY (pseudo-terminal) is the pair of files between a terminal and its shell.
 | [72 An agent's CLI](../../design/previews/terminal/72-agent-cli.png)                                    | An arm open in its agent's CLI, and an arm whose agent has no ACP ("Terminal only")                                                            |
 | [73 Questions](../../design/previews/terminal/73-questions.png)                                         | Closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod`, in tako's own dialog |
 | [74 Links and clipboard](../../design/previews/terminal/74-links-and-clipboard.png)                     | A link with its address, a link tako doesn't open, text you compose with an input method, and the notice when a program sets your clipboard    |
+| [127 Open in terminal](../../design/previews/terminal/127-open-in-terminal.png)                         | The box with several arms, an arm that works now, an agent with no CLI, and an arm that is already open                                        |
+| [128 An arm in its CLI](../../design/previews/terminal/128-arm-in-its-cli.png)                          | The question before you close it, an error, an arm open in another terminal, **Attach** on the card, and the row in the palette                |
 | [129 Composed text at the right edge](../../design/previews/terminal/129-composed-text-at-the-edge.png) | Text you compose that fits, moves left, has a part you convert, or is longer than the row                                                      |
+| [130 When an arm can't open](../../design/previews/terminal/130-arm-cant-open.png)                      | The box with the reason                                                                                                                        |
+| [131 After the click](../../design/previews/terminal/131-after-the-click.png)                           | "Opening…", an error, and the gray button of a session with no arm                                                                             |
+| [132 When a CLI ends](../../design/previews/terminal/132-cli-ends.png)                                  | A CLI that ended, and `takod` that crashes or must restart                                                                                     |
 
 ### What exists today
 
@@ -149,7 +154,7 @@ Both sides run a **terminal core**, or core for short: libghostty-vt's parser an
 
 No Keychain value, MCP token, or arm variable is ever in it.
 
-**An arm in a terminal.** **Open in terminal** runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). `terminal.open` with `kind` `arm` starts it in `takod`. The button in the app isn't built yet. `takod` works in this order:
+**An arm in a terminal.** **Open in terminal** runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). `terminal.open` with `kind` `arm` starts it in `takod`, which works in this order:
 
 1. Check that the arm has an agent session with a usable ID, that it isn't working, and that you trust its repo.
 2. Reserve a terminal. The limit of 50 counts here too.
@@ -262,11 +267,37 @@ Every session screen has a **Terminal** tab in its right pane, next to **Diff**.
 - **Esc or a click outside** closes a menu, and the keys go to the terminal again.
 - **An open file covers the pane** ([TDD 0012](0012-editor.md#open-a-file)). The terminal counts as hidden until you close the file.
 
-- **Open in terminal ⌘T** opens the arm's CLI in a tako terminal. **Copy** gives you the `tako attach` command for your own app. tako doesn't start another app, because that needs a macOS permission for each one.
-- **While an arm is in its CLI,** its chip says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako." **Show the terminal** on the card goes to its terminal. The composer is off, with "Exit the CLI to use this arm in tako" ([screen 72](../../design/previews/terminal/72-agent-cli.png)).
+- **Open in terminal ⌘T** in the session's header opens an arm's CLI in a tako terminal ([Open in terminal](#open-in-terminal)).
+- **While an arm is in its CLI,** its chip says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako." **Show the terminal** on the card goes to its terminal. For a CLI that `tako attach` opened in your own app, the card says "Open in Claude Code's CLI, in another terminal", and has no button. The composer is off, with "Exit the CLI to use this arm in tako" ([screen 72](../../design/previews/terminal/72-agent-cli.png)).
 - **A [PTY arm](0005-agents.md#pty-arms)** lives in this tab too. Its chip says "Terminal only". Its card names the command that starts it, and says "This agent has no ACP. It asks for permission in its terminal, and tako can't count its tokens." It has **Show the terminal** too. The composer is off, with "Type in the terminal to use this arm".
-- **Focus decides what ⌘T does.** In the editor, it finds [symbols in the repo](0015-code-intelligence.md#keys).
+- **Focus decides what ⌘T does.** In the editor, it finds [symbols in the repo](0015-code-intelligence.md#keys), so it never opens the box there.
 - **Open terminal** in Settings, for a signed-out agent, opens the **Terminal** tab of your last session, with the command typed but not run. With no session, it copies the command.
+
+### Open in terminal
+
+The button opens a box under it, with a row for each arm ([screen 127](../../design/previews/terminal/127-open-in-terminal.png)). **Attach** on an arm's card opens the same box.
+
+- **The arm you see in the thread is picked.** ↑ and ↓ pick another one, and Enter presses the first button. Esc, ⌘T, or a click outside closes the box.
+- **The box shows the `tako attach` command,** with **Copy**, for your own terminal app. tako doesn't start another app, because that needs a macOS permission for each one.
+- **It says what changes:** tako's permission rules don't apply in the CLI, and the CLI doesn't get tako's MCP server. The note of the agent's profile comes next.
+- **Open in terminal** shows "Opening…" while `takod` closes the agent session. Then the box closes, and the CLI shows in the **Terminal** tab. An open file closes first, and tako asks about unsaved text, as with **New terminal here**. If you closed the box in the meantime, the CLI opens in the tab, and your keys stay where they are.
+- **When it fails,** the box says why, with **Try again** and **Ask an agent** ([screen 131](../../design/previews/terminal/131-after-the-click.png)).
+- **With no arm in the session,** the button and its row in the palette are gray, with "Start an arm first".
+
+**When an arm can't open,** the reason takes the place of the command ([screen 130](../../design/previews/terminal/130-arm-cant-open.png)). The first that fits shows:
+
+| The arm                             | What you can do                                               |
+| ----------------------------------- | ------------------------------------------------------------- |
+| Is open in the **Terminal** tab     | **Show the terminal**                                         |
+| Is open in another terminal         | Exit the CLI there first                                      |
+| Has an agent with no CLI            | Nothing                                                       |
+| Works now                           | Wait for the turn to end, or cancel it                        |
+| Has a CLI that isn't on your `PATH` | Install the agent, or change your `PATH`                      |
+| Has a prompt that waits             | Wait until tako sends it                                      |
+| Has no agent session yet            | Prompt it in tako                                             |
+| Works in a repo you haven't trusted | **Review** opens the [trust prompt](0006-gates.md#repo-trust) |
+
+**When only tako's own terminal can't open,** the command stays and the button is gray: with 50 terminals open, or with System Integrity Protection off.
 
 ### Output and flow control
 
@@ -326,7 +357,7 @@ For a moment, output for the old size can arrive at the new size, as over `ssh`.
 
 ### Closing and ending
 
-The questions are on [screen 73](../../design/previews/terminal/73-questions.png), and what an ended shell shows is on [screen 71](../../design/previews/terminal/71-shell-ends.png).
+The questions are on [screen 73](../../design/previews/terminal/73-questions.png), and what an ended shell shows is on [screen 71](../../design/previews/terminal/71-shell-ends.png). Those for an arm's CLI are on screens [128](../../design/previews/terminal/128-arm-in-its-cli.png) and [132](../../design/previews/terminal/132-cli-ends.png).
 
 | What happens               | Your shells                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -343,6 +374,13 @@ The questions are on [screen 73](../../design/previews/terminal/73-questions.png
 **How `takod` ends a shell:** SIGHUP, as when a terminal window closes, because an interactive shell ignores SIGINT and SIGTERM. After 2 seconds, SIGTERM to every process of the shell's session. After 2 more, SIGKILL. The session is macOS's name for the shell and all it started. `takod` looks there and not on the PTY, because macOS takes the PTY away from the other processes when the shell ends first. A program that left the session on purpose, like a Docker container, goes on.
 
 **When a shell exits by itself,** what it left in the background goes on, as in other terminal apps. `takod` quits only after the last shell has ended. An arm's CLI [leaves nothing behind](#the-shell).
+
+**An arm's CLI works like a shell,** with these differences:
+
+- **Its item in the row** has the arm's name, and the agent's name while the CLI runs.
+- **Closing it always asks,** like "Close writer's CLI?", because that stops the agent.
+- **When it ends,** the line says that too: "Claude Code's CLI ended with code 1. writer is back in tako."
+- **After a `takod` crash,** the line says "writer's CLI ended." With shells too, it counts them together: "Your 3 terminals in this session ended."
 
 A running shell doesn't delay a `takod` restart. Only arms and bots do, as in TDD 0002.
 

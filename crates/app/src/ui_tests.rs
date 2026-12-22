@@ -40,6 +40,7 @@ mod failed_arm;
 mod long_log;
 mod messages;
 mod new_session;
+mod open_in_terminal;
 mod palette;
 mod restart;
 mod side_pane;

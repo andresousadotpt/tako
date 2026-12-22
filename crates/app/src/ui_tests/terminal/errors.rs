@@ -100,7 +100,7 @@ fn after_a_crash_the_shells_show_as_ended(cx: &mut TestAppContext) {
     assert!(harness.fits_the_window("terminal-crash", cx));
     harness.click("terminal-ask", cx);
     let asked = harness.takod.sent(method::ERROR_ASK).pop().unwrap();
-    assert_eq!(asked["shown"]["message"], labels::takod_crashed(1));
+    assert_eq!(asked["shown"]["message"], labels::takod_crashed(&[None]));
     harness.click("terminal-close", cx);
     assert!(harness.is_on_screen("no-terminal", cx));
     assert_eq!(harness.calls_to(method::TERMINAL_CLOSE), 0);

@@ -48,7 +48,6 @@ Facts this design starts from, read on 2026-12-20:
     - A session's model is set only on `session.open`. The CLI opens sessions with no model, so you can't pick one in the app.
 - **ACP schema 1.25.0** lists these `SessionUpdate` types: `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `plan_update`, `plan_removed`, `available_commands_update`, `current_mode_update`, `config_option_update`, `session_info_update`, `usage_update`, and `notice`. A tool call has `toolCallId`, `title`, `kind`, `status` (`pending`, `in_progress`, `completed`, `failed`), `content` (text, a diff, or a terminal), and `locations`. A permission option has `optionId`, `name`, and `kind` (`allow_once`, `allow_always`, `reject_once`, `reject_always`).
 - **gpui-component 1.0.0** has what the view needs: `MessageScroller`, a virtual list that follows the end as text streams in, `text::markdown`, `Select`, `Popover`, `HoverCard`, and `Button`. Its icons, like the `Select` chevron, come from `gpui-kit-assets`. The app registers that crate's `Assets` as its asset source, or the icons draw blank (#122). GPUI 0.3.0 has `prompt_for_paths` for the folder picker.
-- **The terminal pane isn't built.** **Open in terminal** in a tako pane needs #32 (M3).
 
 ## Goals
 
@@ -60,7 +59,7 @@ Facts this design starts from, read on 2026-12-20:
 - You pick the agent, model, and effort for the session, before or after its first arm starts. Arms that start after a change use the new model (#31).
 - A paused arm shows "Paused: Claude Code limit. Resumes at 14:00", and the text goes away on `arm.resumed` (#22).
 - You stop one arm or all arms, and add a folder, from the view (#23).
-- An attached arm shows "Open in Claude Code's CLI", and takes no prompt. **Attach** copies `tako attach api-2`, so you can open the arm in a terminal (#24).
+- An attached arm shows "Open in Claude Code's CLI", and takes no prompt. **Attach** opens the arm in a terminal, or gives you the `tako attach` command (#24, #32).
 - Secrets in arm output show as `[REDACTED]`: `takod` removes them before it sends an update.
 - Selecting a session stays inside the start budget: the view shows the session before any transcript loads.
 
@@ -99,7 +98,7 @@ Facts this design starts from, read on 2026-12-20:
 | Arm ending        | `arm_ending.rs`          | The end of a transcript: a failure with **Start again** and **Ask an agent**, "Starting again…", and the line for a new agent session                                                                     |
 | Message card      | `message_card.rs`        | The first message tako wrote for an error, on top of the composer ([TDD 0010](0010-ask-an-agent.md#the-composer))                                                                                         |
 | Arm chip          | `arm_chip.rs`            | One arm: its state dot, name, repo badge, and a dot for an open prompt                                                                                                                                    |
-| Arm card          | `arm_card.rs`            | The context card for one arm: model label, state, pause, mode note, Cancel, Stop, and Attach                                                                                                              |
+| Arm card          | `arm_card.rs`            | The context card for one arm: model label, state, pause, mode note, Cancel, Stop, Attach, and Show the terminal                                                                                           |
 | Session status    | `session_status.rs`      | The status line of a session's sidebar row                                                                                                                                                                |
 | Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                                                                                                                                       |
 | Mode picker       | `mode_picker.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function                                                                                                           |
@@ -412,11 +411,9 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 
 ### Attach
 
-- **Attached state:** an arm whose `state` is `attached` shows "Open in Claude Code's CLI" on its context card. The composer is off for it, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
-- **Attach button (M2):** **Attach** on the context card copies `tako attach api-2` and shows "Copied. Run it in a terminal, then pick the arm." When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal", as the [design fixes](../../design/fixes.md) ask. This closes #24.
-    - Every arm that isn't attached shows **Attach**, stopped arms too: `takod` can attach them. During a turn, `tako attach` gets `-32010` and says why.
-    - The note stays on the context card until the arm attaches, or you open another session.
-- **Open in terminal (M3):** comes with the terminal (#32). It opens the arm in the session's **Terminal** tab. The arm's context card then gets **Show the terminal** ([TDD 0016](0016-terminal.md#where-terminals-live)).
+- **Attached state:** the chip of an arm whose `state` is `attached` says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako.", with **Show the terminal**. When the CLI runs in your own terminal app, the card says so and has no button. The composer is off, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
+- **Attach** on the card, and **Open in terminal** ⌘T in the header, open one box. There you copy the `tako attach` command, or open the CLI in the **Terminal** tab ([TDD 0016](0016-terminal.md#open-in-terminal)).
+- **Every arm that isn't attached shows Attach,** stopped arms too. When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal".
 
 ### Errors
 
@@ -452,7 +449,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 | **`session.set_model`, any time, for arms that start later**               | **Chosen.** The model stays a session level, as [ADR 0016](../adrs/0016-model-settings.md) says, and the label says "from the session" |
 | `session.set_model` before the first arm only                              | No: to try another model, you'd need a new session                                                                                     |
 | Send the picked model on every `arm.start`                                 | No: the label would say "from the arm", and a restored arm would lose the session level                                                |
-| **Attach: copy `tako attach` in M2, Open in terminal in M3**               | **Chosen.** Works today, with no new process code in the app                                                                           |
+| **Attach: copy `tako attach` in M2, a box with both in M3**                | **Chosen.** Worked before the app had terminals                                                                                        |
 | Open Terminal.app with the command                                         | No: needs Apple Events and your terminal of choice. The pane comes in M3                                                               |
 | Wait for the terminal pane                                                 | No: #24 would wait for M3                                                                                                              |
 
@@ -497,7 +494,7 @@ Each step ships on its own and leaves tako working. The last column says which i
 | 8    | **Mode picker.** The header `Select`, gray-out, the deny warning, and each arm's outcome on its chip. #27's other open parts, like `tako check` for rules, stay on #27                                                                                                              | #26, #27 |
 | 9    | **Model label and picker.** The label on each chip, and the composer's model button with `session.set_model`, before and after arms start. The loop levels stay on #31 for M4                                                                                                       | #31      |
 | 10   | **Stop and folders.** **Stop**, **Stop all**, and **+ Folder**                                                                                                                                                                                                                      | #23      |
-| 11   | **Attach.** The attached state, and **Attach**, which copies `tako attach`. **Open in terminal** waits for #32 (M3)                                                                                                                                                                 | #24      |
+| 11   | **Attach.** The attached state, and **Attach**, which copied `tako attach`. The box of [TDD 0016](0016-terminal.md#open-in-terminal) took its place                                                                                                                                 | #24      |
 | 12   | **New session page.** The top bar, the composer with the folder chip and its menu, and `repo.branch`                                                                                                                                                                                | #171     |
 
 ## Open

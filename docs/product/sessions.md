@@ -32,7 +32,7 @@ tako attach add-retry          # lists the arms in the session "add-retry", and 
 tako attach add-retry writer   # opens the arm "writer"
 ```
 
-In the app, **Attach** on an arm copies the first command, and **Open in terminal** (⌘T) runs it in the session's **Terminal** tab.
+In the app, press ⌘T for **Open in terminal**, or **Attach** on an arm's card. Pick an arm. Then open its CLI in the session's **Terminal** tab, or copy the command for your own terminal app.
 
 A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
 

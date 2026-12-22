@@ -11,7 +11,7 @@ use gpui::{
 
 use super::TerminalTab;
 use super::places::{Place, session_folders, worktrees};
-use super::row::{Item, ending_label};
+use super::row::{Item, note_label};
 use crate::labels;
 use crate::parts::menu::menu_box;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
@@ -272,8 +272,8 @@ impl TerminalTab {
                 .child("✓");
             return Some(check.into_any_element());
         }
-        let ending = item.ending.as_ref()?;
-        Some(ending_label(ending, TextRole::Detail, cx).into_any_element())
+        let note = item.note.as_ref()?;
+        Some(note_label(note, TextRole::Detail, cx).into_any_element())
     }
 }
 

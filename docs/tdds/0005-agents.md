@@ -502,7 +502,7 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 
 While the arm is locked, `arm.prompt` gets `-32010`, and so does `arm.detach` while the CLI runs. `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
 
-**In a tako terminal,** the terminal holds the lock. **Open in terminal** in the app does the same as `tako attach`, but `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)). [TDD 0016](0016-terminal.md#the-shell) has the order and the rules. The button in the app isn't built yet.
+**In a tako terminal,** the terminal holds the lock. **Open in terminal** in the app does the same as `tako attach`, but `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)). [TDD 0016](0016-terminal.md#the-shell) has the order and the rules.
 
 - **In the session file,** `attached` then has `terminal_cli`: the process ID and the start time of the CLI. So `takod` can tell it from a CLI in your own terminal, which has `tako` and `cli`.
 - **Who unlocks the arm:** only its terminal, when the CLI has ended. `arm.cli_started` and `arm.detach` get refused.

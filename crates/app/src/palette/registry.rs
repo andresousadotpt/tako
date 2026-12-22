@@ -3,12 +3,14 @@ use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
 
 use crate::delete_session::question::STOP_ITS_ARMS_FIRST;
+use crate::open_in_terminal::labels::START_AN_ARM_FIRST;
 use crate::{appearance, delete_session, labels, session_header, shell, workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
     Always,
     TakesAFolder,
+    HasAnArm,
     ArmRunning,
     NoArmWorks,
     ModeOffered(PermissionMode),
@@ -39,6 +41,7 @@ pub struct Now {
     pub linked: bool,
     pub on_new_session_page: bool,
     pub session_open: bool,
+    pub has_an_arm: bool,
     pub arm_running: bool,
     pub arm_works: bool,
     pub modes: Vec<PermissionMode>,
@@ -63,6 +66,7 @@ impl When {
             return Some(labels::OPEN_A_SESSION_FIRST.to_string());
         }
         match self {
+            When::HasAnArm if !now.has_an_arm => Some(START_AN_ARM_FIRST.to_string()),
             When::ArmRunning if !now.arm_running => Some(labels::NO_ARM_IS_RUNNING.to_string()),
             When::NoArmWorks if now.arm_works => Some(STOP_ITS_ARMS_FIRST.to_string()),
             When::ModeOffered(mode) if !now.modes.contains(&mode) => Some(now.why_no_mode.clone()),
@@ -108,8 +112,9 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    const NEEDS_A_SESSION: [When; 4] = [
+    const NEEDS_A_SESSION: [When; 5] = [
         When::TakesAFolder,
+        When::HasAnArm,
         When::ArmRunning,
         When::NoArmWorks,
         When::ModeOffered(PermissionMode::Ask),
@@ -119,6 +124,7 @@ mod tests {
         Now {
             linked: true,
             session_open: true,
+            has_an_arm: true,
             arm_running: true,
             modes: vec![PermissionMode::Ask],
             why_no_mode: "Claude Code doesn't offer it".to_string(),
@@ -174,6 +180,16 @@ mod tests {
         };
         assert_eq!(reason(When::TakesAFolder, &now), None);
         assert!(reason(When::ArmRunning, &now).is_some());
+    }
+
+    #[test]
+    fn open_in_terminal_needs_an_arm() {
+        let now = Now {
+            has_an_arm: false,
+            ..in_a_session()
+        };
+        let shown = reason(When::HasAnArm, &now);
+        assert_eq!(shown.as_deref(), Some("Start an arm first"));
     }
 
     #[test]

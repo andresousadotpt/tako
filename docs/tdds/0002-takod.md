@@ -207,7 +207,7 @@ A mismatch happens when the app updated while bots ran, so the old `takod` still
 **Terminal shells.** A restart ends every terminal shell, like a dev server. So before the app calls `takod.quit_when_idle`, it checks `terminals` in `takod.status`:
 
 - **No shells run:** the app restarts `takod` with no prompt.
-- **Shells run:** the app asks "Restart takod? These shells will end. Arms that work now finish first." It lists each shell with its repo, title, and session, in tako's own dialog ([screen 73](../../design/previews/terminal/73-questions.png)). After a mismatch, `takod` doesn't list its sessions, so an app that just started shows a session's ID. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**. If the app is asking about [unsaved text](0012-editor.md#save), this question waits for your answer there.
+- **Shells run:** the app asks "Restart takod? These shells will end. Arms that work now finish first." It lists each shell with its repo, title, and session, in tako's own dialog ([screen 73](../../design/previews/terminal/73-questions.png)). When an arm's CLI runs too, it says "These terminals will end. Arms that work in tako finish first." With only one CLI, it says "writer's CLI will end." The CLI's row has the arm and its agent ([screen 132](../../design/previews/terminal/132-cli-ends.png)). After a mismatch, `takod` doesn't list its sessions, so an app that just started shows a session's ID. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**. If the app is asking about [unsaved text](0012-editor.md#save), this question waits for your answer there.
 
 When `takod.quit_when_idle` arrives:
 

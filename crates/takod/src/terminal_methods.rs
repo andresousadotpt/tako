@@ -7,8 +7,8 @@ use tako_platform::account::Account;
 use tako_platform::caller::AuditToken;
 use tako_protocol::arm::ArmId;
 use tako_protocol::terminal::{
-    CantStartShellData, GridSize, Terminal, TerminalChanged, TerminalColors, TerminalExited,
-    TerminalListResult, TerminalStart,
+    CantStartShellData, GridSize, MAX_TERMINALS, Terminal, TerminalChanged, TerminalColors,
+    TerminalExited, TerminalListResult, TerminalStart,
 };
 use tako_protocol::types::{Empty, SessionId, StopReason, TerminalId};
 use tako_protocol::{RpcError, method};
@@ -23,8 +23,7 @@ use crate::params::field;
 use crate::sessions::file::SessionFile;
 use crate::terminals::shell::{login_shell, reason, title_of};
 use crate::terminals::{
-    self, Attach, Change, Command, Connected, Leftovers, Listener, MAX_TERMINALS, Opened, Origin,
-    Place, Start,
+    self, Attach, Change, Command, Connected, Leftovers, Listener, Opened, Origin, Place, Start,
 };
 
 pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Terminal, RpcError> {

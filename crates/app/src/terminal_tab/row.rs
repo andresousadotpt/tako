@@ -26,7 +26,7 @@ const CLOSE_SIDE: f32 = 19.;
 const CLOSE_GROWS: Pixels = px(CLOSE_SIDE + 4.);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Ending {
+pub enum Note {
     Failed(String),
     Quiet(String),
 }
@@ -36,23 +36,29 @@ pub struct Item {
     pub key: ItemKey,
     pub place: Place,
     pub title: SharedString,
-    pub ending: Option<Ending>,
+    pub note: Option<Note>,
 }
 
 impl TerminalTab {
     pub(super) fn shown_items(&self, cx: &Context<TerminalTab>) -> Vec<Item> {
         let info = self.info(cx);
-        let terminals = self.terminals(cx).iter().map(|listed| Item {
-            key: ItemKey::Terminal(listed.key.clone()),
-            place: place_of(&listed.terminal.folder, info),
-            title: listed.terminal.title.clone().into(),
-            ending: ending_of(listed),
+        let terminals = self.terminals(cx).iter().map(|listed| {
+            let cli = self.cli_of(listed, cx);
+            let agent = cli.as_ref().map(|cli| cli.agent.clone());
+            let title =
+                cli.map_or_else(|| listed.terminal.title.clone(), |cli| cli.arm.to_string());
+            Item {
+                key: ItemKey::Terminal(listed.key.clone()),
+                place: place_of(&listed.terminal.folder, info),
+                title: title.into(),
+                note: ending_of(listed).or(agent.map(Note::Quiet)),
+            }
         });
         let failed = self.failed_starts().iter().map(|failed| Item {
             key: ItemKey::FailedStart(failed.number),
             place: place_of(&failed.folder, info),
             title: failed.title.clone().into(),
-            ending: None,
+            note: None,
         });
         terminals.chain(failed).collect()
     }
@@ -177,9 +183,9 @@ impl TerminalTab {
                     .child(item.title.clone()),
             )
             .children(
-                item.ending
+                item.note
                     .as_ref()
-                    .map(|ending| ending_label(ending, TextRole::Small, cx)),
+                    .map(|note| note_label(note, TextRole::Small, cx)),
             )
             .when(is_hovered || is_picked, |chip| {
                 chip.child(
@@ -297,23 +303,23 @@ fn id_of(item: &ItemKey) -> SharedString {
     }
 }
 
-fn ending_of(listed: &ListedTerminal) -> Option<Ending> {
+fn ending_of(listed: &ListedTerminal) -> Option<Note> {
     if listed.ended_in_a_crash() {
-        return Some(Ending::Quiet(labels::ENDED.to_string()));
+        return Some(Note::Quiet(labels::ENDED.to_string()));
     }
     let exit = listed.terminal.exit?;
     let label = labels::short_exit(exit);
     Some(match exit {
-        TerminalExit::Code(0) => Ending::Quiet(label),
-        TerminalExit::Code(_) | TerminalExit::Signal(_) => Ending::Failed(label),
+        TerminalExit::Code(0) => Note::Quiet(label),
+        TerminalExit::Code(_) | TerminalExit::Signal(_) => Note::Failed(label),
     })
 }
 
-pub fn ending_label(ending: &Ending, role: TextRole, cx: &Context<TerminalTab>) -> Div {
+pub fn note_label(note: &Note, role: TextRole, cx: &Context<TerminalTab>) -> Div {
     let palette = cx.palette();
-    let (label, color) = match ending {
-        Ending::Failed(label) => (label, palette.error),
-        Ending::Quiet(label) => (label, palette.muted),
+    let (label, color) = match note {
+        Note::Failed(label) => (label, palette.error),
+        Note::Quiet(label) => (label, palette.muted),
     };
     div()
         .text_role(role, cx)

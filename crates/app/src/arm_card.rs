@@ -15,6 +15,9 @@ use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::arm_chip::ChipState;
 use crate::labels;
+use crate::open_in_terminal::labels::{
+    SHOW_THE_TERMINAL, open_in_a_terminal_outside_tako, open_in_the_terminal_tab,
+};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::context_card::{card_frame, card_heading, small_note};
 use crate::session_view::SessionView;
@@ -43,8 +46,8 @@ pub fn attach_id(arm: &SessionArm) -> String {
     format!("attach-{}", arm.arm)
 }
 
-pub fn copied_id(arm: &SessionArm) -> String {
-    format!("attach-copied-{}", arm.arm)
+pub fn show_the_terminal_id(arm: &SessionArm) -> String {
+    format!("show-the-terminal-{}", arm.arm)
 }
 
 pub fn paused_id(arm: &SessionArm) -> String {
@@ -200,6 +203,8 @@ fn arm_card(
     cx: &App,
 ) -> Stateful<Div> {
     let attached = arm.state == ArmState::Attached;
+    let shows_a_terminal = attached && state.in_the_terminal_tab;
+    let has_buttons = !attached || shows_a_terminal;
     let selector = card_id(arm);
     card_frame(cx)
         .id(SharedString::from(card_id(arm)))
@@ -209,16 +214,18 @@ fn arm_card(
         .child(card_heading(arm.arm.to_string(), model_line(arm, cx), cx))
         .child(state_line(arm, state, cx))
         .children(state.mode_note.clone().map(|note| mode_note(arm, note, cx)))
-        .child(
+        .children(has_buttons.then(|| {
             div()
                 .flex()
                 .flex_wrap()
                 .gap_2()
                 .children(arm.in_turn.then(|| cancel_button(arm, view.clone(), cx)))
                 .children(can_stop(arm, state.stopping).then(|| stop_button(arm, view.clone(), cx)))
-                .children((!attached).then(|| attach_button(arm, state.can_attach, view, cx))),
-        )
-        .children((state.copied && !attached).then(|| copied_note(arm, cx)))
+                .children(
+                    (!attached).then(|| attach_button(arm, state.can_attach, view.clone(), cx)),
+                )
+                .children(shows_a_terminal.then(|| show_the_terminal_button(arm, view, cx)))
+        }))
 }
 
 fn model_line(arm: &SessionArm, cx: &App) -> AnyElement {
@@ -248,16 +255,23 @@ fn state_line(arm: &SessionArm, state: &ChipState, cx: &App) -> AnyElement {
     let line = div()
         .text_role(TextRole::Detail, cx)
         .text_color(hsla(color))
-        .child(if state.starting {
-            labels::STARTING_AGAIN.to_string()
-        } else {
-            labels::chip_state(arm, state.stopping, &state.agent, &TimeZone::system())
-        });
+        .child(state_text(arm, state));
     if labels::shown_pause(arm).is_some() {
         let selector = paused_id(arm);
         line.debug_selector(move || selector).into_any_element()
     } else {
         line.into_any_element()
+    }
+}
+
+fn state_text(arm: &SessionArm, state: &ChipState) -> String {
+    if state.starting {
+        return labels::STARTING_AGAIN.to_string();
+    }
+    match arm.state {
+        ArmState::Attached if state.in_the_terminal_tab => open_in_the_terminal_tab(&state.agent),
+        ArmState::Attached => open_in_a_terminal_outside_tako(&state.agent),
+        _ => labels::chip_state(arm, state.stopping, &state.agent, &TimeZone::system()),
     }
 }
 
@@ -304,17 +318,26 @@ fn attach_button(
     }
     let attaching = arm.arm.clone();
     card_button(attach_id(arm), labels::ATTACH, ButtonKind::Secondary, cx)
-        .on_click(move |_, _, cx| {
+        .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            view.update(cx, |view, cx| view.attach(attaching.clone(), cx))
+            view.update(cx, |view, cx| view.attach(attaching.clone(), window, cx))
                 .ok();
         })
         .into_any_element()
 }
 
-fn copied_note(arm: &SessionArm, cx: &App) -> impl IntoElement {
-    let selector = copied_id(arm);
-    small_note(labels::ATTACH_COPIED, cx.palette().muted, cx).debug_selector(move || selector)
+fn show_the_terminal_button(
+    arm: &SessionArm,
+    view: WeakEntity<SessionView>,
+    cx: &App,
+) -> impl IntoElement {
+    let shown = arm.arm.clone();
+    let id = show_the_terminal_id(arm);
+    card_button(id, SHOW_THE_TERMINAL, ButtonKind::Secondary, cx).on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        view.update(cx, |view, cx| view.show_the_terminal_of(&shown, window, cx))
+            .ok();
+    })
 }
 
 fn card_button(id: String, label: &'static str, kind: ButtonKind, cx: &App) -> Stateful<Div> {

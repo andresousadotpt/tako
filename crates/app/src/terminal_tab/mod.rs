@@ -1,5 +1,6 @@
 mod attachment;
 mod bands;
+mod cli;
 mod fit;
 mod keys;
 mod menu;
@@ -179,6 +180,13 @@ impl TerminalTab {
         self.attachment.as_ref().map(|attachment| &attachment.view)
     }
 
+    #[cfg(test)]
+    pub fn close_the_picked(&mut self, cx: &mut Context<TerminalTab>) {
+        if let Some(picked) = self.picked(cx) {
+            self.close_or_ask(&picked, cx);
+        }
+    }
+
     fn sync(&mut self, cx: &mut Context<TerminalTab>) {
         self.list(cx);
         self.forget_the_question_about_a_gone_terminal(cx);
@@ -349,6 +357,9 @@ impl TerminalTab {
             return self.close(item, cx);
         }
         let key = key.clone();
+        if let Some(cli) = self.cli_in(&key, cx) {
+            return self.ask(Question::CloseCli { key, cli }, cx);
+        }
         let listing = self.connection.update(cx, |connection, cx| {
             connection.list_terminals(session.clone(), cx)
         });

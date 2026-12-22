@@ -267,6 +267,7 @@ impl PaletteView {
             linked: self.linked(cx),
             on_new_session_page: self.on_new_session_page,
             session_open: self.session.is_some(),
+            has_an_arm: session_view.has_an_arm(cx),
             arm_running: session_view.has_a_running_arm(cx),
             arm_works: self
                 .session
@@ -623,7 +624,9 @@ impl PaletteView {
         };
         let selected = Some(index) == self.selected;
         let changes_folder = selected && row.card && self.task_with_folders(cx).is_some();
-        let keys = if changes_folder {
+        let keys = if row.waits {
+            None
+        } else if changes_folder {
             Some(labels::TAB_TO_CHANGE.to_string())
         } else {
             shortcut(&row.pick, window)

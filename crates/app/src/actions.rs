@@ -6,6 +6,8 @@ use crate::appearance::{self, Appearance};
 use crate::palette::view as palette_view;
 use crate::{editor, menus, new_session, shell, terminal_tab};
 
+const OUTSIDE_THE_EDITOR: &str = "Workspace && !FileEditor";
+
 actions!(
     tako,
     [
@@ -15,6 +17,7 @@ actions!(
         GoBackAFile,
         NewSession,
         AddFolder,
+        OpenInTerminal,
         StopSessionArms,
         DeleteShownSession,
         ToggleCommandPalette,
@@ -39,6 +42,7 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-k", ToggleCommandPalette, None),
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
+        KeyBinding::new("cmd-t", OpenInTerminal, Some(OUTSIDE_THE_EDITOR)),
         KeyBinding::new("cmd-s", SaveFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("cmd-c", CopyFromTerminal, Some(terminal_tab::KEY_CONTEXT)),

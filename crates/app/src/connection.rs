@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tako_app::live_sessions::{LiveSession, LiveSessions};
 use tako_app::terminal::TerminalLists;
 use tako_app::worktrees::{CantList, WhyNot};
-use tako_protocol::agent::{AgentListResult, PermissionMode};
+use tako_protocol::agent::{Agent, AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::diff::FileDiff;
@@ -30,7 +30,7 @@ use tako_protocol::storage::{
 };
 use tako_protocol::syntax_themes;
 use tako_protocol::terminal::{TerminalChanged, TerminalColors};
-use tako_protocol::trust::RepoTrustNotice;
+use tako_protocol::trust::{RepoTrust, RepoTrustNotice};
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionOpenResult,
     SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason,
@@ -78,7 +78,7 @@ pub struct Connection {
     known_folders: RepoListResult,
     status: Status,
     mismatch: Option<MismatchData>,
-    shells_a_restart_ends: Vec<RunningTerminal>,
+    terminals_a_restart_ends: Vec<RunningTerminal>,
     stop_reason: Option<StopReason>,
     restart_after_stop: bool,
     appearance_shown: Value,
@@ -86,6 +86,8 @@ pub struct Connection {
     trust: TrustPrompts,
     live: LiveSessions,
     terminals: TerminalLists,
+    refuses_every_terminal: bool,
+    agents: Vec<Agent>,
     terminal_colors: Option<TerminalColors>,
     takod_crashed: bool,
     watching: Task<()>,
@@ -109,7 +111,7 @@ impl Connection {
             known_folders: RepoListResult::default(),
             status: Status::default(),
             mismatch: None,
-            shells_a_restart_ends: Vec::new(),
+            terminals_a_restart_ends: Vec::new(),
             stop_reason: None,
             restart_after_stop: false,
             appearance_shown: Value::Null,
@@ -117,6 +119,8 @@ impl Connection {
             trust: TrustPrompts::default(),
             live: LiveSessions::default(),
             terminals: TerminalLists::default(),
+            refuses_every_terminal: false,
+            agents: Vec::new(),
             terminal_colors: None,
             takod_crashed: false,
             watching: Task::ready(()),
@@ -310,7 +314,20 @@ impl Connection {
         &mut self,
         cx: &mut Context<Connection>,
     ) -> Task<Result<AgentListResult, CallError>> {
-        self.call(cx, |takod| takod.list_agents())
+        let listing = self.call(cx, |takod| takod.list_agents());
+        cx.spawn(async move |this, cx| {
+            let listed = listing.await?;
+            this.update(cx, |connection, cx| {
+                connection.agents.clone_from(&listed.agents);
+                cx.notify();
+            })
+            .ok();
+            Ok(listed)
+        })
+    }
+
+    pub fn agents(&self) -> &[Agent] {
+        &self.agents
     }
 
     pub fn start_arm(
@@ -599,8 +616,21 @@ impl Connection {
         cx.notify();
     }
 
+    pub fn repo_trust(
+        &mut self,
+        folder: PathBuf,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<RepoTrust, CallError>> {
+        self.call(cx, move |takod| takod.get_repo_trust(&folder))
+    }
+
+    pub fn ask_about_trust(&mut self, report: RepoTrust, cx: &mut Context<Connection>) {
+        self.trust.ask(report);
+        cx.notify();
+    }
+
     fn load_trust(&mut self, folder: PathBuf, cx: &mut Context<Connection>) {
-        let loading = self.call(cx, move |takod| takod.get_repo_trust(&folder));
+        let loading = self.repo_trust(folder, cx);
         cx.spawn(async move |this, cx| {
             if let Ok(report) = loading.await {
                 this.update(cx, |connection, cx| {
@@ -654,8 +684,8 @@ impl Connection {
         self.call(cx, |takod| takod.quit_when_idle()).detach();
     }
 
-    pub fn shells_a_restart_ends(&self) -> &[RunningTerminal] {
-        &self.shells_a_restart_ends
+    pub fn terminals_a_restart_ends(&self) -> &[RunningTerminal] {
+        &self.terminals_a_restart_ends
     }
 
     pub fn postpone_restart(&mut self, cx: &mut Context<Connection>) {
@@ -873,7 +903,7 @@ impl Connection {
         if terminals.is_empty() {
             self.restart(cx);
         } else {
-            self.shells_a_restart_ends = terminals;
+            self.terminals_a_restart_ends = terminals;
             self.set_state(LinkState::WaitingForRestartAnswer, cx);
             cx.emit(ConnectionEvent::AskToRestart);
         }

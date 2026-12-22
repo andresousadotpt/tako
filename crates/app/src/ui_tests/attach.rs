@@ -56,25 +56,6 @@ fn change_arms(harness: &Harness, arms: Vec<serde_json::Value>, cx: &mut TestApp
 }
 
 #[gpui::test]
-fn attach_copies_the_command_and_leaves_the_arm_unselected(cx: &mut TestAppContext) {
-    let harness = open_api_session(
-        vec![
-            listed_arm("claude-code-1", "claude-code", false),
-            listed_arm("claude-code-2", "claude-code", false),
-        ],
-        cx,
-    );
-    harness.hover("arm-chip-claude-code-2", cx);
-    assert!(!harness.is_on_screen("attach-copied-claude-code-2", cx));
-    harness.click("attach-claude-code-2", cx);
-    assert_eq!(clipboard(cx).as_deref(), Some("tako attach api"));
-    assert!(harness.is_on_screen("attach-copied-claude-code-2", cx));
-    assert!(!harness.is_on_screen("attach-copied-claude-code-1", cx));
-    assert_eq!(picked(&harness, cx), None);
-    assert_eq!(harness.calls_to(method::ARM_ATTACH), 0);
-}
-
-#[gpui::test]
 fn attach_is_off_for_an_agent_that_cant_attach(cx: &mut TestAppContext) {
     let mut no_attach = ready_agent("codex");
     no_attach["attach"] = json!(null);
@@ -86,7 +67,7 @@ fn attach_is_off_for_an_agent_that_cant_attach(cx: &mut TestAppContext) {
     harness.hover("arm-chip-codex-1", cx);
     harness.click("attach-codex-1", cx);
     assert_eq!(clipboard(cx), None);
-    assert!(!harness.is_on_screen("attach-copied-codex-1", cx));
+    assert!(!harness.is_on_screen("terminal-box", cx));
     assert_eq!(picked(&harness, cx), None);
 }
 
@@ -94,7 +75,6 @@ fn attach_is_off_for_an_agent_that_cant_attach(cx: &mut TestAppContext) {
 fn an_attached_arm_turns_the_composer_off_until_it_detaches(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("claude-code-1", "claude-code", false)], cx);
     harness.hover("arm-chip-claude-code-1", cx);
-    harness.click("attach-claude-code-1", cx);
 
     change_arms(
         &harness,
@@ -107,11 +87,10 @@ fn an_attached_arm_turns_the_composer_off_until_it_detaches(cx: &mut TestAppCont
     );
     assert_eq!(
         composer_of(&harness, "claude-code-1", cx),
-        Some(Composer::Off("Exit the CLI to use this arm in tako."))
+        Some(Composer::InItsCli)
     );
     assert!(!harness.is_on_screen("attach-claude-code-1", cx));
     assert!(!harness.is_on_screen("stop-claude-code-1", cx));
-    assert!(!harness.is_on_screen("attach-copied-claude-code-1", cx));
 
     change_arms(
         &harness,
@@ -127,7 +106,6 @@ fn an_attached_arm_turns_the_composer_off_until_it_detaches(cx: &mut TestAppCont
         Some(Composer::Free)
     );
     assert!(harness.is_on_screen("attach-claude-code-1", cx));
-    assert!(!harness.is_on_screen("attach-copied-claude-code-1", cx));
 }
 
 #[gpui::test]

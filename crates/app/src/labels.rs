@@ -13,7 +13,6 @@ use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::rule::RuleScope;
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::terminal::TerminalExit;
-use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 use tako_terminal::{Address, Link};
 
@@ -40,6 +39,9 @@ pub const KEEP_OPEN: &str = "Keep open";
 pub const CLOSE_AND_STOP: &str = "Close and stop it";
 pub const RESTART_TAKOD: &str = "Restart takod?";
 pub const RESTART_ENDS_SHELLS: &str = "These shells will end. Arms that work now finish first.";
+pub const RESTART_ENDS_TERMINALS: &str =
+    "These terminals will end. Arms that work in tako finish first.";
+pub const EXIT_THE_CLI: &str = "Exit the CLI to use this arm in tako";
 pub const NOT_NOW: &str = "Not now";
 pub const RESTART: &str = "Restart";
 pub const PASTE: &str = "Paste";
@@ -145,7 +147,6 @@ pub const ASK_SUBTITLE: &str = "tako wrote the first message from the error. Rea
 pub const NOTES_PLACEHOLDER: &str = "Add what you know here…";
 pub const ADD_FOLDER_PROMPT: &str = "Add to the session";
 pub const ATTACH: &str = "Attach";
-pub const ATTACH_COPIED: &str = "Copied. Run it in a terminal, then pick the arm.";
 pub const CANT_ATTACH: &str = "This agent can't open in a terminal";
 
 pub fn more_terminals(hidden: usize) -> String {
@@ -174,12 +175,36 @@ pub fn shell_ended(exit: TerminalExit) -> String {
     }
 }
 
-pub fn takod_crashed(shells: usize) -> String {
-    let ended = match shells {
-        1 => "Your shell".to_string(),
-        shells => format!("Your {shells} shells"),
+pub fn cli_ended(exit: TerminalExit, agent: &str, arm: &ArmId) -> String {
+    let ended = match exit {
+        TerminalExit::Code(code) => format!("{agent}'s CLI ended with code {code}."),
+        TerminalExit::Signal(signal) => format!("Signal {signal} ended {agent}'s CLI."),
     };
-    format!("takod crashed and started again. {ended} in this session ended.")
+    format!("{ended} {arm} is back in tako.")
+}
+
+pub fn close_the_cli_of(arm: &ArmId) -> String {
+    format!("Close {arm}'s CLI?")
+}
+
+pub fn closing_stops_the_cli(agent: &str, arm: &ArmId) -> String {
+    format!("Closing stops {agent}. Then {arm} comes back to tako.")
+}
+
+pub fn restart_ends_the_cli_of(arm: &ArmId) -> String {
+    format!("{arm}'s CLI will end. Arms that work in tako finish first.")
+}
+
+pub fn takod_crashed(ended: &[Option<&ArmId>]) -> String {
+    let what_ended = match ended {
+        [Some(arm)] => format!("{arm}'s CLI"),
+        [None] => "Your shell in this session".to_string(),
+        shells if shells.iter().all(Option::is_none) => {
+            format!("Your {} shells in this session", shells.len())
+        }
+        terminals => format!("Your {} terminals in this session", terminals.len()),
+    };
+    format!("takod crashed and started again. {what_ended} ended.")
 }
 
 pub fn paste_lines(lines: usize) -> String {
@@ -294,10 +319,6 @@ pub fn chip_state(arm: &SessionArm, stopping: bool, agent: &str, zone: &TimeZone
         ArmState::Running if arm.in_turn => "Working".to_string(),
         ArmState::Running => "Ready".to_string(),
     }
-}
-
-pub fn attach_command(session: &SessionId) -> String {
-    format!("tako attach {session}")
 }
 
 pub fn can_attach(arm: &SessionArm, agents: &[Agent]) -> bool {
@@ -497,6 +518,7 @@ pub fn new_arm_note(agent: &str) -> String {
 pub enum Composer {
     Free,
     InTurn,
+    InItsCli,
     Off(&'static str),
 }
 
@@ -504,7 +526,7 @@ impl Composer {
     pub fn of(arm: &SessionArm) -> Composer {
         match arm.state {
             ArmState::Stopped => Composer::Off("This arm stopped. Pick + Arm to start a new one."),
-            ArmState::Attached => Composer::Off("Exit the CLI to use this arm in tako."),
+            ArmState::Attached => Composer::InItsCli,
             ArmState::Running if arm.in_turn => Composer::InTurn,
             ArmState::Running | ArmState::Failed => Composer::Free,
         }
@@ -512,14 +534,14 @@ impl Composer {
 
     pub fn note(self) -> &'static str {
         match self {
-            Composer::Free => "",
+            Composer::Free | Composer::InItsCli => "",
             Composer::InTurn => CANCEL_HINT,
             Composer::Off(reason) => reason,
         }
     }
 
     pub fn takes_text(self) -> bool {
-        !matches!(self, Composer::Off(_))
+        !matches!(self, Composer::Off(_) | Composer::InItsCli)
     }
 
     pub fn can_send(self) -> bool {
@@ -1071,7 +1093,7 @@ mod tests {
         assert!(!in_turn.can_send() && in_turn.takes_text());
         assert_eq!(in_turn.note(), CANCEL_HINT);
         assert!(!stopped.takes_text() && !attached.takes_text());
-        assert_eq!(attached.note(), "Exit the CLI to use this arm in tako.");
+        assert_eq!(attached.note(), "");
     }
 
     #[test]
@@ -1239,10 +1261,24 @@ mod tests {
     }
 
     #[test]
-    fn the_attach_command_names_the_session() {
+    fn a_crash_names_what_ended() {
+        let writer = ArmId("writer".to_string());
+        let shown = |ended: &[Option<&ArmId>]| takod_crashed(ended);
         assert_eq!(
-            attach_command(&SessionId("api".to_string())),
-            "tako attach api"
+            shown(&[Some(&writer)]),
+            "takod crashed and started again. writer's CLI ended."
+        );
+        assert_eq!(
+            shown(&[Some(&writer), None, None]),
+            "takod crashed and started again. Your 3 terminals in this session ended."
+        );
+        assert_eq!(
+            shown(&[None, None]),
+            "takod crashed and started again. Your 2 shells in this session ended."
+        );
+        assert_eq!(
+            shown(&[None]),
+            "takod crashed and started again. Your shell in this session ended."
         );
     }
 

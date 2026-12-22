@@ -6,6 +6,7 @@ use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::arm_card::{self, CardBounds};
 use crate::labels;
+use crate::open_in_terminal::labels::IN_ITS_CLI;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::session_view::{SessionView, Target};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -28,7 +29,7 @@ pub struct ChipState {
     pub stopping: bool,
     pub starting: bool,
     pub can_attach: bool,
-    pub copied: bool,
+    pub in_the_terminal_tab: bool,
     pub card_open: bool,
     pub bounds: CardBounds,
 }
@@ -83,6 +84,7 @@ fn arm_chip(
                 .child(arm.arm.to_string()),
         )
         .child(repo_badge(&arm.repo.0, BadgeSize::Small, cx))
+        .children((arm.state == ArmState::Attached).then(|| in_its_cli(cx)))
         .children(state.asking.then(|| prompt_dot(arm, cx)))
 }
 
@@ -114,6 +116,13 @@ fn chip(id: String, selected: bool, cx: &App) -> Stateful<Div> {
 
 fn dot(color: Hsla) -> impl IntoElement {
     div().flex_none().size(px(7.)).rounded_full().bg(color)
+}
+
+fn in_its_cli(cx: &App) -> impl IntoElement {
+    div()
+        .text_role(TextRole::Small, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(IN_ITS_CLI)
 }
 
 fn prompt_dot(arm: &SessionArm, cx: &App) -> impl IntoElement {

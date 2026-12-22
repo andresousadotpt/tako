@@ -7,13 +7,15 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_kit_assets::IconName;
+use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
 use crate::actions::{
-    AddFolder, CloseWindow, DeleteShownSession, NewSession, SetMode, StopSessionArms,
+    AddFolder, CloseWindow, DeleteShownSession, NewSession, OpenInTerminal, SetMode,
+    StopSessionArms,
 };
 use crate::connection::Connection;
 use crate::delete_session::{DeleteEvent, DeleteSession};
@@ -22,6 +24,7 @@ use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
 use crate::link_state::{BannerAction, LinkState};
 use crate::new_session::{NewSessionView, StartTask};
+use crate::open_in_terminal::ShowTerminal;
 use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
@@ -81,6 +84,7 @@ impl Workspace {
         let focus_handle = cx.focus_handle();
         let session_view = cx.new(|cx| SessionView::new(connection.clone(), window, cx));
         let editor = session_view.read(cx).editor().clone();
+        let terminal_box = session_view.read(cx).terminal_box().clone();
         let new_session_view = cx.new(|cx| NewSessionView::new(connection.clone(), window, cx));
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
@@ -105,6 +109,13 @@ impl Workspace {
                 window,
                 |workspace, _, here: &NewTerminalHere, window, cx| {
                     workspace.leave(Leaving::EditorForATerminal(here.clone()), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &terminal_box,
+                window,
+                |workspace, _, shown: &ShowTerminal, window, cx| {
+                    workspace.leave(Leaving::EditorForAnArm(shown.0.clone()), window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -364,6 +375,8 @@ impl Workspace {
         self.session_menu.update(cx, |menu, cx| {
             menu.close(window, cx);
         });
+        let terminal_box = self.session_view.read(cx).terminal_box().clone();
+        terminal_box.update(cx, |terminal_box, cx| terminal_box.close(window, cx));
         let pane = self.session_view.read(cx).side_pane().clone();
         let terminal = pane.read(cx).terminal().clone();
         terminal.update(cx, |tab, cx| tab.close_menu(window, cx));
@@ -455,6 +468,20 @@ impl Workspace {
     fn on_set_mode(&mut self, set: &SetMode, _: &mut Window, cx: &mut Context<Workspace>) {
         self.session_view
             .update(cx, |view, cx| view.pick_mode(set.0, cx));
+    }
+
+    fn on_open_in_terminal(
+        &mut self,
+        _: &OpenInTerminal,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let shows_a_session = matches!(self.selection, Selection::Session(_))
+            && !matches!(self.session_trust(cx), Some(SessionTrust::Prompt(_)));
+        if shows_a_session && self.palette.is_none() && !self.has_a_question(cx) {
+            self.session_view
+                .update(cx, |view, cx| view.toggle_the_terminal_box(window, cx));
+        }
     }
 
     fn on_stop_session_arms(
@@ -661,7 +688,7 @@ impl Workspace {
         let editor = self.session_view.read(cx).editor().read(cx);
         let shown = editor.shown_file().map(|file| file.key.clone());
         let is_left = |key: &FileKey| match leaving {
-            Leaving::Editor => Some(key) == shown.as_ref(),
+            Leaving::Editor | Leaving::EditorForAnArm(_) => Some(key) == shown.as_ref(),
             Leaving::EditorForATerminal(here) => key == &here.file,
             Leaving::Session(session) => &key.session == session,
             Leaving::Window | Leaving::App | Leaving::AppAndArms => true,
@@ -677,6 +704,7 @@ impl Workspace {
         match leaving {
             Leaving::Editor => self.close_the_editor(window, cx),
             Leaving::EditorForATerminal(here) => self.open_a_terminal_for(here, window, cx),
+            Leaving::EditorForAnArm(terminal) => self.show_a_terminal(terminal, window, cx),
             Leaving::Window => window.remove_window(),
             Leaving::App => shell::quit_now(cx),
             Leaving::AppAndArms => shell::stop_all_then_quit(cx),
@@ -707,6 +735,23 @@ impl Workspace {
         pane.update(cx, |pane, cx| {
             pane.put_under_the_editor(false, cx);
             pane.open_terminal(here.folder, cx);
+        });
+    }
+
+    fn show_a_terminal(
+        &self,
+        terminal: TerminalKey,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let view = self.session_view.read(cx);
+        let pane = view.side_pane().clone();
+        if view.editor().read(cx).is_open() {
+            self.close_the_editor(window, cx);
+        }
+        pane.update(cx, |pane, cx| {
+            pane.put_under_the_editor(false, cx);
+            pane.show_terminal(terminal, cx);
         });
     }
 
@@ -776,6 +821,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Workspace::close_window))
             .on_action(cx.listener(Workspace::on_new_session))
             .on_action(cx.listener(Workspace::on_add_folder))
+            .on_action(cx.listener(Workspace::on_open_in_terminal))
             .on_action(cx.listener(Workspace::on_set_mode))
             .on_action(cx.listener(Workspace::on_stop_session_arms))
             .on_action(cx.listener(Workspace::on_delete_shown_session))

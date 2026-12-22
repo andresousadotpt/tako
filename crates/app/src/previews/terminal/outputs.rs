@@ -150,3 +150,5 @@ pub const VIM: &str = "\
 \u{1b}[90m  5 \u{1b}[34m  for\u{1b}[0m (let i = 0; i < tries; i++) {\r\n\
 \u{1b}[34m~\r\n~\r\n~\u{1b}[0m\r\n\
 5 lines yanked\u{1b}[1;5H";
+
+pub const ENDED_CLI: &str = "\x1b[90m> Add retry with backoff to the sync client.\x1b[0m\r\n\r\n\x1b[90m\u{25cf} push() retries 3 times now. 14 tests pass.\x1b[0m\r\n";

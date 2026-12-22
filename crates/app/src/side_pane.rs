@@ -8,6 +8,7 @@ use gpui::{
 };
 use gpui_component::v_virtual_list;
 
+use tako_app::terminal::TerminalKey;
 use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
 
@@ -245,6 +246,12 @@ impl SidePane {
         self.show_tab(Tab::Terminal, cx);
         self.terminal
             .update(cx, |terminal, cx| terminal.open(folder, cx));
+    }
+
+    pub fn show_terminal(&mut self, key: TerminalKey, cx: &mut Context<SidePane>) {
+        self.show_tab(Tab::Terminal, cx);
+        self.terminal
+            .update(cx, |terminal, cx| terminal.show(key, cx));
     }
 
     fn files(&self, cx: &Context<SidePane>) -> impl IntoElement {

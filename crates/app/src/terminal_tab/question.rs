@@ -1,10 +1,11 @@
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, InteractiveElement, ParentElement,
+    AnyElement, Context, Div, FocusHandle, InteractiveElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div,
 };
 
 use tako_app::terminal::TerminalKey;
 
+use super::cli::Cli;
 use super::{ItemKey, TerminalTab};
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
@@ -16,6 +17,7 @@ use crate::theme::{TakoTheme, hsla};
 pub enum Question {
     Paste { text: String },
     Close { key: TerminalKey, program: String },
+    CloseCli { key: TerminalKey, cli: Cli },
 }
 
 pub struct Asking {
@@ -40,8 +42,8 @@ impl TerminalTab {
         &mut self,
         cx: &mut Context<TerminalTab>,
     ) {
-        let Some(Question::Close { key, .. }) = self.asking.as_ref().map(|asking| &asking.question)
-        else {
+        let question = self.asking.as_ref().map(|asking| &asking.question);
+        let Some(Question::Close { key, .. } | Question::CloseCli { key, .. }) = question else {
             return;
         };
         if self.running(key, cx).is_none() {
@@ -65,7 +67,9 @@ impl TerminalTab {
                     attachment.view.update(cx, |view, _| view.paste(text, true));
                 }
             }
-            Question::Close { key, .. } => self.close(&ItemKey::Terminal(key), cx),
+            Question::Close { key, .. } | Question::CloseCli { key, .. } => {
+                self.close(&ItemKey::Terminal(key), cx)
+            }
         }
         self.focus_terminal(cx);
         cx.notify();
@@ -79,7 +83,16 @@ impl TerminalTab {
         let asking = self.asking.as_ref()?;
         let shown = match &asking.question {
             Question::Paste { text } => self.paste_question(text, cx),
-            Question::Close { program, .. } => close_question(program, cx),
+            Question::Close { program, .. } => close_question(
+                labels::CLOSE_TERMINAL.into(),
+                labels::closing_stops(program).into(),
+                cx,
+            ),
+            Question::CloseCli { cli, .. } => close_question(
+                labels::close_the_cli_of(&cli.arm).into(),
+                labels::closing_stops_the_cli(&cli.agent, &cli.arm).into(),
+                cx,
+            ),
         };
         let tab = cx.weak_entity();
         let on_escape = move |_: &mut Window, cx: &mut gpui::App| {
@@ -111,11 +124,15 @@ impl TerminalTab {
     }
 }
 
-fn close_question(program: &str, cx: &Context<TerminalTab>) -> QuestionDialog {
+fn close_question(
+    title: SharedString,
+    text: SharedString,
+    cx: &Context<TerminalTab>,
+) -> QuestionDialog {
     QuestionDialog {
         id: "close-question",
-        title: labels::CLOSE_TERMINAL.into(),
-        text: labels::closing_stops(program).into(),
+        title,
+        text,
         rows: None,
         buttons: vec![
             button("keep-open", labels::KEEP_OPEN, ButtonKind::Secondary, cx)

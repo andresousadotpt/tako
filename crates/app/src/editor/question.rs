@@ -2,6 +2,7 @@ use gpui::{
     Context, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Render, StatefulInteractiveElement, Styled, Window, div,
 };
+use tako_app::terminal::TerminalKey;
 use tako_protocol::types::SessionId;
 
 use crate::editor::labels;
@@ -19,6 +20,7 @@ const WIDTH: f32 = 460.;
 pub enum Leaving {
     Editor,
     EditorForATerminal(NewTerminalHere),
+    EditorForAnArm(TerminalKey),
     Window,
     App,
     AppAndArms,

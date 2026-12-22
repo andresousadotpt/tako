@@ -16,6 +16,7 @@ pub use channel::{TerminalChannel, TerminalOutput};
 pub use color::{NotAColor, Rgb, TerminalColors};
 
 pub const SNAPSHOT_VERSION: &str = "libghostty-vt 1.1.0";
+pub const MAX_TERMINALS: usize = 50;
 const USABLE_CELLS: RangeInclusive<u16> = 1..=2000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

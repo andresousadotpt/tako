@@ -3,6 +3,7 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, div, px,
 };
 use jiff::Timestamp;
+use tako_protocol::arm::ArmId;
 
 use super::{FailedStart, ItemKey, TerminalTab, close_label};
 use crate::labels;
@@ -41,20 +42,24 @@ impl TerminalTab {
             return Some(self.shown_band("terminal-lost", lost, Tone::Error, vec![again], cx));
         }
         let exit = listed.terminal.exit?;
+        let ended = self.cli_of(&listed, cx).map_or_else(
+            || labels::shell_ended(exit),
+            |cli| labels::cli_ended(exit, &cli.agent, &cli.arm),
+        );
         let item = ItemKey::Terminal(listed.key);
         let close =
             close_button(cx).on_click(cx.listener(move |tab, _, _, cx| tab.close(&item, cx)));
-        let ended = labels::shell_ended(exit);
         Some(self.shown_band("terminal-ended", ended, Tone::Plain, vec![close], cx))
     }
 
     fn crash_band(&self, cx: &Context<TerminalTab>) -> AnyElement {
-        let shells = self
+        let ended: Vec<Option<&ArmId>> = self
             .terminals(cx)
             .iter()
             .filter(|listed| listed.ended_in_a_crash())
-            .count();
-        let message = labels::takod_crashed(shells);
+            .map(|listed| listed.terminal.arm.as_ref())
+            .collect();
+        let message = labels::takod_crashed(&ended);
         let folder = self
             .picked_terminal(cx)
             .map(|listed| listed.terminal.folder)

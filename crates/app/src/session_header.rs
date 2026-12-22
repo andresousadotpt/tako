@@ -11,8 +11,9 @@ use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::session::SessionArm;
 
-use crate::actions::{AddFolder, SetMode, StopSessionArms};
+use crate::actions::{AddFolder, OpenInTerminal, SetMode, StopSessionArms};
 use crate::labels;
+use crate::open_in_terminal::labels::OPEN_IN_TERMINAL;
 use crate::palette::registry::{PaletteAction, When};
 use crate::parts::repo_badge::{badge_chip, folder_chip};
 use crate::session_view::SessionView;
@@ -67,6 +68,13 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         icon: IconName::Zap,
         when: When::ModeOffered(PermissionMode::FullAccess),
         action: || Box::new(SetMode(PermissionMode::FullAccess)),
+    },
+    PaletteAction {
+        name: OPEN_IN_TERMINAL,
+        keywords: &["cli", "attach"],
+        icon: IconName::ArrowRight,
+        when: When::HasAnArm,
+        action: || Box::new(OpenInTerminal),
     },
     PaletteAction {
         name: "Stop all arms in this session",

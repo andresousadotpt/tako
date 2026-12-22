@@ -16,6 +16,7 @@ use crate::side_pane::Tab;
 
 mod composed_text;
 mod links_and_clipboard;
+mod open_in_terminal;
 mod outputs;
 
 const LONGEST_WAIT: Duration = Duration::from_secs(5);
@@ -283,11 +284,15 @@ fn chosen(mode: ThemeMode) -> Appearance {
 }
 
 fn preview_terminal(name: &str, mockup: Mockup, frame: Frame, setup: &Setup) {
-    let folder = output_folder();
     let light = render_terminal(ThemeMode::Light, frame, setup);
     let dark = render_terminal(ThemeMode::Dark, frame, setup);
-    write_png(&light, &folder.join(format!("{name}-light.png")));
-    write_png(&dark, &folder.join(format!("{name}-dark.png")));
+    save_preview(name, mockup, &light, &dark);
+}
+
+fn save_preview(name: &str, mockup: Mockup, light: &Picture, dark: &Picture) {
+    let folder = output_folder();
+    write_png(light, &folder.join(format!("{name}-light.png")));
+    write_png(dark, &folder.join(format!("{name}-dark.png")));
     let drawn = read_png(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(MOCKUPS)
@@ -298,7 +303,7 @@ fn preview_terminal(name: &str, mockup: Mockup, frame: Frame, setup: &Setup) {
         None => drawn,
     };
     write_png(
-        &side_by_side(&drawn, &half_size(&light)),
+        &side_by_side(&drawn, &half_size(light)),
         &folder.join(format!("{name}-side-by-side.png")),
     );
 }

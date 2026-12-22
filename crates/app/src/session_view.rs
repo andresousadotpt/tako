@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, AnyElement, App, AppContext, ClipboardItem, Context, Div, Entity, EventEmitter,
-    InteractiveElement, IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render,
+    Anchor, AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement,
+    IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render,
     StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window,
     div, px,
 };
@@ -39,6 +39,7 @@ use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, ModelPicks, Picker};
 use crate::new_session::layout;
+use crate::open_in_terminal::{self, TerminalBox};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
@@ -96,6 +97,7 @@ impl EventEmitter<AskAnAgent> for SessionView {}
 pub struct SessionView {
     connection: Entity<Connection>,
     side_pane: Entity<SidePane>,
+    terminal_box: Entity<TerminalBox>,
     editor: Entity<EditorView>,
     session: Option<SessionId>,
     loaded: Option<(SessionId, u64)>,
@@ -126,7 +128,6 @@ pub struct SessionView {
     asking_to_stop_all: bool,
     adding_folder: bool,
     header_error: Option<String>,
-    copied: Option<ArmId>,
     ask_error: Option<(ErrorSource, String)>,
     focused_notes: bool,
     message_card: MessageCardState,
@@ -150,7 +151,12 @@ impl SessionView {
         let story = side_pane.read(cx).story().clone();
         let editor = cx.new(|cx| EditorView::new(connection.clone(), window, cx));
         let terminal = side_pane.read(cx).terminal().clone();
+        let terminal_box = cx.new(|cx| TerminalBox::new(connection.clone(), terminal.clone(), cx));
         let subscriptions = vec![
+            cx.observe(&terminal_box, |_, _, cx| cx.notify()),
+            cx.subscribe(&terminal_box, |_, _, ask: &AskAnAgent, cx| {
+                cx.emit(ask.clone())
+            }),
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
             cx.observe(&editor, |_, _, cx| cx.notify()),
@@ -177,6 +183,7 @@ impl SessionView {
         SessionView {
             connection,
             side_pane,
+            terminal_box,
             editor,
             session: None,
             loaded: None,
@@ -207,7 +214,6 @@ impl SessionView {
             asking_to_stop_all: false,
             adding_folder: false,
             header_error: None,
-            copied: None,
             ask_error: None,
             focused_notes: false,
             message_card: MessageCardState::default(),
@@ -219,6 +225,8 @@ impl SessionView {
     pub fn leave(&mut self, cx: &mut Context<SessionView>) {
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
         self.editor.update(cx, |editor, cx| editor.show(None, cx));
+        self.terminal_box
+            .update(cx, |terminal_box, cx| terminal_box.show_session(None, cx));
     }
 
     pub fn editor(&self) -> &Entity<EditorView> {
@@ -248,6 +256,9 @@ impl SessionView {
             .update(cx, |pane, cx| pane.show(Some(session.clone()), cx));
         self.editor
             .update(cx, |editor, cx| editor.show(Some(session.clone()), cx));
+        self.terminal_box.update(cx, |terminal_box, cx| {
+            terminal_box.show_session(Some(session.clone()), cx)
+        });
         if self.session.as_ref() == Some(&session) {
             return;
         }
@@ -268,7 +279,6 @@ impl SessionView {
         self.asking_to_stop_all = false;
         self.adding_folder = false;
         self.header_error = None;
-        self.copied = None;
         self.ask_error = None;
         self.focused_notes = false;
         self.message_card = MessageCardState::default();
@@ -543,13 +553,41 @@ impl SessionView {
         .detach();
     }
 
-    pub fn attach(&mut self, arm: ArmId, cx: &mut Context<SessionView>) {
-        let Some(session) = self.session.as_ref() else {
-            return;
+    pub fn attach(&mut self, arm: ArmId, window: &mut Window, cx: &mut Context<SessionView>) {
+        self.set_card(None, cx);
+        self.terminal_box.update(cx, |terminal_box, cx| {
+            terminal_box.open(Some(arm), window, cx)
+        });
+    }
+
+    pub fn show_the_terminal_of(
+        &mut self,
+        arm: &ArmId,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        self.set_card(None, cx);
+        self.terminal_box.update(cx, |terminal_box, cx| {
+            terminal_box.show_the_terminal_of(arm, window, cx)
+        });
+    }
+
+    pub fn terminal_box(&self) -> &Entity<TerminalBox> {
+        &self.terminal_box
+    }
+
+    pub fn has_an_arm(&self, cx: &App) -> bool {
+        self.live(cx)
+            .is_some_and(|live| !live.info().arms.is_empty())
+    }
+
+    pub fn toggle_the_terminal_box(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
+        let arm = match self.target(cx) {
+            Target::Arm(arm) => Some(arm),
+            Target::NewArm => None,
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(labels::attach_command(session)));
-        self.copied = Some(arm);
-        cx.notify();
+        self.terminal_box
+            .update(cx, |terminal_box, cx| terminal_box.toggle(arm, window, cx));
     }
 
     pub fn ask_an_agent(&mut self, arm: &ArmId, cx: &mut Context<SessionView>) {
@@ -580,6 +618,9 @@ impl SessionView {
         let terminal = self.side_pane.read(cx).terminal().clone();
         terminal.update(cx, |terminal, cx| {
             terminal.set_ask_error(error.as_ref(), cx)
+        });
+        self.terminal_box.update(cx, |terminal_box, cx| {
+            terminal_box.set_ask_error(error.as_ref(), cx)
         });
         self.ask_error = error;
         self.sync_scroller(cx);
@@ -750,17 +791,6 @@ impl SessionView {
         };
         let running: BTreeSet<ArmId> = running_arms(live.info()).into_iter().collect();
         self.stopping.retain(|arm| running.contains(arm));
-    }
-
-    fn drop_copied_note(&mut self, cx: &Context<SessionView>) {
-        let attached = |arm: &ArmId| {
-            self.live(cx)
-                .and_then(|live| live.arm_info(arm))
-                .is_some_and(|info| info.state == ArmState::Attached)
-        };
-        if self.copied.as_ref().is_some_and(attached) {
-            self.copied = None;
-        }
     }
 
     pub fn answer(
@@ -1006,7 +1036,6 @@ impl SessionView {
         self.load_history(cx);
         self.drop_closed_editors(cx);
         self.drop_stopped_arms(cx);
-        self.drop_copied_note(cx);
         self.sync_scroller(cx);
     }
 
@@ -1544,6 +1573,18 @@ impl SessionView {
                     cx,
                 )
             }))
+            .children(info.map(|info| {
+                let view = cx.entity().downgrade();
+                open_in_terminal::header_button(
+                    &self.terminal_box,
+                    !info.arms.is_empty(),
+                    move |window, cx| {
+                        view.update(cx, |view, cx| view.toggle_the_terminal_box(window, cx))
+                            .ok();
+                    },
+                    cx,
+                )
+            }))
     }
 
     pub fn arms_row(&self, view: WeakEntity<SessionView>, cx: &App) -> Option<AnyElement> {
@@ -1577,7 +1618,7 @@ impl SessionView {
                         .live(cx)
                         .is_some_and(|live| live.starting(&arm.arm).is_some()),
                     can_attach: labels::can_attach(arm, &self.agents),
-                    copied: self.copied.as_ref() == Some(&arm.arm),
+                    in_the_terminal_tab: self.terminal_box.read(cx).has_a_terminal(&arm.arm, cx),
                     card_open: self.card.is_open(&arm.arm),
                     bounds: self.card.bounds(),
                 };
@@ -1650,7 +1691,11 @@ impl SessionView {
         let (placeholder, note, state) = self.composer_state(target, cx);
         let picker = self
             .live(cx)
-            .map(|live| self.model_picker(live.info(), self.connection.read(cx).your_model()));
+            .map(|live| self.model_picker(live.info(), self.connection.read(cx).your_model()))
+            .map(|picker| Picker {
+                is_off: state == Composer::InItsCli,
+                ..picker
+            });
         if self.placeholder != placeholder {
             self.placeholder = placeholder.clone();
             self.composer.update(cx, |composer, cx| {
@@ -1668,13 +1713,17 @@ impl SessionView {
             input
         };
         let palette = cx.palette();
-        let border = if asks {
+        let is_in_its_cli = state == Composer::InItsCli;
+        let border = if is_in_its_cli {
+            hsla(palette.border_strong)
+        } else if asks {
             hsla(palette.tako_blue)
         } else if self.has_no_arms(cx) {
             layout::composer_border(cx)
         } else {
             hsla(palette.border)
         };
+        let subtle = hsla(palette.subtle);
         let can_send = state.can_send() && !self.sending;
         let on_send = {
             let view = cx.entity().downgrade();
@@ -1696,6 +1745,7 @@ impl SessionView {
             .child(
                 composer::card(border, cx)
                     .when(asks, |card| card.min_h_0())
+                    .when(is_in_its_cli, |card| card.bg(subtle).shadow_none())
                     .children(self.prompt_cards(target, cx))
                     .child(
                         composer::body()
@@ -1990,11 +2040,12 @@ impl SessionView {
                     .live(cx)
                     .and_then(|live| live.arm_info(arm))
                     .map_or(Composer::Free, Composer::of);
-                (
-                    labels::composer_placeholder(arm),
-                    state.note().to_string(),
-                    state,
-                )
+                let placeholder = if state == Composer::InItsCli {
+                    labels::EXIT_THE_CLI.to_string()
+                } else {
+                    labels::composer_placeholder(arm)
+                };
+                (placeholder, state.note().to_string(), state)
             }
             Target::NewArm => {
                 let session_model = self.live(cx).and_then(|live| live.info().model.as_ref());

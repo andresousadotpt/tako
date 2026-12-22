@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, Task};
 use tako_app::terminal::{Channel, TerminalKey, TerminalLists};
-use tako_protocol::CallError;
 use tako_protocol::terminal::{GridSize, TerminalChanged, TerminalOpenParams};
 use tako_protocol::types::{Empty, HelloResult, SessionId, TerminalId};
+use tako_protocol::{CallError, RpcError};
 
 use super::Connection;
 use crate::theme;
@@ -23,11 +23,13 @@ impl Connection {
         let list = self.call(cx, move |takod| takod.list_terminals(&listing));
         let generation = self.generation;
         cx.spawn(async move |this, cx| {
-            let terminals = list.await?.terminals;
+            let listed = list.await;
             this.update(cx, |connection, cx| {
                 if connection.generation != generation {
                     return Err(CallError::Closed);
                 }
+                connection.note_whether_terminals_work(&listed, cx);
+                let terminals = listed?.terminals;
                 connection.terminals_changed(TerminalChanged { session, terminals }, cx);
                 Ok(())
             })
@@ -42,15 +44,33 @@ impl Connection {
     ) -> Task<Result<TerminalKey, CallError>> {
         let opening = self.call(cx, move |takod| takod.open_terminal(&params));
         cx.spawn(async move |this, cx| {
-            let opened = opening.await?;
+            let opened = opening.await;
             this.update(cx, |connection, cx| {
+                connection.note_whether_terminals_work(&opened, cx);
+                let opened = opened?;
                 let key = connection.terminals.key_of(&opened.terminal);
                 connection.terminals.add(opened);
                 cx.notify();
-                key
+                Ok(key)
             })
-            .map_err(|_| CallError::Closed)
+            .unwrap_or(Err(CallError::Closed))
         })
+    }
+
+    pub fn refuses_every_terminal(&self) -> bool {
+        self.refuses_every_terminal
+    }
+
+    fn note_whether_terminals_work<T>(
+        &mut self,
+        answer: &Result<T, CallError>,
+        cx: &mut Context<Connection>,
+    ) {
+        self.refuses_every_terminal = matches!(
+            answer,
+            Err(CallError::Rpc(error)) if *error == RpcError::system_protection_is_off()
+        );
+        cx.notify();
     }
 
     pub fn close_terminal(

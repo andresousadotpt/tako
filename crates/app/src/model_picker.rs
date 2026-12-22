@@ -4,8 +4,8 @@ use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
-use gpui_component::ActiveTheme;
 use gpui_component::popover::Popover;
+use gpui_component::{ActiveTheme, Disableable};
 use tako_protocol::agent::{Agent, AgentState};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionArm;
@@ -14,6 +14,7 @@ use crate::composer;
 use crate::labels;
 use crate::parts::dropdown::CHEVRON;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
 
 pub const BUTTON_ID: &str = "model-button";
 
@@ -38,6 +39,7 @@ pub struct Picker {
     pub label: String,
     pub can_clear: bool,
     pub busy: bool,
+    pub is_off: bool,
 }
 
 impl Picker {
@@ -54,6 +56,7 @@ impl Picker {
             label: labels::model_button(shown, picked.is_none() && shown.is_some(), agents),
             can_clear: picked.is_some(),
             busy: false,
+            is_off: false,
         }
     }
 }
@@ -224,16 +227,22 @@ fn setting(agent: &str, name: Option<&str>, effort: Option<&str>) -> ModelSettin
 pub fn render(picker: Picker, anchor: Anchor, picks: ModelPicks, cx: &App) -> impl IntoElement {
     let ModelPicks { on_open, on_pick } = picks;
     let label = format!("{} {CHEVRON}", picker.label);
+    let button = composer::chip(BUTTON_ID, BUTTON_ID, cx).label(label);
+    if picker.is_off {
+        let color = hsla(cx.palette().faint);
+        return button.disabled(true).text_color(color).into_any_element();
+    }
     let picker = Rc::new(picker);
     Popover::new("model-picker")
         .anchor(anchor)
-        .trigger(composer::chip(BUTTON_ID, BUTTON_ID, cx).label(label))
+        .trigger(button)
         .on_open_change(move |open, _, cx| {
             if *open {
                 on_open(cx);
             }
         })
         .content(move |_, _, cx| panel(&picker, &on_pick, cx))
+        .into_any_element()
 }
 
 fn panel(picker: &Picker, on_pick: &OnPick, cx: &App) -> AnyElement {

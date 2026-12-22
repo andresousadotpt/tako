@@ -23,6 +23,7 @@ mod message_log;
 mod mode_picker;
 mod model_picker;
 mod new_session;
+mod open_in_terminal;
 mod pages;
 mod palette;
 mod parts;

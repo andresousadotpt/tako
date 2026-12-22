@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tako_platform::pty::Pty;
 use tako_protocol::arm::ArmId;
-use tako_protocol::terminal::{Terminal, TerminalColors};
+use tako_protocol::terminal::{MAX_TERMINALS, Terminal, TerminalColors};
 use tako_protocol::types::{RunningCli, RunningTerminal, SessionId, TerminalId};
 use tako_terminal::clean_name;
 use tokio::sync::watch;
@@ -24,8 +24,6 @@ pub use inbox::{Attach, Command};
 pub use owner::{Change, Listener};
 use start::Handle;
 pub use start::{Leftovers, Opened, Start, open};
-
-pub const MAX_TERMINALS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
