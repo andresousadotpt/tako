@@ -4,7 +4,9 @@ use std::sync::Arc;
 use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
 use gpui::{Pixels, Point, VisualTestContext};
 use serde_json::{Value, json};
-use tako_protocol::session::{GoneRepo, UncommittedChangesData, UncommittedWorktree};
+use tako_protocol::session::{
+    GoneRepo, SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
+};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{SessionId, SessionState};
 use tako_protocol::{RpcError, code, method};
@@ -60,6 +62,7 @@ fn changes(revision: u64, files: &[&str], ignored: &[&str]) -> UncommittedWorktr
         removed: 1,
         ignored: owned(ignored),
         more_ignored: 0,
+        submodules: Vec::new(),
     }
 }
 
@@ -300,6 +303,31 @@ fn only_ignored_files_ask_too_and_confirm_the_revision(cx: &mut TestAppContext) 
     deletes(&harness, json!([]));
     harness.click("delete-session-confirm", cx);
     assert_eq!(harness.deletes_sent()[1], sent(seen(7), json!([])));
+}
+
+#[gpui::test]
+fn commits_in_a_submodule_ask_and_confirm_the_revision(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    let commits = |revision, commits| UncommittedWorktree {
+        submodules: vec![SubmoduleCommits {
+            path: "vendor/proto".to_string(),
+            commits,
+        }],
+        ..changes(revision, &[], &[])
+    };
+    would_lose(&harness.takod, vec![commits(7, 2)], Vec::new());
+    harness.delete_from_the_menu(cx);
+    let question = harness.question(cx).expect("the app didn't ask");
+    assert_eq!(question.confirm, "Delete and lose commits");
+    would_lose(&harness.takod, vec![commits(8, 3)], Vec::new());
+    harness.click("delete-session-confirm", cx);
+    let again = harness.question(cx).expect("the app didn't ask again");
+    assert!(again.parts[0].why.starts_with("3 commits in submodules"));
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    let sent_at = |index: usize| harness.deletes_sent()[index].clone();
+    assert_eq!(sent_at(1), sent(seen(7), json!([])));
+    assert_eq!(sent_at(2), sent(seen(8), json!([])));
 }
 
 fn ask_about_both(cx: &mut TestAppContext) -> Harness {

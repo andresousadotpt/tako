@@ -5,6 +5,8 @@ use std::process::{Command, Output};
 use super::{Git, ignore_inherited_repo};
 use crate::config::GIT;
 
+pub const ALLOW_FILES: &str = "protocol.file.allow=always";
+
 pub struct TestRepo {
     folder: tempfile::TempDir,
 }
@@ -70,13 +72,15 @@ impl TestRepo {
     }
 
     pub fn with_a_submodule(path: &str) -> TestRepo {
-        let other = TestRepo::with_a_commit();
         let repo = TestRepo::with_a_commit();
-        let url = other.path().to_string_lossy();
-        let allow = "protocol.file.allow=always";
-        repo.git(&["-c", allow, "submodule", "--quiet", "add", &url, path]);
-        repo.commit("Add a submodule");
+        repo.add_submodule(&TestRepo::with_a_commit(), path);
         repo
+    }
+
+    pub fn add_submodule(&self, other: &TestRepo, path: &str) {
+        let url = other.path().to_string_lossy();
+        self.git(&["-c", ALLOW_FILES, "submodule", "--quiet", "add", &url, path]);
+        self.commit("Add a submodule");
     }
 
     pub fn path(&self) -> &Path {

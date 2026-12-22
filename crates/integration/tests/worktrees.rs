@@ -11,8 +11,8 @@ use tako_protocol::CallError;
 use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
 use tako_protocol::diff::{FileDiff, NoText};
 use tako_protocol::session::{
-    ConfirmedWorktree, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
-    UncommittedWorktree,
+    ConfirmedWorktree, SessionDeleteParams, SessionDeleteResult, SubmoduleCommits,
+    UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::worktree::{ChangedFile, FileStatus, Watching, Worktree};
@@ -334,6 +334,65 @@ fn deleting_a_session_keeps_a_branch_that_isnt_merged() {
     let [kept] = deleted.kept_branches.try_into().unwrap();
     assert_eq!(kept.commits, 1);
     assert_eq!(branches(&setup).trim(), kept.branch);
+    assert!(!setup.worktree.exists());
+}
+
+fn commit_in_a_new_submodule(setup: &Setup, remote: &Path) -> PathBuf {
+    let allow = "protocol.file.allow=always";
+    let url = remote.to_string_lossy();
+    let add = [
+        "-c",
+        allow,
+        "submodule",
+        "--quiet",
+        "add",
+        &url,
+        "vendor/proto",
+    ];
+    git(&setup.worktree, &add);
+    let submodule = setup.worktree.join("vendor/proto");
+    commit_nothing(&submodule, "Not pushed");
+    git(&setup.worktree, &["add", "--all"]);
+    git(&setup.worktree, &["commit", "--quiet", "-m", "Add proto"]);
+    submodule
+}
+
+fn commit_nothing(repo: &Path, message: &str) {
+    git(repo, &["commit", "--quiet", "--allow-empty", "-m", message]);
+}
+
+#[test]
+fn commits_that_are_only_in_a_submodule_are_asked_about() {
+    let setup = setup();
+    let remote = repo_with_readme("proto\n");
+    let submodule = commit_in_a_new_submodule(&setup, remote.path());
+    let first = asked_about(&setup, &[]);
+    assert!(first.files.is_empty());
+    let found = |commits| SubmoduleCommits {
+        path: "vendor/proto".to_string(),
+        commits,
+    };
+    assert_eq!(first.submodules, [found(1)]);
+
+    commit_nothing(&submodule, "One more");
+    git(&setup.worktree, &["add", "--all"]);
+    git(&setup.worktree, &["commit", "--quiet", "-m", "Use it"]);
+    let second = asked_about(&setup, &confirmed(&first));
+    assert_eq!(second.submodules, [found(2)]);
+    assert!(submodule.is_dir());
+
+    let deleted = delete(&setup, &confirmed(&second), &[]).unwrap();
+    assert_eq!(deleted.kept_branches.len(), 1);
+    assert!(!setup.worktree.exists());
+}
+
+#[test]
+fn pushed_commits_of_a_submodule_are_no_question() {
+    let setup = setup();
+    let remote = repo_with_readme("proto\n");
+    let submodule = commit_in_a_new_submodule(&setup, remote.path());
+    git(&submodule, &["push", "--quiet", "origin", "HEAD:retry"]);
+    delete(&setup, &[], &[]).unwrap();
     assert!(!setup.worktree.exists());
 }
 

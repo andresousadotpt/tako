@@ -1,7 +1,9 @@
 use std::env;
 
 use gpui::point;
-use tako_protocol::session::{GoneRepo, KeptBranch, UncommittedChangesData, UncommittedWorktree};
+use tako_protocol::session::{
+    GoneRepo, KeptBranch, SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
+};
 use tako_protocol::storage::RepoId;
 
 use super::*;
@@ -51,6 +53,7 @@ fn work(name: &str, files: &[&str], more_files: u32, lines: (u32, u32)) -> Uncom
         removed: lines.1,
         ignored: Vec::new(),
         more_ignored: 0,
+        submodules: Vec::new(),
     }
 }
 
@@ -61,12 +64,44 @@ fn would_lose(worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) -> Arc<F
     takod
 }
 
+fn changes() -> [UncommittedWorktree; 3] {
+    [
+        work("api", &["routes/sync.ts"], 0, (6, 1)),
+        work("sync-service", &["src/sync/client.ts"], 4, (74, 5)),
+        work("web", &["src/components/SyncBanner.tsx"], 0, (12, 2)),
+    ]
+}
+
+fn with_commits(work: UncommittedWorktree, path: &str, commits: u32) -> UncommittedWorktree {
+    let submodules = vec![SubmoduleCommits {
+        path: path.to_string(),
+        commits,
+    }];
+    UncommittedWorktree { submodules, ..work }
+}
+
 fn with_changes() -> Arc<FakeTakod> {
+    would_lose(changes().to_vec(), Vec::new())
+}
+
+fn with_submodule_commits() -> Arc<FakeTakod> {
+    let clean = |name| work(name, &[], 0, (0, 0));
     would_lose(
         vec![
-            work("api", &["routes/sync.ts"], 0, (6, 1)),
-            work("sync-service", &["src/sync/client.ts"], 4, (74, 5)),
-            work("web", &["src/components/SyncBanner.tsx"], 0, (12, 2)),
+            with_commits(clean("sync-service"), "vendor/proto", 2),
+            with_commits(clean("web"), "packages/icons", 1),
+        ],
+        Vec::new(),
+    )
+}
+
+fn with_changes_and_submodule_commits() -> Arc<FakeTakod> {
+    let [api, sync_service, web] = changes();
+    would_lose(
+        vec![
+            api,
+            with_commits(sync_service, "vendor/proto", 2),
+            with_commits(web, "packages/icons", 1),
         ],
         Vec::new(),
     )
@@ -231,6 +266,21 @@ fn delete_question_screen_with_a_gone_folder_and_changes() {
     preview_deleting(
         "85-delete-gone-and-changes",
         with_a_gone_folder_and_changes,
+        Shown::AfterDelete,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn delete_question_screens_with_submodule_commits() {
+    preview_deleting(
+        "98-delete-submodule-commits",
+        with_submodule_commits,
+        Shown::AfterDelete,
+    );
+    preview_deleting(
+        "99-delete-changes-and-submodules",
+        with_changes_and_submodule_commits,
         Shown::AfterDelete,
     );
 }

@@ -4,6 +4,7 @@ pub mod live;
 pub mod loss;
 pub mod place;
 mod reading;
+mod record;
 pub mod remove;
 mod snapshot;
 #[cfg(test)]

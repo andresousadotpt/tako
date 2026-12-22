@@ -138,11 +138,18 @@ pub struct UncommittedWorktree {
     pub removed: u32,
     pub ignored: Vec<String>,
     pub more_ignored: u32,
+    pub submodules: Vec<SubmoduleCommits>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmoduleCommits {
+    pub path: String,
+    pub commits: u32,
 }
 
 impl RpcError {
     pub fn uncommitted_changes(data: UncommittedChangesData) -> RpcError {
-        let message = "Deleting this session would lose files that aren't in git.";
+        let message = "Deleting this session would lose work.";
         RpcError::new(code::UNCOMMITTED_CHANGES, message).with_data(data)
     }
 }

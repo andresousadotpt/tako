@@ -96,12 +96,17 @@ fn divider(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn part_lines(index: usize, part: &Part, cx: &App) -> [AnyElement; 3] {
-    [
+fn part_lines(index: usize, part: &Part, cx: &App) -> Vec<AnyElement> {
+    let mut lines = vec![
         div().child(part.why.clone()).into_any_element(),
         rows(index, &part.rows, cx).into_any_element(),
-        div().child(part.also).into_any_element(),
-    ]
+    ];
+    lines.extend(
+        part.also
+            .iter()
+            .map(|also| div().child(*also).into_any_element()),
+    );
+    lines
 }
 
 fn rows(part: usize, rows: &[Row], cx: &App) -> impl IntoElement {
@@ -146,7 +151,7 @@ fn row(row: &Row, cx: &App) -> impl IntoElement {
         )
         .children(row.note.as_ref().map(|note| {
             let (text, color) = match note {
-                Note::Lines(lines) => (lines.clone(), palette.muted),
+                Note::Count(count) => (count.clone(), palette.muted),
                 Note::NotFound => (NOT_FOUND.to_string(), palette.error),
             };
             div()

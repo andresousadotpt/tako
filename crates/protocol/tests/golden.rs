@@ -46,7 +46,7 @@ use tako_protocol::rule::{
 use tako_protocol::session::{
     ArmPause, ArmState, ConfirmedWorktree, GoneRepo, KeptBranch, SessionAddFolderParams,
     SessionAddFolderResult, SessionArm, SessionDeleteParams, SessionDeleteResult, SessionGetParams,
-    SessionInfo, SessionRepo, UncommittedChangesData, UncommittedWorktree,
+    SessionInfo, SessionRepo, SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::{
     FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, ListedRepo,
@@ -478,6 +478,10 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
                     removed: 3,
                     ignored: vec![".env".to_string()],
                     more_ignored: 0,
+                    submodules: vec![SubmoduleCommits {
+                        path: "vendor/proto".to_string(),
+                        commits: 2,
+                    }],
                 }],
                 gone: vec![GoneRepo {
                     repo: RepoId("github.com/acme/web".to_string()),

@@ -3,13 +3,15 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::Path;
 
-use tako_protocol::session::{GoneRepo, UncommittedWorktree};
+use tako_protocol::session::{GoneRepo, SubmoduleCommits, UncommittedWorktree};
 
-use super::place;
+use super::place::{self, Place};
 use super::reading::{self, MAX_FILES, OnDisk};
+use super::record::{self, Record};
 use super::remove::Removal;
 use crate::git::status::{self, Status};
-use crate::git::{Git, GitError, changes, submodules};
+use crate::git::submodules::{self, NotPushed, Parent};
+use crate::git::{Git, GitError, changes};
 
 const FINDER_FILE: &str = ".DS_Store";
 
@@ -22,38 +24,115 @@ pub enum Loss {
 
 pub fn of(git: &Git, removal: &Removal) -> Result<Loss, GitError> {
     let place = place::of(removal)?;
-    if !matches!(place, place::Place::Worktree { .. }) {
-        return Ok(Loss::Nothing);
+    match place {
+        Place::Elsewhere => Ok(Loss::Nothing),
+        Place::Missing | Place::Empty => record::of(git, removal)?
+            .map_or(Ok(Loss::Nothing), |record| {
+                kept_by_git(git, removal, record)
+            }),
+        Place::Worktree { .. } if place.lost_its_repo(&removal.folder) => {
+            Ok(Loss::Unchecked(GoneRepo {
+                repo: removal.repo.clone(),
+                folder: removal.folder.clone(),
+            }))
+        }
+        Place::Worktree { .. } => in_the_worktree(git, removal),
     }
-    if place.lost_its_repo(&removal.folder) {
-        return Ok(Loss::Unchecked(GoneRepo {
-            repo: removal.repo.clone(),
-            folder: removal.folder.clone(),
-        }));
-    }
-    work(git, removal)
 }
 
-fn work(git: &Git, removal: &Removal) -> Result<Loss, GitError> {
+fn kept_by_git(git: &Git, removal: &Removal, record: Record) -> Result<Loss, GitError> {
+    let parent = Parent {
+        folder: &removal.folder,
+        tips: vec![branch_of(removal), record.head()],
+        git_dir: record.folder,
+        base: &removal.base,
+        checked_out: &[],
+    };
+    let work = Work {
+        submodules: submodules::not_pushed(git, &parent)?,
+        ..Work::default()
+    };
+    loss(removal, work)
+}
+
+fn in_the_worktree(git: &Git, removal: &Removal) -> Result<Loss, GitError> {
     let worktree = &removal.worktree;
     let status = status::read_with_ignored(git, worktree)?;
-    let files = paths_not_committed(&status);
-    let ignored = ignored_files(git, worktree, &status)?;
-    if files.is_empty() && ignored.is_empty() {
+    let checked_out = submodules::checked_out(git, worktree)?;
+    let mut files = paths_not_committed(&status);
+    let mut ignored: Vec<String> = files_that_count(&status.ignored).cloned().collect();
+    for submodule in &checked_out {
+        let inside = status::read_with_ignored(git, &worktree.join(submodule))?;
+        ignored.extend(files_that_count(&inside.ignored).map(|path| format!("{submodule}/{path}")));
+        if !inside.entries.is_empty() && !is_listed(submodule, &files) {
+            files.push(submodule.clone());
+        }
+    }
+    files.sort();
+    ignored.sort();
+    let parent = Parent {
+        folder: worktree,
+        git_dir: submodules::git_dir(git, worktree)?,
+        tips: vec!["HEAD".to_string(), branch_of(removal)],
+        base: &removal.base,
+        checked_out: &checked_out,
+    };
+    let submodules = submodules::not_pushed(git, &parent)?;
+    let lines = lines(git, removal, &status)?;
+    let work = Work {
+        status,
+        files,
+        ignored,
+        submodules,
+        lines,
+    };
+    loss(removal, work)
+}
+
+fn branch_of(removal: &Removal) -> String {
+    format!("refs/heads/{}", removal.branch)
+}
+
+fn is_listed(submodule: &str, files: &[String]) -> bool {
+    Path::new(submodule)
+        .ancestors()
+        .any(|folder| files.iter().any(|file| Path::new(file) == folder))
+}
+
+#[derive(Default)]
+struct Work {
+    status: Status,
+    files: Vec<String>,
+    ignored: Vec<String>,
+    submodules: Vec<NotPushed>,
+    lines: (u32, u32),
+}
+
+fn loss(removal: &Removal, work: Work) -> Result<Loss, GitError> {
+    if work.files.is_empty() && work.ignored.is_empty() && work.submodules.is_empty() {
         return Ok(Loss::Nothing);
     }
-    let (added, removed) = lines(git, removal, &status)?;
+    let revision = revision(&removal.worktree, &work).map_err(GitError::Io)?;
+    let (added, removed) = work.lines;
     Ok(Loss::Work(UncommittedWorktree {
-        worktree: worktree.clone(),
+        worktree: removal.worktree.clone(),
         repo: removal.repo.clone(),
-        revision: revision(worktree, &status, &files, &ignored).map_err(GitError::Io)?,
-        more_files: more_than_shown(&files),
-        files: files.into_iter().take(MAX_FILES).collect(),
+        revision,
+        more_files: more_than_shown(&work.files),
+        files: work.files.into_iter().take(MAX_FILES).collect(),
         added,
         removed,
-        more_ignored: more_than_shown(&ignored),
-        ignored: ignored.into_iter().take(MAX_FILES).collect(),
+        more_ignored: more_than_shown(&work.ignored),
+        ignored: work.ignored.into_iter().take(MAX_FILES).collect(),
+        submodules: work.submodules.into_iter().map(commits_of).collect(),
     }))
+}
+
+fn commits_of(submodule: NotPushed) -> SubmoduleCommits {
+    SubmoduleCommits {
+        commits: u32::try_from(submodule.commits.len()).unwrap_or(u32::MAX),
+        path: submodule.path,
+    }
 }
 
 fn paths_not_committed(status: &Status) -> Vec<String> {
@@ -66,16 +145,6 @@ fn paths_not_committed(status: &Status) -> Vec<String> {
     paths.sort();
     paths.dedup();
     paths
-}
-
-fn ignored_files(git: &Git, worktree: &Path, status: &Status) -> Result<Vec<String>, GitError> {
-    let mut files: Vec<String> = files_that_count(&status.ignored).cloned().collect();
-    for submodule in submodules::checked_out(git, worktree)? {
-        let inside = status::read_with_ignored(git, &worktree.join(&submodule))?;
-        files.extend(files_that_count(&inside.ignored).map(|path| format!("{submodule}/{path}")));
-    }
-    files.sort();
-    Ok(files)
 }
 
 fn files_that_count(ignored: &[String]) -> impl Iterator<Item = &String> {
@@ -104,22 +173,18 @@ fn more_than_shown(files: &[String]) -> u32 {
     u32::try_from(files.len().saturating_sub(MAX_FILES)).unwrap_or(u32::MAX)
 }
 
-fn revision(
-    worktree: &Path,
-    status: &Status,
-    files: &[String],
-    ignored: &[String],
-) -> io::Result<u64> {
+fn revision(worktree: &Path, work: &Work) -> io::Result<u64> {
     let mut hasher = DefaultHasher::new();
-    status.head.hash(&mut hasher);
-    for entry in &status.entries {
+    work.status.head.hash(&mut hasher);
+    for entry in &work.status.entries {
         entry.state.hash(&mut hasher);
     }
-    for path in files {
+    for path in work.files.iter().chain(&work.ignored) {
         note(&worktree.join(path), &mut hasher)?;
     }
-    for path in ignored {
-        note(&worktree.join(path), &mut hasher)?;
+    for submodule in &work.submodules {
+        submodule.path.hash(&mut hasher);
+        submodule.commits.hash(&mut hasher);
     }
     Ok(hasher.finish())
 }
@@ -141,12 +206,15 @@ fn note(path: &Path, hasher: &mut DefaultHasher) -> io::Result<()> {
 }
 
 #[cfg(test)]
+mod submodule_tests;
+
+#[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
 
     use super::super::test_worktree::{TestWorktree, set_mode};
     use super::*;
-    use crate::git::test_repo::{self, TestRepo, git_in};
+    use crate::git::test_repo::{self, git_in};
 
     fn loss(setup: &TestWorktree) -> Loss {
         of(&test_repo::git(), &setup.removal).unwrap()
@@ -272,31 +340,6 @@ mod tests {
         assert_eq!(work_in(&setup).files, ["inner/"]);
         let (before, after) = revision_after(&setup, || setup.write("inner/src/deep.txt", "two\n"));
         assert_ne!(before, after);
-    }
-
-    #[test]
-    fn an_ignored_file_in_a_submodule_counts() {
-        let setup = TestWorktree::of(TestRepo::with_a_submodule("libs/net"));
-        let allow = "protocol.file.allow=always";
-        let url = setup.repo.path().join(".git/modules/libs/net");
-        let url = url.to_string_lossy();
-        setup.repo.git(&["config", "submodule.libs/net.url", &url]);
-        setup.git(&["-c", allow, "submodule", "--quiet", "update", "--init"]);
-        assert_eq!(loss(&setup), Loss::Nothing);
-        let submodule = setup.path().join("libs/net");
-        let exclude = git_in(
-            &submodule,
-            &[
-                "rev-parse",
-                "--path-format=absolute",
-                "--git-path",
-                "info/exclude",
-            ],
-        );
-        fs::create_dir_all(Path::new(&exclude).parent().unwrap()).unwrap();
-        fs::write(exclude, ".env\n").unwrap();
-        setup.write("libs/net/.env", "TOKEN=example\n");
-        assert_eq!(work_in(&setup).ignored, ["libs/net/.env"]);
     }
 
     #[test]

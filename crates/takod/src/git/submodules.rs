@@ -1,24 +1,235 @@
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 
 use super::fields::Fields;
-use super::{Git, GitError};
+use super::{Extra, Git, GitError};
 
-const ARGS: [&str; 3] = ["ls-files", "--stage", "-z"];
-const SUBMODULE: &str = "160000 ";
+const LIST: [&str; 3] = ["ls-files", "--stage", "-z"];
+const GITLINK: &str = "160000";
+const GIT_DIR: [&str; 2] = ["rev-parse", "--absolute-git-dir"];
+const MODULES: &str = "modules";
+const RECORDED: [&str; 10] = [
+    "log",
+    "--ignore-missing",
+    "--no-show-signature",
+    "--format=",
+    "--raw",
+    "--no-abbrev",
+    "--no-renames",
+    "--ignore-submodules=none",
+    "-m",
+    "-z",
+];
+const NOT_PUSHED: [&str; 6] = [
+    "rev-list",
+    "--ignore-missing",
+    "--all",
+    "--stdin",
+    "--not",
+    "--remotes",
+];
+const EVERYTHING_NOT_PUSHED: [&str; 3] = ["--all", "--not", "--remotes"];
+
+pub struct Parent<'a> {
+    pub folder: &'a Path,
+    pub git_dir: PathBuf,
+    pub tips: Vec<String>,
+    pub base: &'a str,
+    pub checked_out: &'a [String],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotPushed {
+    pub path: String,
+    pub commits: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Submodule {
+    path: String,
+    git_dir: PathBuf,
+}
 
 pub fn checked_out(git: &Git, worktree: &Path) -> Result<Vec<String>, GitError> {
-    let printed = git.read(worktree, &ARGS)?;
-    Ok(Fields::new(&printed)
-        .filter(|line| line.starts_with(SUBMODULE))
-        .filter_map(|line| line.split_once('\t').map(|(_, path)| path.to_string()))
-        .filter(|path| worktree.join(path).join(".git").exists())
-        .collect())
+    let mut paths = BTreeSet::new();
+    add_checked_out(git, worktree, "", &mut paths)?;
+    Ok(paths.into_iter().collect())
+}
+
+fn add_checked_out(
+    git: &Git,
+    worktree: &Path,
+    parent: &str,
+    paths: &mut BTreeSet<String>,
+) -> Result<(), GitError> {
+    let printed = git.read(&worktree.join(parent), &LIST)?;
+    for path in Fields::new(&printed).filter_map(|line| gitlink_path(&line)) {
+        let path = below(parent, &path);
+        let pointer = worktree.join(&path).join(".git");
+        if pointer.try_exists().map_err(GitError::Io)? && paths.insert(path.clone()) {
+            add_checked_out(git, worktree, &path, paths)?;
+        }
+    }
+    Ok(())
+}
+
+fn gitlink_path(line: &str) -> Option<String> {
+    let (columns, path) = line.split_once('\t')?;
+    columns.starts_with(GITLINK).then(|| path.to_string())
+}
+
+fn below(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_string()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+pub fn git_dir(git: &Git, folder: &Path) -> Result<PathBuf, GitError> {
+    git.read_line(folder, &GIT_DIR).map(PathBuf::from)
+}
+
+pub fn not_pushed(git: &Git, parent: &Parent) -> Result<Vec<NotPushed>, GitError> {
+    let submodules = every_submodule(git, parent)?;
+    if submodules.is_empty() {
+        return Ok(Vec::new());
+    }
+    let recorded = recorded_commits(git, parent, &submodules)?;
+    let mut found = Vec::new();
+    for submodule in submodules {
+        let commits = commits_not_pushed(git, &submodule.git_dir, &recorded)?;
+        if !commits.is_empty() {
+            found.push(NotPushed {
+                path: submodule.path,
+                commits,
+            });
+        }
+    }
+    found.sort_by(|one, other| one.path.cmp(&other.path));
+    Ok(found)
+}
+
+fn every_submodule(git: &Git, parent: &Parent) -> Result<Vec<Submodule>, GitError> {
+    let mut submodules: Vec<Submodule> = Vec::new();
+    for path in parent.checked_out {
+        let git_dir = git_dir(git, &parent.folder.join(path))?;
+        add_if_new(&mut submodules, path.clone(), git_dir)?;
+    }
+    let mut stored = Vec::new();
+    add_stored(&parent.git_dir.join(MODULES), "", &mut stored).map_err(GitError::Io)?;
+    for submodule in &submodules {
+        let nested = submodule.git_dir.join(MODULES);
+        add_stored(&nested, &submodule.path, &mut stored).map_err(GitError::Io)?;
+    }
+    for submodule in stored {
+        add_if_new(&mut submodules, submodule.path, submodule.git_dir)?;
+    }
+    Ok(submodules)
+}
+
+fn add_if_new(
+    submodules: &mut Vec<Submodule>,
+    path: String,
+    git_dir: PathBuf,
+) -> Result<(), GitError> {
+    let git_dir = git_dir.canonicalize().map_err(GitError::Io)?;
+    if submodules.iter().all(|known| known.git_dir != git_dir) {
+        submodules.push(Submodule { path, git_dir });
+    }
+    Ok(())
+}
+
+fn add_stored(folder: &Path, name: &str, stored: &mut Vec<Submodule>) -> io::Result<()> {
+    let entries = match fs::read_dir(folder) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let git_dir = entry.path();
+        let path = below(name, &entry.file_name().to_string_lossy());
+        if is_git_dir(&git_dir)? {
+            add_stored(&git_dir.join(MODULES), &path, stored)?;
+            stored.push(Submodule { path, git_dir });
+        } else {
+            add_stored(&git_dir, &path, stored)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_git_dir(folder: &Path) -> io::Result<bool> {
+    Ok(folder.join("HEAD").try_exists()? && folder.join("objects").try_exists()?)
+}
+
+fn recorded_commits(
+    git: &Git,
+    parent: &Parent,
+    submodules: &[Submodule],
+) -> Result<BTreeSet<String>, GitError> {
+    let mut args = RECORDED.to_vec();
+    args.extend(parent.tips.iter().map(String::as_str));
+    args.extend(["--not", parent.base]);
+    let mut commits = gitlinks(&git.read(parent.folder, &args)?);
+    let args = [RECORDED.as_slice(), &EVERYTHING_NOT_PUSHED].concat();
+    for submodule in submodules {
+        let printed = read_git_dir(git, &submodule.git_dir, &args, None)?;
+        commits.extend(gitlinks(&printed));
+    }
+    Ok(commits)
+}
+
+fn gitlinks(printed: &[u8]) -> BTreeSet<String> {
+    Fields::new(printed)
+        .filter_map(|field| {
+            let mut columns = field.strip_prefix(':')?.split(' ').skip(1);
+            let (mode, _, commit) = (columns.next()?, columns.next()?, columns.next()?);
+            let is_commit = commit.bytes().all(|byte| byte.is_ascii_hexdigit());
+            (mode == GITLINK && is_commit).then(|| commit.to_string())
+        })
+        .collect()
+}
+
+fn commits_not_pushed(
+    git: &Git,
+    git_dir: &Path,
+    recorded: &BTreeSet<String>,
+) -> Result<Vec<String>, GitError> {
+    let input: String = recorded
+        .iter()
+        .map(|commit| format!("{commit}\n"))
+        .collect();
+    let printed = read_git_dir(git, git_dir, &NOT_PUSHED, Some(input.into_bytes()))?;
+    let mut commits: Vec<String> = String::from_utf8_lossy(&printed)
+        .lines()
+        .map(str::to_string)
+        .collect();
+    commits.sort();
+    Ok(commits)
+}
+
+fn read_git_dir(
+    git: &Git,
+    git_dir: &Path,
+    args: &[&str],
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>, GitError> {
+    let extra = Extra {
+        env: &[("GIT_WORK_TREE", OsStr::new("."))],
+        input,
+    };
+    git.read_with(git_dir, args, extra)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
     use crate::git::test_repo::{self, TestRepo};
 
@@ -29,5 +240,14 @@ mod tests {
         assert_eq!(checked_out(&git, repo.path()).unwrap(), ["libs/net"]);
         fs::remove_dir_all(repo.path().join("libs/net")).unwrap();
         assert!(checked_out(&git, repo.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_raw_line_gives_the_commit_of_a_submodule_and_of_nothing_else() {
+        let (old, new) = ("a".repeat(40), "b".repeat(40));
+        let printed = format!(
+            ":160000 160000 {old} {new} M\0libs/net\0:100644 100644 {new} {old} M\0a.txt\0:000000 160000 {old} --all A\0x\0"
+        );
+        assert_eq!(gitlinks(printed.as_bytes()), BTreeSet::from([new]));
     }
 }

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use tako_protocol::session::{
-    ConfirmedWorktree, GoneRepo, KeptBranch, SessionDeleteParams, SessionInfo,
+    ConfirmedWorktree, GoneRepo, KeptBranch, SessionDeleteParams, SessionInfo, SubmoduleCommits,
     UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::RepoId;
@@ -14,6 +14,8 @@ pub const KEEP_SESSION: &str = "Keep session";
 pub const NOT_FOUND: &str = "not found";
 const LOSE_CHANGES: &str = "Delete and lose changes";
 const LOSE_FILES: &str = "Delete and lose files";
+const LOSE_COMMITS: &str = "Delete and lose commits";
+const LOSE_BOTH: &str = "Delete and lose both";
 const DELETE_ANYWAY: &str = "Delete anyway";
 const ONLY_IGNORED: &str = "Every change is committed. Only files git ignores would be lost.";
 const IN_THE_OTHER_REPOS: &str = " in the other repos";
@@ -21,6 +23,9 @@ const BRANCHES_IN_THE_OTHER_REPOS: &str =
     "In the other repos, tako keeps a branch with commits that aren't merged, and tells you which.";
 const IGNORED_TOO: &str = "Files git ignores, like .env, are deleted too.";
 const YOUR_FOLDERS_STAY: &str = "Your own repo folders stay as they are.";
+const PUSH_THEM: &str = "To keep them, push them from each submodule first.";
+const PUSH_IT: &str = "To keep it, push it from the submodule first.";
+const NOT_IN_A_KEPT_BRANCH: &str = "Commits in submodules aren't in it.";
 const PUT_IT_BACK: &str = "If you moved it, put it back and try again.";
 const BRANCHES: &str = "tako deletes the branches that are merged. It keeps a branch with commits that aren't, and tells you which.";
 
@@ -36,7 +41,7 @@ pub struct Question {
 pub struct Part {
     pub why: String,
     pub rows: Vec<Row>,
-    pub also: &'static str,
+    pub also: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +54,7 @@ pub struct Row {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
-    Lines(String),
+    Count(String),
     NotFound,
 }
 
@@ -104,7 +109,7 @@ pub fn questions(
         return gone.iter().map(|gone| about_gone(gone, home)).collect();
     }
     let work = Work::new(lost.worktrees, folders);
-    let gone_beside_changes = if work.not_committed > 0 {
+    let gone_beside_changes = if work.not_committed > 0 && work.submodules.is_empty() {
         gone.pop()
     } else {
         None
@@ -157,14 +162,23 @@ fn about_both(gone: &GoneRepo, work: &Work, home: Option<&Path>) -> Question {
 }
 
 fn about_work(work: &Work) -> Question {
-    let (why, confirm) = if work.not_committed > 0 {
-        (not_committed_line(work.not_committed, ""), LOSE_CHANGES)
-    } else {
-        (ONLY_IGNORED.to_string(), LOSE_FILES)
+    let has_changes = work.not_committed > 0;
+    let has_commits = !work.submodules.is_empty();
+    let confirm = match (has_changes, has_commits) {
+        (true, true) => LOSE_BOTH,
+        (true, false) => LOSE_CHANGES,
+        (false, true) => LOSE_COMMITS,
+        (false, false) => LOSE_FILES,
     };
+    let files = (has_changes || !has_commits).then(|| work.part(work.why()));
+    let commits = has_commits.then(|| work.commits_part());
     Question {
-        parts: vec![work.part(why)],
-        detail: BRANCHES.to_string(),
+        parts: files.into_iter().chain(commits).collect(),
+        detail: if has_commits {
+            format!("{BRANCHES} {NOT_IN_A_KEPT_BRANCH}")
+        } else {
+            BRANCHES.to_string()
+        },
         confirm,
         confirms: Confirms {
             discard: work.confirmed.clone(),
@@ -192,13 +206,15 @@ fn gone_part(gone: &GoneRepo, why: String, home: Option<&Path>) -> Part {
             more: None,
             note: Some(Note::NotFound),
         }],
-        also: PUT_IT_BACK,
+        also: vec![PUT_IT_BACK],
     }
 }
 
 struct Work {
     rows: Vec<Row>,
     not_committed: usize,
+    submodules: Vec<Row>,
+    submodule_commits: u32,
     confirmed: Vec<ConfirmedWorktree>,
 }
 
@@ -220,10 +236,26 @@ impl Work {
                 }
             })
             .collect();
+        let submodules = worktrees
+            .iter()
+            .flat_map(|work| work.submodules.iter().map(|found| (&work.repo, found)));
         Work {
+            submodules: submodules
+                .clone()
+                .map(|(repo, found)| submodule_row(folders.badge(repo), found))
+                .collect(),
+            submodule_commits: submodules.map(|(_, found)| found.commits).sum(),
             rows,
             not_committed,
             confirmed: worktrees.iter().map(confirmed).collect(),
+        }
+    }
+
+    fn why(&self) -> String {
+        if self.not_committed > 0 {
+            not_committed_line(self.not_committed, "")
+        } else {
+            ONLY_IGNORED.to_string()
         }
     }
 
@@ -231,12 +263,40 @@ impl Work {
         Part {
             why,
             rows: self.rows.clone(),
-            also: if self.not_committed > 0 {
+            also: vec![if self.not_committed > 0 {
                 IGNORED_TOO
             } else {
                 YOUR_FOLDERS_STAY
-            },
+            }],
         }
+    }
+
+    fn commits_part(&self) -> Part {
+        let (why, keep) = if self.submodule_commits == 1 {
+            let why = "1 commit in a submodule isn't pushed. You lose it.";
+            (why.to_string(), PUSH_IT)
+        } else {
+            let commits = self.submodule_commits;
+            let why = format!("{commits} commits in submodules aren't pushed. You lose them.");
+            (why, PUSH_THEM)
+        };
+        let ignored_too = (self.not_committed == 0).then_some(IGNORED_TOO);
+        Part {
+            why,
+            rows: self.submodules.clone(),
+            also: [keep].into_iter().chain(ignored_too).collect(),
+        }
+    }
+}
+
+fn submodule_row(badge: String, submodule: &SubmoduleCommits) -> Row {
+    let commits = submodule.commits;
+    let unit = if commits == 1 { "commit" } else { "commits" };
+    Row {
+        badge,
+        path: submodule.path.clone(),
+        more: None,
+        note: Some(Note::Count(format!("{commits} {unit}"))),
     }
 }
 
@@ -256,7 +316,7 @@ fn not_committed_line(files: usize, place: &str) -> String {
 }
 
 fn lines(work: &UncommittedWorktree) -> Note {
-    Note::Lines(format!("+{} −{}", work.added, work.removed))
+    Note::Count(format!("+{} −{}", work.added, work.removed))
 }
 
 fn count(files: &[String], more: u32) -> usize {
@@ -346,7 +406,16 @@ mod tests {
             removed: 1,
             ignored: owned(ignored),
             more_ignored: 0,
+            submodules: Vec::new(),
         }
+    }
+
+    fn with_commits(work: UncommittedWorktree, path: &str, commits: u32) -> UncommittedWorktree {
+        let submodules = vec![SubmoduleCommits {
+            path: path.to_string(),
+            commits,
+        }];
+        UncommittedWorktree { submodules, ..work }
     }
 
     fn asked(worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) -> Vec<Question> {
@@ -381,7 +450,7 @@ mod tests {
         );
         assert_eq!(
             question.parts[0].rows[0].note,
-            Some(Note::Lines("+6 −1".to_string()))
+            Some(Note::Count("+6 −1".to_string()))
         );
         assert_eq!(question.confirms.discard.len(), 3);
     }
@@ -404,6 +473,85 @@ mod tests {
         assert_eq!(question.confirm, LOSE_FILES);
         assert_eq!(part.rows[0].more.as_deref(), Some("and 1 more"));
         assert_eq!(part.rows[0].note, None);
+    }
+
+    fn commit_rows(part: &Part) -> Vec<(&str, &str, Option<Note>)> {
+        part.rows
+            .iter()
+            .map(|row| (row.badge.as_str(), row.path.as_str(), row.note.clone()))
+            .collect()
+    }
+
+    fn count(text: &str) -> Option<Note> {
+        Some(Note::Count(text.to_string()))
+    }
+
+    #[test]
+    fn commits_in_submodules_ask_with_a_row_each() {
+        let lost = vec![
+            with_commits(work(repo("web"), &[], &[".env"]), "packages/icons", 1),
+            with_commits(work(repo("sync-service"), &[], &[]), "vendor/proto", 2),
+        ];
+        let [question] = asked(lost, Vec::new()).try_into().unwrap();
+        let [part] = &question.parts[..] else {
+            panic!("not one part: {question:?}");
+        };
+        assert_eq!(
+            part.why,
+            "3 commits in submodules aren't pushed. You lose them."
+        );
+        assert_eq!(
+            commit_rows(part),
+            [
+                ("/code/sync-service", "vendor/proto", count("2 commits")),
+                ("github.com/acme/web", "packages/icons", count("1 commit")),
+            ]
+        );
+        assert_eq!(part.also, [PUSH_THEM, IGNORED_TOO]);
+        assert!(question.detail.ends_with(NOT_IN_A_KEPT_BRANCH));
+        assert_eq!(question.confirm, LOSE_COMMITS);
+        assert_eq!(question.confirms.discard.len(), 2);
+    }
+
+    #[test]
+    fn one_commit_in_a_submodule_reads_as_one() {
+        let lost = with_commits(work(repo("web"), &[], &[]), "packages/icons", 1);
+        let [question] = asked(vec![lost], Vec::new()).try_into().unwrap();
+        assert_eq!(
+            question.parts[0].why,
+            "1 commit in a submodule isn't pushed. You lose it."
+        );
+        assert_eq!(question.parts[0].also, [PUSH_IT, IGNORED_TOO]);
+    }
+
+    #[test]
+    fn changes_and_commits_in_submodules_share_one_question() {
+        let lost = vec![
+            with_commits(work(repo("web"), &["a.ts"], &[]), "packages/icons", 1),
+            with_commits(work(repo("sync-service"), &[], &[]), "vendor/proto", 2),
+        ];
+        let [question] = asked(lost, Vec::new()).try_into().unwrap();
+        let [files, commits] = &question.parts[..] else {
+            panic!("not two parts: {question:?}");
+        };
+        assert_eq!(files.rows.len(), 1);
+        assert_eq!(files.also, [IGNORED_TOO]);
+        assert_eq!(commits.rows.len(), 2);
+        assert_eq!(commits.also, [PUSH_THEM]);
+        assert_eq!(question.confirm, LOSE_BOTH);
+        assert_eq!(question.confirms.discard.len(), 2);
+    }
+
+    #[test]
+    fn a_gone_repo_and_commits_in_submodules_get_a_question_each() {
+        for files in [&[][..], &["a.ts"][..]] {
+            let lost = with_commits(work(repo("api"), files, &[]), "vendor/proto", 2);
+            let [first, second] = asked(vec![lost], vec![gone("web")]).try_into().unwrap();
+            assert_eq!(first.confirms.delete_anyway, [gone("web").folder]);
+            assert!(first.confirms.discard.is_empty());
+            assert_eq!(second.confirms.discard.len(), 1);
+            assert!(second.confirms.delete_anyway.is_empty());
+        }
     }
 
     fn gone(name: &str) -> GoneRepo {

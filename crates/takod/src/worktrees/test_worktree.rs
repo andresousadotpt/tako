@@ -8,7 +8,7 @@ use tako_protocol::types::SessionId;
 
 use super::remove::Removal;
 use super::{NewWorktree, WORKTREES, create};
-use crate::git::test_repo::{self, TestRepo, git_in};
+use crate::git::test_repo::{self, ALLOW_FILES, TestRepo, git_in};
 
 pub const BRANCH: &str = "tako/api/fake-1";
 
@@ -49,6 +49,11 @@ impl TestWorktree {
             repo,
             removal,
         }
+    }
+
+    pub fn check_out_submodules(&self) {
+        let update = ["submodule", "--quiet", "update", "--init", "--recursive"];
+        self.git(&[["-c", ALLOW_FILES].as_slice(), &update].concat());
     }
 
     pub fn path(&self) -> &Path {
