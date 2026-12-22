@@ -38,6 +38,10 @@ impl AuditToken {
         system::meets(&self.0, requirement)
     }
 
+    pub fn runs_only_signed_code(&self) -> io::Result<bool> {
+        system::runs_only_signed_code(&self.0)
+    }
+
     pub fn has_as_standard_stream(&self, end: SocketEnd) -> io::Result<bool> {
         system::has_as_standard_stream(self.process_id(), end)
     }

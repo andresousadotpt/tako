@@ -16,6 +16,10 @@ pub fn meets(_: &[u32; 8], _: &str) -> io::Result<()> {
     Err(unsupported())
 }
 
+pub fn runs_only_signed_code(_: &[u32; 8]) -> io::Result<bool> {
+    Err(unsupported())
+}
+
 pub fn has_as_standard_stream(_: u32, _: SocketEnd) -> io::Result<bool> {
     Err(unsupported())
 }

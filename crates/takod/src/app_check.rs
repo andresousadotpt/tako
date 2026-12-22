@@ -59,7 +59,16 @@ impl AppRule {
 
     fn check(&self, caller: &AuditToken) -> io::Result<()> {
         match self {
-            AppRule::Signed { requirement } => caller.meets(requirement),
+            AppRule::Signed { requirement } => {
+                caller.meets(requirement)?;
+                if caller.runs_only_signed_code()? {
+                    Ok(())
+                } else {
+                    Err(refusal(
+                        "the app's process can hold code from another program",
+                    ))
+                }
+            }
             #[cfg(debug_assertions)]
             AppRule::Program(app) => unsigned::is_program(caller, app),
             AppRule::NoProgram => Err(refusal("this build has no app that may use terminals")),

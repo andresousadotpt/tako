@@ -6,8 +6,11 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use core_foundation::base::TCFType;
+use core_foundation::base::{CFType, TCFType};
 use core_foundation::data::CFData;
+use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+use core_foundation::number::CFNumber;
+use core_foundation::string::{CFString, CFStringRef};
 use security_framework::os::macos::code_signing::{
     Flags, GuestAttributes, SecCode, SecRequirement,
 };
@@ -21,9 +24,24 @@ const SOCKET_INFO_WORDS: usize = 792 / 8;
 const OWN_END_WORD: usize = 160 / 8;
 const OTHER_END_WORD: usize = 264 / 8;
 const SPARE_FILES: usize = 32;
+const LIVE_STATUS: u32 = 1 << 3;
+const HARDENED_RUNTIME: i64 = 0x1_0000;
+const DEBUGGED: i64 = 0x1000_0000;
+const NO_WAY_IN_FOR_OTHER_CODE: &str = r#"!entitlement["com.apple.security.get-task-allow"] exists and !entitlement["com.apple.security.cs.allow-dyld-environment-variables"] exists and !entitlement["com.apple.security.cs.disable-library-validation"] exists"#;
 
 unsafe extern "C" {
     fn proc_pidpath_audittoken(token: *mut [u32; 8], buffer: *mut c_void, bytes: u32) -> c_int;
+}
+
+#[link(name = "Security", kind = "framework")]
+unsafe extern "C" {
+    static kSecCodeInfoStatus: CFStringRef;
+
+    fn SecCodeCopySigningInformation(
+        code: *const c_void,
+        flags: u32,
+        information: *mut CFDictionaryRef,
+    ) -> i32;
 }
 
 pub fn read_token(socket: BorrowedFd<'_>) -> io::Result<[u32; 8]> {
@@ -63,14 +81,48 @@ pub fn program(token: &[u32; 8]) -> io::Result<PathBuf> {
 }
 
 pub fn meets(token: &[u32; 8], requirement: &str) -> io::Result<()> {
+    let requirement = SecRequirement::from_str(requirement).map_err(io::Error::other)?;
+    running_code(token)?
+        .check_validity(Flags::NONE, &requirement)
+        .map_err(io::Error::other)
+}
+
+pub fn runs_only_signed_code(token: &[u32; 8]) -> io::Result<bool> {
+    if meets(token, NO_WAY_IN_FOR_OTHER_CODE).is_err() {
+        return Ok(false);
+    }
+    let status = live_status(&running_code(token)?)?;
+    Ok(status & HARDENED_RUNTIME != 0 && status & DEBUGGED == 0)
+}
+
+fn live_status(code: &SecCode) -> io::Result<i64> {
+    let mut information: CFDictionaryRef = std::ptr::null();
+    let result = unsafe {
+        SecCodeCopySigningInformation(
+            code.as_concrete_TypeRef().cast(),
+            LIVE_STATUS,
+            &raw mut information,
+        )
+    };
+    if result != 0 || information.is_null() {
+        return Err(invalid("macOS gave no signing information"));
+    }
+    let information: CFDictionary<CFString, CFType> =
+        unsafe { CFDictionary::wrap_under_create_rule(information) };
+    let key = unsafe { CFString::wrap_under_get_rule(kSecCodeInfoStatus) };
+    information
+        .find(&key)
+        .and_then(|status| status.downcast::<CFNumber>())
+        .and_then(|status| status.to_i64())
+        .ok_or_else(|| invalid("macOS gave no code status"))
+}
+
+fn running_code(token: &[u32; 8]) -> io::Result<SecCode> {
     let bytes: Vec<u8> = token.iter().flat_map(|word| word.to_ne_bytes()).collect();
     let data = CFData::from_buffer(&bytes);
     let mut caller = GuestAttributes::new();
     caller.set_audit_token(data.as_concrete_TypeRef());
-    let requirement = SecRequirement::from_str(requirement).map_err(io::Error::other)?;
-    SecCode::copy_guest_with_attribues(None, &caller, Flags::NONE)
-        .and_then(|program| program.check_validity(Flags::NONE, &requirement))
-        .map_err(io::Error::other)
+    SecCode::copy_guest_with_attribues(None, &caller, Flags::NONE).map_err(io::Error::other)
 }
 
 pub fn has_as_standard_stream(process_id: u32, end: SocketEnd) -> io::Result<bool> {
@@ -224,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_meets_only_its_own_requirement() {
+    fn a_system_program_is_hardened_and_meets_only_its_own_requirement() {
         let folder = tempfile::tempdir().unwrap();
         let socket = folder.path().join("s");
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
@@ -239,6 +291,7 @@ mod tests {
         ours.read_exact(&mut [0; 1]).unwrap();
         let caller = AuditToken::of_last_caller(ours.as_fd()).unwrap();
         caller.meets(APPLE_NETCAT).unwrap();
+        assert!(caller.runs_only_signed_code().unwrap());
         for other in [
             r#"anchor apple and identifier "com.apple.cat""#,
             r#"anchor apple generic and identifier "com.apple.nc" and certificate leaf[subject.OU] = "ABCDE12345""#,
