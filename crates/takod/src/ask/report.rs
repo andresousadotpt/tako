@@ -1,9 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use tako_platform::system;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
-use tako_protocol::storage::FileError;
+use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::{RpcError, VERSION};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -12,6 +12,7 @@ use super::template::ErrorReport;
 use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
 use crate::file_methods;
+use crate::sessions::file::SessionFile;
 
 const REPO_CONFIG_FOLDERS: [&str; 2] = [".tako", ".agents"];
 const GIT_ENTRY: &str = ".git";
@@ -42,6 +43,9 @@ pub fn fill(
     match source {
         ErrorSource::Arm { arm } => arm_report(daemon, arm, empty),
         ErrorSource::File { path } => file_report(daemon, path, empty),
+        ErrorSource::Worktree { worktree, path } => {
+            worktree_report(daemon, worktree, path.as_deref(), empty)
+        }
     }
 }
 
@@ -73,16 +77,70 @@ fn arm_report(daemon: &Daemon, arm: &ArmId, empty: ErrorReport) -> Result<ErrorR
     Ok(ErrorReport {
         headline: format!("The arm “{arm}” failed."),
         what: format!("the arm {arm} in the session {}", file.session),
-        folder: file
-            .folder_of(&repo)
-            .filter(|folder| folder.is_dir())
-            .map(Path::to_path_buf),
+        folder: folder_on_disk(&file, &repo),
         repo: Some(repo),
         branch: record.map(|record| record.branch),
         steps,
         versions: versions(agent_version(daemon, &agent)),
         ..empty
     })
+}
+
+fn worktree_report(
+    daemon: &Daemon,
+    worktree: &Path,
+    path: Option<&str>,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    if path.is_some_and(|path| !stays_inside(path)) {
+        return Err(RpcError::invalid_params("source"));
+    }
+    let not_found = || RpcError::not_found("worktree", &worktree.display().to_string());
+    let file = daemon
+        .session_with_worktree(worktree)
+        .ok_or_else(not_found)?;
+    let record = file
+        .arms
+        .iter()
+        .find(|record| record.worktree == worktree)
+        .ok_or_else(not_found)?;
+    let (arm, session) = (&record.arm, &file.session);
+    let (headline, what) = match path {
+        Some(path) => (
+            format!("The diff of “{path}” didn't load."),
+            format!("the diff of {path} from the arm {arm} in the session {session}"),
+        ),
+        None => (
+            format!("The worktree of “{arm}” is gone."),
+            format!(
+                "the worktree {} of the arm {arm} in the session {session}",
+                worktree.display()
+            ),
+        ),
+    };
+    Ok(ErrorReport {
+        headline,
+        what,
+        folder: folder_on_disk(&file, &record.repo),
+        repo: Some(record.repo.clone()),
+        branch: Some(record.branch.clone()),
+        files: path.map(str::to_string).into_iter().collect(),
+        versions: versions(agent_version(daemon, &record.agent)),
+        ..empty
+    })
+}
+
+fn stays_inside(path: &str) -> bool {
+    !path.is_empty()
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+}
+
+fn folder_on_disk(file: &SessionFile, repo: &RepoId) -> Option<PathBuf> {
+    file.folder_of(repo)
+        .filter(|folder| folder.is_dir())
+        .map(Path::to_path_buf)
 }
 
 fn inside_worktree(step: &str, worktree: &Path) -> String {
@@ -172,7 +230,6 @@ mod tests {
 
     use serde_json::json;
     use tako_protocol::code;
-    use tako_protocol::storage::RepoId;
     use tako_protocol::types::SessionId;
 
     use super::*;
@@ -364,6 +421,87 @@ mod tests {
         let path = setup.folders.path().join("api/.tako/gone.yaml");
         let error = setup.fill(&ErrorSource::File { path }).unwrap_err();
         assert_eq!(error.code, code::NOT_FOUND);
+    }
+
+    fn open_worktree(setup: &Setup) -> PathBuf {
+        let session = setup.open_session();
+        let arm = ArmId("fake-1".to_string());
+        setup
+            .daemon
+            .change_session(&session, |file| file.arms.push(record(&arm)));
+        record(&arm).worktree
+    }
+
+    #[test]
+    fn a_file_whose_diff_failed_doesnt_have_to_exist() {
+        let setup = Setup::new();
+        let worktree = open_worktree(&setup);
+        let path = Some("src/deleted file.ts".to_string());
+        let report = setup
+            .fill(&ErrorSource::Worktree { worktree, path })
+            .unwrap();
+        assert_eq!(
+            report.headline,
+            "The diff of “src/deleted file.ts” didn't load."
+        );
+        assert_eq!(
+            report.what,
+            "the diff of src/deleted file.ts from the arm fake-1 in the session api"
+        );
+        assert_eq!(report.files, ["src/deleted file.ts"]);
+        assert_eq!(report.folder, Some(setup.repo_folder()));
+        assert_eq!(report.repo, Some(repo()));
+        assert_eq!(report.branch.as_deref(), Some("tako/api/fake-1"));
+        assert_eq!(report.output, "exit 9");
+    }
+
+    #[test]
+    fn a_gone_worktree_gives_its_arm_and_its_place() {
+        let setup = Setup::new();
+        let worktree = open_worktree(&setup);
+        assert!(!worktree.exists());
+        let report = setup
+            .fill(&ErrorSource::Worktree {
+                worktree,
+                path: None,
+            })
+            .unwrap();
+        assert_eq!(report.headline, "The worktree of “fake-1” is gone.");
+        assert_eq!(
+            report.what,
+            "the worktree /worktrees/fake-1 of the arm fake-1 in the session api"
+        );
+        assert!(report.files.is_empty());
+        assert_eq!(report.folder, Some(setup.repo_folder()));
+    }
+
+    #[test]
+    fn a_worktree_no_session_has_is_not_found() {
+        let setup = Setup::new();
+        let known = open_worktree(&setup);
+        for worktree in [setup.repo_folder(), known.join("src"), known.join("..")] {
+            let error = setup
+                .fill(&ErrorSource::Worktree {
+                    worktree,
+                    path: None,
+                })
+                .unwrap_err();
+            assert_eq!(error.code, code::NOT_FOUND);
+        }
+    }
+
+    #[test]
+    fn a_path_that_leaves_the_worktree_is_refused() {
+        let setup = Setup::new();
+        let worktree = open_worktree(&setup);
+        for path in ["", "/etc/hosts", "..", "../other/a.ts", "src/../../a.ts"] {
+            let source = ErrorSource::Worktree {
+                worktree: worktree.clone(),
+                path: Some(path.to_string()),
+            };
+            let error = setup.fill(&source).unwrap_err();
+            assert_eq!(error.code, code::INVALID_PARAMS, "{path}");
+        }
     }
 
     #[test]

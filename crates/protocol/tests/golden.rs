@@ -1235,6 +1235,16 @@ fn ask_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "error-ask-worktree-request",
+            error_ask(
+                ErrorSource::Worktree {
+                    worktree: PathBuf::from("/Users/example/.tako/worktrees/api/writer-1"),
+                    path: Some("src/queue.ts".to_string()),
+                },
+                None,
+            ),
+        ),
+        (
             "error-ask-result",
             result(ErrorAskResult {
                 session: SessionId("api-2".to_string()),

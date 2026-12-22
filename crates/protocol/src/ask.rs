@@ -11,8 +11,16 @@ use crate::{code, method};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ErrorSource {
-    Arm { arm: ArmId },
-    File { path: PathBuf },
+    Arm {
+        arm: ArmId,
+    },
+    File {
+        path: PathBuf,
+    },
+    Worktree {
+        worktree: PathBuf,
+        path: Option<String>,
+    },
 }
 
 impl ErrorSource {
@@ -20,6 +28,7 @@ impl ErrorSource {
         match self {
             ErrorSource::Arm { .. } => "arm",
             ErrorSource::File { .. } => "file",
+            ErrorSource::Worktree { .. } => "worktree",
         }
     }
 }

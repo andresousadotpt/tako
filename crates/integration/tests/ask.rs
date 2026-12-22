@@ -246,3 +246,48 @@ fn a_file_in_the_tako_home_needs_a_folder_you_pick() {
     let text = info.first_message.unwrap().text;
     assert!(text.contains("settings.yaml” has an error."), "{text}");
 }
+
+#[test]
+fn a_diff_that_failed_opens_a_session_with_no_secret() {
+    let token = sample::github_token();
+    let asking = open("exit 9", "unused");
+    asking.crash();
+    let session = &asking.arms.session;
+    let watched = asking.arms.app.watch_worktrees(Some(session)).unwrap();
+    let worktree = watched.worktrees[0].worktree.clone();
+    let mut params = ErrorAskParams {
+        source: ErrorSource::Worktree {
+            worktree: worktree.clone(),
+            path: Some("src/deleted.ts".to_string()),
+        },
+        shown: shown(
+            "tako couldn't load this diff",
+            &format!("fatal: can't read {token}"),
+        ),
+        folder: None,
+    };
+    let (asked, _) = asking.ask(params.clone());
+    assert_eq!(asked.removed, 1);
+    let info = asking.arms.app.get_session(&asked.session).unwrap();
+    assert_eq!(info.folders, [asking.repo.path()]);
+    let text = info.first_message.unwrap().text;
+    for part in [
+        "**The diff of “src/deleted.ts” didn't load.** Please find the cause and fix it.\n",
+        "Error: tako couldn't load this diff\n",
+        "Files: src/deleted.ts\n",
+        &format!("fatal: can't read {REDACTED}\n"),
+    ] {
+        assert!(text.contains(part), "no {part:?} in {text}");
+    }
+
+    params.source = ErrorSource::Worktree {
+        worktree,
+        path: Some("../deleted.ts".to_string()),
+    };
+    assert_eq!(asking.refused(&params).code, code::INVALID_PARAMS);
+    params.source = ErrorSource::Worktree {
+        worktree: asking.repo.path().to_path_buf(),
+        path: None,
+    };
+    assert_eq!(asking.refused(&params).code, code::NOT_FOUND);
+}
