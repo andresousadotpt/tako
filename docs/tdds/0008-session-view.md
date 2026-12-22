@@ -269,6 +269,14 @@ An arm writes its messages, so tako doesn't trust their links. One function, `ma
 - **What opens is the [real address](0016-terminal.md#the-real-address),** from the same check as in the terminal: no user name before the site, and `xn--` names.
 - **A click, a middle click, and the keyboard** open a link. A right click doesn't.
 
+Hold the mouse over a link to see where it goes, before you click. The text of a link can say something else ([screen 126](../../design/previews/ship-a-feature/126-link-in-a-message.png)).
+
+- **The box** is the terminal's [link box](0016-terminal.md#drawing). It shows the real address, and "Click opens it in your browser" or "Click opens it in your mail app". For any other link, it says "tako only opens web and mail links".
+- **The address has only plain ASCII characters.** All others show as `%` codes, like `%E2%80%AE`, so an address can't change how it reads.
+- **A long address** goes over more lines. If it still doesn't fit, the box shows the start, with the whole site name, and how many more characters there are.
+- **The box opens next to the mouse and follows it.** It stays inside the window, and goes when you leave the link or scroll it away.
+- **A link to a place in the same message,** like a footnote, has no box.
+
 ### Images in messages
 
 Messages don't show images yet. In place of each image, `markdown` shows the broken-image icon and the image's description, the same as for a web image that can't load.
@@ -494,6 +502,7 @@ Each step ships on its own and leaves tako working. The last column says which i
 
 ## Open
 
+- **Three parts of [screen 126](../../design/previews/ship-a-feature/126-link-in-a-message.png) wait for `gpui-component`.** Version 1.0.0 has no style for a single link, so a link tako won't open is blue with a solid line, not in the text color with a dotted one. `link_tooltip` doesn't say where the link is, so the box is next to the mouse, not 6 px under the link. It also doesn't cover a link around an image, so that link has no box. #172 tracks the update of the library.
 - **Model names.** The context card and the model button should say "Sonnet 5.5", but `takod` knows `sonnet`. Should `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, they show the ID.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 

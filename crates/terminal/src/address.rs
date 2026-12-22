@@ -11,12 +11,12 @@ const LINK_BOUNDARIES: [char; 13] = [
 ];
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Address {
-    pub(crate) text: String,
-    pub(crate) opens: bool,
+pub struct Address {
+    pub text: String,
+    pub opens: bool,
 }
 
-pub(crate) fn read_address(bytes: &[u8]) -> Address {
+pub fn read_address(bytes: &[u8]) -> Address {
     let address_to_open = str::from_utf8(bytes).ok().and_then(address_to_open);
     let opens = address_to_open.is_some();
     Address {

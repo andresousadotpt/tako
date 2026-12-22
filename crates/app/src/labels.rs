@@ -15,7 +15,7 @@ use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::terminal::TerminalExit;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
-use tako_terminal::Link;
+use tako_terminal::{Address, Link};
 
 use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
@@ -194,6 +194,16 @@ pub fn what_a_link_does(link: &Link) -> &'static str {
         "⌘ click opens it in your mail app"
     } else {
         "⌘ click opens it in your browser"
+    }
+}
+
+pub fn what_a_click_does(address: &Address) -> &'static str {
+    if !address.opens {
+        "tako only opens web and mail links"
+    } else if address.text.starts_with("mailto:") {
+        "Click opens it in your mail app"
+    } else {
+        "Click opens it in your browser"
     }
 }
 
@@ -1240,5 +1250,24 @@ mod tests {
         assert_eq!(home_path(Path::new("/Users/example"), home), "~");
         assert_eq!(home_path(Path::new("/srv/api"), home), "/srv/api");
         assert_eq!(home_path(Path::new("/srv/api"), None), "/srv/api");
+    }
+
+    #[test]
+    fn a_link_in_a_message_says_what_a_click_does() {
+        let says = |text: &str, opens| {
+            let text = text.to_string();
+            what_a_click_does(&Address { text, opens })
+        };
+        assert_eq!(
+            says("https://example.com/a", true),
+            "Click opens it in your browser"
+        );
+        assert_eq!(
+            says("mailto:me@example.com", true),
+            "Click opens it in your mail app"
+        );
+        let refused = "tako only opens web and mail links";
+        assert_eq!(says("file:///Applications/Example.app", false), refused);
+        assert_eq!(says("mailto:a b", false), refused);
     }
 }

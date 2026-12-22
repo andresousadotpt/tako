@@ -127,7 +127,7 @@ pub fn row_top(row: u16) -> f32 {
     TOP + ROW_HEIGHT * f32::from(row)
 }
 
-fn cell_width(window: &Window, cx: &App) -> Pixels {
+pub fn cell_width(window: &Window, cx: &App) -> Pixels {
     let text_system = window.text_system();
     let font = styled_font(cx.theme().mono_font_family.clone(), Look::default());
     let font_id = text_system.resolve_font(&font);

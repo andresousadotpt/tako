@@ -49,7 +49,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::{ROW_GAP, Rows};
 
-const THREAD_WIDTH: f32 = 600.;
+pub const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
 const NARROW_WINDOW: f32 = 1_180.;
 const BELOW_THE_COMPOSER: Pixels = px(32.);

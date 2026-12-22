@@ -18,6 +18,7 @@ use crate::parts::error_band::{ErrorBand, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
 use crate::parts::key_cap::key_cap;
+use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::repo_badge::{BadgeSize, badge_chip, folder_chip, repo_badge};
@@ -70,7 +71,13 @@ impl Render for PartsSheet {
                 cx,
             ))
             .child(tabs_and_file_headers(cx))
-            .child(an_empty_tab(cx))
+            .child(
+                row()
+                    .items_start()
+                    .gap_8()
+                    .child(an_empty_tab(cx))
+                    .child(a_link_box(cx)),
+            )
             .child(editor_parts(cx))
     }
 }
@@ -274,6 +281,20 @@ fn an_empty_tab(cx: &App) -> Div {
             vec![new_terminal.into_any_element()],
             cx,
         ),
+        cx,
+    )
+}
+
+fn a_link_box(cx: &App) -> Div {
+    let place = Place {
+        left: 0.,
+        top: 0.,
+        lines: vec!["https://example.com/docs/retries".to_string()],
+        left_out: 0,
+    };
+    section(
+        "Link box",
+        link_box(place, "Click opens it in your browser", cx),
         cx,
     )
 }

@@ -1,14 +1,19 @@
+mod address_box;
+
 use gpui::{
     App, ClickEvent, ElementId, ImageCacheError, ImageSource, SharedString, SharedUri, Window,
 };
 use gpui_component::text::TextView;
 use tako_terminal::address_to_open;
 
+use self::address_box::address_box;
+
 const NO_IMAGES_YET: &str = "messages don't show images yet";
 
 pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
     TextView::markdown(id, text)
         .on_link_click(open_web_and_mail_links)
+        .link_tooltip(address_box)
         .image_source(no_image)
 }
 

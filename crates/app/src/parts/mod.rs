@@ -10,6 +10,7 @@ pub mod error_band;
 pub mod error_line;
 pub mod file_header;
 pub mod key_cap;
+pub mod link_box;
 pub mod menu;
 pub mod model_cell;
 pub mod question;

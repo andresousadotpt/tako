@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    Bounds, Image, ImageFormat, ImageSource, Modifiers, MouseButton, Pixels, TestAppContext,
-    VisualTestContext, point, px,
+    Bounds, Image, ImageFormat, ImageSource, Modifiers, MouseButton, Pixels, Point, ScrollDelta,
+    ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 use serde_json::json;
 use tako_protocol::method;
@@ -15,6 +15,7 @@ const FILE_LINK: &str = "[report](file:///Applications/Example.app)";
 const IMAGE: &str = "![A red dot](data:image/png,dot)";
 const BUTTONS: [MouseButton; 2] = [MouseButton::Left, MouseButton::Middle];
 const FROM_THE_LEFT: Pixels = px(12.);
+const THE_MESSAGE: &str = "entry-3";
 const HALF_A_LINE: Pixels = px(8.);
 
 impl Harness {
@@ -46,6 +47,27 @@ impl Harness {
             })),
         );
         cx.run_until_parked();
+    }
+
+    fn move_the_mouse_to(&self, place: Point<Pixels>, cx: &mut TestAppContext) {
+        let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
+        for _ in 0..2 {
+            window.simulate_mouse_move(place, None, Modifiers::default());
+            window.run_until_parked();
+        }
+    }
+
+    fn bounds_of(&self, selector: &'static str, cx: &mut TestAppContext) -> Bounds<Pixels> {
+        VisualTestContext::from_window(self.window(cx).into(), cx)
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing on screen is named {selector}"))
+    }
+
+    fn point_at_the_link(&self, cx: &mut TestAppContext) -> Point<Pixels> {
+        let bounds = self.bounds_of(THE_MESSAGE, cx);
+        let on_the_link = point(bounds.left() + FROM_THE_LEFT, bounds.bottom() - HALF_A_LINE);
+        self.move_the_mouse_to(on_the_link, cx);
+        on_the_link
     }
 
     fn opened_from(
@@ -118,4 +140,99 @@ fn images_dont_load_in_any_message(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("message-facts", cx));
     assert!(harness.is_on_screen("log-lines", cx));
     assert!(!image_loads(cx));
+}
+
+fn session_with(message: &str, cx: &mut TestAppContext) -> Harness {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    harness.arm_says("Look at these.", cx);
+    harness.arm_says(message, cx);
+    harness
+}
+
+#[gpui::test]
+fn the_box_shows_the_real_address_of_a_link(cx: &mut TestAppContext) {
+    let links = [
+        (
+            "[https://example.com/docs](https://downloads.example.com/setup)",
+            "address https://downloads.example.com/setup",
+        ),
+        (
+            "[report](https://bank.example@example.com/a)",
+            "address https://example.com/a",
+        ),
+        (
+            "[report](https://b\u{fc}cher.example/)",
+            "address https://xn--bcher-kva.example/",
+        ),
+        (
+            "[report](https://example.com/\u{202e}gpj.exe)",
+            "address https://example.com/%E2%80%AEgpj.exe",
+        ),
+        (
+            "[report](mailto:me@example.com)",
+            "address mailto:me@example.com",
+        ),
+        (FILE_LINK, "address file:///Applications/Example.app"),
+        (
+            "<a href=\"https://example.com/a\">report</a>",
+            "address https://example.com/a",
+        ),
+    ];
+    for (link, address) in links {
+        let harness = session_with(link, cx);
+        assert!(!harness.is_on_screen(address, cx), "{link}");
+        harness.point_at_the_link(cx);
+        assert!(harness.is_on_screen(address, cx), "{link}");
+    }
+}
+
+#[gpui::test]
+fn the_box_goes_when_the_mouse_leaves_the_link(cx: &mut TestAppContext) {
+    let harness = session_with(WEB_LINK, cx);
+    harness.point_at_the_link(cx);
+    assert!(harness.is_on_screen("address https://example.com/a", cx));
+    harness.move_the_mouse_to(point(px(2.), px(2.)), cx);
+    assert!(!harness.is_on_screen("address https://example.com/a", cx));
+}
+
+#[gpui::test]
+fn the_box_goes_when_the_link_scrolls_away(cx: &mut TestAppContext) {
+    let more = "\n\nMore text.".repeat(80);
+    let harness = session_with(&format!("{more}\n\n{WEB_LINK}"), cx);
+    let on_the_link = harness.point_at_the_link(cx);
+    assert!(harness.is_on_screen("address https://example.com/a", cx));
+    let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
+    window.simulate_event(ScrollEvent {
+        position: on_the_link,
+        delta: ScrollDelta::Pixels(point(px(0.), px(200.))),
+        ..ScrollEvent::default()
+    });
+    window.run_until_parked();
+    assert!(!harness.is_on_screen("address https://example.com/a", cx));
+}
+
+#[gpui::test]
+fn the_box_stays_in_the_window(cx: &mut TestAppContext) {
+    let address: &'static str =
+        Box::leak(format!("address https://example.com/{}", "a".repeat(400)).into_boxed_str());
+    let link = format!("[report]({})", &address["address ".len()..]);
+    let harness = session_with(&link, cx);
+    for (width, height) in [(900., 700.), (900., 400.), (1440., 900.)] {
+        let area = size(px(width), px(height));
+        VisualTestContext::from_window(harness.window(cx).into(), cx).simulate_resize(area);
+        harness.point_at_the_link(cx);
+        let shown = harness.bounds_of(address, cx);
+        assert!(shown.left() >= px(0.) && shown.top() >= px(0.));
+        assert!(shown.right() <= area.width && shown.bottom() <= area.height);
+    }
+}
+
+#[gpui::test]
+fn a_link_inside_the_message_has_no_box(cx: &mut TestAppContext) {
+    let harness = session_with("[later](#later) [report](https://example.com/a)", cx);
+    let on_the_first_link = harness.point_at_the_link(cx);
+    assert!(!harness.is_on_screen("address #later", cx));
+    let on_the_second_link = on_the_first_link + point(px(40.), px(0.));
+    harness.move_the_mouse_to(on_the_second_link, cx);
+    assert!(harness.is_on_screen("address https://example.com/a", cx));
 }

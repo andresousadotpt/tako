@@ -5,7 +5,7 @@ mod input;
 mod screen;
 mod text;
 
-pub use crate::address::address_to_open;
+pub use crate::address::{Address, address_to_open, read_address};
 pub use crate::core::{
     BadSnapshot, Cell, CoreFailed, Link, LinkCells, Request, Scroll, SelectBy, SelectStep,
     SnapshotError, TerminalCore, UnsafePaste,
