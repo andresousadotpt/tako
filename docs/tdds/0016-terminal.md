@@ -585,7 +585,7 @@ After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
 
 None. The user answered each question on 2026-12-22:
 
-- **The right pane shows in every session.** The empty **Diff** tab gets a drawing first, and the user approves it before the build ([Where terminals live](#where-terminals-live)).
+- **The right pane shows in every session,** with the empty tabs of [screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png) ([Where terminals live](#where-terminals-live)).
 - **"Close this terminal?" names the program in front,** not the title ([Closing and ending](#closing-and-ending)).
 - **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
 - **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.

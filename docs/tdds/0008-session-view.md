@@ -485,8 +485,9 @@ What the user decided on 2026-12-22:
 - **The folder menu checks several folders,** and stays open while you do. You can uncheck every folder until the first arm starts. After that, you can only add folders.
 - **Each folder in the menu shows when you last used it,** like "2 days ago". Two folders with the same name show their paths instead. The other texts, like "yesterday", "3 weeks ago", and "last month", are approved too. The date can be a little old, because a prompt to a running arm doesn't change it.
 - **With no folder checked,** the **Pick a folder** chip has a dashed blue border while its menu is open.
+- **A blue border marks the row you're on** in the folder menu, with the arrow keys or the mouse. A checked row stays gray, and a row can have both ([screen 123](../../design/previews/ship-a-feature/123-folder-menu-row.png)). It isn't built yet.
 - **A session with no arms looks like the New session page,** so the composer doesn't move after you send.
-- **The line under the title** is "This session opens in sync-service. Add more folders in the top bar." Screen 8 says "where you ran tako", which isn't true after ⌘N.
+- **The line under the title** is "This session opens in sync-service. Add more folders in the top bar."
 - **"Starts a new Claude Code arm" stays** next to the chips, though screen 8 doesn't draw it.
 - **Starting again between turns, and an empty transcript after a restart:** the texts are in [TDD 0005](0005-agents.md#decided).
 
