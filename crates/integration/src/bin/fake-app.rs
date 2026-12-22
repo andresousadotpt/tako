@@ -14,8 +14,14 @@ use tako_protocol::{CallError, Client, PROTOCOL, method};
 
 const LONGEST_LIFE: Duration = Duration::from_secs(20);
 const TERMINAL_REQUEST: &str = "terminal.list";
-const CHILD_SCRIPT: &str =
-    r#"printf '{"jsonrpc":"2.0","id":9,"method":"terminal.attach"}\n'; read line"#;
+const CHILD_SCRIPT: &str = r#"
+printf '{"jsonrpc":"2.0","id":9,"method":"terminal.attach"}\n'
+while IFS= read -r answer <&1; do
+    case $answer in *'"id":9,'*) break ;; esac
+done
+printf '%s\n' "$answer" >&2
+read line
+"#;
 
 const COUNT_SOCKETS: &str = r#"count=0; for file in /dev/fd/*; do [ -S "$file" ] && count=$((count + 1)); done; echo $count"#;
 
@@ -85,7 +91,7 @@ fn share_with_a_child(socket: &Path) {
     let code = app.ask(2, method::APP_CHECK_START, json!({}))["result"]["code"].clone();
     app.ask(3, method::APP_CHECK_FINISH, json!({ "code": code }));
     let mut child = child_with(app.stream.try_clone().unwrap());
-    println!("{}", outcome(&app.read()));
+    println!("{}", outcome(&answer_of(&mut child)));
     println!("{}", outcome(&app.ask(5, TERMINAL_REQUEST, json!({}))));
     drop(child.stdin.take());
     child.wait().unwrap();
@@ -115,8 +121,16 @@ fn child_with(socket: UnixStream) -> Child {
         .args(["-c", CHILD_SCRIPT])
         .stdin(Stdio::piped())
         .stdout(Stdio::from(OwnedFd::from(socket)))
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap()
+}
+
+fn answer_of(child: &mut Child) -> Value {
+    let mut answer = String::new();
+    let mut output = BufReader::new(child.stderr.take().unwrap());
+    output.read_line(&mut answer).unwrap();
+    serde_json::from_str(&answer).unwrap()
 }
 
 struct AppConnection {

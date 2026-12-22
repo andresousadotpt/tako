@@ -183,7 +183,7 @@ Everything else gets `-32033`:
 | Start the app with a library of your own inside it      | The app runs with the Hardened Runtime, which keeps it out. `takod` refuses [an app without it](#other-code-in-the-app) |
 | Any case where macOS gives no token                     | No token, no terminal                                                                                                   |
 
-One case is left. If a program had a copy of the app's checked connection, and the app used it right after, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that. macOS leaves a few microseconds open: a program that the app starts just as it connects can get a copy.
+One case is left. If a program had a copy of the app's checked connection, and the app wrote to it or read from it right after, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that. macOS leaves a few microseconds open: a program that the app starts just as it connects can get a copy.
 
 **Which program is the app** depends on the build:
 
