@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use agent_client_protocol_schema::v1::ToolCallLocation;
 use gpui::{
-    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
     SharedString, StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 use gpui_component::ActiveTheme;
@@ -20,6 +20,10 @@ use crate::path_link::PathLinks;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+use crate::tool_title::without_shown_paths;
+
+pub const ROW_GAP: Pixels = px(18.);
+const GAP_BETWEEN_TOOL_CALLS: Pixels = px(10.);
 
 pub struct Rows {
     pub connection: Entity<Connection>,
@@ -59,12 +63,39 @@ impl Rows {
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
             Row::Ending(ending) => arm_ending::render(self, &ending, cx),
             Row::Entry(Entry::NewAgentSession) => arm_ending::new_agent_session(&self.arm, cx),
-            Row::Arms => return self.arms(cx),
+            Row::Arms => {
+                let gap = self.gap_above(index, cx);
+                return div().pt(gap).child(self.arms(cx)).into_any_element();
+            }
         };
         div()
-            .debug_selector(move || format!("entry-{index}"))
-            .child(element)
+            .pt(self.gap_above(index, cx))
+            .child(
+                div()
+                    .debug_selector(move || format!("entry-{index}"))
+                    .child(element),
+            )
             .into_any_element()
+    }
+
+    fn gap_above(&self, index: usize, cx: &App) -> Pixels {
+        let Some(before) = index.checked_sub(1) else {
+            return px(0.);
+        };
+        if self.is_tool_call(before, cx) && self.is_tool_call(index, cx) {
+            GAP_BETWEEN_TOOL_CALLS
+        } else {
+            ROW_GAP
+        }
+    }
+
+    fn is_tool_call(&self, index: usize, cx: &App) -> bool {
+        let sessions = self.connection.read(cx).live_sessions();
+        let arm = sessions
+            .session(&self.session)
+            .and_then(|live| live.arm(&self.arm));
+        let entry = arm.and_then(|arm| arm.transcript().entries().get(index));
+        matches!(entry, Some(Entry::Tool(_)))
     }
 
     fn row(&self, index: usize, cx: &App) -> Option<(Row, ArmOf)> {
@@ -138,7 +169,9 @@ impl Rows {
         open: bool,
         cx: &App,
     ) -> AnyElement {
-        let line = format!("{} {}", labels::tool_status(tool.status), tool.title);
+        let status = labels::tool_status(tool.status);
+        let title = without_shown_paths(tool, &arm.worktree);
+        let line = format!("{status} {title}");
         let links = PathLinks {
             view: &self.view,
             folders: &arm.folders,
@@ -153,6 +186,7 @@ impl Rows {
                 .gap_1()
                 .pl_4()
                 .text_role(TextRole::Mono, cx)
+                .text_color(hsla(cx.palette().muted))
                 .children(tool.content.iter().enumerate().map(|(place, content)| {
                     let place = tool.locations.len() + place;
                     tool_content(&links, place, content, cx)

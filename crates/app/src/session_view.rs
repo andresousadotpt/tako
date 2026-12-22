@@ -47,7 +47,7 @@ use crate::session_header::{self, StopAll};
 use crate::side_pane::{Place, SidePane};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
-use crate::transcript_view::Rows;
+use crate::transcript_view::{ROW_GAP, Rows};
 
 const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
@@ -1632,8 +1632,8 @@ impl SessionView {
                 MessageScroller::new("transcript", self.scroller.clone(), move |index, _, cx| {
                     rows.render(index, cx)
                 })
-                .with_list_style(StyleRefinement::default().pt(px(28.)).pb_0().px_8())
-                .with_row_style(StyleRefinement::default().pb(px(18.)))
+                .with_list_style(StyleRefinement::default().pt(px(28.)).pb(ROW_GAP).px_8())
+                .with_row_style(StyleRefinement::default().pb_0())
                 .size_full(),
             )
             .into_any_element()

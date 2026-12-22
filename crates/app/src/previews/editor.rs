@@ -13,6 +13,7 @@ use crate::editor::view::OpenInEditor;
 use super::*;
 
 const NET: &str = "lib/net.ts";
+const TIME: &str = "lib/time.ts";
 const NET_TEXT: &str = r#"// Tries a call again when it fails. Waits longer each time.
 import { sleep } from "./time"
 
@@ -212,6 +213,36 @@ impl Preview {
         self.type_text(LAST_TYPED, ")");
     }
 
+    fn tool_calls(&mut self, calls: &[Value]) {
+        for (number, call) in calls.iter().enumerate() {
+            let mut update = json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": format!("path-{number}"),
+                "status": "completed",
+            });
+            if let (Some(update), Some(call)) = (update.as_object_mut(), call.as_object()) {
+                update.extend(call.clone());
+            }
+            let update = json!({"arm": "writer", "update": update});
+            self.takod.notify_app(method::ARM_UPDATE, Some(update));
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn call(&self, title: &str, file: &str, line: Option<u32>) -> Value {
+        let path = self.files.path("sync-service", file);
+        json!({"title": title, "locations": [{"path": path, "line": line}]})
+    }
+
+    fn calls_with_paths(&mut self) {
+        let calls = [
+            self.call("Read lib/net.ts", NET, Some(6)),
+            self.call("Read lib/time.ts", TIME, None),
+            self.call("Edit `lib/net.ts`", NET, Some(15)),
+        ];
+        self.tool_calls(&calls);
+    }
+
     fn a_second_later(&mut self) {
         self.cx.advance_clock(Duration::from_secs(1));
         self.cx.run_until_parked();
@@ -312,6 +343,9 @@ fn preview_editor(name: &str, mockup: &str, window: (f32, f32), steps: impl Fn(&
 
 const WINDOW: (f32, f32) = (SCREEN_WIDTH, SCREEN_HEIGHT);
 const NARROW: (f32, f32) = (900., 780.);
+const FIRST_PATH: (f32, f32) = (390., 214.);
+const PATH_IN_THE_OPEN_CALL: (f32, f32) = (340., 234.);
+const LAST_ENTRY: usize = 3;
 const LIMITS: &str = "editor/76-limits-and-failed-save";
 
 #[test]
@@ -418,6 +452,39 @@ fn cant_read_screens() {
     });
     preview_editor("113-folder", drawn, WINDOW, |preview| {
         preview.open("sync-service", "lib", 1)
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn path_screens() {
+    let drawn = "editor/116-path-in-the-thread";
+    preview_editor("116-paths", drawn, WINDOW, Preview::calls_with_paths);
+    preview_editor("116-mouse-on-a-path", drawn, WINDOW, |preview| {
+        preview.calls_with_paths();
+        preview.point_at(FIRST_PATH.0, FIRST_PATH.1);
+    });
+    preview_editor("116-open-tool-call", drawn, WINDOW, |preview| {
+        let mut call = preview.call("Edit lib/net.ts", NET, Some(15));
+        call["content"] = json!([{
+            "type": "diff",
+            "path": preview.files.path("sync-service", NET),
+            "oldText": "await sleep(200)\n",
+            "newText": "const wait = 200 * 2 ** i\nawait sleep(wait)\n",
+        }]);
+        preview.tool_calls(&[call]);
+        preview.update(|workspace, _, cx| {
+            let view = workspace.session_view().clone();
+            view.update(cx, |view, cx| view.toggle_entry(LAST_ENTRY, cx));
+        });
+        preview.point_at(PATH_IN_THE_OPEN_CALL.0, PATH_IN_THE_OPEN_CALL.1);
+    });
+    preview_editor("116-outside", drawn, WINDOW, |preview| {
+        let library = "/opt/typescript/lib/lib.es2015.promise.d.ts";
+        let title = format!("Read {library}");
+        let call = json!({"title": title, "locations": [{"path": library, "line": 9}]});
+        preview.tool_calls(&[call]);
+        preview.point_at(FIRST_PATH.0, FIRST_PATH.1);
     });
 }
 

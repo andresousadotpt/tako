@@ -46,6 +46,7 @@ mod story_list;
 mod story_view;
 mod terminal_tab;
 mod theme;
+mod tool_title;
 mod transcript_view;
 mod tray;
 mod trust_view;

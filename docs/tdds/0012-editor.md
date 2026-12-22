@@ -64,6 +64,7 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder                              |
 | [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                                  |
 | [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)           | The thread, with the **Editor** tab still there                                                                             |
+| [116 A path in the thread](../../design/previews/editor/116-path-in-the-thread.png)                   | A path in a tool call: normal, with the mouse on it, in an open tool call, and outside the session's folders                |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -225,6 +226,8 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 ### Open a file
 
 A file opens from a path in the thread's tool calls, from Cmd+click, from a file in the Story tab, and from the command palette.
+
+**A path in the thread** ([screen 116](../../design/previews/editor/116-path-in-the-thread.png)) opens at its line. It gets a line under it only while the mouse is on it. A path outside the session's folders is plain text, not a link.
 
 **An arm writes the paths in the thread, so tako doesn't trust them.** Only a path inside the session's folders is a link. A path with `..` never is. If the path is a link on disk that leads outside, the file opens read-only.
 
