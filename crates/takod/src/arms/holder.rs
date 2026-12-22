@@ -17,6 +17,8 @@ pub struct Holder {
     pub tako: Option<ProcessMark>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli: Option<ProcessMark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_cli: Option<ProcessMark>,
 }
 
 impl ProcessMark {
@@ -25,6 +27,15 @@ impl ProcessMark {
             process,
             started: running.started_micros,
         }
+    }
+
+    pub fn of(process: u32, look_up: LookUp) -> Option<ProcessMark> {
+        let running = look_up(process).ok()??;
+        Some(ProcessMark::new(process, running))
+    }
+
+    pub fn surely_runs(&self, look_up: LookUp) -> bool {
+        ProcessMark::of(self.process, look_up) == Some(*self)
     }
 
     pub fn has_ended(&self, look_up: LookUp) -> bool {
@@ -43,8 +54,19 @@ impl Holder {
     pub fn tako(tako: ProcessMark) -> Holder {
         Holder {
             tako: Some(tako),
-            cli: None,
+            ..Holder::default()
         }
+    }
+
+    pub fn terminal_cli(cli: ProcessMark) -> Holder {
+        Holder {
+            terminal_cli: Some(cli),
+            ..Holder::default()
+        }
+    }
+
+    pub fn lost_cli(&self, look_up: LookUp) -> Option<ProcessMark> {
+        self.terminal_cli.filter(|cli| cli.surely_runs(look_up))
     }
 
     pub fn process(&self) -> Option<u32> {
@@ -56,7 +78,7 @@ impl Holder {
     }
 
     fn last(&self) -> Option<ProcessMark> {
-        self.cli.or(self.tako)
+        self.terminal_cli.or(self.cli).or(self.tako)
     }
 }
 
@@ -104,6 +126,7 @@ mod tests {
         Holder {
             tako: Some(TAKO),
             cli: Some(CLI),
+            ..Holder::default()
         }
     }
 
@@ -125,6 +148,30 @@ mod tests {
     #[test]
     fn a_process_that_cant_be_read_still_holds_the_arm() {
         assert!(!both().has_ended(cant_be_read));
+    }
+
+    #[test]
+    fn only_a_cli_in_a_tako_terminal_can_be_lost() {
+        let holder = Holder::terminal_cli(CLI);
+        assert_eq!(holder.process(), Some(CLI.process));
+        assert_eq!(holder.lost_cli(both_run), Some(CLI));
+        assert!(!holder.has_ended(both_run));
+        assert_eq!(both().lost_cli(both_run), None);
+        assert_eq!(Holder::tako(TAKO).lost_cli(both_run), None);
+    }
+
+    #[test]
+    fn a_cli_is_lost_only_when_its_process_is_surely_the_same() {
+        let holder = Holder::terminal_cli(CLI);
+        let look_ups: [LookUp; 3] = [
+            only_tako_runs,
+            both_ids_belong_to_new_processes,
+            cant_be_read,
+        ];
+        for look_up in look_ups {
+            assert_eq!(holder.lost_cli(look_up), None);
+        }
+        assert!(!holder.has_ended(cant_be_read));
     }
 
     #[test]

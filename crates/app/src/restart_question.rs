@@ -209,6 +209,7 @@ mod tests {
             terminal: TerminalId("t1".to_string()),
             session: SessionId(session.to_string()),
             folder: folder.map(PathBuf::from),
+            cli: None,
             title: "npm run dev".to_string(),
         }
     }

@@ -241,7 +241,11 @@ fn sample_agent(name: &str, shown_name: &str) -> Value {
         "models": [],
         "grayed_out_models": [],
         "efforts": [],
-        "attach": true,
+        "attach": {
+            "command": "claude",
+            "on_path": true,
+            "note": "Claude Code may ask once per repo whether you trust it. Pick Yes.",
+        },
     })
 }
 

@@ -20,7 +20,7 @@ pub use args::{Command, USAGE, parse};
 pub use attach::notice as attach_notice;
 pub use failure::{EXIT_FAILED, EXIT_MISMATCH, EXIT_OK, Failure};
 pub use open::NO_APP;
-pub use restart::{END_SHELLS, NOTHING_STOPPED, quit_when_idle, restart_note};
+pub use restart::{END_TERMINALS, NOTHING_STOPPED, quit_when_idle, restart_note};
 pub use system::run_on_this_system;
 
 pub struct Cli<'a> {

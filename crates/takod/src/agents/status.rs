@@ -2,13 +2,13 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use tako_protocol::agent::{Agent, AgentState};
+use tako_protocol::agent::{Agent, AgentCli, AgentState};
 
 use super::adapter;
 use super::env::AgentEnv;
 use super::installer;
 use super::load::{Definition, Loaded};
-use super::profile::{CommandStart, NpmStart, Start};
+use super::profile::{Attach, CommandStart, NpmStart, Start};
 use super::run::run_within;
 use super::start::{self, NODE, NotReady};
 
@@ -60,7 +60,7 @@ fn describe_with(
             models: Vec::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
-            attach: false,
+            attach: None,
         },
         Loaded::Usable(definition) => {
             let mut agent = describe_usable(home, definition, probe);
@@ -93,7 +93,16 @@ fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent
         models: Vec::new(),
         grayed_out_models: Vec::new(),
         efforts: Vec::new(),
-        attach: profile.attach.is_some(),
+        attach: profile.attach.as_ref().map(|attach| cli(attach, probe.env)),
+    }
+}
+
+fn cli(attach: &Attach, env: &AgentEnv) -> AgentCli {
+    let command = attach.program();
+    AgentCli {
+        on_path: env.find(Path::new(command)).is_some(),
+        command: command.to_string(),
+        note: attach.note.clone(),
     }
 }
 

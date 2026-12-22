@@ -502,7 +502,11 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 
 While the arm is locked, `arm.prompt` gets `-32010`, and so does `arm.detach` while the CLI runs. `session.get` shows the arm as `attached`, and the app shows "Open in Claude Code's CLI".
 
-The app's **Open in terminal** does the same in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)): `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)), and the terminal holds the lock. It isn't built yet. [TDD 0016](0016-terminal.md#the-shell) has its rules, decided on 2026-12-22.
+**In a tako terminal,** the terminal holds the lock. **Open in terminal** in the app does the same as `tako attach`, but `takod` runs the command in a PTY ([ADR 0002](../adrs/0002-process-model.md#terminal-shells)). [TDD 0016](0016-terminal.md#the-shell) has the order and the rules. The button in the app isn't built yet.
+
+- **In the session file,** `attached` then has `terminal_cli`: the process ID and the start time of the CLI. So `takod` can tell it from a CLI in your own terminal, which has `tako` and `cli`.
+- **Who unlocks the arm:** only its terminal, when the CLI has ended. `arm.cli_started` and `arm.detach` get refused.
+- **You can't delete the session** while the CLI runs.
 
 ### PTY arms
 
@@ -555,9 +559,9 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
 - **One update is tako's own:** `{"sessionUpdate": "_tako/new_agent_session"}`. `takod` puts it in an arm's history when the arm [starts again](#start-again) with a new agent session after earlier work. The prompts it sends next follow it.
-- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, `failure` (the last `arm.failed`, or `null`), and `goes_on` (a failed arm has prompts to send). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure` and `goes_on`. So an app that connects late learns each arm's state with one call.
+- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, `failure` (the last `arm.failed`, or `null`), and `goes_on` (a failed arm has prompts to send). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure` and `goes_on`. So an app that connects late learns each arm's state with one call. `has_agent_session` says whether the arm has an agent session that its CLI can open. `prompt_waits` says whether a prompt waits for the arm.
 - **Your prompts** go into the arm's history as `user_message_chunk` updates. `arm.prompt` sends one as `arm.update` at once. The prompt of `arm.start` comes as `arm.update` right after `arm.started`.
-- **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` says whether the profile has an `attach` command. See [TDD 0008](0008-session-view.md#what-takod-adds).
+- **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` is the profile's CLI: its `command`, whether it's `on_path`, and its `note`. It's `null` when the profile has no `attach`. See [TDD 0008](0008-session-view.md#what-takod-adds).
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
 - **`shown_name`** in `agent.list` is the profile's [`shown_name`](../adrs/0003-agents.md#shown-name), or its ID when it has none. The app and the CLI look up an arm's `agent` there. `takod` puts it in the reasons and errors it writes.

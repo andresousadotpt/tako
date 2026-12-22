@@ -77,7 +77,7 @@ fn attach_copies_the_command_and_leaves_the_arm_unselected(cx: &mut TestAppConte
 #[gpui::test]
 fn attach_is_off_for_an_agent_that_cant_attach(cx: &mut TestAppContext) {
     let mut no_attach = ready_agent("codex");
-    no_attach["attach"] = json!(false);
+    no_attach["attach"] = json!(null);
     let harness = open_api_session_with(
         vec![listed_arm("codex-1", "codex", false)],
         vec![ready_agent("claude-code"), no_attach],

@@ -125,7 +125,7 @@ Both sides run a **terminal core**, or core for short: libghostty-vt's parser an
 | PTY             | `crates/platform/src/pty.rs`              | Open, resize, the program in front, and the processes on a PTY. With `portable-pty` 0.9.0                                        |
 | Caller          | `crates/platform/src/caller.rs`           | The audit token of the program at the other end of a socket, and what macOS knows about that program                             |
 | App check       | `takod::app_check`                        | [Only the app](#the-app-check) may call `terminal.*`                                                                             |
-| Terminals       | `takod::terminals`                        | Start and end shells, own the cores, the limits, and the list per session                                                        |
+| Terminals       | `takod::terminals`                        | Start and end shells and arms' CLIs, own the cores, the limits, and the list per session                                         |
 | Channel         | `takod::terminals::channel`               | `terminal.attach`: the snapshot, live output, and the keys                                                                       |
 | Client          | `tako_protocol::client`                   | A connection that hands over its socket and the bytes it already read                                                            |
 | Terminal thread | `crates/app/src/terminal/`                | Reads the channel, feeds the app's core, encodes keys, and hands changed rows to the view                                        |
@@ -149,11 +149,19 @@ Both sides run a **terminal core**, or core for short: libghostty-vt's parser an
 
 No Keychain value, MCP token, or arm variable is ever in it.
 
-**An arm in a terminal.** **Open in terminal** starts the same way, but runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). The terminal holds the arm's lock, not a connection. So the arm stays locked after Cmd+Q, until its CLI exits. This isn't built yet. It differs from a shell in four ways:
+**An arm in a terminal.** **Open in terminal** runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). `terminal.open` with `kind` `arm` starts it in `takod`. The button in the app isn't built yet. `takod` works in this order:
 
-- **Its environment** is the one the arm gets in tako ([TDD 0005](0005-agents.md#start-plan)), plus `TERM`, `COLORTERM`, `TERM_PROGRAM`, and `TERM_PROGRAM_VERSION`.
-- **When the CLI exits,** `takod` ends what it left behind.
-- **After a `takod` crash,** `takod` ends a CLI that lost its terminal but still runs. Then it unlocks the arm. A CLI in your own terminal goes on ([TDD 0005](0005-agents.md#attach)).
+1. Check that the arm has an agent session with a usable ID, that it isn't working, and that you trust its repo.
+2. Reserve a terminal. The limit of 50 counts here too.
+3. Lock the arm. The terminal holds the lock, not a connection. So the arm stays locked after Cmd+Q, until its CLI exits.
+4. Close the arm's agent session in tako.
+5. Start the CLI, with no shell in between, and save its process ID and start time in the session file.
+
+If a step fails, `takod` unlocks the arm and starts no CLI. An arm's terminal differs from a shell in four ways:
+
+- **Its environment** is the one the arm gets in tako ([TDD 0005](0005-agents.md#start-plan)), plus `TERM`, `COLORTERM`, `TERM_PROGRAM`, and `TERM_PROGRAM_VERSION`. When that environment has no `LANG`, the CLI gets the one a shell gets.
+- **When the CLI exits,** `takod` ends what it left behind: SIGTERM to every process of the CLI's session, and SIGKILL after 2 seconds. Then the arm unlocks, and the app gets `terminal.exited`. A program that starts its own macOS session goes on, as with a shell.
+- **After a `takod` crash,** `takod` ends a CLI that lost its terminal but still runs, with all of its session. Then it unlocks the arm. It ends only a process with the saved ID and the saved start time. A CLI in your own terminal goes on ([TDD 0005](0005-agents.md#attach)). So do programs a CLI left behind, if the CLI ended while `takod` was down.
 - **The command to copy** names the arm, like `tako attach add-retry writer`.
 
 **Arms and bots get nothing:**
@@ -334,7 +342,7 @@ The questions are on [screen 73](../../design/previews/terminal/73-questions.png
 
 **How `takod` ends a shell:** SIGHUP, as when a terminal window closes, because an interactive shell ignores SIGINT and SIGTERM. After 2 seconds, SIGTERM to every process of the shell's session. After 2 more, SIGKILL. The session is macOS's name for the shell and all it started. `takod` looks there and not on the PTY, because macOS takes the PTY away from the other processes when the shell ends first. A program that left the session on purpose, like a Docker container, goes on.
 
-**When a shell exits by itself,** what it left in the background goes on, as in other terminal apps. `takod` quits only after the last shell has ended.
+**When a shell exits by itself,** what it left in the background goes on, as in other terminal apps. `takod` quits only after the last shell has ended. An arm's CLI [leaves nothing behind](#the-shell).
 
 A running shell doesn't delay a `takod` restart. Only arms and bots do, as in TDD 0002.
 
@@ -434,7 +442,7 @@ tako uses **its own small binding** to the official prebuilt library.
 
 ### Interfaces
 
-A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `program` (the one in front of the shell, or `null`), and `exit`: `null`, or a code or a signal.
+A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `program` (the one in front of the shell or the CLI, or `null`), and `exit`: `null`, or a code or a signal.
 
 | Method                | Params                                                                                         | Result                                                  |
 | --------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -453,7 +461,7 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 - **`program`** is what runs in front at the moment you ask. No notification says when it changes, so the app asks for the list again before it closes a terminal. It's the name macOS has for the process, so `npm` shows as `node`. A program can pick that name itself, so `takod` cleans it like a title.
 - **`terminal.clear`** removes the scrollback and all but the cursor's line, for ⇧⌘K. It clears `takod`'s core, so the old text doesn't come back on the next attach.
 
-**Notifications:** `terminal.changed` carries the session and its whole list. `terminal.exited` carries `terminal` and `exit`. A program that sets its title many times sends at most 10 changes a second. `takod.status` keeps `shells` and `terminals` for running ones only. All of this raises `PROTOCOL`.
+**Notifications:** `terminal.changed` carries the session and its whole list. `terminal.exited` carries `terminal` and `exit`. A program that sets its title many times sends at most 10 changes a second. `takod.status` keeps `shells` and `terminals` for running ones only, with `cli` for an arm's CLI. All of this raises `PROTOCOL`.
 
 ### Errors
 
@@ -464,7 +472,7 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 | `-32032` | Too many terminals | The 51st terminal                                                                                                                                         | `limit`                                                                                |
 | `-32033` | Only the app       | Another program calls a `terminal.*` method, or a development app that isn't the private copy does. Also the app, when System Integrity Protection is off |                                                                                        |
 
-Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist, `-32005` for a folder outside the session, and the codes of `arm.attach`.
+Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist or an arm of another session, `-32005` for a folder outside the session, and the codes of `arm.attach`.
 
 | What fails                              | What you see                                                                            |
 | --------------------------------------- | --------------------------------------------------------------------------------------- |

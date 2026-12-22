@@ -65,7 +65,14 @@ pub struct Agent {
     pub models: Vec<String>,
     pub grayed_out_models: Vec<GrayedOutModel>,
     pub efforts: Vec<ModelEfforts>,
-    pub attach: bool,
+    pub attach: Option<AgentCli>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentCli {
+    pub command: String,
+    pub on_path: bool,
+    pub note: Option<String>,
 }
 
 pub fn shown_name<'a>(agents: &'a [Agent], name: &'a str) -> &'a str {
@@ -116,7 +123,7 @@ mod tests {
             models: Vec::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
-            attach: true,
+            attach: None,
         };
         let agents = [claude];
         assert_eq!(shown_name(&agents, "claude-code"), "Claude Code");

@@ -3,6 +3,7 @@ mod agent_methods;
 pub mod agents;
 pub mod app_check;
 mod arm_methods;
+mod arm_terminal;
 mod arms;
 mod ask;
 mod ask_methods;

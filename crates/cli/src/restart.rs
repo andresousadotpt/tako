@@ -8,7 +8,7 @@ use crate::Cli;
 use crate::connect::{connect, connect_if_running, hello_even_on_mismatch, say_hello};
 use crate::failure::Failure;
 
-pub const END_SHELLS: &str = "End these shells? [y/N] ";
+pub const END_TERMINALS: &str = "End these terminals? [y/N] ";
 pub const NOTHING_STOPPED: &str = "Nothing stopped. takod still runs.";
 
 pub fn restart(cli: &mut Cli) -> Result<(), Failure> {
@@ -30,7 +30,7 @@ pub fn quit_when_idle(cli: &mut Cli, takod: &dyn Takod) -> Result<(), Failure> {
     hello_even_on_mismatch(takod)?;
     let status = takod.status()?;
     if !status.terminals.is_empty() {
-        confirm_end_shells(cli, &status.terminals)?;
+        confirm_end_terminals(cli, &status.terminals)?;
     }
     takod.quit_when_idle()?;
     writeln!(cli.output, "{}", restart_note(&status))?;
@@ -38,8 +38,8 @@ pub fn quit_when_idle(cli: &mut Cli, takod: &dyn Takod) -> Result<(), Failure> {
     Ok(())
 }
 
-fn confirm_end_shells(cli: &mut Cli, terminals: &[RunningTerminal]) -> Result<(), Failure> {
-    writeln!(cli.output, "These shells will end:")?;
+fn confirm_end_terminals(cli: &mut Cli, terminals: &[RunningTerminal]) -> Result<(), Failure> {
+    writeln!(cli.output, "These terminals will end:")?;
     for terminal in terminals {
         writeln!(
             cli.output,
@@ -47,7 +47,7 @@ fn confirm_end_shells(cli: &mut Cli, terminals: &[RunningTerminal]) -> Result<()
             terminal.title, terminal.session
         )?;
     }
-    write!(cli.output, "{END_SHELLS}")?;
+    write!(cli.output, "{END_TERMINALS}")?;
     cli.output.flush()?;
     let mut answer = String::new();
     cli.input.read_line(&mut answer)?;
@@ -169,6 +169,7 @@ mod tests {
                 terminal: TerminalId(number.to_string()),
                 session: SessionId("1".to_string()),
                 folder: None,
+                cli: None,
                 title: title.to_string(),
             })
             .collect();
@@ -183,7 +184,7 @@ mod tests {
     fn with_no_shells_it_asks_nothing() {
         let run = quit_with_answer(FakeTakod::new(), "");
         assert_eq!(run.result, Ok(()));
-        assert!(!run.output.contains(END_SHELLS));
+        assert!(!run.output.contains(END_TERMINALS));
         assert!(run.calls.contains(&method::QUIT_WHEN_IDLE));
     }
 
@@ -193,9 +194,9 @@ mod tests {
         assert_eq!(run.result, Ok(()));
         assert!(
             run.output
-                .contains("These shells will end:\n  npm run dev (session 1)\n")
+                .contains("These terminals will end:\n  npm run dev (session 1)\n")
         );
-        assert!(run.output.contains(END_SHELLS));
+        assert!(run.output.contains(END_TERMINALS));
         assert!(run.calls.contains(&method::QUIT_WHEN_IDLE));
     }
 

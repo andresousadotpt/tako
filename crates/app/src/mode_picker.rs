@@ -188,6 +188,8 @@ mod tests {
             in_turn: false,
             failure: None,
             goes_on: false,
+            has_agent_session: true,
+            prompt_waits: false,
         }
     }
 
@@ -219,7 +221,7 @@ mod tests {
             models: Vec::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
-            attach: true,
+            attach: None,
         }
     }
 

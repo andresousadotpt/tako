@@ -21,39 +21,42 @@ mod system;
 const SHELL_VARIABLE: &str = "SHELL";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoginShell {
+pub enum StartAs {
+    LoginShell,
+    Program { args: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PtyCommand {
     pub program: PathBuf,
+    pub start_as: StartAs,
     pub folder: PathBuf,
     pub env: BTreeMap<String, OsString>,
 }
 
 pub struct Pty {
-    shell: libc::pid_t,
+    leader: libc::pid_t,
     master: Mutex<Box<dyn MasterPty + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
 }
 
 impl Pty {
-    pub fn open(size: GridSize, shell: &LoginShell) -> io::Result<Pty> {
-        fs::read_dir(&shell.folder)?;
-        require_executable(&shell.program)?;
-        let mut command = CommandBuilder::new_default_prog();
-        command.env_clear();
-        for (name, value) in &shell.env {
-            command.env(name, value);
-        }
-        command.env(SHELL_VARIABLE, &shell.program);
-        command.cwd(&shell.folder);
+    pub fn open(size: GridSize, command: &PtyCommand) -> io::Result<Pty> {
+        fs::read_dir(&command.folder)?;
+        require_executable(&command.program)?;
         let pair = native_pty_system()
             .openpty(pty_size(size))
             .map_err(into_io)?;
-        let child = pair.slave.spawn_command(command).map_err(into_io)?;
-        let shell = child
+        let child = pair
+            .slave
+            .spawn_command(builder(command))
+            .map_err(into_io)?;
+        let leader = child
             .process_id()
             .and_then(|process| libc::pid_t::try_from(process).ok())
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         Ok(Pty {
-            shell,
+            leader,
             master: Mutex::new(pair.master),
             child: Mutex::new(child),
         })
@@ -74,11 +77,19 @@ impl Pty {
 
     pub fn program_in_front(&self) -> Option<String> {
         let group = lock(&self.master).process_group_leader()?;
-        if group == self.shell {
+        if group == self.leader {
             None
         } else {
             system::name_of(group)
         }
+    }
+
+    pub fn process(&self) -> u32 {
+        self.leader.unsigned_abs()
+    }
+
+    pub fn session(&self) -> ProcessSession {
+        ProcessSession(self.leader)
     }
 
     pub fn wait_for_exit(&self) -> io::Result<TerminalExit> {
@@ -91,30 +102,29 @@ impl Pty {
     }
 
     pub fn has_processes(&self) -> bool {
-        !self.has_exited() || !system::processes_of(self.shell).is_empty()
+        !self.has_exited() || !self.session().is_empty()
     }
 
     pub fn hang_up(&self) {
         let in_front = lock(&self.master).process_group_leader();
-        for group in [Some(self.shell), in_front].into_iter().flatten() {
+        for group in [Some(self.leader), in_front].into_iter().flatten() {
             unsafe { libc::killpg(group, libc::SIGHUP) };
         }
     }
 
     pub fn terminate(&self) {
-        self.signal_every_process(libc::SIGTERM);
+        self.session().terminate();
+        self.signal_the_leader(libc::SIGTERM);
     }
 
     pub fn kill(&self) {
-        self.signal_every_process(libc::SIGKILL);
+        self.session().kill();
+        self.signal_the_leader(libc::SIGKILL);
     }
 
-    fn signal_every_process(&self, signal: libc::c_int) {
-        for process in system::processes_of(self.shell) {
-            unsafe { libc::kill(process, signal) };
-        }
+    fn signal_the_leader(&self, signal: libc::c_int) {
         if !self.has_exited() {
-            unsafe { libc::kill(self.shell, signal) };
+            unsafe { libc::kill(self.leader, signal) };
         }
     }
 
@@ -124,7 +134,7 @@ impl Pty {
             let code = unsafe {
                 libc::waitid(
                     libc::P_PID,
-                    self.shell as libc::id_t,
+                    self.leader as libc::id_t,
                     &raw mut info,
                     libc::WEXITED | libc::WNOWAIT | options,
                 )
@@ -138,6 +148,55 @@ impl Pty {
             }
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcessSession(libc::pid_t);
+
+impl ProcessSession {
+    pub fn led_by(process: u32) -> Option<ProcessSession> {
+        let leader = libc::pid_t::try_from(process).ok()?;
+        let leads_its_own = leader > 0 && unsafe { libc::getsid(leader) } == leader;
+        leads_its_own.then_some(ProcessSession(leader))
+    }
+
+    pub fn is_empty(self) -> bool {
+        system::processes_of(self.0).is_empty()
+    }
+
+    pub fn terminate(self) {
+        self.signal(libc::SIGTERM);
+    }
+
+    pub fn kill(self) {
+        self.signal(libc::SIGKILL);
+    }
+
+    fn signal(self, signal: libc::c_int) {
+        for process in system::processes_of(self.0) {
+            unsafe { libc::kill(process, signal) };
+        }
+    }
+}
+
+fn builder(command: &PtyCommand) -> CommandBuilder {
+    let mut builder = match &command.start_as {
+        StartAs::LoginShell => CommandBuilder::new_default_prog(),
+        StartAs::Program { args } => {
+            let mut builder = CommandBuilder::new(&command.program);
+            builder.args(args);
+            builder
+        }
+    };
+    builder.env_clear();
+    for (name, value) in &command.env {
+        builder.env(name, value);
+    }
+    if command.start_as == StartAs::LoginShell {
+        builder.env(SHELL_VARIABLE, &command.program);
+    }
+    builder.cwd(&command.folder);
+    builder
 }
 
 impl Drop for Pty {
@@ -217,16 +276,21 @@ mod tests {
     }
 
     fn run(script: &str) -> Script {
+        run_as(StartAs::LoginShell, script)
+    }
+
+    fn run_as(start_as: StartAs, script: &str) -> Script {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("shell");
         fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        let shell = LoginShell {
+        let command = PtyCommand {
             program,
+            start_as,
             folder: folder.path().to_path_buf(),
             env: BTreeMap::from([("GREETING".to_string(), "hello".into())]),
         };
-        let pty = Pty::open(SIZE, &shell).unwrap();
+        let pty = Pty::open(SIZE, &command).unwrap();
         Script { folder, pty }
     }
 
@@ -259,6 +323,48 @@ mod tests {
         assert!(text.contains("GREETING=hello"), "{text}");
         assert!(text.contains(folder.to_str().unwrap()), "{text}");
         assert!(!text.contains("CARGO"), "{text}");
+    }
+
+    #[test]
+    fn a_program_gets_each_argument_as_it_is() {
+        let args = ["--resume", "a b", "$HOME", "*", "'\"\\"].map(str::to_string);
+        let start_as = StartAs::Program {
+            args: args.to_vec(),
+        };
+        let script = run_as(start_as, "printf '<%s>' \"$@\"; echo \" $0 $GREETING end\"");
+        let text = read_until(&mut script.pty.file().unwrap(), "end");
+        assert!(text.contains("<--resume><a b><$HOME><*><'\"\\>"), "{text}");
+        assert!(text.contains("/shell hello"), "{text}");
+        assert!(!text.contains("-shell"), "{text}");
+    }
+
+    #[test]
+    fn a_session_ends_without_its_leader_and_other_processes_go_on() {
+        let left_behind = "(trap '' HUP TERM; : > ready; while :; do sleep 0.1; done)";
+        let leader = "until [ -e ready ]; do sleep 0.01; done";
+        let script = run(&format!("{left_behind} & {leader}"));
+        let other = run("echo ready; read line");
+        read_until(&mut other.pty.file().unwrap(), "ready");
+        script.pty.wait_for_exit().unwrap();
+        let session = script.pty.session();
+        assert!(!session.is_empty());
+        session.terminate();
+        session.kill();
+        wait_until(|| session.is_empty());
+        assert!(!other.pty.has_exited());
+    }
+
+    #[test]
+    fn only_the_first_process_of_a_session_leads_it() {
+        let script = run("sleep 20 & echo child $! end; wait");
+        let text = read_until(&mut script.pty.file().unwrap(), "end");
+        let child = text.split_whitespace().nth(1).unwrap().parse().unwrap();
+        assert_eq!(ProcessSession::led_by(child), None);
+        assert_eq!(ProcessSession::led_by(0), None);
+        assert_eq!(
+            ProcessSession::led_by(script.pty.process()),
+            Some(script.pty.session())
+        );
     }
 
     #[test]
@@ -340,12 +446,15 @@ mod tests {
             (missing.clone(), folder.path()),
             (plain, folder.path()),
         ] {
-            let shell = LoginShell {
-                program,
-                folder: folder.to_path_buf(),
-                env: BTreeMap::new(),
-            };
-            assert!(Pty::open(SIZE, &shell).is_err(), "{shell:?}");
+            for start_as in [StartAs::LoginShell, StartAs::Program { args: Vec::new() }] {
+                let command = PtyCommand {
+                    program: program.clone(),
+                    start_as,
+                    folder: folder.to_path_buf(),
+                    env: BTreeMap::new(),
+                };
+                assert!(Pty::open(SIZE, &command).is_err(), "{command:?}");
+            }
         }
     }
 }

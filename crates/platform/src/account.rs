@@ -33,9 +33,13 @@ impl Account {
             shell: PathBuf::from(text(record.pw_shell)?),
             temp_folder: system::temp_folder(),
             ssh_agent: system::ssh_agent(),
-            locale: system::locale(),
+            locale: locale(),
         })
     }
+}
+
+pub fn locale() -> String {
+    system::locale()
 }
 
 fn own_record(buffer: &mut [c_char]) -> io::Result<libc::passwd> {

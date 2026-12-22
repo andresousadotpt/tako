@@ -4,10 +4,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-use tako_platform::pty::{LoginShell, Pty};
+use tako_platform::pty::{Pty, PtyCommand};
 use tako_protocol::terminal::{GridSize, TerminalColors, TerminalExit};
 use tako_terminal::{GhosttyCore, TerminalCore};
 
+use super::ending::end_every_process_of;
 use super::inbox::Inbox;
 use super::owner::{Listener, Owner};
 use super::queue::{ByteQueue, CHUNK_BYTES};
@@ -32,37 +33,43 @@ impl Handle {
     }
 }
 
-pub struct Opened {
-    pub handle: Handle,
-    pub start: Sender<Listener>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leftovers {
+    GoOn,
+    End,
 }
 
-pub fn open(
-    size: GridSize,
-    colors: Option<TerminalColors>,
-    title: String,
-    shell: LoginShell,
-) -> io::Result<Opened> {
+pub struct Start {
+    pub title: String,
+    pub command: PtyCommand,
+    pub leftovers: Leftovers,
+}
+
+pub struct Opened {
+    pub handle: Handle,
+    pub listen: Sender<Listener>,
+}
+
+pub fn open(size: GridSize, colors: Option<TerminalColors>, start: Start) -> io::Result<Opened> {
     let (result_sender, result) = mpsc::channel();
-    let (start, started) = mpsc::channel();
+    let (listen, listener) = mpsc::channel();
     thread::Builder::new()
         .name("terminal-owner".to_string())
-        .spawn(move || own(size, colors, title, &shell, &result_sender, &started))?;
+        .spawn(move || own(size, colors, start, &result_sender, &listener))?;
     let handle = result
         .recv()
         .map_err(|_| io::Error::other("the terminal's thread stopped"))??;
-    Ok(Opened { handle, start })
+    Ok(Opened { handle, listen })
 }
 
 fn own(
     size: GridSize,
     colors: Option<TerminalColors>,
-    title: String,
-    shell: &LoginShell,
+    start: Start,
     result: &Sender<io::Result<Handle>>,
-    started: &Receiver<Listener>,
+    listener: &Receiver<Listener>,
 ) {
-    let (core, handle, input) = match prepare(size, colors, title, shell) {
+    let (core, handle, input) = match prepare(size, colors, start) {
         Ok(prepared) => prepared,
         Err(error) => {
             let _ = result.send(Err(error));
@@ -71,7 +78,7 @@ fn own(
     };
     let owner = Owner::new(core, &handle, input);
     let _ = result.send(Ok(handle));
-    if let Ok(listener) = started.recv() {
+    if let Ok(listener) = listener.recv() {
         owner.run(&listener);
     }
 }
@@ -79,26 +86,29 @@ fn own(
 fn prepare(
     size: GridSize,
     colors: Option<TerminalColors>,
-    title: String,
-    shell: &LoginShell,
+    start: Start,
 ) -> io::Result<(GhosttyCore, Handle, Arc<ByteQueue>)> {
     let mut core = GhosttyCore::new(size).map_err(io::Error::other)?;
     if let Some(colors) = colors {
         core.set_colors(&colors);
     }
-    let pty = Arc::new(Pty::open(size, shell)?);
+    let pty = Arc::new(Pty::open(size, &start.command)?);
     let inbox = Arc::new(Inbox::default());
     let input = Arc::new(ByteQueue::new(INPUT_BYTES));
-    let started = start_reader(&pty, &inbox).and_then(|()| start_writer(pty.file()?, &input));
+    let started = start_reader(&pty, &inbox, start.leftovers)
+        .and_then(|()| start_writer(pty.file()?, &input));
     if let Err(error) = started {
         pty.kill();
         return Err(error);
     }
-    let shown = Arc::new(Mutex::new(Shown { title, exit: None }));
+    let shown = Arc::new(Mutex::new(Shown {
+        title: start.title,
+        exit: None,
+    }));
     Ok((core, Handle { pty, inbox, shown }, input))
 }
 
-fn start_reader(pty: &Arc<Pty>, inbox: &Arc<Inbox>) -> io::Result<()> {
+fn start_reader(pty: &Arc<Pty>, inbox: &Arc<Inbox>, leftovers: Leftovers) -> io::Result<()> {
     let output = pty.file()?;
     let pty = Arc::clone(pty);
     let inbox = Arc::clone(inbox);
@@ -107,6 +117,9 @@ fn start_reader(pty: &Arc<Pty>, inbox: &Arc<Inbox>) -> io::Result<()> {
         .spawn(move || {
             read_all(output, &inbox);
             let exit = pty.wait_for_exit().unwrap_or(TerminalExit::Code(-1));
+            if leftovers == Leftovers::End {
+                end_every_process_of(pty.session());
+            }
             inbox.end(exit);
         })?;
     Ok(())

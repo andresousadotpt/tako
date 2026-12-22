@@ -142,7 +142,7 @@ M1 is the first milestone, M1 Foundation.
 
 `state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`. `waits_for` says why a session needs you: `permission`, `plan`, `compare`, `failed`, or `null`.
 
-`shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, `folder`, and `title`, so a client can show which shells a restart ends.
+`shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, `folder`, and `title`, so a client can show what a restart ends. An arm's CLI also has `cli`, with its `arm`, `agent_name`, and `repo` ([TDD 0016](0016-terminal.md#the-shell)).
 
 No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name` is 1 to 64 letters, digits, `-`, `_`, or `.`, like `linear-token` in `${keychain:linear-token}`. A `value` can't be empty. On Linux, `takod` has no secret store yet, so the `secret.*` methods get `-32006`.
 
@@ -303,7 +303,7 @@ The app registers and kickstarts only when it runs from `tako.app` and `TAKO_HOM
 **`tako restart`** (#6): restarts `takod`, for a mismatch when the app is closed.
 
 1. The CLI connects and says hello. A mismatch doesn't block it: `takod.status` and `takod.quit_when_idle` are in the stable core.
-2. If terminal shells run, it lists them and asks "End these shells? [y/N]". If you answer no, it quits and stops nothing.
+2. If terminals run, shells or an arm's CLI, it lists them under "These terminals will end:" and asks "End these terminals? [y/N]". If you answer no, it quits and stops nothing.
 3. It calls `takod.quit_when_idle` and prints "Restarting takod when 3 arms finish".
 4. When the socket closes, it waits until the old `takod` lets go of `takod.lock`, for at most 5 seconds. `takod` closes connections before it quits, and a kickstart of a service that still runs does nothing.
 5. It calls `connect_or_start()`, which kickstarts `takod`, and says hello again.

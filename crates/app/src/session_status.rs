@@ -107,6 +107,8 @@ mod tests {
             in_turn,
             failure: None,
             goes_on: false,
+            has_agent_session: true,
+            prompt_waits: false,
         }
     }
 

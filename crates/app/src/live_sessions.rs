@@ -653,6 +653,8 @@ mod tests {
             in_turn: false,
             failure: None,
             goes_on: false,
+            has_agent_session: true,
+            prompt_waits: false,
         }
     }
 
@@ -761,6 +763,8 @@ mod tests {
             in_turn: true,
             failure: None,
             goes_on: false,
+            has_agent_session: true,
+            prompt_waits: false,
             ..arm_info()
         };
         let live = opened(vec![arm]);

@@ -11,7 +11,10 @@ use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
 use crate::error::ServeError;
-use crate::{agent_methods, arm_methods, attach_methods, layout, mcp, start, storage, worktrees};
+use crate::{
+    agent_methods, arm_methods, attach_methods, layout, mcp, start, storage, terminal_methods,
+    worktrees,
+};
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -51,7 +54,7 @@ pub async fn serve(
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);
     arm_methods::stop_every_arm(&daemon).await;
-    daemon.terminals().end_all().await;
+    terminal_methods::end_all(&daemon).await;
     start::remove_socket(&home);
     let _ = timeout(FLUSH_TIMEOUT, connections.join_all()).await;
     Ok(reason)

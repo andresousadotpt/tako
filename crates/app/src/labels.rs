@@ -304,7 +304,7 @@ pub fn can_attach(arm: &SessionArm, agents: &[Agent]) -> bool {
     agents
         .iter()
         .find(|agent| agent.name == arm.agent)
-        .is_none_or(|agent| agent.attach)
+        .is_none_or(|agent| agent.attach.is_some())
 }
 
 pub fn shown_pause(arm: &SessionArm) -> Option<&ArmPause> {
@@ -783,6 +783,7 @@ pub fn relative(path: &Path, worktree: &Path) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use tako_protocol::agent::AgentCli;
     use tako_protocol::storage::RepoId;
 
     use super::*;
@@ -817,6 +818,8 @@ mod tests {
             in_turn,
             failure: None,
             goes_on: false,
+            has_agent_session: true,
+            prompt_waits: false,
         }
     }
 
@@ -832,7 +835,11 @@ mod tests {
             models: Vec::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
-            attach,
+            attach: attach.then(|| AgentCli {
+                command: "claude".to_string(),
+                on_path: true,
+                note: None,
+            }),
         }
     }
 

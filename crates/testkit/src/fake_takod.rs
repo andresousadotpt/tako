@@ -544,13 +544,16 @@ impl Takod for FakeTakod {
 
     fn open_terminal(&self, params: &TerminalOpenParams) -> Result<Terminal, CallError> {
         self.answer(method::TERMINAL_OPEN, json!(params), || {
-            let TerminalStart::Shell { folder } = &params.start;
+            let (folder, arm, title) = match &params.start {
+                TerminalStart::Shell { folder } => (folder.clone(), None, "zsh"),
+                TerminalStart::Arm { arm } => (PathBuf::new(), Some(arm.clone()), "Claude Code"),
+            };
             Ok(Terminal {
                 terminal: TerminalId("1".to_string()),
                 session: params.session.clone(),
-                folder: folder.clone(),
-                arm: None,
-                title: "zsh".to_string(),
+                folder,
+                arm,
+                title: title.to_string(),
                 program: None,
                 exit: None,
             })

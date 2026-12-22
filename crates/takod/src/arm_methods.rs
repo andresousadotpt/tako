@@ -196,7 +196,7 @@ pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcErr
         })
 }
 
-fn with_own_sandbox(daemon: &Daemon, agent: &str, plan: StartPlan) -> StartPlan {
+pub fn with_own_sandbox(daemon: &Daemon, agent: &str, plan: StartPlan) -> StartPlan {
     let on = daemon
         .agents()
         .profile(agent)

@@ -42,6 +42,12 @@ pub struct Attach {
     pub note: Option<String>,
 }
 
+impl Attach {
+    pub fn program(&self) -> &str {
+        self.command.split_whitespace().next().unwrap_or_default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
     Npm(NpmStart),

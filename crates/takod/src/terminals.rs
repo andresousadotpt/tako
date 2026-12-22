@@ -11,23 +11,31 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tako_platform::pty::Pty;
+use tako_protocol::arm::ArmId;
 use tako_protocol::terminal::{Terminal, TerminalColors};
-use tako_protocol::types::{RunningTerminal, SessionId, TerminalId};
+use tako_protocol::types::{RunningCli, RunningTerminal, SessionId, TerminalId};
 use tako_terminal::clean_name;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 pub use channel::Connected;
+pub use ending::end_every_process_of;
 pub use inbox::{Attach, Command};
 pub use owner::{Change, Listener};
 use start::Handle;
-pub use start::{Opened, open};
+pub use start::{Leftovers, Opened, Start, open};
 
 pub const MAX_TERMINALS: usize = 50;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Origin {
+    pub session: SessionId,
+    pub folder: PathBuf,
+    pub cli: Option<RunningCli>,
+}
+
 struct Entry {
-    session: SessionId,
-    folder: PathBuf,
+    origin: Origin,
     handle: Handle,
     is_closing: bool,
 }
@@ -65,41 +73,41 @@ impl Place<'_> {
         id(self.number)
     }
 
-    pub fn take(
-        self,
-        session: SessionId,
-        folder: PathBuf,
-        opened: Opened,
-        listener: Listener,
-    ) -> Terminal {
+    pub fn take(self, origin: Origin, opened: Opened, listener: Listener) -> Terminal {
         let entry = Entry {
-            session,
-            folder,
+            origin,
             handle: opened.handle,
             is_closing: false,
         };
         let shown = terminal(self.number, &entry);
-        let mut state = self.terminals.state();
-        state.entries.insert(self.number, entry);
-        self.terminals.held.send_replace(state.entries.len());
-        let _ = opened.start.send(listener);
+        self.terminals.state().entries.insert(self.number, entry);
+        let _ = opened.listen.send(listener);
         shown
+    }
+}
+
+impl State {
+    fn held(&self) -> usize {
+        self.opening + self.entries.len()
     }
 }
 
 impl Drop for Place<'_> {
     fn drop(&mut self) {
-        self.terminals.state().opening -= 1;
+        let mut state = self.terminals.state();
+        state.opening -= 1;
+        self.terminals.held.send_replace(state.held());
     }
 }
 
 impl Terminals {
     pub fn reserve(&self) -> Option<Place<'_>> {
         let mut state = self.state();
-        if state.opening + state.entries.len() >= MAX_TERMINALS {
+        if state.held() >= MAX_TERMINALS {
             return None;
         }
         state.opening += 1;
+        self.held.send_replace(state.held());
         state.last_number += 1;
         Some(Place {
             terminals: self,
@@ -127,7 +135,7 @@ impl Terminals {
         self.state()
             .entries
             .iter()
-            .filter(|(_, entry)| !entry.is_closing && entry.session == *session)
+            .filter(|(_, entry)| !entry.is_closing && entry.origin.session == *session)
             .map(|(number, entry)| terminal(*number, entry))
             .collect()
     }
@@ -147,8 +155,9 @@ impl Terminals {
                 let shown = entry.handle.shown();
                 shown.exit.is_none().then(|| RunningTerminal {
                     terminal: id(*number),
-                    session: entry.session.clone(),
-                    folder: Some(entry.folder.clone()),
+                    session: entry.origin.session.clone(),
+                    folder: Some(entry.origin.folder.clone()),
+                    cli: entry.origin.cli.clone(),
                     title: shown.title,
                 })
             })
@@ -156,7 +165,7 @@ impl Terminals {
     }
 
     pub fn session_of(&self, terminal: &TerminalId) -> Option<SessionId> {
-        self.with(terminal, |entry| entry.session.clone())
+        self.with(terminal, |entry| entry.origin.session.clone())
     }
 
     pub fn send(&self, terminal: &TerminalId, command: Command) -> bool {
@@ -167,19 +176,36 @@ impl Terminals {
     pub fn close(&self, terminal: &TerminalId) -> Option<SessionId> {
         self.with(terminal, |entry| {
             entry.is_closing = true;
-            entry.session.clone()
+            entry.origin.session.clone()
         })
     }
 
     pub fn close_every_one_of(&self, session: &SessionId) -> Vec<TerminalId> {
-        self.close_where(|entry| entry.session == *session)
+        self.close_where(|entry| entry.origin.session == *session)
+    }
+
+    pub fn close_all(&self) -> Vec<TerminalId> {
+        self.state().is_stopping = true;
+        self.close_where(|_| true)
+    }
+
+    pub fn arms_in(&self, terminals: &[TerminalId]) -> Vec<(ArmId, TerminalId)> {
+        let state = self.state();
+        terminals
+            .iter()
+            .filter_map(|terminal| {
+                let entry = state.entries.get(&number(terminal)?)?;
+                let cli = entry.origin.cli.as_ref()?;
+                Some((cli.arm.clone(), terminal.clone()))
+            })
+            .collect()
     }
 
     pub async fn end(&self, terminals: &[TerminalId]) {
         let mut ending = JoinSet::new();
         for terminal in terminals {
-            if let Some(pty) = self.pty(terminal) {
-                ending.spawn_blocking(move || ending::end_shell(&pty));
+            if let Some((pty, end)) = self.ending_of(terminal) {
+                ending.spawn_blocking(move || end(&pty));
             }
         }
         ending.join_all().await;
@@ -189,13 +215,10 @@ impl Terminals {
                 entry.handle.inbox.close();
             }
         }
-        self.held.send_replace(state.entries.len());
+        self.held.send_replace(state.held());
     }
 
-    pub async fn end_all(&self) {
-        self.state().is_stopping = true;
-        let terminals = self.close_where(|_| true);
-        self.end(&terminals).await;
+    pub async fn until_all_have_ended(&self) {
         let _ = self.held.subscribe().wait_for(|held| *held == 0).await;
     }
 
@@ -211,10 +234,15 @@ impl Terminals {
             .collect()
     }
 
-    fn pty(&self, terminal: &TerminalId) -> Option<Arc<Pty>> {
+    fn ending_of(&self, terminal: &TerminalId) -> Option<(Arc<Pty>, ending::EndProcesses)> {
         let number = number(terminal)?;
         let state = self.state();
-        Some(Arc::clone(&state.entries.get(&number)?.handle.pty))
+        let entry = state.entries.get(&number)?;
+        let end = match entry.origin.cli {
+            Some(_) => ending::end_cli,
+            None => ending::end_shell,
+        };
+        Some((Arc::clone(&entry.handle.pty), end))
     }
 
     fn with<T>(&self, terminal: &TerminalId, act: impl FnOnce(&mut Entry) -> T) -> Option<T> {
@@ -250,9 +278,9 @@ fn terminal(number: u64, entry: &Entry) -> Terminal {
     };
     Terminal {
         terminal: id(number),
-        session: entry.session.clone(),
-        folder: entry.folder.clone(),
-        arm: None,
+        session: entry.origin.session.clone(),
+        folder: entry.origin.folder.clone(),
+        arm: entry.origin.cli.as_ref().map(|cli| cli.arm.clone()),
         title: shown.title,
         program,
         exit: shown.exit,

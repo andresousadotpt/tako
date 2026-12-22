@@ -3,7 +3,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arm::ArmId;
 use crate::model::ModelSetting;
+use crate::storage::RepoId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -50,7 +52,16 @@ pub struct RunningTerminal {
     pub session: SessionId,
     #[serde(default)]
     pub folder: Option<PathBuf>,
+    #[serde(default)]
+    pub cli: Option<RunningCli>,
     pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunningCli {
+    pub arm: ArmId,
+    pub agent_name: String,
+    pub repo: RepoId,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

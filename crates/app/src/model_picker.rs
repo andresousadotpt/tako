@@ -405,7 +405,7 @@ mod tests {
                     efforts: vec!["max".to_string()],
                 },
             ],
-            attach: true,
+            attach: None,
         }
     }
 
@@ -431,6 +431,8 @@ mod tests {
             in_turn: false,
             failure: None,
             goes_on: false,
+            has_agent_session: true,
+            prompt_waits: false,
         }
     }
 

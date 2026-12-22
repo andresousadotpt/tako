@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tako_protocol::agent::{
-    Agent, AgentFetchParams, AgentListResult, AgentSource, AgentState, PermissionMode,
+    Agent, AgentCli, AgentFetchParams, AgentListResult, AgentSource, AgentState, PermissionMode,
 };
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
@@ -72,10 +72,10 @@ use tako_protocol::trust::{
     TrustChange, TrustItem, TrustState,
 };
 use tako_protocol::types::{
-    ClientKind, Empty, HelloParams, HelloResult, MismatchData, RunningTerminal, SecretCheckResult,
-    SecretNameParams, SecretSetParams, SessionId, SessionListResult, SessionOpenParams,
-    SessionOpenResult, SessionState, SessionStateChanged, SessionSummary, ShowSessionParams,
-    Status, StopAllResult, StopReason, Stopping, TerminalId, WaitsFor,
+    ClientKind, Empty, HelloParams, HelloResult, MismatchData, RunningCli, RunningTerminal,
+    SecretCheckResult, SecretNameParams, SecretSetParams, SessionId, SessionListResult,
+    SessionOpenParams, SessionOpenResult, SessionState, SessionStateChanged, SessionSummary,
+    ShowSessionParams, Status, StopAllResult, StopReason, Stopping, TerminalId, WaitsFor,
 };
 use tako_protocol::worktree::{
     ChangedFile, FailedRead, FileStatus, GitFailedData, Watching, Worktree, WorktreeWatchParams,
@@ -107,13 +107,27 @@ fn status() -> Status {
         sessions: 1,
         arms: 0,
         bots: 0,
-        shells: 1,
-        terminals: vec![RunningTerminal {
-            terminal: TerminalId("1".to_string()),
-            session: session(),
-            folder: Some(PathBuf::from("/Users/example/repos/api")),
-            title: "npm run dev".to_string(),
-        }],
+        shells: 2,
+        terminals: vec![
+            RunningTerminal {
+                terminal: TerminalId("1".to_string()),
+                session: session(),
+                folder: Some(PathBuf::from("/Users/example/repos/api")),
+                cli: None,
+                title: "npm run dev".to_string(),
+            },
+            RunningTerminal {
+                terminal: TerminalId("3".to_string()),
+                session: session(),
+                folder: Some(worktree()),
+                cli: Some(RunningCli {
+                    arm: arm(),
+                    agent_name: "Claude Code".to_string(),
+                    repo: RepoId("github.com/acme/api".to_string()),
+                }),
+                title: "Claude Code".to_string(),
+            },
+        ],
         draining: false,
     }
 }
@@ -836,7 +850,13 @@ fn claude_code() -> Agent {
                 efforts: Vec::new(),
             },
         ],
-        attach: true,
+        attach: Some(AgentCli {
+            command: "claude".to_string(),
+            on_path: true,
+            note: Some(
+                "Claude Code may ask once per repo whether you trust it. Pick Yes.".to_string(),
+            ),
+        }),
     }
 }
 
@@ -852,7 +872,7 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         models: Vec::new(),
         grayed_out_models: Vec::new(),
         efforts: Vec::new(),
-        attach: false,
+        attach: None,
     };
     vec![
         ("agent-list-request", request(method::AGENT_LIST, None)),
@@ -1243,6 +1263,8 @@ fn session_info() -> SessionInfo {
                 in_turn: true,
                 failure: None,
                 goes_on: false,
+                has_agent_session: true,
+                prompt_waits: false,
             },
             SessionArm {
                 arm: ArmId("codex-1".to_string()),
@@ -1265,6 +1287,8 @@ fn session_info() -> SessionInfo {
                     at: "2026-12-21T14:05:00Z".to_string(),
                 }),
                 goes_on: true,
+                has_agent_session: false,
+                prompt_waits: true,
             },
         ],
         first_message: Some(FirstMessage {
@@ -1760,6 +1784,17 @@ fn terminal() -> Terminal {
     }
 }
 
+fn arm_terminal() -> Terminal {
+    Terminal {
+        terminal: TerminalId("3".to_string()),
+        folder: worktree(),
+        arm: Some(arm()),
+        title: "Claude Code".to_string(),
+        program: None,
+        ..terminal()
+    }
+}
+
 fn ended_terminal() -> Terminal {
     Terminal {
         terminal: TerminalId("2".to_string()),
@@ -1805,6 +1840,18 @@ fn terminal_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         ("terminal-open-result", result(terminal())),
+        (
+            "terminal-open-arm-request",
+            request(
+                method::TERMINAL_OPEN,
+                Some(value(TerminalOpenParams {
+                    session: session(),
+                    size: grid_size(),
+                    start: TerminalStart::Arm { arm: arm() },
+                })),
+            ),
+        ),
+        ("terminal-open-arm-result", result(arm_terminal())),
         (
             "terminal-list-request",
             request(

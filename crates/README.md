@@ -66,7 +66,8 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `ask`              | The first message for **Ask an agent**: `ask::report` fills the facts of an error, `ask::steps` finds an arm's last tool calls, and `ask::template` renders the text                                                                                                    |
 | `ask_methods`      | Answer `error.ask`: redact the first message, keep it in a new session, and show the session in the app. See [TDD 0010](../docs/tdds/0010-ask-an-agent.md)                                                                                                              |
 | `attach_methods`   | Answer `arm.attach`, `arm.cli_started`, and `arm.detach`. Every second, unlock the arms whose agent's CLI ended. See [Arms](#arms)                                                                                                                                      |
-| `terminals`        | Your shells: open one, own its core, the limit of 50, and how a shell ends. See [Terminals](#terminals)                                                                                                                                                                 |
+| `arm_terminal`     | Open an arm's CLI in a terminal, with the arm's environment. Unlock the arm when the CLI ends. After a crash, end a CLI that lost its terminal. See [Terminals](#terminals)                                                                                             |
+| `terminals`        | Your shells and the arms' CLIs: open one, own its core, the limit of 50, and how each one ends. See [Terminals](#terminals)                                                                                                                                             |
 | `terminal_methods` | Answer `terminal.*`. Send `terminal.changed` and `terminal.exited`                                                                                                                                                                                                      |
 | `mcp`              | tako's MCP server, MCP tokens, the context text, and your MCP servers. See [tako's MCP server](#takos-mcp-server) and [Your MCP servers](#your-mcp-servers)                                                                                                             |
 | `mcp_methods`      | Answer `mcp_server.list`, `add`, `remove`, `copy`, `add_to_agent`, `report_sign_in`, `sign_in`, and `reconnect`. Send `mcp_server.changed` when a server, a secret, `mcp.json`, an agent's capabilities, or a sign-in change                                            |
@@ -132,33 +133,33 @@ The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-pro
 
 An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#acp-client)). `arm.start` picks the repo and builds the start plan, then a runner task creates the worktree and owns the arm until it stops.
 
-| File                    | Job                                                                                                                                      |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `acp/process.rs`        | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it                                  |
-| `acp/group.rs`          | An agent's process group: signal it only while `takod` holds its ID, and stop what the agent left running                                |
-| `acp/leader.rs`         | Wait for the agent to exit, and keep it as a zombie so its ID isn't used again                                                           |
-| `acp/pipe.rs`           | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes                                             |
-| `acp/client.rs`         | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON                                 |
-| `acp/mode.rs`           | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes                                   |
-| `acp/model.rs`          | Find the agent's `model` and `thought_level` options by category, and read their values                                                  |
-| `acp/permission.rs`     | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest                                               |
-| `acp/request.rs`        | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`                                      |
-| `arms/runner.rs`        | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash                                     |
-| `arms/gate.rs`          | The arm's rules, cached until a rule file changes, the deny rules it hands the agent at the start, and the rules **Always allow** offers |
-| `arms/modes.rs`         | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes                                         |
-| `arms/model.rs`         | Set the arm's model, then its effort, read both back, keep the efforts each model lists, and build `arm.model`                           |
-| `arms/batch.rs`         | Join an arm's text chunks and send them at most every 50 ms                                                                              |
-| `arms/permissions.rs`   | Open permission requests until you answer, or a cancel or stop answers `cancelled`                                                       |
-| `arms/redaction.rs`     | Redact each `arm.update` and each permission prompt's tool call and options before the app gets it                                       |
-| `arms/failure.rs`       | Build `arm.failed` and `arm.turn_failed`: the redacted message, the last stderr lines, and the time                                      |
-| `arms/pause.rs`         | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart                                 |
-| `arms/queued.rs`        | A prompt in an arm's `queue`: yours, one to send again, or tako's "Go on"                                                                |
-| `arms/comeback.rs`      | The transcript of an arm that comes back: the agent's replay or the one `takod` kept, then the waiting prompts                           |
-| `arms/workplace.rs`     | Create or join the arm's worktree, and keep its entry and agent session ID in the session file                                           |
-| `arms/agent_session.rs` | Check an agent session ID: which characters it holds, and how long it is                                                                 |
-| `arms/temp.rs`          | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                               |
-| `arms/attach.rs`        | The attach lock: who holds each attached arm. A prompt to a locked arm gets `-32010`                                                     |
-| `arms/holder.rs`        | Who holds an attach lock: the process ID and the start time of `tako` and of the agent's CLI. Tell whether they ended                    |
+| File                    | Job                                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `acp/process.rs`        | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it                                                              |
+| `acp/group.rs`          | An agent's process group: signal it only while `takod` holds its ID, and stop what the agent left running                                                            |
+| `acp/leader.rs`         | Wait for the agent to exit, and keep it as a zombie so its ID isn't used again                                                                                       |
+| `acp/pipe.rs`           | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes                                                                         |
+| `acp/client.rs`         | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON                                                             |
+| `acp/mode.rs`           | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes                                                               |
+| `acp/model.rs`          | Find the agent's `model` and `thought_level` options by category, and read their values                                                                              |
+| `acp/permission.rs`     | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest                                                                           |
+| `acp/request.rs`        | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`                                                                  |
+| `arms/runner.rs`        | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash                                                                 |
+| `arms/gate.rs`          | The arm's rules, cached until a rule file changes, the deny rules it hands the agent at the start, and the rules **Always allow** offers                             |
+| `arms/modes.rs`         | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes                                                                     |
+| `arms/model.rs`         | Set the arm's model, then its effort, read both back, keep the efforts each model lists, and build `arm.model`                                                       |
+| `arms/batch.rs`         | Join an arm's text chunks and send them at most every 50 ms                                                                                                          |
+| `arms/permissions.rs`   | Open permission requests until you answer, or a cancel or stop answers `cancelled`                                                                                   |
+| `arms/redaction.rs`     | Redact each `arm.update` and each permission prompt's tool call and options before the app gets it                                                                   |
+| `arms/failure.rs`       | Build `arm.failed` and `arm.turn_failed`: the redacted message, the last stderr lines, and the time                                                                  |
+| `arms/pause.rs`         | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart                                                             |
+| `arms/queued.rs`        | A prompt in an arm's `queue`: yours, one to send again, or tako's "Go on"                                                                                            |
+| `arms/comeback.rs`      | The transcript of an arm that comes back: the agent's replay or the one `takod` kept, then the waiting prompts                                                       |
+| `arms/workplace.rs`     | Create or join the arm's worktree, and keep its entry and agent session ID in the session file                                                                       |
+| `arms/agent_session.rs` | Check an agent session ID: which characters it holds, and how long it is                                                                                             |
+| `arms/temp.rs`          | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                                                           |
+| `arms/attach.rs`        | The attach lock: who holds each attached arm, and what may unlock it: a connection, a terminal, or the cleanup after a crash. A prompt to a locked arm gets `-32010` |
+| `arms/holder.rs`        | Who holds an attach lock: the process ID and the start time of `tako` and of the agent's CLI. A CLI in a tako terminal has its own field. Tell whether they ended    |
 
 - **Stop order.** `session/cancel`, up to 2 seconds for the turn to end, `session/close` when the agent has it, then close stdin, and SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart. Then SIGTERM and SIGKILL to what the agent left running. When `takod` quits, it skips `session/close` and keeps the arm in the session file.
 - **Worktrees.** An arm runs in its own worktree, `~/.tako/worktrees/<repo ID>/<session>/<arm>`, on the branch `tako/<session>/<arm>`. Arms that share a worktree take turns: one turn at a time.
@@ -590,23 +591,23 @@ Stack trace:
 
 A terminal is a login shell on a PTY, outside every sandbox ([TDD 0016](../docs/tdds/0016-terminal.md)). It goes on when the app quits.
 
-| File                               | Job                                                                                                 |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `platform/src/pty.rs`              | The PTY: start a login shell, resize, the program in front, wait for the exit, and send signals     |
-| `platform/src/account.rs`          | Your macOS account: name, home, shell, temp folder, SSH agent, and locale                           |
-| `takod/src/terminals.rs`           | Every terminal: the limit, the list per session, the running ones for `takod.status`, and closing   |
-| `takod/src/terminals/shell.rs`     | The shell's environment: a fixed list, never a copy of `takod`'s                                    |
-| `takod/src/terminals/start.rs`     | Open one terminal and start its threads: one reads the PTY, one owns the core, one writes the input |
-| `takod/src/terminals/owner.rs`     | The owner thread: feed the core and the channel, attach, resize, clear, and answer programs         |
-| `takod/src/terminals/channel.rs`   | The binary channel: send output, read keys, and check that they come from the app                   |
-| `takod/src/terminals/queue.rs`     | A queue of bytes with a limit, for output to the app and input to the shell                         |
-| `takod/src/terminals/inbox.rs`     | What waits for the owner: commands first, then at most 2 chunks of output                           |
-| `takod/src/terminals/ending.rs`    | End a shell: SIGHUP, then SIGTERM, then SIGKILL, 2 seconds apart                                    |
-| `takod/src/terminal_methods.rs`    | The `terminal.*` methods and notifications                                                          |
-| `protocol/src/terminal/channel.rs` | The app's end of the binary channel: the socket, and the bytes already read                         |
+| File                               | Job                                                                                                                              |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `platform/src/pty.rs`              | The PTY: start a login shell, resize, the program in front, wait for the exit, and send signals                                  |
+| `platform/src/account.rs`          | Your macOS account: name, home, shell, temp folder, SSH agent, and locale                                                        |
+| `takod/src/terminals.rs`           | Every terminal: the limit, the list per session, the running ones for `takod.status`, and closing                                |
+| `takod/src/terminals/shell.rs`     | The shell's environment: a fixed list, never a copy of `takod`'s. Also the variables that every terminal gets                    |
+| `takod/src/terminals/start.rs`     | Open one terminal for a shell or an arm's CLI, and start its threads: one reads the PTY, one owns the core, one writes the input |
+| `takod/src/terminals/owner.rs`     | The owner thread: feed the core and the channel, attach, resize, clear, and answer programs                                      |
+| `takod/src/terminals/channel.rs`   | The binary channel: send output, read keys, and check that they come from the app                                                |
+| `takod/src/terminals/queue.rs`     | A queue of bytes with a limit, for output to the app and input to the shell                                                      |
+| `takod/src/terminals/inbox.rs`     | What waits for the owner: commands first, then at most 2 chunks of output                                                        |
+| `takod/src/terminals/ending.rs`    | End a shell or a CLI: SIGHUP, then SIGTERM, then SIGKILL, 2 seconds apart. End what a CLI left behind                            |
+| `takod/src/terminal_methods.rs`    | The `terminal.*` methods and notifications                                                                                       |
+| `protocol/src/terminal/channel.rs` | The app's end of the binary channel: the socket, and the bytes already read                                                      |
 
 - **No text in a log.** Never log a title, a command, or output.
-- **Tests.** [integration/tests/terminals.rs](integration/tests/terminals.rs) opens terminals over the socket with a small script as the shell and a temp home. `TerminalSetup` in [integration/src/terminals.rs](integration/src/terminals.rs) sets them up. The test program plays the app. [integration/tests/terminal_channel.rs](integration/tests/terminal_channel.rs) attaches to them.
+- **Tests.** [integration/tests/terminals.rs](integration/tests/terminals.rs) opens terminals over the socket with a small script as the shell and a temp home. `TerminalSetup` in [integration/src/terminals.rs](integration/src/terminals.rs) sets them up. The test program plays the app. [integration/tests/terminal_channel.rs](integration/tests/terminal_channel.rs) attaches to them. [integration/tests/arm_terminal.rs](integration/tests/arm_terminal.rs) opens an arm's CLI, and starts `takod` again after a crash.
 - **Memory and speed.** [integration/examples/terminal-cost.rs](integration/examples/terminal-cost.rs) prints the memory of a terminal, the time to attach, and what an app that stops reading costs. A release build has no app check for development, so turn on debug assertions for two crates:
 
 ```sh

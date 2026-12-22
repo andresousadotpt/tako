@@ -576,6 +576,7 @@ fn an_old_takod_with_two_shells(takod: &FakeTakod) {
         terminal: TerminalId(title.to_string()),
         session: SessionId(session.to_string()),
         folder: Some(sample_folder(folder)),
+        cli: None,
         title: title.to_string(),
     };
     takod.fail_hello_with(RpcError::protocol_mismatch(

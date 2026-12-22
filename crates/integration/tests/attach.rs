@@ -356,7 +356,7 @@ fn lists_attach(attachable: &Attachable) -> bool {
     let agents = attachable.arms.app.list_agents().unwrap().agents;
     agents
         .iter()
-        .any(|agent| agent.name == AGENT && agent.attach)
+        .any(|agent| agent.name == AGENT && agent.attach.is_some())
 }
 
 #[test]

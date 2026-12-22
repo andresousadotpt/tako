@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"terminal.open","params":{"session":"api","size":{"cell_height":17,"cell_width":8,"columns":120,"rows":40},"start":{"arm":"claude-code-1","kind":"arm"}}}

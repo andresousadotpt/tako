@@ -4,20 +4,28 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use tako_platform::account::Account;
-use tako_platform::pty::LoginShell;
+use tako_platform::pty::{PtyCommand, StartAs};
 use tako_protocol::VERSION;
 
-const FIXED: [(&str, &str); 4] = [
-    ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
+const FIRST_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+const ABOUT_THE_TERMINAL: [(&str, &str); 4] = [
     ("TERM", "xterm-256color"),
     ("COLORTERM", "truecolor"),
     ("TERM_PROGRAM", "tako"),
+    ("TERM_PROGRAM_VERSION", VERSION),
 ];
 
-pub fn login_shell(account: Account, folder: PathBuf) -> LoginShell {
-    LoginShell {
+pub fn about_the_terminal() -> impl Iterator<Item = (String, OsString)> {
+    ABOUT_THE_TERMINAL
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value.into()))
+}
+
+pub fn login_shell(account: Account, folder: PathBuf) -> PtyCommand {
+    PtyCommand {
         env: environment(&account),
         program: account.shell,
+        start_as: StartAs::LoginShell,
         folder,
     }
 }
@@ -48,23 +56,22 @@ fn environment(account: &Account) -> BTreeMap<String, OsString> {
         ("SSH_AUTH_SOCK", account.ssh_agent.as_deref()),
     ];
     let yours = [
+        ("PATH", FIRST_PATH.as_ref()),
         ("HOME", account.home.as_os_str()),
         ("SHELL", account.shell.as_os_str()),
         ("USER", account.name.as_ref()),
         ("LOGNAME", account.name.as_ref()),
         ("LANG", account.locale.as_ref()),
-        ("TERM_PROGRAM_VERSION", VERSION.as_ref()),
     ];
-    FIXED
+    yours
         .into_iter()
-        .map(|(name, value)| (name, value.as_ref()))
-        .chain(yours)
         .chain(
             optional
                 .into_iter()
                 .filter_map(|(name, path)| Some((name, path?.as_os_str()))),
         )
         .map(|(name, value)| (name.to_string(), value.to_os_string()))
+        .chain(about_the_terminal())
         .collect()
 }
 

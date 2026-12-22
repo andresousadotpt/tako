@@ -165,6 +165,7 @@ fn shell_status() -> Status {
             terminal: TerminalId("t1".to_string()),
             session: SessionId("1".to_string()),
             folder: Some(PathBuf::from("/Users/example/repos/api")),
+            cli: None,
             title: "npm run dev".to_string(),
         }],
         ..Status::default()
@@ -766,7 +767,11 @@ fn ready_agent(name: &str) -> serde_json::Value {
         "models": [],
         "grayed_out_models": [],
         "efforts": [],
-        "attach": true,
+        "attach": {
+            "command": "claude",
+            "on_path": true,
+            "note": "Claude Code may ask once per repo whether you trust it. Pick Yes.",
+        },
     })
 }
 

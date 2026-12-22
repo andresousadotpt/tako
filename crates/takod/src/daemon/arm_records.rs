@@ -34,18 +34,25 @@ pub struct Won {
 
 impl Daemon {
     pub fn save_arm_queue(&self, arm: &ArmId) {
-        let mut shared = self.shared();
-        let Some(queue) = self.arms.queue_of(arm) else {
-            return;
-        };
-        let has_changed = shared
-            .sessions
-            .record(arm)
-            .is_some_and(|(_, record)| record.queue != queue);
-        if has_changed {
+        let changed = {
+            let mut shared = self.shared();
+            let Some(queue) = self.arms.queue_of(arm) else {
+                return;
+            };
+            let Some((_, record)) = shared.sessions.record(arm) else {
+                return;
+            };
+            if record.queue == queue {
+                return;
+            }
+            let starts_or_ends_the_wait = record.queue.is_empty() != queue.is_empty();
             shared
                 .sessions
-                .change_arm(arm, |record| record.queue = queue);
+                .change_arm(arm, |record| record.queue = queue)
+                .filter(|_| starts_or_ends_the_wait)
+        };
+        if let Some(file) = changed {
+            self.notify_session_changed(&file);
         }
     }
 

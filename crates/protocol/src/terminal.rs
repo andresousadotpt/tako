@@ -59,6 +59,7 @@ pub enum TerminalExit {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TerminalStart {
     Shell { folder: PathBuf },
+    Arm { arm: ArmId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

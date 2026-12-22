@@ -12,6 +12,7 @@ use tako_protocol::session::SessionRepo;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
+use crate::arms::agent_session::AgentSessionId;
 use crate::arms::holder::Holder;
 use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
@@ -56,6 +57,16 @@ pub struct ArmRecord {
     pub failure: Option<ArmFailed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached: Option<Holder>,
+}
+
+impl ArmRecord {
+    pub fn usable_agent_session(&self) -> Option<AgentSessionId> {
+        AgentSessionId::parse(self.agent_session.as_deref()?)
+    }
+
+    pub fn has_agent_session(&self) -> bool {
+        self.usable_agent_session().is_some()
+    }
 }
 
 impl SessionFile {
@@ -215,6 +226,7 @@ mod tests {
                     process: 4330,
                     started: 1_766_400_002_654_321,
                 }),
+                terminal_cli: None,
             }),
         });
         file.model = Some(ModelSetting {

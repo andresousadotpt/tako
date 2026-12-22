@@ -55,6 +55,10 @@ pub struct SessionArm {
     pub failure: Option<ArmFailed>,
     #[serde(default)]
     pub goes_on: bool,
+    #[serde(default)]
+    pub has_agent_session: bool,
+    #[serde(default)]
+    pub prompt_waits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

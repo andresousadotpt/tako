@@ -17,9 +17,10 @@ use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use crate::agents::env::AgentEnv;
+use crate::arm_terminal;
 use crate::arms::Command;
 use crate::arms::agent_session::AgentSessionId;
-use crate::arms::attach::arm_works;
+use crate::arms::attach::{Owner, arm_works};
 use crate::arms::holder::{Holder, ProcessMark};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
@@ -46,9 +47,56 @@ pub struct Caller {
     pub process: Option<u32>,
 }
 
+pub struct ReadyArm {
+    pub record: ArmRecord,
+    env: AgentEnv,
+    command: AttachCommand,
+}
+
+pub struct ArmLock<'a> {
+    daemon: &'a Daemon,
+    arm: ArmId,
+    owner: Owner,
+    is_kept: bool,
+}
+
+impl ArmLock<'_> {
+    pub fn take<'a>(
+        daemon: &'a Daemon,
+        arm: &ArmId,
+        owner: Owner,
+        holder: Holder,
+    ) -> Result<ArmLock<'a>, RpcError> {
+        daemon.arms().lock(arm, owner.clone(), holder)?;
+        Ok(ArmLock {
+            daemon,
+            arm: arm.clone(),
+            owner,
+            is_kept: false,
+        })
+    }
+
+    pub fn keep(mut self) {
+        self.is_kept = true;
+    }
+}
+
+impl Drop for ArmLock<'_> {
+    fn drop(&mut self) {
+        if !self.is_kept && self.daemon.arms().give_back(&self.arm, &self.owner) {
+            self.daemon.save_attached(&self.arm);
+        }
+    }
+}
+
 pub fn start(daemon: &Arc<Daemon>) {
     for (arm, holder) in daemon.saved_holders() {
-        let _ = daemon.arms().lock_again(&arm, holder);
+        match holder.lost_cli(look_up) {
+            Some(cli) => arm_terminal::end_lost_cli(daemon, arm, cli),
+            None => {
+                let _ = daemon.arms().lock(&arm, Owner::Nobody, holder);
+            }
+        }
     }
     unlock_ended(daemon);
     tokio::spawn(unlock_when_the_cli_ends(Arc::clone(daemon)));
@@ -74,29 +122,44 @@ pub async fn attach(
     params: Option<Value>,
 ) -> Result<ArmAttachResult, RpcError> {
     let arm: ArmId = field(params.as_ref(), "arm")?;
-    let (file, record) = arm_record(&daemon, &arm)?;
-    let env = daemon.agents().env().await;
-    let command = attach_command(&daemon, &record.agent, &env)?;
-    refuse_an_untrusted_repo(&daemon, &file, &record).await?;
-    arm_record(&daemon, &arm)?;
-    let connection = caller.connection;
+    let ready = ready(&daemon, &arm).await?;
+    let owner = Owner::Connection(caller.connection);
     let holder = Holder::tako(caller.mark(&arm)?);
-    daemon.arms().lock_for_attach(&arm, connection, holder)?;
-    match close_agent_session(&daemon, &record).await {
-        Ok(agent_session) => {
-            daemon.forget_failure(&arm);
-            daemon.save_attached(&arm);
-            let session = FilledIn {
-                agent_session,
-                worktree: &record.worktree,
-            };
-            Ok(filled(command, &session, &env))
-        }
-        Err(error) => {
-            let _ = daemon.arms().unlock(&arm, connection, look_up);
-            Err(error)
-        }
-    }
+    let lock = ArmLock::take(&daemon, &arm, owner, holder)?;
+    let command = close_agent_session(&daemon, ready).await?;
+    daemon.forget_failure(&arm);
+    daemon.save_attached(&arm);
+    lock.keep();
+    Ok(command)
+}
+
+pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcError> {
+    let (file, record) = arm_record(daemon, arm)?;
+    let env = daemon.agents().env().await;
+    let command = attach_command(daemon, &record.agent, &env)?;
+    refuse_an_untrusted_repo(daemon, &file, &record).await?;
+    refuse_at_work(daemon, arm)?;
+    saved_agent_session(daemon, arm)?;
+    Ok(ReadyArm {
+        record,
+        env,
+        command,
+    })
+}
+
+pub async fn close_agent_session(
+    daemon: &Daemon,
+    ready: ReadyArm,
+) -> Result<ArmAttachResult, RpcError> {
+    let arm = &ready.record.arm;
+    refuse_waiting_prompts(daemon, arm)?;
+    stop_runner(daemon, arm).await?;
+    refuse_waiting_prompts(daemon, arm)?;
+    let session = FilledIn {
+        agent_session: saved_agent_session(daemon, arm)?,
+        worktree: &ready.record.worktree,
+    };
+    Ok(filled(ready.command, &session, &ready.env))
 }
 
 pub fn detach(
@@ -141,10 +204,7 @@ pub fn cli_started(
 impl Caller {
     fn mark(self, arm: &ArmId) -> Result<ProcessMark, RpcError> {
         self.process
-            .and_then(|process| {
-                let running = look_up(process).ok()??;
-                Some(ProcessMark::new(process, running))
-            })
+            .and_then(|process| ProcessMark::of(process, look_up))
             .ok_or_else(|| {
                 RpcError::internal(format!("Can't tell which process wants to open {arm}."))
             })
@@ -225,14 +285,12 @@ fn not_on_path(agent: &str, program: &str) -> RpcError {
     })
 }
 
-async fn close_agent_session(
-    daemon: &Daemon,
-    record: &ArmRecord,
-) -> Result<AgentSessionId, RpcError> {
-    refuse_waiting_prompts(daemon, &record.arm)?;
-    stop_runner(daemon, &record.arm).await?;
-    refuse_waiting_prompts(daemon, &record.arm)?;
-    saved_agent_session(daemon, &record.arm)
+fn refuse_at_work(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
+    refuse_waiting_prompts(daemon, arm)?;
+    if daemon.arms().working().contains(arm) {
+        return Err(arm_works(arm));
+    }
+    Ok(())
 }
 
 fn refuse_waiting_prompts(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
@@ -258,8 +316,7 @@ async fn stop_runner(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
 fn saved_agent_session(daemon: &Daemon, arm: &ArmId) -> Result<AgentSessionId, RpcError> {
     let (_, record) = arm_record(daemon, arm)?;
     record
-        .agent_session
-        .and_then(|saved| AgentSessionId::parse(&saved))
+        .usable_agent_session()
         .ok_or_else(|| no_agent_session(arm))
 }
 

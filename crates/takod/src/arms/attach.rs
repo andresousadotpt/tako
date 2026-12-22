@@ -1,45 +1,76 @@
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::attach::ArmBusyData;
+use tako_protocol::types::TerminalId;
 
 use super::holder::{Holder, LookUp, ProcessMark};
 use super::{Arms, Registry};
 use crate::clients::ConnectionId;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Owner {
+    Connection(ConnectionId),
+    Terminal(TerminalId),
+    Cleanup,
+    Nobody,
+}
+
+impl Owner {
+    fn unlocks_by_itself(&self) -> bool {
+        matches!(self, Owner::Terminal(_) | Owner::Cleanup)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Lock {
-    connection: Option<ConnectionId>,
+    owner: Owner,
     holder: Holder,
 }
 
 impl Arms {
-    pub fn lock_for_attach(
-        &self,
-        arm: &ArmId,
-        connection: ConnectionId,
-        holder: Holder,
-    ) -> Result<(), RpcError> {
-        let lock = Lock {
-            connection: Some(connection),
-            holder,
-        };
-        self.lock(arm, lock)
-    }
-
-    pub fn lock_again(&self, arm: &ArmId, holder: Holder) -> Result<(), RpcError> {
-        let lock = Lock {
-            connection: None,
-            holder,
-        };
-        self.lock(arm, lock)
-    }
-
-    fn lock(&self, arm: &ArmId, lock: Lock) -> Result<(), RpcError> {
+    pub fn lock(&self, arm: &ArmId, owner: Owner, holder: Holder) -> Result<(), RpcError> {
         let mut registry = self.registry();
         registry.refuse_attached(arm)?;
-        registry.attached.insert(arm.clone(), lock);
+        registry
+            .attached
+            .insert(arm.clone(), Lock { owner, holder });
         self.attaches.notify_one();
         Ok(())
+    }
+
+    pub fn give_back(&self, arm: &ArmId, owner: &Owner) -> bool {
+        let mut registry = self.registry();
+        let is_owner = registry
+            .attached
+            .get(arm)
+            .is_some_and(|lock| lock.owner == *owner);
+        is_owner && registry.attached.remove(arm).is_some()
+    }
+
+    pub fn release(&self, arm: &ArmId, owner: &Owner, look_up: LookUp) -> bool {
+        let mut registry = self.registry();
+        let Some(lock) = registry
+            .attached
+            .get_mut(arm)
+            .filter(|lock| lock.owner == *owner)
+        else {
+            return false;
+        };
+        if lock.holder.has_ended(look_up) {
+            registry.attached.remove(arm);
+            return true;
+        }
+        lock.owner = Owner::Nobody;
+        false
+    }
+
+    pub fn cli_runs_in(&self, arm: &ArmId, terminal: &TerminalId, cli: ProcessMark) {
+        let owner = Owner::Terminal(terminal.clone());
+        if let Some(lock) = self.registry().attached.get_mut(arm)
+            && lock.owner == owner
+        {
+            lock.holder = Holder::terminal_cli(cli);
+        }
     }
 
     pub fn holder_for(&self, arm: &ArmId, connection: ConnectionId) -> Result<Holder, RpcError> {
@@ -76,7 +107,7 @@ impl Arms {
             return Ok(());
         };
         let cli_runs = lock.holder.cli.is_some_and(|cli| !cli.has_ended(look_up));
-        if lock.connection != Some(connection) || cli_runs {
+        if lock.owner != Owner::Connection(connection) || cli_runs {
             return registry.refuse_attached(arm);
         }
         registry.attached.remove(arm);
@@ -88,7 +119,7 @@ impl Arms {
         let ended: Vec<ArmId> = registry
             .attached
             .iter()
-            .filter(|(_, lock)| lock.holder.has_ended(look_up))
+            .filter(|(_, lock)| !lock.owner.unlocks_by_itself() && lock.holder.has_ended(look_up))
             .map(|(arm, _)| arm.clone())
             .collect();
         for arm in &ended {
@@ -127,7 +158,7 @@ impl Registry {
     fn lock_of(&mut self, arm: &ArmId, connection: ConnectionId) -> Result<&mut Lock, RpcError> {
         self.attached
             .get_mut(arm)
-            .filter(|lock| lock.connection == Some(connection))
+            .filter(|lock| lock.owner == Owner::Connection(connection))
             .ok_or_else(|| {
                 RpcError::invalid_request(format!("This connection didn't attach {arm}."))
             })
@@ -191,18 +222,18 @@ mod tests {
     #[test]
     fn a_second_attach_is_refused_with_the_process_that_holds_the_arm() {
         let arms = Arms::default();
-        arms.lock_for_attach(&arm(), 1, tako()).unwrap();
-        let error = arms.lock_for_attach(&arm(), 2, tako()).unwrap_err();
+        arms.lock(&arm(), Owner::Connection(1), tako()).unwrap();
+        let error = arms.lock(&arm(), Owner::Connection(2), tako()).unwrap_err();
         assert_eq!(process_in(&error), Some(10));
         arms.cli_started(&arm(), 1, mark(11)).unwrap();
-        let error = arms.lock_for_attach(&arm(), 2, tako()).unwrap_err();
+        let error = arms.lock(&arm(), Owner::Connection(2), tako()).unwrap_err();
         assert_eq!(process_in(&error), Some(11));
     }
 
     #[test]
     fn only_the_connection_that_attached_unlocks() {
         let arms = Arms::default();
-        arms.lock_for_attach(&arm(), 1, tako()).unwrap();
+        arms.lock(&arm(), Owner::Connection(1), tako()).unwrap();
         assert!(arms.unlock(&arm(), 2, runs).is_err());
         arms.unlock(&arm(), 1, runs).unwrap();
         assert!(!arms.is_attached(&arm()));
@@ -211,7 +242,7 @@ mod tests {
     #[test]
     fn an_arm_doesnt_unlock_while_its_cli_runs() {
         let arms = Arms::default();
-        arms.lock_for_attach(&arm(), 1, tako()).unwrap();
+        arms.lock(&arm(), Owner::Connection(1), tako()).unwrap();
         arms.cli_started(&arm(), 1, mark(11)).unwrap();
         assert!(arms.unlock(&arm(), 1, runs).is_err());
         assert!(arms.unlock_ended(runs).is_empty());
@@ -223,7 +254,7 @@ mod tests {
     #[test]
     fn only_the_connection_that_attached_names_the_cli_and_only_once() {
         let arms = Arms::default();
-        arms.lock_for_attach(&arm(), 1, tako()).unwrap();
+        arms.lock(&arm(), Owner::Connection(1), tako()).unwrap();
         assert!(arms.cli_started(&arm(), 2, mark(11)).is_err());
         arms.cli_started(&arm(), 1, mark(11)).unwrap();
         assert!(arms.cli_started(&arm(), 1, mark(12)).is_err());
@@ -233,9 +264,54 @@ mod tests {
     #[test]
     fn an_arm_locked_again_after_a_restart_belongs_to_no_connection() {
         let arms = Arms::default();
-        arms.lock_again(&arm(), tako()).unwrap();
+        arms.lock(&arm(), Owner::Nobody, tako()).unwrap();
         assert!(arms.cli_started(&arm(), 1, mark(11)).is_err());
         assert!(arms.unlock(&arm(), 1, runs).is_err());
+        assert_eq!(arms.unlock_ended(ended), [arm()]);
+    }
+
+    fn terminal() -> TerminalId {
+        TerminalId("7".to_string())
+    }
+
+    fn held_by_a_terminal() -> Arms {
+        let arms = Arms::default();
+        let owner = Owner::Terminal(terminal());
+        arms.lock(&arm(), owner, Holder::default()).unwrap();
+        arms
+    }
+
+    #[test]
+    fn a_connection_never_unlocks_an_arm_that_a_terminal_holds() {
+        let arms = held_by_a_terminal();
+        assert!(arms.unlock(&arm(), 1, ended).is_err());
+        assert!(arms.cli_started(&arm(), 1, mark(11)).is_err());
+        assert!(arms.unlock_ended(ended).is_empty());
+        assert!(!arms.release(&arm(), &Owner::Connection(1), ended));
+        assert!(!arms.give_back(&arm(), &Owner::Connection(1)));
+        assert!(arms.is_attached(&arm()));
+    }
+
+    #[test]
+    fn only_the_terminal_that_holds_an_arm_names_its_cli_and_unlocks_it() {
+        let arms = held_by_a_terminal();
+        let other = TerminalId("8".to_string());
+        arms.cli_runs_in(&arm(), &other, mark(12));
+        assert_eq!(arms.holder_of(&arm()), Some(Holder::default()));
+        arms.cli_runs_in(&arm(), &terminal(), mark(11));
+        let holder = Holder::terminal_cli(mark(11));
+        assert_eq!(arms.holder_of(&arm()), Some(holder));
+        assert!(!arms.release(&arm(), &Owner::Terminal(other), ended));
+        assert!(arms.release(&arm(), &Owner::Terminal(terminal()), ended));
+        assert!(!arms.is_attached(&arm()));
+    }
+
+    #[test]
+    fn a_cli_that_outlives_its_terminal_keeps_the_arm_locked_until_it_ends() {
+        let arms = held_by_a_terminal();
+        arms.cli_runs_in(&arm(), &terminal(), mark(11));
+        assert!(!arms.release(&arm(), &Owner::Terminal(terminal()), runs));
+        assert!(arms.unlock_ended(runs).is_empty());
         assert_eq!(arms.unlock_ended(ended), [arm()]);
     }
 
@@ -247,7 +323,7 @@ mod tests {
             &RepoId("github.com/acme/api".to_string()),
             "fake",
         );
-        arms.lock_for_attach(&arm, 1, tako()).unwrap();
+        arms.lock(&arm, Owner::Connection(1), tako()).unwrap();
         let prompt = QueuedPrompt::Yours("Hi".to_string());
         let error = arms.submit(&arm, prompt, Value::Null).unwrap_err();
         assert_eq!(error.code, code::ARM_BUSY);

@@ -142,6 +142,10 @@ impl Git {
     }
 }
 
+pub fn is_about_a_repo(variable: &str) -> bool {
+    REPO_VARIABLES.contains(&variable)
+}
+
 pub fn ignore_inherited_repo(command: &mut Command) {
     for name in REPO_VARIABLES {
         command.env_remove(name);
