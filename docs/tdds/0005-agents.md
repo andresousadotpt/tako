@@ -396,6 +396,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **First message:** `first_message`, only in a session **Ask an agent** opened. The first `arm.start` clears it ([TDD 0010](0010-ask-an-agent.md#data)).
 - **Tasks:** each task has its own file in `~/.tako/sessions/<session>/`, not in the session file ([TDD 0014](0014-plan-compare.md#data)).
 - **Each arm's `queue`** holds every prompt the agent hasn't started on, not only those of a paused agent. `takod` takes a prompt out of the file when it sends it. So a start that fails, or a restart, never loses your prompt.
+- **Agent session ID:** `agent_session` starts with a letter or digit. It holds only letters, digits, `-`, `_`, `.`, and `:`, and has 200 characters at most. `takod` checks the rule before it saves an ID, and again before it loads the agent session or [attaches](#attach) the arm. An agent that sends any other ID fails to start. An arm whose saved ID breaks the rule keeps its record, worktree, and `queue`. It gets a new agent session when it comes back, and the transcript says so.
 - **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` can come back after a restart.
 - **Arm IDs** go on past the arms in the session files, so a new arm never gets an old arm's branch.
 
@@ -480,7 +481,7 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 1. The CLI calls `session.get` and lists the arms. You pick one. With one arm, the CLI picks it.
 2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, and with `-32009` when the command in `attach` isn't on your `PATH`. You can attach a failed arm, and that clears its failure.
 3. `takod` locks the arm, then closes its agent session: `session/close` and a stop of the agent process. It keeps `agent_session` in the session file. Two programs never hold one agent session.
-4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet gets `-32004`.
+4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet, or with an ID that breaks [the rule](#sessions), gets `-32004`.
     - **Trusted repo:** when you trust the arm's repo, `takod` adds the profile's `attach_trusted` args, split on spaces. `{quoted_worktree}` becomes the worktree's real path as a JSON string, so a `"` or `\` in it is escaped. For Codex, `-c projects={"<worktree>"={trust_level="trusted"}}` trusts the worktree for that one CLI session. tako checks the repo's trust first if it hasn't yet. A repo you don't trust gets no `attach_trusted` args, so the agent's CLI asks.
     - **Note:** `takod` also returns the profile's `attach_note`, if it has one.
 5. The CLI prints "Claude Code's CLI doesn't get tako's MCP server. When you exit it, the arm goes back to tako.", then the note. It runs the command in your terminal and waits. While it waits, `tako` ignores SIGINT and SIGQUIT, so Ctrl+C reaches only the agent's CLI.
@@ -585,6 +586,7 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 | The agent isn't signed in                | "Claude Code isn't signed in. Sign in with its own CLI", from the error. See [Not signed in](#not-signed-in) |
 | The agent exits during a turn            | `arm.failed` with its last stderr lines, and **Start again**                                                 |
 | The agent answers a prompt with an error | `arm.turn_failed` with its message. The arm still runs. A rate limit [pauses](#pause-queue) instead          |
+| The agent sends an ID tako can't use     | `arm.failed`: "Claude Code sent an agent session ID that tako can't use."                                    |
 | `git worktree add` fails                 | The arm doesn't start. The chip shows git's message                                                          |
 | The mode isn't offered                   | The mode is grayed out, with the reason. The arm doesn't start in another mode                               |
 

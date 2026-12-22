@@ -15,6 +15,7 @@ use tokio::sync::oneshot;
 
 use crate::agents::env::AgentEnv;
 use crate::arms::Command;
+use crate::arms::agent_session::AgentSessionId;
 use crate::arms::attach::arm_busy;
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
@@ -51,7 +52,7 @@ pub async fn attach(
             daemon.forget_failure(&arm);
             notify_session_changed(&daemon, &arm);
             let session = FilledIn {
-                agent_session: &agent_session,
+                agent_session,
                 worktree: &record.worktree,
                 trusted,
             };
@@ -135,7 +136,10 @@ fn not_on_path(agent: &str, program: &str) -> RpcError {
     })
 }
 
-async fn close_agent_session(daemon: &Daemon, record: &ArmRecord) -> Result<String, RpcError> {
+async fn close_agent_session(
+    daemon: &Daemon,
+    record: &ArmRecord,
+) -> Result<AgentSessionId, RpcError> {
     refuse_waiting_prompts(daemon, &record.arm)?;
     stop_runner(daemon, &record.arm).await?;
     refuse_waiting_prompts(daemon, &record.arm)?;
@@ -162,9 +166,12 @@ async fn stop_runner(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
     }
 }
 
-fn saved_agent_session(daemon: &Daemon, arm: &ArmId) -> Result<String, RpcError> {
+fn saved_agent_session(daemon: &Daemon, arm: &ArmId) -> Result<AgentSessionId, RpcError> {
     let (_, record) = arm_record(daemon, arm)?;
-    record.agent_session.ok_or_else(|| no_agent_session(arm))
+    record
+        .agent_session
+        .and_then(|saved| AgentSessionId::parse(&saved))
+        .ok_or_else(|| no_agent_session(arm))
 }
 
 fn no_agent_session(arm: &ArmId) -> RpcError {
@@ -179,7 +186,7 @@ fn no_agent_session(arm: &ArmId) -> RpcError {
 }
 
 struct FilledIn<'a> {
-    agent_session: &'a str,
+    agent_session: AgentSessionId,
     worktree: &'a Path,
     trusted: bool,
 }
@@ -196,7 +203,7 @@ fn filled(command: AttachCommand, session: &FilledIn, env: &AgentEnv) -> ArmAtta
         .iter()
         .chain(trusted_args)
         .map(|arg| {
-            arg.replace(SESSION_PLACEHOLDER, session.agent_session)
+            arg.replace(SESSION_PLACEHOLDER, session.agent_session.as_str())
                 .replace(QUOTED_WORKTREE_PLACEHOLDER, &quoted_worktree)
         })
         .collect();
@@ -249,7 +256,7 @@ mod tests {
 
     fn session(worktree: &Path, trusted: bool) -> FilledIn<'_> {
         FilledIn {
-            agent_session: "abc",
+            agent_session: AgentSessionId::parse("abc").unwrap(),
             worktree,
             trusted,
         }

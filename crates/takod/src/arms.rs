@@ -1,3 +1,4 @@
+pub mod agent_session;
 pub mod attach;
 pub mod batch;
 pub mod comeback;

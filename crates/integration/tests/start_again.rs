@@ -265,3 +265,76 @@ fn assert_still_failed(agent: &OneAgent, arms: &Arms, arm: &ArmId) {
     assert!(listed.goes_on);
     assert!(agent.saved(arms).contains("- tako: Go on"));
 }
+
+const BREAKS_THE_RULE: &str = "agent_session: not an id";
+
+fn reopened_with_an_id_that_breaks_the_rule(agent: &OneAgent, arms: Arms) -> Arms {
+    let file = agent.session_file(&arms);
+    drop(arms);
+    let saved = fs::read_to_string(&file).unwrap();
+    let changed = saved.replace("agent_session: fake-session", BREAKS_THE_RULE);
+    assert_ne!(changed, saved);
+    fs::write(&file, changed).unwrap();
+    agent.open()
+}
+
+#[test]
+fn an_agent_session_id_that_breaks_the_rule_isnt_saved() {
+    let new =
+        "    - expect:\n          method: session/new\n          reply: { sessionId: not an id }\n";
+    let (agent, arms, arm) =
+        OneAgent::crashed(Path::new(FAKE_AGENT), &format!("{LOADS}{new}{TURN}"));
+    let failure = listed_arm(&arms, &arm).failure.unwrap();
+    assert_eq!(
+        failure.message,
+        "fake sent an agent session ID that tako can't use."
+    );
+    assert!(agent.saved(&arms).contains("agent_session: null"));
+    assert!(agent.prompts_sent().is_empty());
+    agent.write_script(&format!("{LOADS}{NEW}{TURN}"));
+    start_again_and_end_the_turn(&arms, &arm);
+}
+
+#[test]
+fn a_failed_arm_whose_saved_id_breaks_the_rule_gets_a_new_agent_session() {
+    let (agent, arms, arm) = crashed(CRASH_AFTER_AN_UPDATE);
+    let worktree = listed_arm(&arms, &arm).worktree;
+    let arms = reopened_with_an_id_that_breaks_the_rule(&agent, arms);
+    assert_still_failed(&agent, &arms, &arm);
+    agent.write_script(&format!("{LOADS}{NEW}{TURN}"));
+    start_again_and_end_the_turn(&arms, &arm);
+    assert_eq!(agent.prompts_sent(), ["Fix the bug", "Fix the bug"]);
+    assert_eq!(listed_arm(&arms, &arm).worktree, worktree);
+    assert!(agent.saved(&arms).contains("agent_session: fake-session"));
+}
+
+#[test]
+fn a_stopped_arm_whose_saved_id_breaks_the_rule_keeps_its_worktree() {
+    let agent = OneAgent::with_profile(
+        Path::new(FAKE_AGENT),
+        &format!("{LOADS}{NEW}{TURN}"),
+        "attach: /bin/echo {session}\n",
+    );
+    let arms = agent.open();
+    let arm = arms.start("fake", "Fix the bug");
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let worktree = listed_arm(&arms, &arm).worktree;
+    let arms = reopened_with_an_id_that_breaks_the_rule(&agent, arms);
+    let cli = arms.takod.connect_as(ClientKind::Cli);
+    let refused = rpc_error(cli.attach_arm(&arm));
+    assert_eq!(refused.code, code::NOT_FOUND);
+    assert_eq!(
+        refused.message,
+        format!("{arm} has no agent session yet. Prompt it in tako first.")
+    );
+    assert_eq!(listed_arm(&arms, &arm).state, ArmState::Stopped);
+    agent.write_script(&format!("{LOADS}{NEW}{TURN}"));
+    arms.app.prompt_arm(&arm, "Add a test").unwrap();
+    let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    assert_eq!(started.worktree, worktree);
+    assert_eq!(
+        transcript(&arms, &arm),
+        [NEW_AGENT_SESSION, "Add a test", "Done"]
+    );
+}

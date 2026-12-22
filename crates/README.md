@@ -132,31 +132,32 @@ The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-pro
 
 An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#acp-client)). `arm.start` picks the repo and builds the start plan, then a runner task creates the worktree and owns the arm until it stops.
 
-| File                  | Job                                                                                                                                      |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `acp/process.rs`      | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it                                  |
-| `acp/group.rs`        | An agent's process group: signal it only while `takod` holds its ID, and stop what the agent left running                                |
-| `acp/leader.rs`       | Wait for the agent to exit, and keep it as a zombie so its ID isn't used again                                                           |
-| `acp/pipe.rs`         | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes                                             |
-| `acp/client.rs`       | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON                                 |
-| `acp/mode.rs`         | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes                                   |
-| `acp/model.rs`        | Find the agent's `model` and `thought_level` options by category, and read their values                                                  |
-| `acp/permission.rs`   | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest                                               |
-| `acp/request.rs`      | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`                                      |
-| `arms/runner.rs`      | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash                                     |
-| `arms/gate.rs`        | The arm's rules, cached until a rule file changes, the deny rules it hands the agent at the start, and the rules **Always allow** offers |
-| `arms/modes.rs`       | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes                                         |
-| `arms/model.rs`       | Set the arm's model, then its effort, read both back, keep the efforts each model lists, and build `arm.model`                           |
-| `arms/batch.rs`       | Join an arm's text chunks and send them at most every 50 ms                                                                              |
-| `arms/permissions.rs` | Open permission requests until you answer, or a cancel or stop answers `cancelled`                                                       |
-| `arms/redaction.rs`   | Redact each `arm.update` and each permission prompt's tool call and options before the app gets it                                       |
-| `arms/failure.rs`     | Build `arm.failed` and `arm.turn_failed`: the redacted message, the last stderr lines, and the time                                      |
-| `arms/pause.rs`       | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart                                 |
-| `arms/queued.rs`      | A prompt in an arm's `queue`: yours, one to send again, or tako's "Go on"                                                                |
-| `arms/comeback.rs`    | The transcript of an arm that comes back: the agent's replay or the one `takod` kept, then the waiting prompts                           |
-| `arms/workplace.rs`   | Create or join the arm's worktree, and keep its entry and agent session ID in the session file                                           |
-| `arms/temp.rs`        | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                               |
-| `arms/attach.rs`      | The attach lock: which connection holds each attached arm. A prompt to a locked arm gets `-32010`                                        |
+| File                    | Job                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `acp/process.rs`        | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it                                  |
+| `acp/group.rs`          | An agent's process group: signal it only while `takod` holds its ID, and stop what the agent left running                                |
+| `acp/leader.rs`         | Wait for the agent to exit, and keep it as a zombie so its ID isn't used again                                                           |
+| `acp/pipe.rs`           | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes                                             |
+| `acp/client.rs`         | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON                                 |
+| `acp/mode.rs`           | Map a permission mode to the agent's own value, check the agent lists it, and read the agent's changes                                   |
+| `acp/model.rs`          | Find the agent's `model` and `thought_level` options by category, and read their values                                                  |
+| `acp/permission.rs`     | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest                                               |
+| `acp/request.rs`        | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`                                      |
+| `arms/runner.rs`        | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash                                     |
+| `arms/gate.rs`          | The arm's rules, cached until a rule file changes, the deny rules it hands the agent at the start, and the rules **Always allow** offers |
+| `arms/modes.rs`         | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes                                         |
+| `arms/model.rs`         | Set the arm's model, then its effort, read both back, keep the efforts each model lists, and build `arm.model`                           |
+| `arms/batch.rs`         | Join an arm's text chunks and send them at most every 50 ms                                                                              |
+| `arms/permissions.rs`   | Open permission requests until you answer, or a cancel or stop answers `cancelled`                                                       |
+| `arms/redaction.rs`     | Redact each `arm.update` and each permission prompt's tool call and options before the app gets it                                       |
+| `arms/failure.rs`       | Build `arm.failed` and `arm.turn_failed`: the redacted message, the last stderr lines, and the time                                      |
+| `arms/pause.rs`         | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart                                 |
+| `arms/queued.rs`        | A prompt in an arm's `queue`: yours, one to send again, or tako's "Go on"                                                                |
+| `arms/comeback.rs`      | The transcript of an arm that comes back: the agent's replay or the one `takod` kept, then the waiting prompts                           |
+| `arms/workplace.rs`     | Create or join the arm's worktree, and keep its entry and agent session ID in the session file                                           |
+| `arms/agent_session.rs` | Check an agent session ID: which characters it holds, and how long it is                                                                 |
+| `arms/temp.rs`          | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                               |
+| `arms/attach.rs`        | The attach lock: which connection holds each attached arm. A prompt to a locked arm gets `-32010`                                        |
 
 - **Stop order.** `session/cancel`, up to 2 seconds for the turn to end, `session/close` when the agent has it, then close stdin, and SIGINT, SIGTERM, and SIGKILL to the process group, 2 seconds apart. Then SIGTERM and SIGKILL to what the agent left running. When `takod` quits, it skips `session/close` and keeps the arm in the session file.
 - **Worktrees.** An arm runs in its own worktree, `~/.tako/worktrees/<repo ID>/<session>/<arm>`, on the branch `tako/<session>/<arm>`. Arms that share a worktree take turns: one turn at a time.

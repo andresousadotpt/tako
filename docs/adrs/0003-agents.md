@@ -359,7 +359,7 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 - **Fast changes.** ACP has a new release every few days, and v2 is in beta. Pin the schema. Check what each agent supports in `initialize`.
 - **Stable features only, with one exception.** tako turns on one `unstable_*` feature of `agent-client-protocol`: `unstable_end_turn_token_usage`, for the per-turn `usage` that the token totals need. It uses no other unstable method, field, or notification. It reads the `-32003` rate-limit error's `code` and `data` as raw JSON, which needs no unstable feature. So tako doesn't use `session/options`, `configOptions` on `session/new`, or `quota/status`. [TDD 0005](../tdds/0005-agents.md#acp-client) says what it does instead.
 - **Adapters fall behind.** An adapter can miss features from a new agent release. You can point your own profile at a newer adapter. tako's shipped profiles move in tako releases.
-- **Session IDs.** `tako attach` needs the agent session ID to match the one the agent's CLI knows. It does for Claude Code and Codex ([spike results](#spike-results)). Test it for each other shipped profile.
+- **Session IDs.** `tako attach` needs the agent session ID to match the one the agent's CLI knows. It does for Claude Code and Codex ([spike results](#spike-results)). Test it for each other shipped profile. The ID also has to fit [tako's rule](../tdds/0005-agents.md#sessions). Claude Code's and Codex's do: both are UUIDs.
 
 ### Spike results
 

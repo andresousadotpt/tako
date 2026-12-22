@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use agent_client_protocol::v1::schema::SessionId;
 use tako_protocol::arm::ArmId;
 
+use super::agent_session::AgentSessionId;
 use super::runner::ArmSpec;
 use super::temp;
 use crate::daemon::Daemon;
@@ -22,8 +22,22 @@ pub enum Workplace {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OldAgentSession {
     None,
-    Load(String),
-    LoadOrReplace(String),
+    Load(AgentSessionId),
+    LoadOrReplace(AgentSessionId),
+    Replace,
+}
+
+impl OldAgentSession {
+    pub fn of(saved: Option<&str>, has_failed: bool) -> OldAgentSession {
+        let Some(saved) = saved else {
+            return OldAgentSession::None;
+        };
+        match AgentSessionId::parse(saved) {
+            Some(id) if has_failed => OldAgentSession::LoadOrReplace(id),
+            Some(id) => OldAgentSession::Load(id),
+            None => OldAgentSession::Replace,
+        }
+    }
 }
 
 impl Workplace {
@@ -76,8 +90,8 @@ fn add_to_session(daemon: &Daemon, spec: &ArmSpec, worktree: &Worktree) {
     daemon.change_session(&spec.session, |file| file.arms.push(record));
 }
 
-pub fn remember_agent_session(daemon: &Daemon, arm: &ArmId, session: &SessionId) {
-    let id = session.0.to_string();
+pub fn remember_agent_session(daemon: &Daemon, arm: &ArmId, session: &AgentSessionId) {
+    let id = session.as_str().to_string();
     daemon.change_arm_record(arm, |record| record.agent_session = Some(id));
 }
 
@@ -90,4 +104,31 @@ pub fn forget_agent_session(daemon: &Daemon, arm: &ArmId) {
         record.agent_session = None;
         record.queue.clear();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(text: &str) -> AgentSessionId {
+        AgentSessionId::parse(text).unwrap()
+    }
+
+    #[test]
+    fn an_arm_loads_its_agent_session_and_a_failed_one_may_replace_it() {
+        let saved = Some("0199a2f4");
+        let load = OldAgentSession::Load(id("0199a2f4"));
+        assert_eq!(OldAgentSession::of(saved, false), load);
+        let load_or_replace = OldAgentSession::LoadOrReplace(id("0199a2f4"));
+        assert_eq!(OldAgentSession::of(saved, true), load_or_replace);
+        assert_eq!(OldAgentSession::of(None, true), OldAgentSession::None);
+    }
+
+    #[test]
+    fn an_agent_session_whose_id_breaks_the_rule_is_replaced() {
+        for has_failed in [false, true] {
+            let old = OldAgentSession::of(Some("not an id"), has_failed);
+            assert_eq!(old, OldAgentSession::Replace);
+        }
+    }
 }

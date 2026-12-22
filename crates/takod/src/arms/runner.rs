@@ -20,6 +20,7 @@ use tokio::sync::{Mutex as TurnLock, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
+use super::agent_session::AgentSessionId;
 use super::batch::{BATCH_GAP, Batch};
 use super::comeback::Opened;
 use super::failure::{Failing, Failure};
@@ -121,6 +122,7 @@ impl Turn {
 struct SetUp {
     capabilities: AgentCapabilities,
     session: SessionId,
+    session_to_save: AgentSessionId,
     opened: Opened,
     modes: ArmModes,
     model: Applied,
@@ -197,11 +199,12 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
         Ok(SetUp {
             capabilities,
             session,
+            session_to_save,
             opened,
             modes,
             model,
         }) => {
-            workplace::remember_agent_session(&daemon, &spec.arm, &session);
+            workplace::remember_agent_session(&daemon, &spec.arm, &session_to_save);
             remember_models(&daemon, &spec.agent, &model);
             let runner = Runner {
                 daemon,
@@ -298,6 +301,8 @@ async fn set_up(
         workplace::remember_context(daemon, &spec.arm, context);
     }
     let id = session.id.clone();
+    let session_to_save =
+        AgentSessionId::parse(&id.0).ok_or_else(|| breaks_the_id_rule(&spec.shown_name))?;
     let options = session.config_options.clone();
     let modes = ArmModes::start(&spec.shown_name, spec.modes.clone(), session, spec.mode).map_err(
         |not_offered| Failure {
@@ -312,6 +317,7 @@ async fn set_up(
     Ok(SetUp {
         capabilities,
         session: id,
+        session_to_save,
         opened,
         modes,
         model,
@@ -393,6 +399,9 @@ async fn open_agent_session(
         OldAgentSession::None => return new_agent_session(client, setup, Opened::New).await,
         OldAgentSession::Load(id) => (id, false),
         OldAgentSession::LoadOrReplace(id) => (id, true),
+        OldAgentSession::Replace => {
+            return new_agent_session(client, setup, Opened::Replaced).await;
+        }
     };
     let id = SessionId::new(id.as_str());
     match client.restore(capabilities, &id, setup).await {
@@ -421,6 +430,13 @@ fn opened_by_restore(capabilities: &AgentCapabilities) -> Opened {
     match client::restore_kind(capabilities) {
         Restore::Resume => Opened::Resumed,
         Restore::Load | Restore::StartAgain => Opened::Loaded,
+    }
+}
+
+fn breaks_the_id_rule(shown_name: &str) -> Failure {
+    Failure {
+        code: code::INTERNAL_ERROR,
+        message: format!("{shown_name} sent an agent session ID that tako can't use."),
     }
 }
 

@@ -147,11 +147,9 @@ async fn revive_from_file(
 
 fn old_agent_session(record: &ArmRecord) -> Result<OldAgentSession, RpcError> {
     let has_failed = record.failure.is_some();
-    match &record.agent_session {
-        Some(id) if has_failed => Ok(OldAgentSession::LoadOrReplace(id.clone())),
-        Some(id) => Ok(OldAgentSession::Load(id.clone())),
-        None if has_failed => Ok(OldAgentSession::None),
-        None => Err(arms::arm_not_found(&record.arm)),
+    match OldAgentSession::of(record.agent_session.as_deref(), has_failed) {
+        OldAgentSession::None if !has_failed => Err(arms::arm_not_found(&record.arm)),
+        old => Ok(old),
     }
 }
 
