@@ -47,3 +47,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 43. [107-worktree-submodule-commits.png](107-worktree-submodule-commits.png): edge case: after a merge, a submodule in a worktree has commits that aren't pushed
 44. [109-new-session-no-folder.png](109-new-session-no-folder.png): edge case: a new session before you pick a folder
 45. [110-folder-menu.png](110-folder-menu.png): edge case: the folder menu, with two folders in use
+46. [122-no-changes-yet.png](122-no-changes-yet.png): edge case: the right pane with no changed files, while an arm works, with no arms yet, and in a narrow window
+47. [122-no-changes-yet-dark.png](122-no-changes-yet-dark.png): edge case: the same in dark
