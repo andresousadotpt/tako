@@ -21,6 +21,14 @@ pub fn menu_box(id: &'static str, width: f32, cx: &App) -> Stateful<Div> {
         .p(px(6.))
 }
 
+pub fn menu_line(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .h(px(1.))
+        .my(px(4.))
+        .bg(hsla(cx.palette().border))
+}
+
 pub fn menu_row(row: MenuRow, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
     let hover = hsla(palette.fill);

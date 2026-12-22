@@ -242,6 +242,8 @@ Every session screen has a **Terminal** tab in its right pane, also next to **St
 - **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others. With one folder, the button isn't there.
 - **The empty Diff tab** has the same button ([screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png)). It opens one more terminal in the first folder, also when the session already has some, and shows it in the **Terminal** tab.
 - **+ New** lists the session's folders and the worktrees of the arms.
+- **New terminal here** in the editor's menu closes the file and shows a new terminal, at the root of the file's worktree or session folder. It asks about unsaved text first ([TDD 0012](0012-editor.md#new-terminal-here)).
+- **While that row or the button in the Diff tab opens a terminal,** your keys go nowhere, so they can't reach the terminal you saw before.
 - **A long menu scrolls.**
 - **Esc or a click outside** closes a menu, and the keys go to the terminal again.
 - **An open file covers the pane** ([TDD 0012](0012-editor.md#open-a-file)). The terminal counts as hidden until you close the file.
@@ -612,6 +614,7 @@ None. The user answered each question on 2026-12-22:
 - **No terminals with System Integrity Protection off.** The other choices were a warning with a way to turn terminals on, or only a line in the docs ([Other code in the app](#other-code-in-the-app)).
 - **"Close this terminal?" names the program in front,** not the title ([Closing and ending](#closing-and-ending)).
 - **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
+- **New terminal here closes the file,** then shows the terminal ([Where terminals live](#where-terminals-live)).
 - **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.
 - **Six states of links and the clipboard need no new drawing:** a mail link, a long address, a box near an edge, one copied line, no program in front, and how long the notice stays ([Drawing](#drawing)).
 

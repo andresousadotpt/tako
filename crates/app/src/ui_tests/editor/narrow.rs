@@ -3,7 +3,7 @@ use gpui::{px, size};
 use super::*;
 
 pub const NARROW: f32 = 1_179.;
-const WIDE: f32 = 1_180.;
+pub const WIDE: f32 = 1_180.;
 
 impl Repo {
     pub fn resize(&self, width: f32, cx: &mut TestAppContext) {

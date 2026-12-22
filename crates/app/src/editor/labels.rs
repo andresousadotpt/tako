@@ -20,6 +20,7 @@ pub const OPEN_SYSTEM_SETTINGS: &str = "Open System Settings";
 pub const CUT: &str = "Cut";
 pub const COPY: &str = "Copy";
 pub const PASTE: &str = "Paste";
+pub const NEW_TERMINAL_HERE: &str = "New terminal here";
 pub const COMPARE: &str = "Compare";
 pub const KEEP_MINE: &str = "Keep mine";
 pub const TAKE_THEIRS: &str = "Take theirs";

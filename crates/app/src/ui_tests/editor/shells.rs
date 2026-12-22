@@ -3,7 +3,6 @@ use std::time::Duration;
 use super::super::{mismatch, shell_status};
 use super::narrow::NARROW;
 use super::*;
-use crate::editor::view::OpenInEditor;
 use crate::link_state::LinkState;
 use crate::side_pane::Tab;
 
@@ -16,7 +15,7 @@ fn with_unsaved_text_and_a_shell(cx: &mut TestAppContext) -> Repo {
     repo
 }
 
-fn with_a_shell(cx: &mut TestAppContext) -> Repo {
+pub fn with_a_shell(cx: &mut TestAppContext) -> Repo {
     cx.executor().allow_parking();
     let repo = Repo::with_two_files(cx);
     let shell = json!({
@@ -39,19 +38,7 @@ fn with_a_shell(cx: &mut TestAppContext) -> Repo {
 fn open_a_file_from_the_terminal(repo: &Repo, cx: &mut TestAppContext) {
     pick_the_terminal(repo, cx);
     assert!(shows_a_shell(repo, cx));
-    let file = OpenInEditor {
-        path: repo.file("lib/net.ts"),
-        line: None,
-    };
-    repo.harness
-        .window(cx)
-        .update(cx, |workspace, window, cx| {
-            workspace
-                .session_view()
-                .update(cx, |view, cx| view.open_file(file, window, cx))
-        })
-        .unwrap();
-    cx.run_until_parked();
+    repo.open_path(repo.file("lib/net.ts"), cx);
     assert!(!shows_a_shell(repo, cx));
 }
 
@@ -66,7 +53,7 @@ fn pick_the_terminal(repo: &Repo, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-fn shows_a_shell(repo: &Repo, cx: &mut TestAppContext) -> bool {
+pub fn shows_a_shell(repo: &Repo, cx: &mut TestAppContext) -> bool {
     repo.harness
         .window(cx)
         .read_with(cx, |workspace, cx| {

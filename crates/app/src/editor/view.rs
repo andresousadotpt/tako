@@ -187,6 +187,10 @@ impl EditorView {
         }
     }
 
+    pub fn shows(&self, file: &FileKey) -> bool {
+        matches!(self.shown_now(), Some(Shown::File(shown)) if shown == file)
+    }
+
     pub(super) fn shown_file_mut(&mut self) -> Option<&mut OpenFile> {
         let key = self.shown_file()?.key.clone();
         self.files.get_mut(&key)

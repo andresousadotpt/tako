@@ -1802,12 +1802,13 @@ impl SessionView {
             Place::NextToTheThread
         };
         let editor_is_open = self.editor.read(cx).is_open();
-        self.side_pane
-            .update(cx, |pane, cx| pane.put_under_the_editor(editor_is_open, cx));
+        self.side_pane.update(cx, |pane, cx| {
+            pane.put_under_the_editor(editor_is_open, cx);
+            pane.put(place, cx);
+        });
         if editor_is_open {
             return self.with_the_editor(thread, place, cx);
         }
-        self.side_pane.update(cx, |pane, cx| pane.put(place, cx));
         match place {
             Place::NextToTheThread => next_to(thread, self.side_pane.clone(), cx),
             Place::InOneColumn => self.under_the_tabs(thread, cx),

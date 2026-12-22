@@ -11,13 +11,14 @@ use tako_testkit::FakeTakod;
 use tempfile::TempDir;
 
 use super::{Harness, ready_agent, session, type_in_composer};
-use crate::editor::view::EditorView;
+use crate::editor::view::{EditorView, OpenInEditor};
 use crate::workspace::Selection;
 
 mod leaving;
 mod markdown;
 mod menu;
 mod narrow;
+mod new_terminal;
 mod on_disk;
 mod search;
 mod shells;
@@ -148,6 +149,19 @@ impl Repo {
                 workspace.session_view().read(cx).editor().clone()
             })
             .unwrap()
+    }
+
+    fn open_path(&self, path: PathBuf, cx: &mut TestAppContext) {
+        let file = OpenInEditor { path, line: None };
+        self.harness
+            .window(cx)
+            .update(cx, |workspace, window, cx| {
+                workspace
+                    .session_view()
+                    .update(cx, |view, cx| view.open_file(file, window, cx))
+            })
+            .unwrap();
+        cx.run_until_parked();
     }
 
     fn text(&self, cx: &mut TestAppContext) -> Option<String> {

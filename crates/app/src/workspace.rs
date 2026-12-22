@@ -17,6 +17,7 @@ use crate::actions::{
 };
 use crate::connection::Connection;
 use crate::delete_session::{DeleteEvent, DeleteSession};
+use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
 use crate::link_state::{BannerAction, LinkState};
@@ -79,6 +80,7 @@ impl Workspace {
     ) -> Workspace {
         let focus_handle = cx.focus_handle();
         let session_view = cx.new(|cx| SessionView::new(connection.clone(), window, cx));
+        let editor = session_view.read(cx).editor().clone();
         let new_session_view = cx.new(|cx| NewSessionView::new(connection.clone(), window, cx));
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
@@ -96,6 +98,13 @@ impl Workspace {
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
                     workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &editor,
+                window,
+                |workspace, _, here: &NewTerminalHere, window, cx| {
+                    workspace.leave(Leaving::EditorForATerminal(here.clone()), window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -653,6 +662,7 @@ impl Workspace {
         let shown = editor.shown_file().map(|file| file.key.clone());
         let is_left = |key: &FileKey| match leaving {
             Leaving::Editor => Some(key) == shown.as_ref(),
+            Leaving::EditorForATerminal(here) => key == &here.file,
             Leaving::Session(session) => &key.session == session,
             Leaving::Window | Leaving::App | Leaving::AppAndArms => true,
         };
@@ -665,11 +675,8 @@ impl Workspace {
 
     fn left(&mut self, leaving: Leaving, window: &mut Window, cx: &mut Context<Workspace>) {
         match leaving {
-            Leaving::Editor => {
-                let editor = self.session_view.read(cx).editor().clone();
-                editor.update(cx, |editor, cx| editor.close(cx));
-                self.focus_handle.focus(window, cx);
-            }
+            Leaving::Editor => self.close_the_editor(window, cx),
+            Leaving::EditorForATerminal(here) => self.open_a_terminal_for(here, window, cx),
             Leaving::Window => window.remove_window(),
             Leaving::App => shell::quit_now(cx),
             Leaving::AppAndArms => shell::stop_all_then_quit(cx),
@@ -677,6 +684,30 @@ impl Workspace {
                 .delete_session
                 .update(cx, |delete, cx| delete.start(session, window, cx)),
         }
+    }
+
+    fn close_the_editor(&self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let editor = self.session_view.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.close(cx));
+        self.focus_handle.focus(window, cx);
+    }
+
+    fn open_a_terminal_for(
+        &self,
+        here: NewTerminalHere,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let view = self.session_view.read(cx);
+        if !view.editor().read(cx).shows(&here.file) {
+            return;
+        }
+        let pane = view.side_pane().clone();
+        self.close_the_editor(window, cx);
+        pane.update(cx, |pane, cx| {
+            pane.put_under_the_editor(false, cx);
+            pane.open_terminal(here.folder, cx);
+        });
     }
 
     fn save_question_answered(

@@ -1,23 +1,33 @@
+use std::path::PathBuf;
+
 use gpui::{
-    Action, Anchor, AnyElement, Context, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Pixels, Point, StatefulInteractiveElement, Window, anchored,
-    deferred, px,
+    Action, Anchor, AnyElement, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Point, StatefulInteractiveElement, Window,
+    anchored, deferred, px,
 };
 use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::editor::labels;
+use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::EditorView;
-use crate::parts::menu::{MenuRow, menu_box, menu_row};
+use crate::parts::menu::{MenuRow, menu_box, menu_line, menu_row};
 
 const WIDTH: f32 = 218.;
 const WINDOW_MARGIN: f32 = 8.;
 const PRIORITY: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTerminalHere {
+    pub file: FileKey,
+    pub folder: PathBuf,
+}
 
 pub struct OpenMenu {
     position: Point<Pixels>,
     focus: FocusHandle,
     has_selection: bool,
     is_read_only: bool,
+    new_terminal: Option<NewTerminalHere>,
 }
 
 struct Row {
@@ -26,7 +36,7 @@ struct Row {
 }
 
 impl OpenMenu {
-    fn rows(&self) -> [Row; 3] {
+    fn text_rows(&self) -> [Row; 3] {
         let can_edit = !self.is_read_only;
         let row = |id, label, keys, is_on, action| Row {
             shown: MenuRow {
@@ -67,14 +77,16 @@ impl OpenMenu {
                 }
             }))
             .on_mouse_down_out(cx.listener(|view, _, window, cx| view.close_menu(window, cx)))
-            .children(self.rows().map(|row| {
+            .children(self.text_rows().map(|row| {
                 let (is_on, action) = (row.shown.is_on, row.action);
                 menu_row(row.shown, cx).on_click(cx.listener(move |view, _, window, cx| {
                     if is_on {
                         view.run_from_the_menu(action(), window, cx);
                     }
                 }))
-            }));
+            }))
+            .child(menu_line(cx))
+            .child(self.new_terminal_row(cx));
         deferred(
             anchored()
                 .position(self.position)
@@ -85,7 +97,25 @@ impl OpenMenu {
         .with_priority(PRIORITY)
         .into_any_element()
     }
+
+    fn new_terminal_row(&self, cx: &Context<EditorView>) -> impl IntoElement {
+        let new_terminal = self.new_terminal.clone();
+        let row = MenuRow {
+            id: "editor-new-terminal",
+            label: labels::NEW_TERMINAL_HERE,
+            keys: "",
+            is_on: new_terminal.is_some(),
+        };
+        menu_row(row, cx).on_click(cx.listener(move |view, _, window, cx| {
+            if let Some(new_terminal) = new_terminal.clone() {
+                view.close_menu(window, cx);
+                cx.emit(new_terminal);
+            }
+        }))
+    }
 }
+
+impl EventEmitter<NewTerminalHere> for EditorView {}
 
 impl EditorView {
     pub(super) fn open_menu(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
@@ -93,6 +123,7 @@ impl EditorView {
             return;
         };
         let is_read_only = file.is_read_only();
+        let new_terminal = new_terminal_for(file);
         let has_selection = !file.text.read(cx).selected_range().is_empty();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -101,6 +132,7 @@ impl EditorView {
             focus,
             has_selection,
             is_read_only,
+            new_terminal,
         });
         cx.notify();
     }
@@ -126,4 +158,12 @@ impl EditorView {
             });
         }
     }
+}
+
+fn new_terminal_for(file: &OpenFile) -> Option<NewTerminalHere> {
+    let place = file.disk.place.as_ref()?;
+    Some(NewTerminalHere {
+        file: file.key.clone(),
+        folder: place.folder.path.clone(),
+    })
 }

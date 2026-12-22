@@ -3,7 +3,7 @@ use gpui::{VisualTestContext, point, px};
 
 use super::Repo;
 
-fn right_click_in_the_text(repo: &Repo, cx: &mut TestAppContext) {
+pub fn right_click_in_the_text(repo: &Repo, cx: &mut TestAppContext) {
     let mut window = VisualTestContext::from_window(repo.harness.window(cx).into(), cx);
     let text = window.debug_bounds("editor-text").expect("no text");
     let position = text.origin + point(px(80.), px(20.));

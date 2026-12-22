@@ -8,7 +8,7 @@ pub mod folders;
 mod head;
 mod labels;
 mod languages;
-mod menu;
+pub mod menu;
 mod on_disk;
 pub mod open_files;
 pub mod question;

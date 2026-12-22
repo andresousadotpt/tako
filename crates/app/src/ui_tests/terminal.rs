@@ -155,7 +155,7 @@ fn wait_until(
     }
 }
 
-fn wait_for_text(harness: &Harness, text: &str, cx: &mut TestAppContext) {
+pub fn wait_for_text(harness: &Harness, text: &str, cx: &mut TestAppContext) {
     wait_until(text, cx, |cx| shown_text(harness, cx).contains(text));
 }
 
@@ -167,7 +167,7 @@ fn wait_until_gone(harness: &Harness, selector: &'static str, cx: &mut TestAppCo
     wait_until(selector, cx, |cx| !harness.is_on_screen(selector, cx));
 }
 
-fn typed(harness: &Harness, length: usize) -> String {
+pub fn typed(harness: &Harness, length: usize) -> String {
     let mut socket = harness
         .connector
         .last_shell(|shell| shell.socket.try_clone().unwrap());
@@ -179,7 +179,7 @@ fn typed(harness: &Harness, length: usize) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
-fn got_nothing(harness: &Harness) -> bool {
+pub fn got_nothing(harness: &Harness) -> bool {
     let mut socket = harness
         .connector
         .last_shell(|shell| shell.socket.try_clone().unwrap());

@@ -5,6 +5,7 @@ use gpui::{
 use tako_protocol::types::SessionId;
 
 use crate::editor::labels;
+use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::{dialog_box, dialog_rows, over_the_window, title_line};
@@ -17,6 +18,7 @@ const WIDTH: f32 = 460.;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Leaving {
     Editor,
+    EditorForATerminal(NewTerminalHere),
     Window,
     App,
     AppAndArms,

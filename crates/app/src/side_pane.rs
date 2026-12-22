@@ -139,14 +139,18 @@ impl SidePane {
     }
 
     pub fn pick(&mut self, tab: Tab, cx: &mut Context<SidePane>) {
+        self.show_tab(tab, cx);
+        if tab == Tab::Terminal {
+            self.terminal.update(cx, TerminalTab::focus_terminal);
+        }
+    }
+
+    fn show_tab(&mut self, tab: Tab, cx: &mut Context<SidePane>) {
         self.tab = tab;
         if self.place == Place::InOneColumn {
             self.thread_is_open = false;
         }
         self.tell_the_terminal(cx);
-        if tab == Tab::Terminal {
-            self.terminal.update(cx, TerminalTab::focus_terminal);
-        }
         cx.notify();
     }
 
@@ -226,8 +230,8 @@ impl SidePane {
             .into_any_element()
     }
 
-    fn open_terminal(&mut self, folder: PathBuf, cx: &mut Context<SidePane>) {
-        self.pick(Tab::Terminal, cx);
+    pub fn open_terminal(&mut self, folder: PathBuf, cx: &mut Context<SidePane>) {
+        self.show_tab(Tab::Terminal, cx);
         self.terminal
             .update(cx, |terminal, cx| terminal.open(folder, cx));
     }

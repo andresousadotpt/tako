@@ -1,6 +1,7 @@
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyWindowHandle, App, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -55,6 +56,8 @@ const CHANGES_SIZE: usize = 4_404_019;
 const ICON: &str = "public/icon.png";
 const ICON_SIZE: usize = 48 * 1024;
 const LIBRARY: &str = "typescript/lib/lib.es2015.promise.d.ts";
+const SHELL_PROMPT: &str = "\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % ";
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
 const LAST_TYPED: Position = Position {
     line: 14,
     character: 51,
@@ -157,7 +160,9 @@ impl Preview {
         let takod = files.takod();
         takod.set_settings_file(settings);
         let mut cx = headless_app();
-        let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(Arc::clone(&takod), true));
+        let connector = FakeConnector::new(Arc::clone(&takod), true);
+        connector.set_output("1", SHELL_PROMPT);
+        let connector: Arc<dyn Connector> = Arc::new(connector);
         cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
         cx.run_until_parked();
         let window = cx
@@ -244,6 +249,30 @@ impl Preview {
             self.call("Edit `lib/net.ts`", NET, Some(15)),
         ];
         self.tool_calls(&calls);
+    }
+
+    fn new_terminal_here(&mut self, right_click: (f32, f32)) {
+        self.cx.allow_parking();
+        self.in_window(|window, _| window.activate_window());
+        let (x, y) = right_click;
+        let (right, down) = FROM_THE_RIGHT_CLICK_TO_THE_ROW;
+        self.right_click(x, y);
+        self.click((x + right, y + down));
+    }
+
+    fn wait_for_the_shell(&mut self) {
+        let started = Instant::now();
+        let mut before = self.picture();
+        loop {
+            thread::sleep(Duration::from_millis(100));
+            self.cx.run_until_parked();
+            let now = self.picture();
+            if now.pixels == before.pixels {
+                return;
+            }
+            assert!(started.elapsed() < LONGEST_WAIT, "the shell never settles");
+            before = now;
+        }
     }
 
     fn a_second_later(&mut self) {
@@ -392,6 +421,9 @@ const PATH_IN_THE_OPEN_CALL: (f32, f32) = (340., 234.);
 const LAST_ENTRY: usize = 3;
 const MATCH_CASE: (f32, f32) = (1177., 104.);
 const REPLACE: (f32, f32) = (1226., 104.);
+const IN_THE_TEXT: (f32, f32) = (1_020., 200.);
+const IN_THE_NARROW_TEXT: (f32, f32) = (500., 220.);
+const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 113.);
 const LIMITS: &str = "editor/76-limits-and-failed-save";
 
 #[test]
@@ -403,10 +435,40 @@ fn editor_screens() {
         preview.open_unsaved_net();
         preview.expand();
     });
+    let (x, y) = IN_THE_TEXT;
+    let (right, down) = FROM_THE_RIGHT_CLICK_TO_THE_ROW;
     preview_editor("88-menu", "editor/88-menu", WINDOW, |preview| {
         preview.open_unsaved_net();
-        preview.right_click(1_020., 200.);
+        preview.right_click(x, y);
+        preview.point_at(x + right, y + down);
     });
+    preview_editor("88-menu-outside", "editor/88-menu", WINDOW, |preview| {
+        preview.open("outside", LIBRARY, 1);
+        preview.right_click(x, y);
+        preview.point_at(x + right, y + down);
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn new_terminal_here_screens() {
+    let places = [
+        ("", WINDOW, IN_THE_TEXT),
+        ("-narrow", NARROW, IN_THE_NARROW_TEXT),
+    ];
+    for (suffix, window, place) in places {
+        let question = format!("88-new-terminal-question{suffix}");
+        preview_editor(&question, CHANGED, window, |preview| {
+            preview.open_unsaved_net();
+            preview.new_terminal_here(place);
+        });
+        let shown = format!("88-new-terminal{suffix}");
+        preview_editor(&shown, "terminal/68-terminal", window, |preview| {
+            preview.open("sync-service", NET, 1);
+            preview.new_terminal_here(place);
+            preview.wait_for_the_shell();
+        });
+    }
 }
 
 const CLOSE_BUTTON: (f32, f32) = (1_420., 66.);

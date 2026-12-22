@@ -534,7 +534,16 @@ tako writes [these files](../../crates/app/src/theme/syntax/README.md) itself fr
 
 ### New terminal here
 
-The editor's menu has **Cut**, **Copy**, **Paste**, and **New terminal here** ([screen 88](../../design/previews/editor/88-menu.png)). Cut and Copy are gray while nothing is selected. **New terminal here** starts a shell in the file's worktree, in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)). Until #32 ships, that row isn't there. **Open in terminal** means something else: it opens an arm in its agent's own CLI.
+The editor's menu has **Cut**, **Copy**, **Paste**, and **New terminal here** ([screen 88](../../design/previews/editor/88-menu.png)). Cut and Copy are gray while nothing is selected. **Open in terminal** means something else: it opens an arm in its agent's own CLI.
+
+**New terminal here** starts a shell in the session's **Terminal** tab ([TDD 0016](0016-terminal.md#where-terminals-live)):
+
+- **The folder** is the root of the worktree or the session folder that holds the file, not the file's own folder.
+- **The file closes first,** as with ⌘W. With unsaved text, tako asks the same question. If you cancel, or the save fails, the file stays with its text, and no terminal opens.
+- **Then you see the terminal,** and your keys go to it. If it can't open, you see why. In a narrow window, it's the same.
+- **For a file outside the session's folders,** the row is gray.
+
+You agreed to closing the file and to the gray row on 2026-12-22. The other choices were to keep the file in front of the terminal, or to keep it open behind the terminal.
 
 ### Data
 
