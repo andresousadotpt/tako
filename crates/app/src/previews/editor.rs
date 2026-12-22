@@ -50,6 +50,26 @@ interface PromiseConstructor {
   reject<T = never>(reason?: any): Promise<T>;
 }
 "#;
+const NOTE: &str = "docs/idempotency.md";
+const NOTE_TEXT: &str = r#"# Idempotency keys
+
+A retry sends the same write again. The server needs a way to see it's a repeat, so it saves it only once.
+
+## Rules
+
+- Every write gets a key, made **once** on the client.
+- A retry reuses the key. *Never* make a new one.
+- The server keeps keys for 24 hours, in `sync_keys`.
+
+> Without a key, a retry can save the same write twice.
+
+```ts
+const key = crypto.randomUUID()
+await withRetry(() => push(batch, { key }))
+```
+
+More in [the retry guide](https://example.com/retry-guide).
+"#;
 const BANNER: &str = "src/components/SyncBanner.tsx";
 const CHANGES: &str = "fixtures/changes.json";
 const CHANGES_SIZE: usize = 4_404_019;
@@ -73,6 +93,7 @@ impl Files {
             root: tempfile::tempdir().expect("can't make a temp folder"),
         };
         files.write("sync-service", NET, NET_TEXT.as_bytes());
+        files.write("sync-service", NOTE, NOTE_TEXT.as_bytes());
         files.write("web", BANNER, b"export function SyncBanner() {}\n");
         files.write("web", ICON, &[0; ICON_SIZE]);
         files.write("sync-service", CHANGES, changes().as_bytes());
@@ -622,6 +643,21 @@ fn search_screens() {
     });
 }
 
+fn show_the_note(preview: &mut Preview) {
+    preview.open("sync-service", NOTE, 7);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn markdown_screens() {
+    let drawn = "editor/124-markdown-file";
+    preview_editor("124-markdown", drawn, WINDOW, show_the_note);
+    preview_editor("124-markdown-expanded", drawn, WINDOW, |preview| {
+        show_the_note(preview);
+        preview.expand();
+    });
+}
+
 fn show_failed_save(preview: &mut Preview, error: CantSave) {
     preview.open_unsaved_net();
     preview.update(|workspace, _, cx| {
@@ -712,5 +748,10 @@ fn syntax_theme_screens() {
         let mut preview = Preview::start_with(settings, WINDOW);
         preview.open_unsaved_net();
         write_png(&preview.picture(), &folder.join(format!("{name}.png")));
+        show_the_note(&mut preview);
+        write_png(
+            &preview.picture(),
+            &folder.join(format!("{name}-markdown.png")),
+        );
     }
 }

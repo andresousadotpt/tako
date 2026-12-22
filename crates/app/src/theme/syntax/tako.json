@@ -13,7 +13,18 @@
                     "comment": { "color": "#5F5F67" },
                     "function": { "color": "#1C4D8D" },
                     "tag": { "color": "#0D6B64" },
-                    "type": { "color": "#0D6B64" }
+                    "type": { "color": "#0D6B64" },
+                    "title": { "font_weight": 700 },
+                    "emphasis": { "font_style": "italic" },
+                    "emphasis.strong": { "font_weight": 700 },
+                    "text.literal": { "color": "#166534" },
+                    "link_text": { "color": "#1C4D8D" },
+                    "link_uri": { "color": "#5F5F67" },
+                    "punctuation.list_marker": {
+                        "color": "#5F5F67",
+                        "font_style": "normal",
+                        "font_weight": 400
+                    }
                 }
             }
         },
@@ -28,7 +39,18 @@
                     "comment": { "color": "#A1A1AA" },
                     "function": { "color": "#8DB8EE" },
                     "tag": { "color": "#5EEAD4" },
-                    "type": { "color": "#5EEAD4" }
+                    "type": { "color": "#5EEAD4" },
+                    "title": { "font_weight": 700 },
+                    "emphasis": { "font_style": "italic" },
+                    "emphasis.strong": { "font_weight": 700 },
+                    "text.literal": { "color": "#86EFAC" },
+                    "link_text": { "color": "#8DB8EE" },
+                    "link_uri": { "color": "#A1A1AA" },
+                    "punctuation.list_marker": {
+                        "color": "#A1A1AA",
+                        "font_style": "normal",
+                        "font_weight": 400
+                    }
                 }
             }
         }

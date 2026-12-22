@@ -1,4 +1,5 @@
 mod built_in;
+mod markdown;
 mod yours;
 
 use std::path::PathBuf;
@@ -56,6 +57,8 @@ impl Global for SyntaxThemes {}
 struct TakoHome(PathBuf);
 
 impl Global for TakoHome {}
+
+pub use markdown::register as register_markdown;
 
 pub fn read_yours_from(home: PathBuf, cx: &mut App) {
     cx.set_global(TakoHome(home));

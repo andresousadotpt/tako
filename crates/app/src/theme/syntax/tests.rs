@@ -1,8 +1,9 @@
+use std::collections::BTreeSet;
 use std::fs;
 
-use gpui::{FontStyle, FontWeight, Hsla};
+use gpui::{FontStyle, FontWeight, HighlightStyle, Hsla};
 use gpui_component::Rope;
-use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
+use gpui_component::highlighter::{HighlightTheme, LanguageRegistry, SyntaxHighlighter};
 use tako_protocol::syntax_themes::folder;
 
 use super::*;
@@ -20,9 +21,9 @@ fn color(hex: &str) -> Color {
 fn colors(theme: &SyntaxTheme) -> Vec<(&str, Color)> {
     let names = theme.style.syntax.iter();
     names
-        .map(|(name, style)| {
-            let hex = style.as_ref().unwrap().color.as_ref().unwrap();
-            (name.as_str(), color(hex.as_str()))
+        .filter_map(|(name, style)| {
+            let hex = style.as_ref()?.color.as_ref()?;
+            Some((name.as_str(), color(hex.as_str())))
         })
         .collect()
 }
@@ -53,6 +54,26 @@ fn picked(light: &str, dark: &str) -> SyntaxThemes {
 
 fn shown(themes: &SyntaxThemes, mode: ThemeMode, name: &str) -> Option<Hsla> {
     themes.style(mode).syntax.style(name)?.color
+}
+
+fn style_of(
+    text: &str,
+    code: &str,
+    language: &str,
+    themes: &SyntaxThemes,
+    mode: ThemeMode,
+) -> HighlightStyle {
+    let start = code.find(text).unwrap();
+    let mut highlighter = SyntaxHighlighter::new(language);
+    highlighter.update(None, &Rope::from(code), None);
+    let mut theme = (*HighlightTheme::default_light()).clone();
+    theme.style = themes.style(mode);
+    let styles = highlighter.styles(&(0..code.len()), &theme);
+    let (_, style) = styles
+        .iter()
+        .find(|(range, _)| range.contains(&start))
+        .unwrap();
+    *style
 }
 
 fn lowest_contrast(colors: &[(&str, Color)], backgrounds: &[Color]) -> f32 {
@@ -139,20 +160,107 @@ fn a_name_the_theme_leaves_out_keeps_the_text_color() {
 #[test]
 fn a_tag_in_tsx_has_the_color_of_a_type() {
     let code = "const row = <div />\n";
-    let start = code.find("div").unwrap();
-    let mut highlighter = SyntaxHighlighter::new("tsx");
-    highlighter.update(None, &Rope::from(code), None);
     let themes = SyntaxThemes::default();
     for (mode, _) in MODES {
-        let mut theme = (*HighlightTheme::default_light()).clone();
-        theme.style = themes.style(mode);
-        let styles = highlighter.styles(&(0..code.len()), &theme);
-        let (_, tag) = styles
-            .iter()
-            .find(|(range, _)| *range == (start..start + 3))
-            .unwrap();
+        let tag = style_of("div", code, "tsx", &themes, mode);
         assert_eq!(tag.color, shown(&themes, mode, "type"));
     }
+}
+
+const MARKDOWN: &str = "\
+# Heading
+
+- **strong** and *slanted*, see [the *guide*](https://example.com \"Guide\")
+
+> quoted `span`
+
+```ts
+const key = a *b* c
+```
+
+1. **[in bold](docs/a.md)**
+";
+
+fn markdown_style(text: &str, themes: &SyntaxThemes, mode: ThemeMode) -> HighlightStyle {
+    register_markdown();
+    style_of(text, MARKDOWN, "markdown", themes, mode)
+}
+
+#[test]
+fn markdown_has_bold_italic_blue_and_gray_text() {
+    let tako = SyntaxThemes::default();
+    for (mode, _) in MODES {
+        let style = |text: &str| markdown_style(text, &tako, mode);
+        let color = |name: &str| shown(&tako, mode, name);
+        let (gray, blue, green) = (color("comment"), color("function"), color("string"));
+        for bold in ["Heading", "strong", "in bold"] {
+            assert_eq!(style(bold).font_weight, Some(FontWeight::BOLD), "{bold}");
+        }
+        for italic in ["slanted", "guide"] {
+            assert_eq!(
+                style(italic).font_style,
+                Some(FontStyle::Italic),
+                "{italic}"
+            );
+        }
+        for mark in [
+            "#", "- ", "**strong", "*slanted", "> ", "`span", "```", "ts\n", "1.", "https",
+        ] {
+            let style = style(mark);
+            assert_eq!(style.color, gray, "{mark}");
+            assert!(
+                matches!(style.font_weight, None | Some(FontWeight::NORMAL)),
+                "{mark}"
+            );
+        }
+        for text in [
+            "Heading", "strong", "and ", "quoted", "[the", "](https", "key",
+        ] {
+            assert_eq!(style(text).color, None, "{text}");
+        }
+        assert_eq!(style("the ").color, blue);
+        assert_eq!(style("in bold").color, blue);
+        assert_eq!(style("span").color, green);
+        assert_eq!(style("const").color, color("keyword"));
+    }
+}
+
+#[test]
+fn every_built_in_theme_shows_bold_and_italic_markdown() {
+    for theme in built_in::themes() {
+        let themes = picked(&theme.name, &theme.name);
+        let style = |text: &str| markdown_style(text, &themes, mode(theme));
+        for bold in ["Heading", "strong"] {
+            let weight = style(bold).font_weight.unwrap_or_default();
+            assert!(weight >= FontWeight::BOLD, "{}: {bold}", theme.name);
+        }
+        let slanted = style("slanted").font_style;
+        assert_eq!(slanted, Some(FontStyle::Italic), "{}", theme.name);
+    }
+}
+
+#[test]
+fn no_other_language_uses_the_names_of_markdown() {
+    register_markdown();
+    let languages = LanguageRegistry::singleton();
+    let queries = |is_markdown: bool| {
+        let names = languages.languages().into_iter();
+        names
+            .filter(move |name| name.starts_with("markdown") == is_markdown)
+            .filter_map(|name| languages.language(&name))
+            .map(|language| language.highlights)
+    };
+    let names = |query: &str| -> BTreeSet<String> {
+        let words =
+            query.split(|letter: char| !(letter.is_alphanumeric() || "@._".contains(letter)));
+        words
+            .filter_map(|word| Some(word.strip_prefix('@')?.to_string()))
+            .collect()
+    };
+    let of_markdown: BTreeSet<_> = queries(true).flat_map(|query| names(&query)).collect();
+    let of_others: BTreeSet<_> = queries(false).flat_map(|query| names(&query)).collect();
+    let shared: Vec<_> = of_markdown.intersection(&of_others).collect();
+    assert_eq!(shared, ["string.escape"]);
 }
 
 #[test]

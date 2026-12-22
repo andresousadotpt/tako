@@ -1,12 +1,17 @@
 use std::time::Duration;
 
-use gpui::Context;
+use gpui::{Context, Modifiers};
 use gpui_component::input::EditorState;
 
 use super::*;
 
 const README: &str = "README.md";
 const ROW: f64 = 22.;
+const LINKS: &str = "\
+[site](https://example.com/link)
+<https://example.com/auto>
+<a href=\"https://example.com/tag\">run</a>
+";
 
 fn long_lines(numbers: std::ops::Range<usize>) -> String {
     let words = "has many words ".repeat(40);
@@ -50,6 +55,18 @@ impl Repo {
             words.take(2).collect::<Vec<_>>().join(" ")
         })
     }
+
+    fn click_on(&self, text: &str, modifiers: Modifiers, cx: &mut TestAppContext) {
+        let place = self.state(cx, |state, _| {
+            let start = state.text().to_string().find(text).expect("no such text");
+            let bounds = state.range_to_bounds(&(start + 1..start + 2));
+            bounds.expect("the text is off the screen").center()
+        });
+        let mut window = VisualTestContext::from_window(self.harness.window(cx).into(), cx);
+        window.simulate_mouse_move(place, None, modifiers);
+        window.simulate_click(place, modifiers);
+        cx.run_until_parked();
+    }
 }
 
 #[gpui::test]
@@ -69,4 +86,16 @@ fn wrapped_lines_on_screen_stay_when_the_file_changes(cx: &mut TestAppContext) {
     assert_eq!(repo.line_at_the_top(cx), top);
     change_to(format!("{}{below}", long_lines(300..305)), cx);
     assert_eq!(repo.line_at_the_top(cx), top);
+}
+
+#[gpui::test]
+fn a_link_in_a_markdown_file_stays_text(cx: &mut TestAppContext) {
+    let repo = Repo::with_a_readme(LINKS, cx);
+    for text in ["site", "example.com/link", "example.com/auto", "run"] {
+        for modifiers in [Modifiers::default(), Modifiers::command()] {
+            repo.click_on(text, modifiers, cx);
+        }
+    }
+    assert_eq!(cx.opened_url(), None);
+    assert_eq!(repo.text(cx).as_deref(), Some(LINKS));
 }

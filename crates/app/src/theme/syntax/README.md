@@ -11,12 +11,16 @@ The built-in [syntax themes](../../../../../docs/tdds/0012-editor.md#syntax-them
 
 tako changes three colors in `vs-code.json`, and leaves out the names that are too hard to read. [TDD 0012](../../../../../docs/tdds/0012-editor.md#syntax-themes) lists them.
 
-| Code                       | Job                                                                         |
-| -------------------------- | --------------------------------------------------------------------------- |
-| [mod.rs](mod.rs)           | Pick the theme for light and dark, and turn it into gpui-component's colors |
-| [built_in.rs](built_in.rs) | The themes in the table above                                               |
-| [yours.rs](yours.rs)       | Read your files again. A broken file keeps its last good themes             |
-| [tests.rs](tests.rs)       | The contrast of each built-in color, and which theme shows                  |
+| Code                                               | Job                                                                                      |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [mod.rs](mod.rs)                                   | Pick the theme for light and dark, and turn it into gpui-component's colors              |
+| [built_in.rs](built_in.rs)                         | The themes in the table above                                                            |
+| [yours.rs](yours.rs)                               | Read your files again. A broken file keeps its last good themes                          |
+| [markdown.rs](markdown.rs)                         | Give the library tako's queries for Markdown                                             |
+| [markdown.scm](markdown.scm)                       | The names for headings, lists, quotes, and blocks                                        |
+| [markdown-inline.scm](markdown-inline.scm)         | The names for bold, italic, code, and links in a line                                    |
+| [markdown-injections.scm](markdown-injections.scm) | Where the other languages start: in a line, a code block, HTML, and the header of a file |
+| [tests.rs](tests.rs)                               | The contrast of each built-in color, which theme shows, and the colors of Markdown       |
 
 ## MIT License
 
