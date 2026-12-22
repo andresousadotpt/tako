@@ -381,6 +381,7 @@ What the user decided on 2026-12-22, with screens 93 and 94:
 - **A task from the palette always opens a new session** ([Start a session from the palette](#start-a-session-from-the-palette)).
 - **Enter does nothing when your text matches only a gray action** ([Search and rank](#search-and-rank)).
 - **With no known folder, Tab opens macOS's folder picker** ([Start a session from the palette](#start-a-session-from-the-palette)).
+- **An action that can't run now shows in gray with the reason,** as [screen 111](../../design/previews/scale/111-palette-gray-actions.png) draws it, when it has every word you typed. It goes under the actions that can run. **Add a folder** also works on the New session page. This isn't built yet ([#40](https://github.com/andresousadotpt/tako/issues/40)).
 - **The overlay's color stays as built** ([Overlay and panel](#overlay-and-panel)). So do the icons for Stop all, Close window, Install, and Quit ([What the palette lists](#what-the-palette-lists)).
 
 What the user decided on 2026-12-21:

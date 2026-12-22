@@ -5,16 +5,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
-## Waiting for approval
-
-New drawings. Nobody builds them until the user approves them.
-
-| #   | Screen                                                                              | Plan                                                                                  |
-| --- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 109 | [New session: no folder yet](previews/ship-a-feature/109-new-session-no-folder.png) | [#171](https://github.com/andresousadotpt/tako/issues/171)                            |
-| 110 | [The folder menu](previews/ship-a-feature/110-folder-menu.png)                      | [#171](https://github.com/andresousadotpt/tako/issues/171)                            |
-| 111 | [Palette: actions that can't run now](previews/scale/111-palette-gray-actions.png)  | [What the palette lists](../docs/tdds/0013-command-palette.md#what-the-palette-lists) |
-
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).

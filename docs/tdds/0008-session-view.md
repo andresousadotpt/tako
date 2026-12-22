@@ -466,9 +466,6 @@ Each step ships on its own and leaves tako working. The last column says which i
 
 ## Open
 
-- **Several folders in the folder chip's menu.** Can you check more than one? [Screen 110](../../design/previews/ship-a-feature/110-folder-menu.png) draws it and waits for your approval. Until then, picking one replaces the others, and **+ Folder** adds one.
-- **When you last used a folder.** Screen 8 shows "2 days ago" next to each folder. `takod` doesn't keep that, so the menu shows nothing there.
-- **The New session page with no known folder.** [Screen 109](../../design/previews/ship-a-feature/109-new-session-no-folder.png) draws it and waits for your approval.
 - **Model names.** The context card and the model button should say "Sonnet 5.5", but `takod` knows `sonnet`. Should `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, they show the ID.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 
@@ -478,6 +475,12 @@ What the user decided on 2026-12-21:
 
 What the user decided on 2026-12-22:
 
+- **Screens [109](../../design/previews/ship-a-feature/109-new-session-no-folder.png) and [110](../../design/previews/ship-a-feature/110-folder-menu.png) are approved.** They aren't built yet ([#171](https://github.com/andresousadotpt/tako/issues/171)).
+- **With no folder, you can type first.** The send button is gray until you pick a folder. Enter opens macOS's folder picker, and a second Enter sends.
+- **The folder menu checks several folders,** and stays open while you do. You can uncheck every folder until the first arm starts. After that, you can only add folders.
+- **Each folder in the menu shows when you last used it,** like "2 days ago". Two folders with the same name show their paths instead.
+- **The line under the title** is "This session opens in sync-service. Add more folders in the top bar." Screen 8 says "where you ran tako", which isn't true after ⌘N.
+- **"Starts a new Claude Code arm" stays** next to the chips, though screen 8 doesn't draw it.
 - **Starting again between turns, and an empty transcript after a restart:** the texts are in [TDD 0005](0005-agents.md#decided).
 
 ## Sources
