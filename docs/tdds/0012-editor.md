@@ -425,7 +425,7 @@ syntax_theme:
 | Function  | `#1C4D8D` | `#8DB8EE` |
 | Type, tag | `#0D6B64` | `#5EEAD4` |
 
-**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark.
+**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark. The user agreed to that on 2026-12-22. We'll ask gpui-component's authors for the type color.
 
 **The three colors tako changes** ([screen 79](../../design/previews/editor/79-built-in-syntax-themes.png)):
 
