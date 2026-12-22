@@ -22,6 +22,7 @@ use crate::story_view::StoryView;
 mod empty;
 mod narrow;
 mod states;
+mod unlisted;
 
 const API: &str = "/w/api";
 const WEB: &str = "/w/web";

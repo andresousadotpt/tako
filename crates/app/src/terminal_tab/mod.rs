@@ -473,6 +473,7 @@ impl TerminalTab {
             ErrorSource::Arm { .. }
             | ErrorSource::File { .. }
             | ErrorSource::Worktree { .. }
+            | ErrorSource::Changes { .. }
             | ErrorSource::Delete { .. } => None,
         });
         cx.notify();

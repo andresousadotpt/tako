@@ -48,6 +48,9 @@ pub fn fill(
         ErrorSource::Worktree { worktree, path } => {
             worktree_report(daemon, worktree, path.as_deref(), empty)
         }
+        ErrorSource::Changes { session, repo } => {
+            changes_report(daemon, session, repo.as_ref(), empty)
+        }
         ErrorSource::Delete { session, repo } => {
             delete_report(daemon, session, repo.as_ref(), empty)
         }
@@ -138,7 +141,33 @@ fn worktree_report(
     })
 }
 
+fn changes_report(
+    daemon: &Daemon,
+    session: &SessionId,
+    repo: Option<&RepoId>,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    Ok(ErrorReport {
+        headline: format!("tako couldn't load the changes in the session “{session}”."),
+        what: format!("the changes in the session {session}"),
+        ..session_report(daemon, session, repo, empty)?
+    })
+}
+
 fn delete_report(
+    daemon: &Daemon,
+    session: &SessionId,
+    repo: Option<&RepoId>,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    Ok(ErrorReport {
+        headline: format!("tako couldn't delete the session “{session}”."),
+        what: format!("the delete of the session {session}"),
+        ..session_report(daemon, session, repo, empty)?
+    })
+}
+
+fn session_report(
     daemon: &Daemon,
     session: &SessionId,
     repo: Option<&RepoId>,
@@ -150,8 +179,6 @@ fn delete_report(
         None => file.folders.iter().find(|folder| folder.is_dir()).cloned(),
     };
     Ok(ErrorReport {
-        headline: format!("tako couldn't delete the session “{session}”."),
-        what: format!("the delete of the session {session}"),
         folder,
         repo: repo.cloned(),
         versions: versions(None),
@@ -570,6 +597,32 @@ mod tests {
             assert_eq!(report.repo, named);
             assert_eq!(report.output, "exit 9");
         }
+    }
+
+    #[test]
+    fn changes_that_didnt_load_give_the_session_and_the_repo_that_failed() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        for named in [Some(repo()), None] {
+            let source = ErrorSource::Changes {
+                session: session.clone(),
+                repo: named.clone(),
+            };
+            let report = setup.fill(&source).unwrap();
+            assert_eq!(
+                report.headline,
+                "tako couldn't load the changes in the session “api”."
+            );
+            assert_eq!(report.what, "the changes in the session api");
+            assert_eq!(report.folder, Some(setup.repo_folder()));
+            assert_eq!(report.repo, named);
+            assert_eq!(report.output, "exit 9");
+        }
+        let unknown = ErrorSource::Changes {
+            session: SessionId("gone".to_string()),
+            repo: None,
+        };
+        assert_eq!(setup.fill(&unknown).unwrap_err().code, code::NOT_FOUND);
     }
 
     #[test]

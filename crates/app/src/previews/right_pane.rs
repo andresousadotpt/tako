@@ -2,6 +2,7 @@ use std::env;
 
 use gpui::{Modifiers, MouseMoveEvent, PlatformInput, Point, point};
 use tako_protocol::diff::{ChangedWords, FileDiff, NoText};
+use tako_protocol::storage::RepoId;
 use tako_protocol::task::DiffSide;
 use tako_protocol::worktree::GitFailedData;
 
@@ -267,12 +268,14 @@ struct Look {
     window: (f32, f32),
     tab: Option<Tab>,
     pointer: Option<Point<f32>>,
+    tries_again: bool,
 }
 
 const DIFF: Look = Look {
     window: (SCREEN_WIDTH, SCREEN_HEIGHT),
     tab: Some(Tab::Story),
     pointer: None,
+    tries_again: false,
 };
 const FILES: Look = Look {
     tab: Some(Tab::Files),
@@ -283,7 +286,7 @@ const NARROW: (f32, f32) = (900., 780.);
 fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
     let mut cx = headless_app();
     takod.set_settings_file(appearance_setting(mode));
-    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
+    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod.clone(), true));
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
@@ -313,6 +316,19 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
             })
         })
         .expect("can't pick the tab");
+        cx.run_until_parked();
+        image = picture(&mut cx);
+    }
+    if look.tries_again {
+        takod.close_on(method::WORKTREE_WATCH);
+        cx.update(|cx| {
+            window.update(cx, |workspace, _, cx| {
+                let pane = workspace.session_view().read(cx).side_pane().clone();
+                let story = pane.read(cx).story().clone();
+                story.update(cx, |story, cx| story.list_again(cx));
+            })
+        })
+        .expect("can't try again");
         cx.run_until_parked();
         image = picture(&mut cx);
     }
@@ -388,6 +404,57 @@ fn missing_things_screens() {
     let mockup = "104-worktree-gone-and-too-many-files";
     preview_pane("104-worktree-gone", mockup, worktree_gone, DIFF);
     preview_pane("104-too-many-files", mockup, too_many_files, FILES);
+}
+
+fn git_cant_read_sync() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let failed = GitFailedData {
+        command: Some("git diff".to_string()),
+        repo: Some(RepoId(format!("github.com/acme/{SYNC}"))),
+        exit: Some(128),
+        output: "fatal: unable to read tree 8f3c1a2e".to_string(),
+    };
+    takod.fail_with(method::WORKTREE_WATCH, RpcError::git_failed(failed));
+    takod
+}
+
+fn git_says_a_lot() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let line = "error: object file .git/objects/8f/3c1a2e9b7d40c6f5a1e2b3c4d5e6f708192a3b is empty";
+    let failed = GitFailedData {
+        command: Some("git diff".to_string()),
+        repo: Some(RepoId(format!("github.com/acme/{SYNC}"))),
+        exit: Some(128),
+        output: [line; 60].join("\n"),
+    };
+    takod.fail_with(method::WORKTREE_WATCH, RpcError::git_failed(failed));
+    takod
+}
+
+fn no_answer() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.time_out_on(method::WORKTREE_WATCH);
+    takod
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn unlisted_changes_screens() {
+    let mockup = "125-changes-cant-load";
+    let narrow = Look {
+        window: NARROW,
+        ..DIFF
+    };
+    let trying_again = Look {
+        tries_again: true,
+        ..DIFF
+    };
+    preview_pane("125-diff", mockup, git_cant_read_sync, DIFF);
+    preview_pane("125-files", mockup, git_cant_read_sync, FILES);
+    preview_pane("125-no-details", mockup, no_answer, DIFF);
+    preview_pane("125-trying-again", mockup, git_cant_read_sync, trying_again);
+    preview_pane("125-narrow", mockup, git_cant_read_sync, narrow);
+    preview_pane("125-long-output", mockup, git_says_a_lot, DIFF);
 }
 
 fn no_changes() -> Arc<FakeTakod> {

@@ -22,6 +22,10 @@ pub enum ErrorSource {
         worktree: PathBuf,
         path: Option<String>,
     },
+    Changes {
+        session: SessionId,
+        repo: Option<RepoId>,
+    },
     Delete {
         session: SessionId,
         repo: Option<RepoId>,
@@ -38,6 +42,7 @@ impl ErrorSource {
             ErrorSource::Arm { .. } => "arm",
             ErrorSource::File { .. } => "file",
             ErrorSource::Worktree { .. } => "worktree",
+            ErrorSource::Changes { .. } => "changes",
             ErrorSource::Delete { .. } => "delete",
             ErrorSource::Terminal { .. } => "terminal",
         }

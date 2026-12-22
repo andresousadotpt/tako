@@ -51,6 +51,7 @@ mod tool_title;
 mod transcript_view;
 mod tray;
 mod trust_view;
+mod unlisted_changes;
 mod workspace;
 
 #[cfg(test)]

@@ -10,7 +10,6 @@ use tako_protocol::session::{
 use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::TerminalsRunningData;
 use tako_protocol::types::SessionId;
-use tako_protocol::worktree::GitFailedData;
 
 use crate::arm_methods;
 use crate::arms::attach::arm_busy;
@@ -20,7 +19,7 @@ use crate::params::field;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
 use crate::terminal_methods;
-use crate::worktree_methods::git_failure;
+use crate::worktree_methods::git_failed_in;
 use crate::worktrees::WORKTREES;
 use crate::worktrees::live::{self, Target};
 use crate::worktrees::loss::{self, Loss};
@@ -227,12 +226,7 @@ async fn in_the_worktree<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .unwrap_or_else(|error| Err(GitError::Files(error.into())))
-        .map_err(|error| {
-            RpcError::git_failed(GitFailedData {
-                repo: Some(repo.clone()),
-                ..git_failure(daemon, &error)
-            })
-        })
+        .map_err(|error| git_failed_in(daemon, repo, &error))
 }
 
 #[cfg(test)]

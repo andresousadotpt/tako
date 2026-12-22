@@ -480,6 +480,7 @@ impl EditorView {
             ErrorSource::Arm { .. }
             | ErrorSource::Worktree { .. }
             | ErrorSource::Terminal { .. }
+            | ErrorSource::Changes { .. }
             | ErrorSource::Delete { .. } => None,
         });
         cx.notify();

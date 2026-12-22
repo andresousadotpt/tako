@@ -1281,6 +1281,16 @@ fn ask_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "error-ask-changes-request",
+            error_ask(
+                ErrorSource::Changes {
+                    session: session(),
+                    repo: Some(changed_worktree().repo),
+                },
+                None,
+            ),
+        ),
+        (
             "error-ask-delete-request",
             error_ask(
                 ErrorSource::Delete {

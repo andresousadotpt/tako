@@ -293,6 +293,41 @@ fn a_diff_that_failed_opens_a_session_with_no_secret() {
 }
 
 #[test]
+fn changes_that_didnt_load_open_a_session_with_no_secret() {
+    let token = sample::github_token();
+    let asking = open("exit 9", "unused");
+    let session = asking.arms.session.clone();
+    let mut params = ErrorAskParams {
+        source: ErrorSource::Changes {
+            session: session.clone(),
+            repo: None,
+        },
+        shown: shown("git failed in api.", &format!("fatal: can't read {token}")),
+        folder: None,
+    };
+    let (asked, _) = asking.ask(params.clone());
+    assert_eq!(asked.removed, 1);
+    let info = asking.arms.app.get_session(&asked.session).unwrap();
+    assert_eq!(info.folders, [asking.repo.path()]);
+    let text = info.first_message.unwrap().text;
+    let headline = format!("tako couldn't load the changes in the session “{session}”.");
+    let log = format!("Log (last 1 line):\n```text\nfatal: can't read {REDACTED}\n```");
+    for part in [
+        headline.as_str(),
+        "Error: git failed in api.\n",
+        log.as_str(),
+    ] {
+        assert!(text.contains(part), "no {part:?} in {text}");
+    }
+
+    params.source = ErrorSource::Changes {
+        session: SessionId("nope".to_string()),
+        repo: None,
+    };
+    assert_eq!(asking.refused(&params).code, code::NOT_FOUND);
+}
+
+#[test]
 fn a_delete_that_failed_opens_a_session_with_no_secret() {
     let token = sample::github_token();
     let asking = open("exit 9", "unused");

@@ -8,10 +8,12 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{AppContext, AsyncApp, Context, EventEmitter, Subscription, Task, WeakEntity};
 use gpui_component::Theme;
+use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tako_app::live_sessions::{LiveSession, LiveSessions};
 use tako_app::terminal::TerminalLists;
+use tako_app::worktrees::{CantList, WhyNot};
 use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
@@ -34,6 +36,7 @@ use tako_protocol::types::{
     SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason,
     Stopping,
 };
+use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
 };
@@ -238,6 +241,12 @@ impl Connection {
     }
 
     pub fn watch_worktrees(&mut self, session: Option<SessionId>, cx: &mut Context<Connection>) {
+        let tries_again = session
+            .as_ref()
+            .is_some_and(|session| self.live.start_listing_worktrees(session));
+        if tries_again {
+            cx.notify();
+        }
         let before = std::mem::replace(&mut self.watching, Task::ready(()));
         let generation = self.generation;
         self.watching = cx.spawn(async move |this, cx| {
@@ -248,17 +257,36 @@ impl Connection {
             }) else {
                 return;
             };
-            let (Some(session), Ok(watched)) = (session, watching.await) else {
+            let (Some(session), watched) = (session, watching.await) else {
                 return;
             };
             this.update(cx, |connection, cx| {
                 if connection.generation == generation {
-                    connection.live.list_worktrees(&session, watched.worktrees);
-                    cx.notify();
+                    connection.watched_worktrees(&session, watched, cx);
                 }
             })
             .ok();
         });
+    }
+
+    fn watched_worktrees(
+        &mut self,
+        session: &SessionId,
+        watched: Result<WorktreeWatchResult, CallError>,
+        cx: &mut Context<Connection>,
+    ) {
+        match watched {
+            Ok(watched) => self.live.list_worktrees(session, watched.worktrees),
+            Err(CallError::Closed) => return,
+            Err(error) => {
+                let cant = CantList {
+                    why: WhyNot::of(&error),
+                    at: Timestamp::now(),
+                };
+                self.live.cant_list_worktrees(session, cant);
+            }
+        }
+        cx.notify();
     }
 
     pub fn file_diff(

@@ -19,7 +19,7 @@ use tako_protocol::worktree::Worktree;
 use tako_protocol::{CallError, method};
 
 use crate::transcript::{Entry, Transcript};
-use crate::worktrees::LiveWorktrees;
+use crate::worktrees::{CantList, Listing, LiveWorktrees};
 
 #[derive(Debug, Default)]
 pub struct LiveSessions {
@@ -95,6 +95,18 @@ impl LiveSessions {
 
     pub fn worktrees_are_listed(&self, session: &SessionId) -> bool {
         self.worktrees.are_listed(session)
+    }
+
+    pub fn worktree_listing(&self, session: &SessionId) -> Option<&Listing> {
+        self.worktrees.listing(session)
+    }
+
+    pub fn start_listing_worktrees(&mut self, session: &SessionId) -> bool {
+        self.worktrees.start_listing(session)
+    }
+
+    pub fn cant_list_worktrees(&mut self, session: &SessionId, cant: CantList) {
+        self.worktrees.cant_list(session, cant);
     }
 
     pub fn list_worktrees(&mut self, session: &SessionId, listed: Vec<Worktree>) {

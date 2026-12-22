@@ -15,6 +15,8 @@ use gpui_component::diff::{
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use tako_app::live_sessions::LiveSession;
+use tako_app::worktrees::Listing;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::diff::FileDiff;
@@ -32,6 +34,7 @@ use crate::story_body::{self, Body, BodyOf};
 use crate::story_files::{self, ChangedRow, ChangedRows, FileContent, TextDiff};
 use crate::story_list::{self, Entry, LineCounts, StoryFile, StoryList};
 use crate::theme::{TakoTheme, hsla};
+use crate::unlisted_changes;
 
 const LINES_AROUND_A_CHANGE: usize = 3;
 const VIEWS_CHEVRON: Pixels = px(28.);
@@ -50,7 +53,9 @@ pub struct StoryView {
     diff: Entity<DiffState>,
     top_header: Rc<RefCell<Option<TopHeader>>>,
     scrolling_to: Option<Reading>,
+    listing: Option<Listing>,
     ask_error: Option<(SharedString, String)>,
+    changes_ask_error: Option<String>,
     _subscription: Subscription,
 }
 
@@ -101,7 +106,9 @@ impl StoryView {
             diff,
             top_header: Rc::default(),
             scrolling_to: None,
+            listing: None,
             ask_error: None,
+            changes_ask_error: None,
             _subscription: subscription,
         }
     }
@@ -112,14 +119,28 @@ impl StoryView {
 
     pub fn show(&mut self, session: Option<SessionId>, cx: &mut Context<StoryView>) {
         self.session = session;
+        self.listing = None;
+        self.forget_files(cx);
+        self.sync(cx);
+        cx.notify();
+    }
+
+    fn forget_files(&mut self, cx: &mut Context<StoryView>) {
         self.contents.clear();
         self.reading.clear();
         self.seen = Seen::default();
         self.ask_error = None;
+        self.changes_ask_error = None;
         self.list = StoryList::default();
         self.show_files(Reading::Start, cx);
-        self.sync(cx);
-        cx.notify();
+    }
+
+    pub fn listing(&self) -> Option<&Listing> {
+        self.listing.as_ref()
+    }
+
+    pub fn changes_ask_error(&self) -> Option<&str> {
+        self.changes_ask_error.as_deref()
     }
 
     pub fn list(&self) -> &StoryList {
@@ -171,6 +192,24 @@ impl StoryView {
         cx.notify();
     }
 
+    pub fn list_again(&mut self, cx: &mut Context<StoryView>) {
+        let is_connected = self.connection.read(cx).state() == LinkState::Connected;
+        if is_connected && matches!(self.listing, Some(Listing::Failed(_))) {
+            self.start_watching(cx);
+            self.sync_listing(cx);
+        }
+    }
+
+    pub fn ask_about_the_changes(&mut self, cx: &mut Context<StoryView>) {
+        let (Some(session), Some(Listing::Failed(cant))) = (&self.session, &self.listing) else {
+            return;
+        };
+        let live = self.connection.read(cx).live_sessions().session(session);
+        let info = live.map(LiveSession::info);
+        let ask = unlisted_changes::ask_about(cant, session.clone(), info);
+        cx.emit(ask);
+    }
+
     pub fn ask_an_agent(&self, key: &SharedString, cx: &mut Context<StoryView>) {
         let Some(entry) = self.list.entry(key) else {
             return;
@@ -207,6 +246,7 @@ impl StoryView {
         error: Option<&(ErrorSource, String)>,
         cx: &mut Context<StoryView>,
     ) {
+        self.set_changes_ask_error(error, cx);
         let error = error.and_then(|(source, error)| match source {
             ErrorSource::Worktree { worktree, path } => {
                 let key = match path {
@@ -218,6 +258,7 @@ impl StoryView {
             ErrorSource::Arm { .. }
             | ErrorSource::File { .. }
             | ErrorSource::Terminal { .. }
+            | ErrorSource::Changes { .. }
             | ErrorSource::Delete { .. } => None,
         });
         if error == self.ask_error {
@@ -229,12 +270,30 @@ impl StoryView {
         cx.notify();
     }
 
+    fn set_changes_ask_error(
+        &mut self,
+        error: Option<&(ErrorSource, String)>,
+        cx: &mut Context<StoryView>,
+    ) {
+        let error = error.and_then(|(source, error)| match source {
+            ErrorSource::Changes { session, .. } => {
+                (Some(session) == self.session.as_ref()).then(|| error.clone())
+            }
+            _ => None,
+        });
+        if error != self.changes_ask_error {
+            self.changes_ask_error = error;
+            cx.notify();
+        }
+    }
+
     fn forget_ask_error(&mut self, key: &SharedString) {
         self.ask_error = self.ask_error.take().filter(|(about, _)| about != key);
     }
 
     fn sync(&mut self, cx: &mut Context<StoryView>) {
         self.watch(cx);
+        self.sync_listing(cx);
         let Some(session) = &self.session else {
             return;
         };
@@ -271,6 +330,20 @@ impl StoryView {
         cx.notify();
     }
 
+    fn sync_listing(&mut self, cx: &mut Context<StoryView>) {
+        let live = self.connection.read(cx).live_sessions();
+        let session = self.session.as_ref();
+        let listing = session.and_then(|session| live.worktree_listing(session));
+        if listing == self.listing.as_ref() {
+            return;
+        }
+        self.listing = listing.cloned();
+        if matches!(self.listing, Some(Listing::Failed(_))) {
+            self.forget_files(cx);
+        }
+        cx.notify();
+    }
+
     fn watch(&mut self, cx: &mut Context<StoryView>) {
         let connection = self.connection.read(cx);
         if connection.state() != LinkState::Connected {
@@ -283,6 +356,10 @@ impl StoryView {
         }
         self.watched = watched;
         self.reading.clear();
+        self.start_watching(cx);
+    }
+
+    fn start_watching(&mut self, cx: &mut Context<StoryView>) {
         let session = self.session.clone();
         self.connection.update(cx, |connection, cx| {
             connection.watch_worktrees(session, cx);

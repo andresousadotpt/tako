@@ -14,6 +14,7 @@ use tako_protocol::session::{ConfirmedWorktree, SessionRepo};
 use tako_protocol::storage::RepoId;
 #[cfg(target_os = "macos")]
 use tako_protocol::types::TerminalId;
+use tako_protocol::worktree::GitFailedData;
 
 use super::*;
 use crate::agents::env::AgentEnv;

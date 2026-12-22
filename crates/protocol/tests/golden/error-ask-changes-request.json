@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"error.ask","params":{"folder":null,"shown":{"at":"2026-12-21T10:42:00+01:00","message":"claude-code stopped.","output":"exit 9"},"source":{"kind":"changes","repo":"github.com/acme/api","session":"api"}}}

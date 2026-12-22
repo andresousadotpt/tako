@@ -18,7 +18,8 @@ use tako_protocol::session::{
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::worktree::{ChangedFile, FileStatus, GitFailedData, Watching, Worktree};
 use tako_protocol::{Client, code, method};
-use tako_testkit::TempHome;
+use tako_redact::REDACTED;
+use tako_testkit::{TempHome, sample};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const ONE_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - write: { path: notes.txt, text: \"one\" }\n    - end_turn\n";
@@ -211,12 +212,23 @@ fn a_worktree_takod_cant_watch_is_polled() {
 }
 
 #[test]
-fn a_repo_git_cant_read_gives_gits_message() {
+fn a_repo_git_cant_read_gives_its_name_and_gits_message_with_no_secret() {
     let setup = setup();
-    fs::write(setup.worktree.join(".git"), "gitdir: /no/such/folder\n").unwrap();
+    let token = sample::github_token();
+    let git_file = setup.worktree.join(".git");
+    let before = fs::read_to_string(&git_file).unwrap();
+    fs::write(&git_file, format!("gitdir: /no/such/{token}\n")).unwrap();
     let error = rpc_error(setup.viewer.watch_worktrees(Some(&setup.arms.session)));
     assert_eq!(error.code, code::GIT_FAILED);
     assert!(error.message.contains("not a git repository"), "{error}");
+    let failed: GitFailedData = error.data_as().unwrap();
+    let session = setup.viewer.get_session(&setup.arms.session).unwrap();
+    assert_eq!(failed.repo.as_ref(), Some(&session.arms[0].repo));
+    assert!(failed.output.contains(REDACTED), "{}", failed.output);
+    assert!(!format!("{error:?}").contains(&token));
+
+    fs::write(&git_file, before).unwrap();
+    assert_eq!(setup.view().repo, session.arms[0].repo);
 }
 
 #[test]

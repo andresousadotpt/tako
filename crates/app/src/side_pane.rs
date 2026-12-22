@@ -22,6 +22,7 @@ use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
 use crate::terminal_tab::TerminalTab;
 use crate::theme::{TakoTheme, hsla};
+use crate::unlisted_changes::unlisted_changes;
 
 const FILES_PADDING: f32 = 4.;
 
@@ -204,6 +205,16 @@ impl SidePane {
     }
 
     fn body(&self, cx: &Context<SidePane>) -> AnyElement {
+        if self.tab == Tab::Terminal {
+            return filling(self.terminal.clone());
+        }
+        if let Some(unlisted) = unlisted_changes(&self.story, self.info(cx), cx) {
+            return unlisted;
+        }
+        self.changes(cx)
+    }
+
+    fn changes(&self, cx: &Context<SidePane>) -> AnyElement {
         let has_no_changes = self.story.read(cx).has_no_changes(cx);
         match self.tab {
             Tab::Story if has_no_changes => self.no_changes(cx),

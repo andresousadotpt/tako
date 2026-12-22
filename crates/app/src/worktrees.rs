@@ -1,13 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet};
+mod listing;
+
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::Worktree;
 
+pub use self::listing::{CantList, Listing, WhyNot};
+
 #[derive(Debug, Default)]
 pub struct LiveWorktrees {
     sessions: BTreeMap<SessionId, BTreeMap<PathBuf, Worktree>>,
-    listed: BTreeSet<SessionId>,
+    listings: BTreeMap<SessionId, Listing>,
 }
 
 impl LiveWorktrees {
@@ -20,11 +24,29 @@ impl LiveWorktrees {
 
     pub fn clear(&mut self) {
         self.sessions.clear();
-        self.listed.clear();
+        self.listings.clear();
+    }
+
+    pub fn listing(&self, session: &SessionId) -> Option<&Listing> {
+        self.listings.get(session)
     }
 
     pub fn are_listed(&self, session: &SessionId) -> bool {
-        self.listed.contains(session)
+        self.listing(session) == Some(&Listing::Listed)
+    }
+
+    pub fn start_listing(&mut self, session: &SessionId) -> bool {
+        match self.listings.get_mut(session) {
+            Some(listing @ Listing::Failed(_)) => {
+                *listing = Listing::TryingAgain;
+                true
+            }
+            Some(Listing::Listed | Listing::TryingAgain) | None => false,
+        }
+    }
+
+    pub fn cant_list(&mut self, session: &SessionId, cant: CantList) {
+        self.listings.insert(session.clone(), Listing::Failed(cant));
     }
 
     pub fn list(&mut self, session: &SessionId, listed: Vec<Worktree>) {
@@ -39,7 +61,7 @@ impl LiveWorktrees {
             })
             .collect();
         self.sessions.insert(session.clone(), newest);
-        self.listed.insert(session.clone());
+        self.listings.insert(session.clone(), Listing::Listed);
     }
 
     pub fn change(&mut self, worktree: Worktree) {
@@ -55,6 +77,7 @@ impl LiveWorktrees {
 
 #[cfg(test)]
 mod tests {
+    use jiff::Timestamp;
     use tako_protocol::storage::RepoId;
     use tako_protocol::worktree::Watching;
 
@@ -105,6 +128,29 @@ mod tests {
             known(&worktrees),
             [("/w/api".to_string(), 7), ("/w/web".to_string(), 5)]
         );
+    }
+
+    #[test]
+    fn a_list_that_failed_waits_until_you_try_again() {
+        let mut worktrees = LiveWorktrees::default();
+        assert!(!worktrees.start_listing(&session()));
+        assert_eq!(worktrees.listing(&session()), None);
+        worktrees.list(&session(), vec![worktree("/w/api", 1)]);
+        assert!(!worktrees.start_listing(&session()));
+
+        let cant = CantList {
+            why: WhyNot::NoAnswer,
+            at: Timestamp::UNIX_EPOCH,
+        };
+        worktrees.cant_list(&session(), cant.clone());
+        assert!(!worktrees.are_listed(&session()));
+        assert_eq!(worktrees.listing(&session()), Some(&Listing::Failed(cant)));
+
+        assert!(worktrees.start_listing(&session()));
+        assert!(!worktrees.start_listing(&session()));
+        assert_eq!(worktrees.listing(&session()), Some(&Listing::TryingAgain));
+        worktrees.list(&session(), vec![worktree("/w/api", 1)]);
+        assert!(worktrees.are_listed(&session()));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use tako_protocol::arm::{
     ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
+use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -52,7 +53,7 @@ struct State {
     trust_writes: Vec<RepoTrustSetParams>,
     trust_error: Option<RpcError>,
     diffs: HashMap<(PathBuf, String), DiffReply>,
-    replies: HashMap<&'static str, Result<Value, RpcError>>,
+    replies: HashMap<&'static str, Reply>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -80,6 +81,14 @@ impl State {
         self.sessions.insert(0, opened);
         session
     }
+}
+
+#[derive(Clone)]
+enum Reply {
+    Answer(Value),
+    Failed(RpcError),
+    TimedOut,
+    Closed,
 }
 
 #[derive(Clone)]
@@ -153,11 +162,19 @@ impl FakeTakod {
 
     pub fn set_reply(&self, method: &'static str, reply: impl Serialize) {
         let reply = serde_json::to_value(reply).expect("a fake reply must serialize");
-        self.state().replies.insert(method, Ok(reply));
+        self.state().replies.insert(method, Reply::Answer(reply));
     }
 
     pub fn fail_with(&self, method: &'static str, error: RpcError) {
-        self.state().replies.insert(method, Err(error));
+        self.state().replies.insert(method, Reply::Failed(error));
+    }
+
+    pub fn time_out_on(&self, method: &'static str) {
+        self.state().replies.insert(method, Reply::TimedOut);
+    }
+
+    pub fn close_on(&self, method: &'static str) {
+        self.state().replies.insert(method, Reply::Closed);
     }
 
     pub fn sent(&self, method: &str) -> Vec<Value> {
@@ -221,8 +238,10 @@ impl FakeTakod {
             state.replies.get(method).cloned()
         };
         match reply {
-            Some(Ok(reply)) => serde_json::from_value(reply).map_err(CallError::Json),
-            Some(Err(error)) => Err(CallError::Rpc(error)),
+            Some(Reply::Answer(reply)) => serde_json::from_value(reply).map_err(CallError::Json),
+            Some(Reply::Failed(error)) => Err(CallError::Rpc(error)),
+            Some(Reply::TimedOut) => Err(CallError::TimedOut(CALL_TIMEOUT)),
+            Some(Reply::Closed) => Err(CallError::Closed),
             None => otherwise(),
         }
     }

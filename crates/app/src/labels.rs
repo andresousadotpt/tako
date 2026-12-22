@@ -54,6 +54,8 @@ pub const LOADING_DIFF: &str = "Loading…";
 pub const TOO_BIG: &str = "Too big to show.";
 pub const OPEN_IT_IN_THE_EDITOR: &str = "Open it in the editor";
 pub const DIFF_FAILED: &str = "tako couldn't load this diff";
+pub const CHANGES_FAILED: &str = "tako couldn't load the changes";
+pub const NO_ANSWER_IN_TIME: &str = "takod didn't answer in time.";
 pub const TRY_AGAIN: &str = "Try again";
 pub const WORKTREE_GONE: &str = "The worktree is gone.";
 pub const WORKTREE_GONE_MEANS: &str =
@@ -601,6 +603,13 @@ pub fn show_last_lines(lines: usize) -> String {
 fn line_count(lines: usize) -> String {
     let noun = if lines == 1 { "line" } else { "lines" };
     format!("{lines} {noun}")
+}
+
+pub fn git_failed_in(repo: Option<&str>) -> String {
+    match repo {
+        Some(repo) => format!("git failed in {repo}."),
+        None => "git failed.".to_string(),
+    }
 }
 
 pub fn in_your_time(at: &str, zone: &TimeZone) -> String {
