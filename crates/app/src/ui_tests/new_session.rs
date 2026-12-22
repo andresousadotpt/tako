@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::TestAppContext;
+use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, method};
@@ -111,6 +111,22 @@ fn the_app_opens_on_the_page_with_the_newest_folder_and_its_branch(cx: &mut Test
         [("api".to_string(), Some("main".to_string()))]
     );
     assert!(opened(&harness).is_empty());
+}
+
+fn composer_place(harness: &Harness, cx: &mut TestAppContext) -> Bounds<Pixels> {
+    VisualTestContext::from_window(harness.window(cx).into(), cx)
+        .debug_bounds("composer")
+        .expect("the composer isn't on screen")
+}
+
+#[gpui::test]
+fn the_composer_stays_in_place_after_you_send(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    type_in_composer(&harness, TASK, cx);
+    let on_the_page = composer_place(&harness, cx);
+    harness.click("send-button", cx);
+    assert!(harness.is_on_screen("new-arm-state", cx));
+    assert_eq!(composer_place(&harness, cx), on_the_page);
 }
 
 #[gpui::test]

@@ -1,4 +1,5 @@
 mod folder_menu;
+pub mod layout;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,11 +23,10 @@ use crate::composer;
 use crate::connection::Connection;
 use crate::labels;
 use crate::link_state::LinkState;
-use crate::main_area;
 use crate::model_picker::{self, ModelPicks, Picker};
 use crate::parts::dropdown::CHEVRON;
 use crate::session_header;
-use crate::session_view::{NEW_ARM_WIDTH, agent_for_new_arm, is_narrow};
+use crate::session_view::{agent_for_new_arm, is_narrow};
 use crate::sessions::folder_name;
 use crate::theme::{TakoTheme, hsla};
 
@@ -35,7 +35,6 @@ actions!(new_session, [ChooseAnotherFolder]);
 const KEY_CONTEXT: &str = "NewSession";
 const FOLDER_CHIP: &str = "folder-button";
 const FOLDER_CHIP_WIDTH: f32 = 260.;
-const TITLE_GAP: f32 = 40.;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -527,7 +526,6 @@ impl NewSessionView {
     }
 
     fn composer(&self, cx: &Context<NewSessionView>) -> impl IntoElement {
-        let palette = cx.palette();
         let note = self
             .agent(cx)
             .map(|agent| labels::new_arm_note(shown_name(&self.agents, &agent)))
@@ -548,7 +546,7 @@ impl NewSessionView {
             .gap_1()
             .w_full()
             .child(
-                composer::card(hsla(palette.border_strong), cx).child(
+                composer::card(layout::composer_border(cx), cx).child(
                     composer::body()
                         .child(composer::text_field(
                             Textarea::new(&self.composer).appearance(false),
@@ -600,30 +598,6 @@ impl Render for NewSessionView {
                     .clone()
                     .map(|error| session_header::header_error(error, cx)),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .items_center()
-                    .justify_center()
-                    .p_8()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(TITLE_GAP))
-                            .w_full()
-                            .max_w(px(NEW_ARM_WIDTH))
-                            .child(main_area::hero(
-                                labels::WHAT_ARE_WE_WORKING_ON,
-                                subtitle,
-                                cx,
-                            ))
-                            .child(self.composer(cx)),
-                    ),
-            )
+            .child(layout::title_and_composer(subtitle, self.composer(cx), cx))
     }
 }

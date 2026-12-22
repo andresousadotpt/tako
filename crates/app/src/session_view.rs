@@ -36,6 +36,7 @@ use crate::main_area;
 use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, ModelPicks, Picker};
+use crate::new_session::layout;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
@@ -44,7 +45,6 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::Rows;
 
-pub const NEW_ARM_WIDTH: f32 = 640.;
 const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
 const NARROW_WINDOW: f32 = 1_180.;
@@ -1662,11 +1662,13 @@ impl SessionView {
             input
         };
         let palette = cx.palette();
-        let border = hsla(if asks {
-            palette.tako_blue
+        let border = if asks {
+            hsla(palette.tako_blue)
+        } else if self.has_no_arms(cx) {
+            layout::composer_border(cx)
         } else {
-            palette.border
-        });
+            hsla(palette.border)
+        };
         let can_send = state.can_send() && !self.sending;
         let on_send = {
             let view = cx.entity().downgrade();
@@ -1849,6 +1851,11 @@ impl SessionView {
             .into_any_element()
     }
 
+    fn has_no_arms(&self, cx: &App) -> bool {
+        self.live(cx)
+            .is_some_and(|live| live.info().arms.is_empty())
+    }
+
     fn new_arm_layout(
         &mut self,
         info: &SessionInfo,
@@ -1862,6 +1869,12 @@ impl SessionView {
             .filter_map(|folder| folder.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
+        if self.first_message(target, cx).is_none() && info.arms.is_empty() {
+            let composer = self.composer(target, window, cx).into_any_element();
+            return layout::title_and_composer(labels::session_folders(&names), composer, cx)
+                .debug_selector(|| "new-arm-state".to_string())
+                .into_any_element();
+        }
         let arms_row = self.arms_row(cx.entity().downgrade(), cx);
         let view = cx.entity().downgrade();
         let message = self.first_message(target, cx);
@@ -1877,7 +1890,7 @@ impl SessionView {
             None => (
                 labels::WHAT_ARE_WE_WORKING_ON,
                 labels::session_folders(&names),
-                NEW_ARM_WIDTH,
+                layout::WIDTH,
                 24.,
             ),
         };
