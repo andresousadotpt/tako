@@ -18,6 +18,7 @@ mod leaving;
 mod menu;
 mod narrow;
 mod on_disk;
+mod search;
 mod shells;
 
 struct Repo {

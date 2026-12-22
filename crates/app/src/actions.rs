@@ -1,4 +1,5 @@
-use gpui::{Action, App, KeyBinding, actions};
+use gpui::{Action, App, KeyBinding, Unbind, actions};
+use gpui_component::input::Replace;
 use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
@@ -46,6 +47,7 @@ pub fn register(cx: &mut App) {
             Some(terminal_tab::KEY_CONTEXT),
         ),
     ]);
+    free_the_key_of_text_search(cx);
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
@@ -55,6 +57,11 @@ pub fn register(cx: &mut App) {
     cx.on_action(|_: &UseSameAppearanceAsMacOs, cx| use_appearance(Appearance::SameAsMacOs, cx));
     cx.on_action(|_: &UseLightAppearance, cx| use_appearance(Appearance::Light, cx));
     cx.on_action(|_: &UseDarkAppearance, cx| use_appearance(Appearance::Dark, cx));
+}
+
+fn free_the_key_of_text_search(cx: &mut App) {
+    let replace = Unbind(Replace.name().into());
+    cx.bind_keys([KeyBinding::new("cmd-shift-f", replace, Some("Input"))]);
 }
 
 fn use_appearance(appearance: Appearance, cx: &mut App) {

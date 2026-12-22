@@ -48,23 +48,28 @@ Screen 12 also shows parts that other work builds: "used in 4 places" and **Find
 
 The [Editor](../../design/previews/editor/README.md) screens show more states:
 
-| Screen                                                                                                | What it shows                                                                                                               |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| [75 Editor, expanded](../../design/previews/editor/75-expanded.png)                                   | **Collapse** in place of **Expand**. The session's top bar stays                                                            |
-| [76 Files with limits, and a failed save](../../design/previews/editor/76-limits-and-failed-save.png) | A read-only file, plain mode, a file tako can't edit, a save that fails, and a folder that macOS blocks                     |
-| [77 When a file changes on disk](../../design/previews/editor/77-changed-on-disk.png)                 | The banner, **Compare**, a deleted file, and the question about unsaved text                                                |
-| [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                                                 |
-| [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)               | The other built-in themes on the same code, and the three colors tako changes                                               |
-| [88 The editor's menu](../../design/previews/editor/88-menu.png)                                      | **Cut**, **Copy**, **Paste**, and **New terminal here**, and the rows [TDD 0015](0015-code-intelligence.md#keys) adds later |
-| [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)   | The two questions, what each answer lets the repo do, and the [program files](#program-files)                               |
-| [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                 | The change, **Accept and start**, and **Not now**                                                                           |
-| [91 The language server's states](../../design/previews/editor/91-language-server-states.png)         | The status line for a server that's off, missing, starting, running, or stopped                                             |
-| [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                                 |
-| [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                         | The × at the end of the head                                                                                                |
-| [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder                              |
-| [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                                  |
-| [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)           | The thread, with the **Editor** tab still there                                                                             |
-| [116 A path in the thread](../../design/previews/editor/116-path-in-the-thread.png)                   | A path in a tool call: normal, with the mouse on it, in an open tool call, and outside the session's folders                |
+| Screen                                                                                                                | What it shows                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [75 Editor, expanded](../../design/previews/editor/75-expanded.png)                                                   | **Collapse** in place of **Expand**. The session's top bar stays                                                            |
+| [76 Files with limits, and a failed save](../../design/previews/editor/76-limits-and-failed-save.png)                 | A read-only file, plain mode, a file tako can't edit, a save that fails, and a folder that macOS blocks                     |
+| [77 When a file changes on disk](../../design/previews/editor/77-changed-on-disk.png)                                 | The banner, **Compare**, a deleted file, and the question about unsaved text                                                |
+| [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                                                 |
+| [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)                               | The other built-in themes on the same code, and the three colors tako changes                                               |
+| [88 The editor's menu](../../design/previews/editor/88-menu.png)                                                      | **Cut**, **Copy**, **Paste**, and **New terminal here**, and the rows [TDD 0015](0015-code-intelligence.md#keys) adds later |
+| [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)                   | The two questions, what each answer lets the repo do, and the [program files](#program-files)                               |
+| [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                                 | The change, **Accept and start**, and **Not now**                                                                           |
+| [91 The language server's states](../../design/previews/editor/91-language-server-states.png)                         | The status line for a server that's off, missing, starting, running, or stopped                                             |
+| [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)                  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                                 |
+| [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                                         | The × at the end of the head                                                                                                |
+| [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)                              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder                              |
+| [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                                  |
+| [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)                           | The thread, with the **Editor** tab still there                                                                             |
+| [116 A path in the thread](../../design/previews/editor/116-path-in-the-thread.png)                                   | A path in a tool call: normal, with the mouse on it, in an open tool call, and outside the session's folders                |
+| [117 Search in a file](../../design/previews/editor/117-search-in-a-file.png)                                         | The search panel with matches, with no match, with replace, and in a read-only file                                         |
+| [118 Editor, expanded, in dark](../../design/previews/editor/118-expanded-dark.png)                                   | Screen 75 in dark                                                                                                           |
+| [119 Files with limits, and a failed save, in dark](../../design/previews/editor/119-limits-and-failed-save-dark.png) | Screen 76 in dark                                                                                                           |
+| [120 When a file changes on disk, in dark](../../design/previews/editor/120-changed-on-disk-dark.png)                 | Screen 77 in dark                                                                                                           |
+| [121 The editor's menu, in dark](../../design/previews/editor/121-menu-dark.png)                                      | Screen 88 in dark                                                                                                           |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -271,7 +276,7 @@ No error has **Try again**: click the path again to open the file again.
 4. Rename it over the old one. Keep the new hash, so tako knows this change was yours.
 
 - **A file with hard links** gets written in place, since a rename would cut the link. So does a file whose owner tako can't keep. A stop halfway could break such a file, so a copy of the old text stays next to it until the write is done.
-- **A failed save** leaves the old file whole. The error band on [screen 76](../../design/previews/editor/76-limits-and-failed-save.png) says why, and your text stays. If the file on disk can't open as text anymore, this band says that it changed, and tako doesn't write over it.
+- **A failed save** leaves the old file whole. The error band on [screen 76](../../design/previews/editor/76-limits-and-failed-save.png) says why, and your text stays.
 - **`\r\n` files stay that way.** The text uses `\n` while you edit, and gets `\r\n` back on save. A mixed file isn't changed. A byte order mark and a missing last line break stay too.
 - **A small gap remains:** tako checks the file once more right before step 4. An arm that writes between that check and the rename loses its write. macOS has no rename that checks the old content `[AI INFERRED]`. The arm's version stays in its tool call in the thread.
 - **Closing or quitting with unsaved text** asks: **Save**, **Don't save**, or **Cancel**. When you quit, one question covers every unsaved file and lists them ([screen 77](../../design/previews/editor/77-changed-on-disk.png)). ⌘W closes the editor first, and the window only when no editor is open. The × does the same as ⌘W. **Stop all and quit**, a quit from the Dock, a logout, and deleting a session ask too.
@@ -281,13 +286,14 @@ No error has **Try again**: click the path again to open the file again.
 
 The app looks at the open file with one `stat`: every second while it's on screen, when the window comes to the front, and before a save. If the file's ID, size, or times changed, it reads the file and compares the hash.
 
-| Your text | The disk                    | What happens                                                                                                      |
-| --------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Saved     | Changed                     | The editor takes the new text at once. Your caret, scroll, and undo stay. The changed lines light up for a second |
-| Unsaved   | Changed                     | Your text stays. A banner shows, and ⌘S waits for your answer                                                     |
-| Unsaved   | Same as your text           | Counts as saved                                                                                                   |
-| Any       | Deleted                     | "This file was deleted on disk. The text here is the only copy.", with **Save it again** and **Close**            |
-| Unsaved   | Back to the text you opened | The banner goes away. Your text stays unsaved                                                                     |
+| Your text | The disk                             | What happens                                                                                                      |
+| --------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Saved     | Changed                              | The editor takes the new text at once. Your caret, scroll, and undo stay. The changed lines light up for a second |
+| Unsaved   | Changed                              | Your text stays. A banner shows, and ⌘S waits for your answer                                                     |
+| Unsaved   | Not text anymore, or too big to open | Your text stays, and tako writes nothing. The red band says that the file changed on disk                         |
+| Unsaved   | Same as your text                    | Counts as saved                                                                                                   |
+| Any       | Deleted                              | "This file was deleted on disk. The text here is the only copy.", with **Save it again** and **Close**            |
+| Unsaved   | Back to the text you opened          | The banner goes away. Your text stays unsaved                                                                     |
 
 The banner says "**Writer changed this file.** You have unsaved text." It names the arm when an edit, delete, or move in this worktree lists the file, and it came after your text last matched the disk. If not, it says "This file changed on disk." [Screen 77](../../design/previews/editor/77-changed-on-disk.png) shows it.
 
@@ -309,6 +315,16 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 **How new text goes in:** `disk_edits` finds the changed lines. The app replaces the text from the first changed line to the last in one edit, so one undo takes it back, and then puts your carets and scroll where they were. The library has no public call for several edits in one undo step, and its own ways to replace the whole text lose undo or your place.
 
 **While an arm works in this worktree,** the head says "Writer is on it", as in TDD 0011. You can still type and save.
+
+### Search in a file
+
+⌘F opens gpui-component's search panel over the text, with the text you selected ([screen 117](../../design/previews/editor/117-search-in-a-file.png)). tako changes nothing in it.
+
+- **Enter** goes to the next match, and **⇧Enter** to the one before. **Esc** closes the panel, and you type in the file again.
+- **Buttons** match the case, match whole words, and open **Replace** and **Replace All**.
+- **A replace is an edit like any other.** The text is unsaved until you save it.
+- **A read-only file** has no replace.
+- **⇧⌘F does nothing yet.** The library uses it to open replace. tako turns that off, since [TDD 0015](0015-code-intelligence.md) gives the key to text search.
 
 ### Language servers
 

@@ -2,7 +2,10 @@ use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point};
+use gpui::{
+    AnyWindowHandle, App, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PlatformInput, point,
+};
 use gpui_component::input::Position;
 use tempfile::TempDir;
 
@@ -287,17 +290,50 @@ impl Preview {
         self.a_second_later();
     }
 
+    fn press(&mut self, key: &'static str) {
+        self.send_key(Keystroke::parse(key).expect("no such key"));
+    }
+
+    fn send_key(&mut self, key: Keystroke) {
+        self.in_window(|window, cx| {
+            window.dispatch_keystroke(key, cx);
+        });
+    }
+
+    fn search(&mut self, text: &str) {
+        self.in_window(|window, _| window.activate_window());
+        self.press("cmd-f");
+        self.write(text);
+    }
+
+    fn write(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.send_key(Keystroke {
+                key: letter.to_string(),
+                ..Keystroke::default()
+            });
+        }
+    }
+
+    fn click(&mut self, (x, y): (f32, f32)) {
+        self.click_with(MouseButton::Left, x, y);
+    }
+
     fn right_click(&mut self, x: f32, y: f32) {
+        self.click_with(MouseButton::Right, x, y);
+    }
+
+    fn click_with(&mut self, button: MouseButton, x: f32, y: f32) {
         let position = point(px(x), px(y));
         self.point_at(x, y);
         self.send(PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Right,
+            button,
             position,
             click_count: 1,
             ..MouseDownEvent::default()
         }));
         self.send(PlatformInput::MouseUp(MouseUpEvent {
-            button: MouseButton::Right,
+            button,
             position,
             click_count: 1,
             ..MouseUpEvent::default()
@@ -305,9 +341,17 @@ impl Preview {
     }
 
     fn send(&mut self, event: PlatformInput) {
-        self.update(|_, window, cx| {
+        self.in_window(|window, cx| {
             window.dispatch_event(event, cx);
         });
+    }
+
+    fn in_window(&mut self, run: impl FnOnce(&mut gpui::Window, &mut App)) {
+        let window = AnyWindowHandle::from(self.window);
+        self.cx
+            .update(|cx| window.update(cx, |_, window, cx| run(window, cx)))
+            .expect("the window closed");
+        self.cx.run_until_parked();
     }
 
     fn picture(&mut self) -> Picture {
@@ -346,6 +390,8 @@ const NARROW: (f32, f32) = (900., 780.);
 const FIRST_PATH: (f32, f32) = (390., 214.);
 const PATH_IN_THE_OPEN_CALL: (f32, f32) = (340., 234.);
 const LAST_ENTRY: usize = 3;
+const MATCH_CASE: (f32, f32) = (1177., 104.);
+const REPLACE: (f32, f32) = (1226., 104.);
 const LIMITS: &str = "editor/76-limits-and-failed-save";
 
 #[test]
@@ -485,6 +531,32 @@ fn path_screens() {
         let call = json!({"title": title, "locations": [{"path": library, "line": 9}]});
         preview.tool_calls(&[call]);
         preview.point_at(FIRST_PATH.0, FIRST_PATH.1);
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn search_screens() {
+    let drawn = "editor/117-search-in-a-file";
+    preview_editor("117-matches", drawn, WINDOW, |preview| {
+        preview.open("sync-service", NET, 6);
+        preview.search("tries");
+        preview.press("enter");
+    });
+    preview_editor("117-no-match", drawn, WINDOW, |preview| {
+        preview.open("sync-service", NET, 6);
+        preview.search("attempts");
+    });
+    preview_editor("117-replace", drawn, WINDOW, |preview| {
+        preview.open("sync-service", NET, 6);
+        preview.search("tries");
+        preview.click(MATCH_CASE);
+        preview.click(REPLACE);
+        preview.write("attempts");
+    });
+    preview_editor("117-read-only", drawn, WINDOW, |preview| {
+        preview.open("outside", LIBRARY, 5);
+        preview.search("promise");
     });
 }
 
