@@ -45,3 +45,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 41. [105-narrow-thread.png](105-narrow-thread.png): edge case: a narrow window, with the thread open
 42. [106-narrow-diff.png](106-narrow-diff.png): edge case: a narrow window, with the diff open
 43. [107-worktree-submodule-commits.png](107-worktree-submodule-commits.png): edge case: after a merge, a submodule in a worktree has commits that aren't pushed
+44. [109-new-session-no-folder.png](109-new-session-no-folder.png): edge case: a new session before you pick a folder
+45. [110-folder-menu.png](110-folder-menu.png): edge case: the folder menu, with two folders in use

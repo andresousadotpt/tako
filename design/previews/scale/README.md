@@ -14,3 +14,4 @@ Exports of the page "11 Scale" in [mockups.figcraft](../../mockups.figcraft). Th
 10. [49-palette-shortcut-taken.png](49-palette-shortcut-taken.png): edge case: another app uses ⌥ Space
 11. [93-palette-pick-folder.png](93-palette-pick-folder.png): edge case: Tab lists your repo folders for a new session
 12. [94-palette-folder-states.png](94-palette-folder-states.png): edge case: the folder list as you type, no match, a picked folder, and no session yet
+13. [111-palette-gray-actions.png](111-palette-gray-actions.png): edge case: actions that can't run now, each with its reason

@@ -4,7 +4,7 @@ tako's mockups. Open [mockups.figcraft](mockups.figcraft) in FigCraft.
 
 > Draft. The base looks like tools you already use. Only the parts that are new to tako look new.
 
-To do after the ADRs: [fixes.md](fixes.md).
+To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.md).
 
 ## The idea
 
@@ -19,22 +19,22 @@ To do after the ADRs: [fixes.md](fixes.md).
 
 The file has one page per journey. On each page, the screens go left to right in the order you meet them. Edge cases (empty, error, at scale) sit in a row below. A screen can show up on more than one page.
 
-| Page                             | Screens                                                      | Previews                                                          |
-| -------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-| 0 Shared                         | Sidebar, colors, patterns                                    | [shared](previews/shared/README.md)                               |
-| 1 Onboarding                     | 21, 25, 26; below: 27                                        | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–106 | [ship-a-feature](previews/ship-a-feature/README.md)               |
-| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84                         | [fix-an-error](previews/fix-an-error/README.md)                   |
-| 4 Learn a new codebase           | 4, 3                                                         | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
-| 5 Practice and learning sessions | 16, 17                                                       | [practice-and-learning](previews/practice-and-learning/README.md) |
-| 6 Build your own                 | 13, 14                                                       | [build-your-own](previews/build-your-own/README.md)               |
-| 7 Delegate to a bot              | 7, 15, 22, 5                                                 | [delegate-to-a-bot](previews/delegate-to-a-bot/README.md)         |
-| 8 Notes                          | 19                                                           | [notes](previews/notes/README.md)                                 |
-| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92                  | [repos-and-settings](previews/repos-and-settings/README.md)       |
-| 10 Progress                      | 20                                                           | [progress](previews/progress/README.md)                           |
-| 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94                                | [scale](previews/scale/README.md)                                 |
-| 12 Terminal                      | 68–74                                                        | [terminal](previews/terminal/README.md)                           |
-| 13 Editor                        | 75–79, 88–91                                                 | [editor](previews/editor/README.md)                               |
+| Page                             | Screens                                                                | Previews                                                          |
+| -------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 0 Shared                         | Sidebar, colors, patterns                                              | [shared](previews/shared/README.md)                               |
+| 1 Onboarding                     | 21, 25, 26; below: 27                                                  | [onboarding](previews/onboarding/README.md)                       |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–106, 109, 110 | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84                                   | [fix-an-error](previews/fix-an-error/README.md)                   |
+| 4 Learn a new codebase           | 4, 3                                                                   | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
+| 5 Practice and learning sessions | 16, 17                                                                 | [practice-and-learning](previews/practice-and-learning/README.md) |
+| 6 Build your own                 | 13, 14                                                                 | [build-your-own](previews/build-your-own/README.md)               |
+| 7 Delegate to a bot              | 7, 15, 22, 5                                                           | [delegate-to-a-bot](previews/delegate-to-a-bot/README.md)         |
+| 8 Notes                          | 19                                                                     | [notes](previews/notes/README.md)                                 |
+| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92                            | [repos-and-settings](previews/repos-and-settings/README.md)       |
+| 10 Progress                      | 20                                                                     | [progress](previews/progress/README.md)                           |
+| 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111                                     | [scale](previews/scale/README.md)                                 |
+| 12 Terminal                      | 68–74                                                                  | [terminal](previews/terminal/README.md)                           |
+| 13 Editor                        | 75–79, 88–91                                                           | [editor](previews/editor/README.md)                               |
 
 ## Screens
 
@@ -145,6 +145,9 @@ The file has one page per journey. On each page, the screens go left to right in
 | 104 | [A gone worktree, and too many files](previews/ship-a-feature/104-worktree-gone-and-too-many-files.png)  | A code review               | The other repo's files still show. A list over 5,000 files says so                                        |
 | 105 | [Narrow window: the thread](previews/ship-a-feature/105-narrow-thread.png)                               | A browser with tabs         | Under 1,180 px, the thread is the first tab                                                               |
 | 106 | [Narrow window: the diff](previews/ship-a-feature/106-narrow-diff.png)                                   | A browser with tabs         | You see one tab at a time, down to 900 px                                                                 |
+| 109 | [New session: no folder yet](previews/ship-a-feature/109-new-session-no-folder.png)                      | Claude, ChatGPT new chat    | **Pick a folder** is dashed. You can type first, and the send button is gray until you pick one           |
+| 110 | [The folder menu](previews/ship-a-feature/110-folder-menu.png)                                           | Claude, Cursor model picker | Check more than one folder. The chip and the top bar name each one                                        |
+| 111 | [Palette: actions that can't run now](previews/scale/111-palette-gray-actions.png)                       | Raycast                     | The action shows in gray, with a short reason at the right                                                |
 
 ## Brain map
 
