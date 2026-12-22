@@ -7,7 +7,7 @@ use futures::channel::mpsc;
 use gpui::{AppContext, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tako_app::live_sessions::LiveSessions;
+use tako_app::live_sessions::{LiveSession, LiveSessions};
 use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
@@ -32,6 +32,7 @@ use crate::appearance::{self, Appearance};
 use crate::connector::{Connector, StartError};
 use crate::link_state::LinkState;
 use crate::menus;
+use crate::parts::repo_badge;
 use crate::repo_trust::TrustPrompts;
 use crate::retry::RetryPlan;
 use crate::theme::{
@@ -545,6 +546,7 @@ impl Connection {
                 return;
             };
             this.update(cx, |connection, cx| {
+                repo_badge::use_repos(&listed.repos, cx);
                 connection.repos = listed.repos;
                 cx.notify();
             })
@@ -557,7 +559,8 @@ impl Connection {
         let known = self
             .live
             .session(&info.session)
-            .is_some_and(|live| live.info().folders == info.folders);
+            .map(LiveSession::info)
+            .is_some_and(|known| known.folders == info.folders && known.repos == info.repos);
         if !known {
             self.list_repos(cx);
         }

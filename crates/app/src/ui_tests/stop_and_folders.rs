@@ -5,9 +5,12 @@ use serde_json::json;
 use tako_protocol::arm::ArmId;
 use tako_protocol::{RpcError, code, method};
 
+use crate::parts::repo_badge::badge_hue;
+
 use super::{API_FOLDER, Harness, api_session, listed_arm, open_api_session};
 
 const WEB_FOLDER: &str = "/Users/example/repos/web";
+const API_REPO: &str = "github.com/acme/api";
 
 fn chip_state(harness: &Harness, arm: &str, cx: &mut TestAppContext) -> Option<String> {
     let arm = ArmId(arm.to_string());
@@ -200,6 +203,25 @@ fn an_added_folder_shows_in_the_sidebar_and_the_palette_at_once(cx: &mut TestApp
     cx.simulate_input(window.into(), "web");
     cx.run_until_parked();
     assert!(harness.is_on_screen("session-api", cx));
+}
+
+#[gpui::test]
+fn a_folder_has_its_repos_color_as_soon_as_takod_finds_the_repo(cx: &mut TestAppContext) {
+    let harness = open_api_session(Vec::new(), cx);
+    let hue_of = |shown: &str, cx: &mut TestAppContext| cx.update(|cx| badge_hue(shown, cx));
+    assert_ne!(hue_of(API_FOLDER, cx), hue_of(API_REPO, cx));
+
+    harness.takod.set_reply(
+        method::REPO_LIST,
+        json!({"repos": [{"repo": API_REPO, "folders": [API_FOLDER]}]}),
+    );
+    let mut changed = api_session(Vec::new());
+    changed["repos"] = json!([{"repo": API_REPO, "folder": API_FOLDER}]);
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(changed));
+    cx.run_until_parked();
+    assert_eq!(hue_of(API_FOLDER, cx), hue_of(API_REPO, cx));
 }
 
 #[gpui::test]

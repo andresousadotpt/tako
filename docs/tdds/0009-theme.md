@@ -424,6 +424,7 @@ The parts take plain values, like a fraction for the ring or a callback for **As
 
 - **Code:** the first two letters of the repo's name, upper case. The name is the last part of the repo ID, or the folder name for a folder that isn't a repo: `sync-service` gives `SY`, `api` gives `AP`.
 - **Color:** one of the 8 hues, picked by a stable hash (FNV-1a) of the repo ID. The same repo has the same color on every screen and every Mac. #136 lets you pick a repo's color later.
+- **A folder's color:** its repo's color. The app finds the repo ID in `repo.list`. A folder that isn't in a repo uses the hash of its path.
 - Two repos can share a code or a color. The name next to the badge tells them apart.
 
 ### The plan for #131
