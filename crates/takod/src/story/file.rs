@@ -41,13 +41,15 @@ enum SideEffect {
 impl StoryFile {
     pub fn parse(
         path: &Path,
-        text: &str,
+        bytes: &[u8],
         known_values: &[impl AsRef<str>],
     ) -> Result<StoryFile, FileError> {
-        if text.len() > MAX_BYTES {
+        if bytes.len() > MAX_BYTES {
             let message = format!("The story file is over {MAX_BYTES} bytes.");
             return Err(yaml::file_error(path, message));
         }
+        let text = str::from_utf8(bytes)
+            .map_err(|_| yaml::file_error(path, "The story file isn't UTF-8."))?;
         let written: Written = yaml::parse(path, text)?;
         let shown = |text: Option<String>, limit| plain_text(&text?, limit, known_values);
         Ok(StoryFile {
@@ -77,7 +79,7 @@ mod tests {
     const TOKEN: &str = "sample-token-value";
 
     fn parse(text: &str) -> Result<StoryFile, FileError> {
-        StoryFile::parse(Path::new("story.yaml"), text, &[TOKEN])
+        StoryFile::parse(Path::new("story.yaml"), text.as_bytes(), &[TOKEN])
     }
 
     #[test]
@@ -113,6 +115,12 @@ mod tests {
         let fits = format!("{start}#{}", "a".repeat(MAX_BYTES - start.len() - 1));
         assert!(parse(&fits).is_ok());
         assert!(parse(&format!("{fits}a")).is_err());
+    }
+
+    #[test]
+    fn a_file_that_isnt_utf_8_is_an_error() {
+        let bytes = b"main: [\xff]";
+        assert!(StoryFile::parse(Path::new("story.yaml"), bytes, &[TOKEN]).is_err());
     }
 
     #[test]

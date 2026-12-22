@@ -2,10 +2,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use tako_protocol::storage::RepoId;
+use tako_protocol::story::StoryEntry;
 use tako_protocol::worktree::ChangedFile;
 
 use super::samples::{change, changed, renamed};
-use super::{Change, StoryEntry, StoryFile, tell};
+use super::{Change, StoryFile, tell};
 
 const ROUNDS: u64 = 3_000;
 const REPOS: [&str; 3] = ["api", "web", "sync"];
@@ -82,7 +83,8 @@ impl Random {
     fn change(&mut self, repo: &str) -> Change {
         let has_story_file = !self.one_in(4);
         let text = self.story_text();
-        let story_file = StoryFile::parse(Path::new("story.yaml"), &text, &[] as &[&str]).ok();
+        let story_file =
+            StoryFile::parse(Path::new("story.yaml"), text.as_bytes(), &[] as &[&str]).ok();
         Change {
             files: self.changed_files(),
             story_file: story_file.filter(|_| has_story_file),
@@ -117,7 +119,7 @@ fn every_changed_file_shows_once_for_any_story_file() {
         let mut random = Random { seed, step: 0 };
         let changes = REPOS.map(|repo| random.change(repo));
         let order = [RepoId(REPOS[random.below(REPOS.len())].to_string())];
-        let story = tell(&changes, &order, None);
+        let story = tell(&changes.each_ref(), &order, None);
         let mut files: Vec<_> = shown(&story.main)
             .chain(shown(&story.side_effects))
             .collect();

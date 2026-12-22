@@ -8,6 +8,8 @@ mod reading;
 mod record;
 pub mod remove;
 mod snapshot;
+pub mod stories;
+mod story_inputs;
 #[cfg(test)]
 mod test_worktree;
 mod watch;

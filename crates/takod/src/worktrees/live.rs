@@ -10,13 +10,16 @@ use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{FailedRead, GitFailedData, Watching, Worktree};
 use tokio::sync::{Mutex as ReadLock, Notify};
 
-use super::reading::{self, Reading};
+use super::reading;
 use super::snapshot::{Snapshot, milliseconds_now};
+use super::stories::{self, Stories};
+use super::story_inputs::{self, Before, StoryInputs};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
-use crate::git::GitError;
 use crate::git::changes::Change;
+use crate::git::{Git, GitError};
 use crate::sessions::file::SessionFile;
+use crate::story;
 use crate::timestamp;
 use crate::worktree_methods::git_failure_in;
 
@@ -34,16 +37,35 @@ pub struct Target {
 
 struct GoodRead {
     snapshot: Snapshot,
+    story: StoryInputs,
     at: String,
 }
 
 impl GoodRead {
-    fn after(before: Option<&GoodRead>, reading: Reading) -> GoodRead {
-        let before = before.map(|good| &good.snapshot);
-        GoodRead {
-            snapshot: Snapshot::next(before, reading, milliseconds_now()),
+    fn read(
+        git: &Git,
+        target: &Target,
+        before: Option<&GoodRead>,
+        known_values: &[String],
+    ) -> Result<GoodRead, GitError> {
+        let reading = reading::read(git, &target.worktree, &target.base)?;
+        let inputs_before = before.map(|good| Before {
+            reading: &good.snapshot.reading,
+            inputs: &good.story,
+        });
+        let story = story_inputs::read(
+            git,
+            &target.worktree,
+            &reading,
+            inputs_before.as_ref(),
+            known_values,
+        );
+        let snapshot_before = before.map(|good| &good.snapshot);
+        Ok(GoodRead {
+            snapshot: Snapshot::next(snapshot_before, reading, milliseconds_now()),
+            story,
             at: timestamp::now(),
-        }
+        })
     }
 }
 
@@ -54,7 +76,7 @@ struct Failing {
 
 #[derive(Default)]
 struct Known {
-    good: Option<GoodRead>,
+    good: Option<Arc<GoodRead>>,
     failing: Option<Failing>,
     sent: Option<Worktree>,
 }
@@ -104,6 +126,7 @@ struct State {
 pub struct LiveWorktrees {
     state: Mutex<State>,
     plan_changed: Notify,
+    stories: Stories,
 }
 
 impl LiveWorktrees {
@@ -120,11 +143,13 @@ impl LiveWorktrees {
 
     pub fn stop_every_view_of(&self, session: &SessionId) {
         self.state().viewers.retain(|_, viewed| viewed != session);
+        self.stories.forget_session(session);
         self.plan_again();
     }
 
     pub fn forget(&self, worktree: &Path) {
         self.state().known.remove(worktree);
+        self.stories.forget_worktree(worktree);
     }
 
     pub fn turn_ended(&self, arm: &ArmId) {
@@ -136,7 +161,11 @@ impl LiveWorktrees {
         self.plan_changed.notify_one();
     }
 
-    fn viewers_of(&self, session: &SessionId) -> Vec<ConnectionId> {
+    pub fn stories(&self) -> &Stories {
+        &self.stories
+    }
+
+    pub fn viewers_of(&self, session: &SessionId) -> Vec<ConnectionId> {
         self.state()
             .viewers
             .iter()
@@ -225,14 +254,10 @@ pub async fn changed_file(
     target: &Target,
     path: &str,
 ) -> Result<Option<FileInWorktree>, GitError> {
-    let live = daemon.worktrees();
-    let known = live.known(&target.worktree);
-    let is_followed = live.state().watching.contains_key(&target.worktree);
-    if !is_followed || known.lock().await.good.is_none() {
-        read(daemon, target, None).await?;
-    }
+    read_if_not_followed(daemon, target).await?;
+    let known = daemon.worktrees().known(&target.worktree);
     let known = known.lock().await;
-    Ok(known.good.as_ref().and_then(|GoodRead { snapshot, .. }| {
+    Ok(known.good.as_deref().and_then(|GoodRead { snapshot, .. }| {
         let file = snapshot.reading.files.get(path)?;
         Some(FileInWorktree {
             change: file.change.clone(),
@@ -240,6 +265,15 @@ pub async fn changed_file(
             worktree_revision: snapshot.revision,
         })
     }))
+}
+
+pub async fn read_if_not_followed(daemon: &Daemon, target: &Target) -> Result<(), GitError> {
+    let live = daemon.worktrees();
+    let is_followed = live.state().watching.contains_key(&target.worktree);
+    if !is_followed || !live.stories.has(&target.worktree) {
+        read(daemon, target, None).await?;
+    }
+    Ok(())
 }
 
 pub async fn read(
@@ -251,14 +285,17 @@ pub async fn read(
     let known = live.known(&target.worktree);
     let mut known = known.lock().await;
     let git = daemon.git().await;
-    let (worktree, base) = (target.worktree.clone(), target.base.clone());
-    let reading = tokio::task::spawn_blocking(move || reading::read(&git, &worktree, &base))
-        .await
-        .unwrap_or_else(|error| Err(GitError::Io(error.into())));
-    let good = match reading {
-        Ok(reading) => {
+    let (reads, before) = (target.clone(), known.good.clone());
+    let known_values = daemon.secret_values();
+    let good = tokio::task::spawn_blocking(move || {
+        GoodRead::read(&git, &reads, before.as_deref(), &known_values)
+    })
+    .await
+    .unwrap_or_else(|error| Err(GitError::Io(error.into())));
+    let good = match good {
+        Ok(good) => {
             known.failing = None;
-            GoodRead::after(known.good.as_ref(), reading)
+            Arc::new(good)
         }
         Err(error) => {
             if known.failing.is_none() {
@@ -270,6 +307,7 @@ pub async fn read(
     };
     let watching = live.watching(&target.worktree);
     let worktree = worktree_of(target, &good, known.shown_failure(), watching);
+    let is_story_news = live.stories.keep(change_of(&worktree, &good.story));
     known.good = Some(good);
     if known.is_news(&worktree) {
         known.sent = Some(worktree.clone());
@@ -277,10 +315,23 @@ pub async fn read(
         viewers.retain(|viewer| Some(*viewer) != asking);
         daemon.notify_connections(&viewers, method::WORKTREE_CHANGED, &worktree);
     }
+    if is_story_news {
+        stories::tell_viewers(daemon, &target.session);
+    }
     Ok(LatestRead {
         worktree,
         is_failing: known.failing.is_some(),
     })
+}
+
+fn change_of(worktree: &Worktree, inputs: &StoryInputs) -> story::Change {
+    story::Change {
+        repo: worktree.repo.clone(),
+        worktree: worktree.worktree.clone(),
+        files: worktree.files.clone(),
+        generated: inputs.generated.clone(),
+        story_file: inputs.story_file.clone(),
+    }
 }
 
 fn worktree_of(

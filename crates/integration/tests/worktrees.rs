@@ -86,9 +86,15 @@ impl Setup {
     }
 
     fn next_change(&self, limit: Duration) -> Option<Worktree> {
-        let notification = self.viewer.notifications().recv_timeout(limit).ok()?;
-        assert_eq!(notification.method, method::WORKTREE_CHANGED);
-        Some(params(&notification))
+        let deadline = Instant::now() + limit;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let notification = self.viewer.notifications().recv_timeout(left).ok()?;
+            if notification.method != method::STORY_CHANGED {
+                assert_eq!(notification.method, method::WORKTREE_CHANGED);
+                return Some(params(&notification));
+            }
+        }
     }
 
     fn change_where(&self, wanted: impl Fn(&Worktree) -> bool) -> Worktree {
@@ -565,6 +571,9 @@ fn a_repo_that_fails_leaves_the_others_up_to_date() {
             .notifications()
             .recv_timeout(tako_integration::WAIT)
             .expect("no change in time");
+        if notification.method == method::STORY_CHANGED {
+            continue;
+        }
         let changed: Worktree = params(&notification);
         if wanted(&changed) {
             return changed;

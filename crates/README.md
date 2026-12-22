@@ -57,6 +57,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `diff`             | The diff engine: two texts in, a patch and the changed words out, with `imara-diff`. See [Worktrees](#worktrees)                                                                                                                                                        |
 | `diff_methods`     | Answer `diff.get`, from the last 200 diffs or a new one                                                                                                                                                                                                                 |
 | `story`            | The diff story, as pure code: check a story file, order a change with no story file, and join the repos. See [Diff story](#diff-story)                                                                                                                                  |
+| `story_methods`    | Answer `story.get`                                                                                                                                                                                                                                                      |
 | `filevault`        | Run `fdesetup status` behind the `DiskEncryption` trait, so tests pass a fixed state                                                                                                                                                                                    |
 | `agents`           | Agent profiles, adapters, and each agent's state. See [Agents](#agents)                                                                                                                                                                                                 |
 | `agent_methods`    | Answer `agent.list` and `agent.fetch`, send `agent.changed`, and reload profiles when `agents/` changes                                                                                                                                                                 |
@@ -185,6 +186,7 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 | `submodules.rs` | List the submodules checked out in a worktree, and the commits in submodules that aren't pushed                   |
 | `changes.rs`    | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index                  |
 | `ignored.rs`    | Ask git whether it ignores every path in a list                                                                   |
+| `attributes.rs` | Ask git which files `.gitattributes` marks as generated, or as not generated                                      |
 | `objects.rs`    | Read a file as it was in a commit, and check whether a file has a git filter                                      |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
@@ -210,20 +212,22 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 
 The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-git.md#changed-files)).
 
-| File           | Job                                                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `worktrees.rs` | Name, create, and lock a worktree                                                                                                            |
-| `reading.rs`   | Read what changed since the base: committed, not committed, and new files                                                                    |
-| `snapshot.rs`  | Compare a reading with the last one, and give each change a higher revision                                                                  |
-| `watch.rs`     | Watch a worktree and its git folder, and drop events for files git ignores                                                                   |
-| `live.rs`      | Keep each worktree's last good snapshot and whether its reads fail now, and send `worktree.changed` to the connections that show the session |
-| `follow.rs`    | Pick which worktrees to follow, and read each one again after a hint, or every 2 seconds while its reads fail                                |
-| `file_diff.rs` | Read both texts of a changed file for the `diff` module, or say why there's no text                                                          |
-| `handoffs.rs`  | Make the handoff folder with its `.gitignore`, only inside the worktree                                                                      |
-| `place.rs`     | Check that a worktree is in the session's own folder, with no symlink on the way                                                             |
-| `record.rs`    | Find what git keeps about a worktree whose folder is gone                                                                                    |
-| `loss.rs`      | List what a removal would lose, or say that the repo's folder is gone                                                                        |
-| `remove.rs`    | Remove a worktree and its merged branch, and list the branches it keeps                                                                      |
+| File              | Job                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worktrees.rs`    | Name, create, and lock a worktree                                                                                                            |
+| `reading.rs`      | Read what changed since the base: committed, not committed, and new files                                                                    |
+| `snapshot.rs`     | Compare a reading with the last one, and give each change a higher revision                                                                  |
+| `watch.rs`        | Watch a worktree and its git folder, and drop events for files git ignores                                                                   |
+| `live.rs`         | Keep each worktree's last good snapshot and whether its reads fail now, and send `worktree.changed` to the connections that show the session |
+| `follow.rs`       | Pick which worktrees to follow, and read each one again after a hint, or every 2 seconds while its reads fail                                |
+| `file_diff.rs`    | Read both texts of a changed file for the `diff` module, or say why there's no text                                                          |
+| `handoffs.rs`     | Make the handoff folder with its `.gitignore`, only inside the worktree. Read its story file                                                 |
+| `story_inputs.rs` | Read what the diff story needs: the story file, and which changed files are generated                                                        |
+| `stories.rs`      | Keep each worktree's change and each session's last diff story, and send `story.changed` when the story is new                               |
+| `place.rs`        | Check that a worktree is in the session's own folder, with no symlink on the way                                                             |
+| `record.rs`       | Find what git keeps about a worktree whose folder is gone                                                                                    |
+| `loss.rs`         | List what a removal would lose, or say that the repo's folder is gone                                                                        |
+| `remove.rs`       | Remove a worktree and its merged branch, and list the branches it keeps                                                                      |
 
 - **Which ones:** the worktrees of arms in a turn, and of each session that a connection watches with `worktree.watch`.
 - **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, the polling, `diff.get`, and `session.delete`. [app/tests/diff_patch.rs](app/tests/diff_patch.rs) checks that the app's diff view reads each patch.
@@ -231,7 +235,7 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 
 ## Diff story
 
-The `story` module orders a change ([TDD 0011](../docs/tdds/0011-git.md#the-diff-story)). It reads no files and runs no `git`. Nothing calls it yet: `story.get` comes next.
+The `story` module orders a change ([TDD 0011](../docs/tdds/0011-git.md#the-diff-story)). It reads no files and runs no `git`. The [`worktrees`](#worktrees) module gives it each change.
 
 | File            | Job                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------- |
@@ -242,7 +246,7 @@ The `story` module orders a change ([TDD 0011](../docs/tdds/0011-git.md#the-diff
 | `shown_last.rs` | Say which files are tests, lockfiles, or generated                                           |
 | `why.rs`        | One why for all repos, or one per repo when they differ                                      |
 
-- **Tests.** Unit tests cover each rule. `random_tests.rs` makes 3,000 random changes and story files, and checks that every changed file shows once.
+- **Tests.** Unit tests cover each rule. `random_tests.rs` makes 3,000 random changes and story files, and checks that every changed file shows once. [integration/tests/stories.rs](integration/tests/stories.rs) checks `story.get` and `story.changed` over the socket.
 
 ## Permission rules
 
@@ -422,7 +426,7 @@ The app is a program and a library. The library holds the parts with no GPUI in 
 | `main_area`           | The banner, the session view of the session you picked, the New session page, or the empty state of the page                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `session_view`        | The session view: the header with the mode picker, the arm chips, the selected arm's transcript, and the composer with the model button. Stops arms and adds folders. Starts an arm for a task you typed in the command palette or on the New session page. Shows the message card while the session has a first message. Loads the session again after a reconnect                                                                                                                                                            |
 | `open_in_terminal`    | The box of **Open in terminal** and **Attach**: a row for each arm, the `tako attach` command, why an arm can't open, and what failed. `open_in_terminal::standing` decides whether an arm can open. `open_in_terminal::view` draws the header button and the box ([TDD 0016](../docs/tdds/0016-terminal.md#open-in-terminal))                                                                                                                                                                                                 |
-| `side_pane`           | The pane next to the thread: the **Diff**, **Terminal**, and **Files** tabs. With no changed files, each tab says what will show there. A click on a file scrolls the diff to it. In a narrow window, the thread is its first tab. An open file takes its place ([TDD 0011](../docs/tdds/0011-git.md#the-story-tab))                                                                                                                                                                                                           |
+| `side_pane`           | The pane next to the thread: the **Diff**, **Terminal**, and **Files** tabs. With no changed files, each tab says what will show there. A click on a file scrolls the diff to it. In a narrow window, the thread is its first tab. An open file takes its place ([TDD 0011](../docs/tdds/0011-git.md#the-diff-tab))                                                                                                                                                                                                            |
 | `story_view`          | The diff of every changed file in one `Diff` view: load a file when you reach it, load it again when its revision is new or you press **Try again**, and keep your place                                                                                                                                                                                                                                                                                                                                                       |
 | `story_list`          | The changed files and the gone worktrees, A to Z per repo, with their counts and the rows of the **Files** tab. No drawing                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `story_files`         | What the `Diff` view needs from `takod`'s patch and word spans, or why a file has no lines. No drawing                                                                                                                                                                                                                                                                                                                                                                                                                         |

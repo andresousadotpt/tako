@@ -120,7 +120,11 @@ fn a_second_crash_keeps_the_turn_once() {
     let _: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
     let saved = agent.saved(&arms);
     assert_eq!(saved.matches("- tako: Go on").count(), 1, "{saved}");
-    assert_eq!(saved.matches("Fix the bug").count(), 1, "{saved}");
+    assert_eq!(
+        saved.matches("    prompt: Fix the bug").count(),
+        1,
+        "{saved}"
+    );
 }
 
 #[test]

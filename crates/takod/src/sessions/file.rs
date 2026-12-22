@@ -33,6 +33,8 @@ pub struct SessionFile {
     pub repos: Vec<SessionRepo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_message: Option<FirstMessage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_prompt: Option<String>,
     #[serde(default)]
     pub arms: Vec<ArmRecord>,
 }
@@ -78,6 +80,7 @@ impl SessionFile {
             model: None,
             repos: Vec::new(),
             first_message: None,
+            first_prompt: None,
             arms: Vec::new(),
         }
     }

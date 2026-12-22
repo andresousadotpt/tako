@@ -231,7 +231,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 ### Open a file
 
-A file opens from a path in the thread's tool calls, from Cmd+click, from a file in the Story tab, and from the command palette.
+A file opens from a path in the thread's tool calls, from Cmd+click, from a file in the Diff tab, and from the command palette.
 
 **A path in the thread** ([screen 116](../../design/previews/editor/116-path-in-the-thread.png)) opens at its line. It gets a line under it only while the mouse is on it. A path outside the session's folders is plain text, not a link.
 

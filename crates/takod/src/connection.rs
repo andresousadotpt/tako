@@ -40,6 +40,7 @@ use crate::secrets::SecretCall;
 use crate::session_delete;
 use crate::session_methods;
 use crate::storage;
+use crate::story_methods;
 use crate::task_methods;
 use crate::terminal_methods::{self, AttachRequest};
 use crate::trust_methods;
@@ -430,6 +431,10 @@ impl Connection {
             method::SESSION_DELETE => self.reply_later(
                 id,
                 session_delete::delete(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::STORY_GET => self.reply_later(
+                id,
+                story_methods::get(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::DIFF_GET => self.reply_later(
                 id,

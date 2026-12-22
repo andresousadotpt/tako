@@ -7,6 +7,7 @@ use notify_debouncer_full::notify::{self, EventKind, RecommendedWatcher, Recursi
 use notify_debouncer_full::{Config, DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
 use tokio::sync::Notify;
 
+use super::handoffs::STORY_FILE;
 use crate::git::Git;
 use crate::git::ignored::ignores_all;
 use crate::watcher::DEBOUNCE;
@@ -64,6 +65,7 @@ impl Filter {
             .flat_map(|event| &event.paths)
             .collect();
         paths.iter().any(|path| path.starts_with(&self.git_folder))
+            || paths.contains(&self.worktree.join(STORY_FILE))
             || self.has_a_file_git_sees(&paths)
     }
 
@@ -128,6 +130,15 @@ mod tests {
         let repo = repo();
         assert!(!edited(&filter(&repo), &["target/app", ""]));
         assert!(!edited(&filter(&repo), &[]));
+    }
+
+    #[test]
+    fn the_story_file_is_a_change_and_other_handoff_files_arent() {
+        let repo = repo();
+        repo.write(".tako/handoffs/.gitignore", "*\n");
+        let filter = filter(&repo);
+        assert!(edited(&filter, &[STORY_FILE]));
+        assert!(!edited(&filter, &[".tako/handoffs/writer-1.md"]));
     }
 
     #[test]

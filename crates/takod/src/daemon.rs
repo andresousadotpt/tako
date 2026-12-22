@@ -36,10 +36,12 @@ use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
 use crate::sessions::{self, Opened, Sessions, TakenOut};
 use crate::storage::Storage;
+use crate::story;
 use crate::tasks::{Tasks, redact_task};
 use crate::terminals::Terminals;
 use crate::trust::Trust;
 use crate::worktrees::live::LiveWorktrees;
+use crate::worktrees::stories;
 
 pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -245,6 +247,8 @@ impl Daemon {
             shared.notify_apps(method::TASK_CHANGED, TaskChanged { session, task });
         }
         self.send_session_states(&mut shared);
+        drop(shared);
+        stories::tell_viewers(self, session);
         Ok(result)
     }
 
@@ -480,6 +484,16 @@ impl Daemon {
             .is_ok_and(|file| file.first_message.is_some());
         if has_one {
             self.change_session(session, |file| file.first_message = None);
+        }
+    }
+
+    pub fn keep_first_prompt(&self, session: &SessionId, prompt: &str) {
+        let is_first = self
+            .session_file(session)
+            .is_ok_and(|file| file.arms.is_empty() && file.first_prompt.is_none());
+        if is_first {
+            let kept = story::from_prompt(prompt, &self.secret_values());
+            self.change_session(session, |file| file.first_prompt = kept);
         }
     }
 

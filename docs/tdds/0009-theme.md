@@ -267,7 +267,7 @@ What the fails mean, and the rules that fix them:
 
 - **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. The user agreed on 2026-12-21.
 - **On `fill` and `nav_highlight`, use `label`, not `muted`.** In light, `muted` there fails (4.40 and 3.99).
-- **Line numbers on a removed line miss AA in light.** The mockups draw them in `label`, which gives 7.07. The `Diff` view always uses `muted`, which gives 4.42, and has no option for it. The user agreed to that for now, on 2026-12-22 ([TDD 0011](0011-git.md#the-story-tab)).
+- **Line numbers on a removed line miss AA in light.** The mockups draw them in `label`, which gives 7.07. The `Diff` view always uses `muted`, which gives 4.42, and has no option for it. The user agreed to that for now, on 2026-12-22 ([TDD 0011](0011-git.md#the-diff-tab)).
 - **Code** has its own colors and its own test: [Syntax themes](0012-editor.md#syntax-themes). They pass on every background code sits on. Behind a changed word, on `added_word` and `removed_word`, only tako's own syntax theme passes.
 - **`soon` on `soon_badge` and the orange badge just pass** (4.51 and 4.52). Don't make either fill darker.
 - **The terminal colors pass on `background`,** except black in dark (2.29). The lowest others are 4.71 in light and 6.40 in dark. Programs use black mostly as a background, so it stays dark `[AI INFERRED]`.

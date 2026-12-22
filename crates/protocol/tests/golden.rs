@@ -54,6 +54,7 @@ use tako_protocol::storage::{
     RepoBranchParams, RepoBranchResult, RepoId, RepoIdentifyParams, RepoIdentifyResult,
     RepoListResult, SettingsChanged, SettingsGetResult, SettingsSetParams,
 };
+use tako_protocol::story::{DiffStory, StoryChanged, StoryEntry, StoryGetParams, Why, WhyFrom};
 use tako_protocol::task::{
     ArmOff, ArmSwap, Author, Compare, CompareId, CompareState, Confidence, DiffSide, Found,
     GuessPart, Intent, LoopChoice, LoopLevel, LoopSource, Pin, PinKind, Plan, PlanArm, PlanChange,
@@ -363,6 +364,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(mcp_server_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
+    all.extend(story_messages());
     all.extend(git_host_messages());
     all.extend(app_check_messages());
     all.extend(terminal_messages());
@@ -470,6 +472,61 @@ fn worktree_with_a_failed_read() -> Worktree {
         }),
         ..worktree
     }
+}
+
+fn story_entry(what: Option<&str>, paths: &[&str]) -> StoryEntry {
+    StoryEntry {
+        repo: changed_worktree().repo,
+        worktree: changed_worktree().worktree,
+        what: what.map(str::to_string),
+        paths: paths.iter().map(ToString::to_string).collect(),
+    }
+}
+
+fn story_messages() -> Vec<(&'static str, String)> {
+    let story = DiffStory {
+        why: vec![
+            Why {
+                text: "Writes failed on flaky Wi-Fi.".to_string(),
+                repo: Some(changed_worktree().repo),
+                from: WhyFrom::Writer,
+            },
+            Why {
+                text: "Retry failed writes".to_string(),
+                repo: Some(RepoId("github.com/acme/web".to_string())),
+                from: WhyFrom::Prompt,
+            },
+        ],
+        main: vec![story_entry(None, &["src/sync/client.ts"])],
+        side_effects: vec![
+            story_entry(
+                Some("4 new tests, 1 changed mock"),
+                &["src/sync/client.test.ts", "src/sync/mock.ts"],
+            ),
+            story_entry(None, &["src/sync/index.ts"]),
+        ],
+        revision: 1_787_300_000_250,
+    };
+    vec![
+        (
+            "story-get-request",
+            request(
+                method::STORY_GET,
+                Some(value(StoryGetParams { session: session() })),
+            ),
+        ),
+        ("story-get-result", result(story)),
+        (
+            "story-changed",
+            notification(
+                method::STORY_CHANGED,
+                StoryChanged {
+                    session: session(),
+                    revision: 1_787_300_000_250,
+                },
+            ),
+        ),
+    ]
 }
 
 fn worktree_messages() -> Vec<(&'static str, String)> {

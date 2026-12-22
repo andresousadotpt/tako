@@ -1,13 +1,18 @@
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
-use tako_platform::files::Folder;
+use tako_platform::files::{Access, Folder};
+
+use crate::story::file::MAX_BYTES;
+
+pub const STORY_FILE: &str = ".tako/handoffs/story.yaml";
 
 const FOLDERS: [&str; 2] = [".tako", "handoffs"];
 const INSIDE_THE_FOLDER: &str = ".tako/handoffs/";
 const GITIGNORE: &str = ".gitignore";
+const STORY_FILE_NAME: &str = "story.yaml";
 const EVERY_FILE: &[u8] = b"*\n";
 
 pub fn keep_out_of_git(worktree: &Path) -> io::Result<()> {
@@ -17,6 +22,28 @@ pub fn keep_out_of_git(worktree: &Path) -> io::Result<()> {
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+pub fn read_story_file(worktree: &Path) -> io::Result<Option<Vec<u8>>> {
+    match open_story_file(worktree) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn open_story_file(worktree: &Path) -> io::Result<Vec<u8>> {
+    let mut folder = open_worktree(worktree)?;
+    for name in FOLDERS {
+        folder = folder.open_folder(OsStr::new(name))?;
+    }
+    let file = folder.open_file(OsStr::new(STORY_FILE_NAME), Access::Read)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("it isn't a file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 pub fn is_handoff(path: &str) -> bool {

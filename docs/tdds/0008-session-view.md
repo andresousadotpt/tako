@@ -228,7 +228,7 @@ The three `task.*` calls are for the plan view and the compare view ([TDD 0014](
 
 ### The screen
 
-It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan-compare.md#the-plan-view) adds the plan and the compare. The [right pane](0011-git.md#the-story-tab) is next to the thread in every session. In a window under 1,180 px, the thread is the first tab:
+It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan-compare.md#the-plan-view) adds the plan and the compare. The [right pane](0011-git.md#the-diff-tab) is next to the thread in every session. In a window under 1,180 px, the thread is the first tab:
 
 ```
 ┌ top bar ────────────────────────────────────────────────────────────────────┐
@@ -297,7 +297,7 @@ The page shows when you press ⌘N, click **New session**, or start the app, and
 - **While the menu is open** and no folder is checked, the **Pick a folder** chip has a dashed blue border.
 - **The first folder** is the first one of the session you came from. With none, it's the newest session's, as in the [command palette](0013-command-palette.md#start-a-session-from-the-palette).
 - **What you typed stays** when you look at another session and come back. So do the folders and the model you picked. Sending clears them. The app keeps them in memory only.
-- **After you send,** the session opens with the [right pane](0011-git.md#the-story-tab), so the composer moves to the left and gets narrower. The rest of the layout stays: 40 px between the title and the composer, and a `border_strong` border around it. Both use `new_session/layout.rs`. In a wide window, the composer also stays at the same height. In a smaller one, it moves down a little when the line under the title needs a second line, or when the tabs show over it.
+- **After you send,** the session opens with the [right pane](0011-git.md#the-diff-tab), so the composer moves to the left and gets narrower. The rest of the layout stays: 40 px between the title and the composer, and a `border_strong` border around it. Both use `new_session/layout.rs`. In a wide window, the composer also stays at the same height. In a smaller one, it moves down a little when the line under the title needs a second line, or when the tabs show over it.
 - **With no folder,** the page looks like [screen 109](../../design/previews/ship-a-feature/109-new-session-no-folder.png). You can type first. The send button is gray, and Enter opens macOS's folder picker. Your text stays, and a second Enter sends it. When tako knows no folder yet, the **Pick a folder** chip opens macOS's picker too. The sidebar says "No sessions yet" until your first session.
 
 When you send:

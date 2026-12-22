@@ -58,7 +58,7 @@ The [story](../product/workspace.md#diffs-as-a-story) orders a diff: why → mai
 
 - **The Writer writes the story.** It knows why it made each change, and it already writes a [handoff](0017-handoffs.md). Next to it, it writes `.tako/handoffs/story.yaml`. This costs a few lines of output, not a new arm run. tako never calls a model API itself ([0003](0003-agents.md)).
 - **tako's code checks it.** Every changed file appears once. A changed file the story leaves out goes to side effects. A file in the story with no change drops out. Inside a file, hunks stay in file order.
-- **No story.** A change you made yourself, or one from a pull request, has no story file. tako's code orders it: files whose definitions other changed files use come first, as the main change, found with tree-sitter. Tests, lockfiles, and generated files go last. The why comes from the task's prompt or the pull request's title.
+- **No story.** A change you made yourself, or one from a pull request, has no story file. tako's code orders it: files whose definitions other changed files use come first, as the main change, found with tree-sitter. Tests, lockfiles, and generated files go last. The why comes from the session's first prompt or the pull request's title.
 - **A task across repos** gets one story. tako joins each repo's story in the order of the Splitter's plan.
 
 ```yaml

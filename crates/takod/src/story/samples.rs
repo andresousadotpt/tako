@@ -37,5 +37,5 @@ pub fn change(repo: &str, files: &[&str]) -> Change {
 }
 
 pub fn story_file(yaml: &str) -> StoryFile {
-    StoryFile::parse(Path::new("story.yaml"), yaml, &[] as &[&str]).unwrap()
+    StoryFile::parse(Path::new("story.yaml"), yaml.as_bytes(), &[] as &[&str]).unwrap()
 }

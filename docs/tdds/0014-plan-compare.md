@@ -347,7 +347,7 @@ To place a pin, `pins.rs` looks at the file in the diff now:
 [TDD 0011](0011-git.md#what-takod-exposes) covers all of these. The plan view needs only the first one. Without the rest, the compare card still works, with no pins.
 
 1. **A right pane** in the session view, 580 px wide in a 1440 px window, with tabs. It can show one other view in place of its tabs.
-2. **One diff per repo for the task,** in the pane's Story tab. It names a file by worktree and path. A task has one worktree per repo, so a pin's repo ID and path name one file.
+2. **One diff per repo for the task,** in the pane's Diff tab. It names a file by worktree and path. A task has one worktree per repo, so a pin's repo ID and path name one file.
 3. **Lines by side and number:** old or new, counted from 1, with the line's text in the app's memory.
 4. **A row under a line, and a slot on a file's header,** for an element this TDD draws. The pins start from that row.
 5. **A way to scroll** to a file and a line.

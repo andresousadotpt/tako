@@ -4,7 +4,7 @@ mod no_file;
 #[cfg(test)]
 mod random_tests;
 #[cfg(test)]
-mod samples;
+pub(crate) mod samples;
 pub mod shown_last;
 mod why;
 
@@ -12,10 +12,11 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use tako_protocol::storage::RepoId;
+use tako_protocol::story::{DiffStory, StoryEntry};
 use tako_protocol::worktree::ChangedFile;
 
 pub use self::file::StoryFile;
-pub use self::why::{Why, WhyFrom};
+pub use self::why::from_prompt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
@@ -24,21 +25,6 @@ pub struct Change {
     pub files: Vec<ChangedFile>,
     pub generated: BTreeSet<String>,
     pub story_file: Option<StoryFile>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DiffStory {
-    pub why: Vec<Why>,
-    pub main: Vec<StoryEntry>,
-    pub side_effects: Vec<StoryEntry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoryEntry {
-    pub repo: RepoId,
-    pub worktree: PathBuf,
-    pub what: Option<String>,
-    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -62,7 +48,7 @@ impl Group {
     }
 }
 
-pub fn tell(changes: &[Change], repo_order: &[RepoId], prompt: Option<&str>) -> DiffStory {
+pub fn tell(changes: &[&Change], repo_order: &[RepoId], prompt: Option<&str>) -> DiffStory {
     let changes = in_repo_order(changes, repo_order);
     let mut story = DiffStory {
         why: why::of_all(&changes, prompt),
@@ -84,7 +70,7 @@ pub fn tell(changes: &[Change], repo_order: &[RepoId], prompt: Option<&str>) -> 
     story
 }
 
-fn in_repo_order<'a>(changes: &'a [Change], repo_order: &[RepoId]) -> Vec<&'a Change> {
+fn in_repo_order<'a>(changes: &[&'a Change], repo_order: &[RepoId]) -> Vec<&'a Change> {
     let place = |change: &&Change| {
         repo_order
             .iter()
@@ -93,6 +79,7 @@ fn in_repo_order<'a>(changes: &'a [Change], repo_order: &[RepoId]) -> Vec<&'a Ch
     };
     let mut changes: Vec<&Change> = changes
         .iter()
+        .copied()
         .filter(|change| !change.files.is_empty())
         .collect();
     changes.sort_by_key(place);
@@ -139,6 +126,10 @@ mod tests {
         }
     }
 
+    fn told(changes: &[Change], repo_order: &[RepoId], prompt: Option<&str>) -> DiffStory {
+        tell(&changes.iter().collect::<Vec<_>>(), repo_order, prompt)
+    }
+
     fn shown(entries: &[StoryEntry]) -> Vec<String> {
         entries
             .iter()
@@ -156,7 +147,7 @@ mod tests {
             with_file("api", &["a.rs", "b.rs"], "main: [b.rs]"),
             with_file("web", &["c.ts", "d.ts"], "main: [c.ts]"),
         ];
-        let story = tell(&changes, &[], None);
+        let story = told(&changes, &[], None);
         assert_eq!(shown(&story.main), ["api: b.rs", "web: c.ts"]);
         assert_eq!(shown(&story.side_effects), ["api: a.rs", "web: d.ts"]);
         assert_eq!(story.main[0].worktree, changes[0].worktree);
@@ -165,7 +156,7 @@ mod tests {
     #[test]
     fn repos_go_in_the_plans_order_and_then_the_sessions() {
         let changes = ["docs", "api", "web", "sync"].map(|repo| change(repo, &["a.rs"]));
-        let story = tell(&changes, &repos(&["sync", "gone", "api"]), None);
+        let story = told(&changes, &repos(&["sync", "gone", "api"]), None);
         assert_eq!(
             shown(&story.main),
             ["sync: a.rs", "api: a.rs", "docs: a.rs", "web: a.rs"]
@@ -178,7 +169,7 @@ mod tests {
             with_file("sync", &["client.ts"], "main: [client.ts]"),
             with_file("api", &["a.rs", "b.rs"], "side_effects: [b.rs]"),
         ];
-        let story = tell(&changes, &[], None);
+        let story = told(&changes, &[], None);
         assert_eq!(shown(&story.main), ["sync: client.ts"]);
         assert_eq!(shown(&story.side_effects), ["api: b.rs", "api: a.rs"]);
     }
@@ -189,7 +180,7 @@ mod tests {
             change("sync", &["client.ts"]),
             with_file("api", &["a.rs"], "side_effects: [a.rs]"),
         ];
-        let story = tell(&changes, &[], None);
+        let story = told(&changes, &[], None);
         assert_eq!(shown(&story.main), ["sync: client.ts"]);
         assert_eq!(shown(&story.side_effects), ["api: a.rs"]);
     }
@@ -200,7 +191,7 @@ mod tests {
             with_file("api", &["a.rs"], "side_effects: [a.rs]"),
             with_file("web", &["b.ts"], "side_effects: [b.ts]"),
         ];
-        let story = tell(&changes, &[], None);
+        let story = told(&changes, &[], None);
         assert_eq!(shown(&story.main), ["api: a.rs", "web: b.ts"]);
         assert!(story.side_effects.is_empty());
     }
@@ -211,7 +202,7 @@ mod tests {
             with_file("sync", &["client.ts"], "main: [client.ts]"),
             with_file("api", &["a.rs"], "main: [gone.rs]\nside_effects: [a.rs]"),
         ];
-        let story = tell(&changes, &[], None);
+        let story = told(&changes, &[], None);
         assert_eq!(shown(&story.main), ["sync: client.ts", "api: a.rs"]);
     }
 
@@ -221,9 +212,9 @@ mod tests {
             with_file("api", &[], "why: Nothing yet\nmain: [a.rs]"),
             change("web", &["b.ts"]),
         ];
-        let story = tell(&changes, &[], None);
+        let story = told(&changes, &[], None);
         assert_eq!(shown(&story.main), ["web: b.ts"]);
         assert!(story.why.is_empty());
-        assert_eq!(tell(&[], &[], Some("Retry")), DiffStory::default());
+        assert_eq!(told(&[], &[], Some("Retry")), DiffStory::default());
     }
 }

@@ -1,26 +1,25 @@
-use tako_protocol::storage::RepoId;
+use tako_protocol::story::{Why, WhyFrom};
 
 use super::Change;
 
 const MAX_PROMPT: usize = 300;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Why {
-    pub text: String,
-    pub repo: Option<RepoId>,
-    pub from: WhyFrom,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WhyFrom {
-    Writer,
-    Prompt,
+pub fn from_prompt(prompt: &str, known_values: &[impl AsRef<str>]) -> Option<String> {
+    plain_text(prompt, MAX_PROMPT, known_values)
 }
 
 pub fn plain_text(text: &str, limit: usize, known_values: &[impl AsRef<str>]) -> Option<String> {
     let redacted = tako_redact::redact(text, known_values);
-    let cut: String = redacted.trim().chars().take(limit).collect();
-    (!cut.is_empty()).then_some(cut)
+    let shown = cut(redacted.trim(), limit);
+    (!shown.is_empty()).then_some(shown)
+}
+
+fn cut(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    let start: String = text.chars().take(limit - 1).collect();
+    format!("{}…", start.trim_end())
 }
 
 pub fn of_all(changes: &[&Change], prompt: Option<&str>) -> Vec<Why> {
@@ -54,7 +53,7 @@ fn of(change: &Change, prompt: Option<&str>) -> Option<Why> {
     let written = change.story_file.as_ref().and_then(|file| file.why.clone());
     let (text, from) = match written {
         Some(text) => (text, WhyFrom::Writer),
-        None => (first_characters(prompt?)?, WhyFrom::Prompt),
+        None => (prompt?.to_string(), WhyFrom::Prompt),
     };
     Some(Why {
         text,
@@ -63,13 +62,11 @@ fn of(change: &Change, prompt: Option<&str>) -> Option<Why> {
     })
 }
 
-fn first_characters(prompt: &str) -> Option<String> {
-    plain_text(prompt, MAX_PROMPT, &[] as &[&str])
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::samples::{change, story_file};
+    use tako_protocol::storage::RepoId;
+
     use super::*;
 
     fn because(repo: &str, why: &str) -> Change {
@@ -137,12 +134,28 @@ mod tests {
     }
 
     #[test]
-    fn with_no_why_in_the_file_the_prompt_gives_its_first_characters() {
+    fn with_no_why_in_the_file_the_prompt_is_the_why() {
         let api = change("api", &["a.rs"]);
-        let whys = of_all(&[&api], Some(&"é".repeat(400)));
-        assert_eq!(whys, [why(None, &"é".repeat(MAX_PROMPT), WhyFrom::Prompt)]);
-        assert!(of_all(&[&api], Some(" \n")).is_empty());
+        assert_eq!(
+            of_all(&[&api], Some("Add a retry")),
+            [why(None, "Add a retry", WhyFrom::Prompt)]
+        );
         assert!(of_all(&[&api], None).is_empty());
+    }
+
+    #[test]
+    fn a_prompt_is_redacted_and_then_cut() {
+        const TOKEN: &str = "sample-token-value";
+        let long = "é".repeat(400);
+        let shown = from_prompt(&long, &[TOKEN]).unwrap();
+        assert_eq!(shown, format!("{}…", "é".repeat(MAX_PROMPT - 1)));
+        assert_eq!(from_prompt(&shown, &[TOKEN]), Some(shown));
+        let whole = "é".repeat(MAX_PROMPT);
+        assert_eq!(from_prompt(&whole, &[TOKEN]), Some(whole));
+        let before = "a".repeat(MAX_PROMPT - 5);
+        let shown = from_prompt(&format!("{before} {TOKEN}"), &[TOKEN]).unwrap();
+        assert!(!shown.contains(&TOKEN[..4]), "{shown}");
+        assert_eq!(from_prompt(" \n", &[TOKEN]), None);
     }
 
     #[test]

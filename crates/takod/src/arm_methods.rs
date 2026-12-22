@@ -92,6 +92,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         additional_directories: target.additional_directories,
     };
     let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan, model);
+    daemon.keep_first_prompt(&params.session, &params.prompt);
     arms::submit_yours(&daemon, &arm, params.prompt)?;
     daemon.forget_first_message(&params.session);
     tokio::spawn(runner::run(Arc::clone(&daemon), spec, commands));

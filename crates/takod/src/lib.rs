@@ -47,6 +47,7 @@ mod settings;
 mod start;
 mod storage;
 pub mod story;
+mod story_methods;
 mod syntax_themes;
 mod task_methods;
 pub mod tasks;

@@ -275,7 +275,7 @@ Like screen 23, the message shows as a card on top of the composer, and you add 
 
 1. `error.ask` opens the session and keeps the first message in it. `takod` sends `app.show_session`, as for `tako <folder>`.
 2. The app selects the session. The view calls `session.get`, as for any session.
-3. When `first_message` is there and the session has no arms, the view shows the **message card** on top of the composer, joined to it like the permission prompt ([TDD 0008](0008-session-view.md#permission-prompts)). The composer's placeholder says "Add what you know here…", and it gets the focus. The [right pane](0011-git.md#the-story-tab) shows once you send.
+3. When `first_message` is there and the session has no arms, the view shows the **message card** on top of the composer, joined to it like the permission prompt ([TDD 0008](0008-session-view.md#permission-prompts)). The composer's placeholder says "Add what you know here…", and it gets the focus. The [right pane](0011-git.md#the-diff-tab) shows once you send.
 4. Enter sends the message and your notes as one prompt: tako's text, a blank line, then your notes. With no notes, it sends tako's text alone. `arm.start` gets that prompt.
 5. `takod` clears `first_message` when the session's first `arm.start` succeeds, and writes the session file. The card goes away.
 
