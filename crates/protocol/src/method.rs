@@ -51,6 +51,7 @@ pub const ARM_UPDATE: &str = "arm.update";
 pub const ARM_TURN_STARTED: &str = "arm.turn_started";
 pub const ARM_TURN_ENDED: &str = "arm.turn_ended";
 pub const ARM_FAILED: &str = "arm.failed";
+pub const ARM_TURN_FAILED: &str = "arm.turn_failed";
 pub const ARM_PAUSED: &str = "arm.paused";
 pub const ARM_RESUMED: &str = "arm.resumed";
 pub const ARM_STOPPED: &str = "arm.stopped";

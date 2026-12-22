@@ -247,6 +247,7 @@ mod tests {
             context: None,
             queue: Vec::new(),
             model: None,
+            failure: None,
         }
     }
 

@@ -44,6 +44,8 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
         ArmState::Attached
     } else if daemon.arms().is_running(&record.arm) {
         ArmState::Running
+    } else if record.failure.is_some() {
+        ArmState::Failed
     } else {
         ArmState::Stopped
     };
@@ -59,6 +61,7 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
         model: live.model,
         paused: live.paused,
         in_turn: live.in_turn,
+        failure: record.failure.clone(),
     }
 }
 

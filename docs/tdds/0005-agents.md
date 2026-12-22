@@ -273,7 +273,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 - A notification tako doesn't know, like `quota/status_update`, goes to the log only.
 - The turn ends when the `session/prompt` call returns: a stop reason, or an error. The result's `usage`, when there is one, goes to the usage meter.
 
-**When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone. [Start again](#start-again) proposes a way back.
+**When the agent exits.** A crash or exit fails the arm: `arm.failed` with the last 20 lines of stderr, and the arm is gone. Its `state` is `failed`, and its record in the session file keeps the error, so it still shows after `takod` restarts. An error that ends only a turn is `arm.turn_failed`: the arm still runs. [Start again](#start-again) plans the way back.
 
 **Restore after a restart.** The session file keeps each arm's agent session ID. When you open the session again, the app shows its arms from the session file, as `stopped`, and no agent starts. An arm comes back when you use it:
 
@@ -423,17 +423,17 @@ The name never changes, even when you add folders. It's safe as a file name and 
 
 Each session has a state. The sidebar groups sessions by it, like screen 1.
 
-| State       | When                                                                                              |
-| ----------- | ------------------------------------------------------------------------------------------------- |
-| `needs_you` | A permission prompt is open, a plan waits for you, or a compare is open, unless you guessed right |
-| `running`   | An arm in the session is in a turn                                                                |
-| `done`      | Neither: no arm is in a turn, and nothing waits for you                                           |
+| State       | When                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| `needs_you` | A permission prompt is open, a plan waits for you, a compare is open, unless you guessed right, or an arm failed |
+| `running`   | An arm in the session is in a turn                                                                               |
+| `done`      | Neither: no arm is in a turn, and nothing waits for you                                                          |
 
-- **Needs you wins.** A prompt opens during a turn, so a session with an open prompt is `needs_you`, not `running`. The same goes for a plan and a compare.
-- **`waits_for`** says why a session needs you: `permission`, `plan`, or `compare`. With several, the first in this order wins. It's `null` in any other state. Only the session's newest task counts ([TDD 0014](0014-plan-compare.md#interfaces)).
-- **`takod` derives it** from what it already holds: each arm's `in_turn`, the open prompts, and the tasks. No session file keeps it.
+- **Needs you wins.** A prompt opens during a turn, so a session with an open prompt is `needs_you`, not `running`. The same goes for a plan, a compare, and a failed arm.
+- **`waits_for`** says why a session needs you: `permission`, `plan`, `compare`, or `failed`. With several, the first in this order wins. It's `null` in any other state. Only the session's newest task counts ([TDD 0014](0014-plan-compare.md#interfaces)).
+- **`takod` derives it** from what it already holds: each arm's `in_turn` and `failure`, the open prompts, and the tasks. No session file keeps it.
 - **`session.list`** carries each session's `state` and `waits_for`.
-- **`session.state`** sends `session`, `state`, and `waits_for` to every app when `state` or `waits_for` changes: at a turn's start and end, when a prompt opens or closes, and when a task changes. `takod` keeps the last one it sent per session and sends only a change. So an app also learns the state of sessions it hasn't opened.
+- **`session.state`** sends `session`, `state`, and `waits_for` to every app when `state` or `waits_for` changes: at a turn's start and end, when a prompt opens or closes, when a task changes, and when an arm fails or its error clears. `takod` keeps the last one it sent per session and sends only a change. So an app also learns the state of sessions it hasn't opened.
 - **Not yet:** guesses don't exist yet, so they don't make a session `needs_you`. An arm in the [pause queue](#pause-queue) isn't in a turn, so its session is `done` until the resume. Once PRs exist, Done may mean "PR ready" or "merged", as in screen 1.
 
 ### Worktrees
@@ -508,7 +508,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of`      | `arm`: its ID, like `claude-code-1`                                                                                         |
 | `arm.prompt`         | Request      | `arm`, `prompt`                                          | `{}` once sent or queued                                                                                                    |
 | `arm.cancel`         | Request      | `arm`                                                    | `{}`                                                                                                                        |
-| `arm.stop`           | Request      | `arm`                                                    | `{}` once the process exits                                                                                                 |
+| `arm.stop`           | Request      | `arm`                                                    | `{}` once the process exits. A failed arm becomes `stopped`                                                                 |
 | `arm.history`        | Request      | `arm`                                                    | `updates`: every `arm.update` so far, your prompts too. Brings a stopped arm back                                           |
 | `arm.attach`         | Request      | `arm`                                                    | `command`, `args`, `folder`, `env`, and `note` if the profile has one                                                       |
 | `arm.detach`         | Request      | `arm`                                                    | `{}`                                                                                                                        |
@@ -516,7 +516,8 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `arm.update`         | Notification |                                                          | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed                                        |
 | `arm.turn_started`   | Notification |                                                          | `arm`: `takod` sent a prompt to the agent, so the arm is in a turn                                                          |
 | `arm.turn_ended`     | Notification |                                                          | `arm`, `stop_reason`: the ACP stop reason, or `queued` for a turn back in the pause queue                                   |
-| `arm.failed`         | Notification |                                                          | `arm`, `code`, `message`, `stderr`: its last lines                                                                          |
+| `arm.failed`         | Notification |                                                          | The arm is gone: `arm`, `code`, `message`, `stderr`: its last lines, and `at`: the time                                     |
+| `arm.turn_failed`    | Notification |                                                          | The turn failed and the arm still runs. The `arm.failed` payload                                                            |
 | `arm.paused`         | Notification |                                                          | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces))                                   |
 | `arm.resumed`        | Notification |                                                          | `arm`                                                                                                                       |
 | `arm.stopped`        | Notification |                                                          | `arm`                                                                                                                       |
@@ -528,7 +529,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `permission.closed`  | Notification |                                                          | `permission`, `outcome`                                                                                                     |
 
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
-- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), and `in_turn`. A stopped or attached arm has `null` and `false`. So an app that connects late learns each arm's state with one call.
+- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, and `failure` (the last `arm.failed`, or `null`). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure`. So an app that connects late learns each arm's state with one call.
 - **Your prompts** go into the arm's history as `user_message_chunk` updates. `arm.prompt` sends one as `arm.update` at once. The prompt of `arm.start` comes as `arm.update` right after `arm.started`.
 - **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` says whether the profile has an `attach` command. See [TDD 0008](0008-session-view.md#what-takod-adds).
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
@@ -562,18 +563,19 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 
 ### Errors
 
-| What fails                        | What you see                                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| A profile doesn't parse           | Settings › Agents: the file, line, column, and the parser's message                                          |
-| No Node or npm for an npm adapter | "Claude Code needs Node. Install it, then try again"                                                         |
-| The fetch fails                   | The chip: "Couldn't fetch claude-agent-acp 0.118.1", with **Try again** and the npm output                   |
-| The tarball's checksum differs    | "The download of claude-agent-acp 0.118.1 doesn't match its checksum. tako didn't run it"                    |
-| An installed file changed         | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it", with **Reinstall**          |
-| A command form's version differs  | A warning on the chip: "Tested with 0.74.1. You have 0.75.0". The arm still runs                             |
-| The agent isn't signed in         | "Claude Code isn't signed in. Sign in with its own CLI", from the error. See [Not signed in](#not-signed-in) |
-| The agent exits during a turn     | `arm.failed` with its last stderr lines, and **Start again**                                                 |
-| `git worktree add` fails          | The arm doesn't start. The chip shows git's message                                                          |
-| The mode isn't offered            | The mode is grayed out, with the reason. The arm doesn't start in another mode                               |
+| What fails                               | What you see                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A profile doesn't parse                  | Settings › Agents: the file, line, column, and the parser's message                                          |
+| No Node or npm for an npm adapter        | "Claude Code needs Node. Install it, then try again"                                                         |
+| The fetch fails                          | The chip: "Couldn't fetch claude-agent-acp 0.118.1", with **Try again** and the npm output                   |
+| The tarball's checksum differs           | "The download of claude-agent-acp 0.118.1 doesn't match its checksum. tako didn't run it"                    |
+| An installed file changed                | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it", with **Reinstall**          |
+| A command form's version differs         | A warning on the chip: "Tested with 0.74.1. You have 0.75.0". The arm still runs                             |
+| The agent isn't signed in                | "Claude Code isn't signed in. Sign in with its own CLI", from the error. See [Not signed in](#not-signed-in) |
+| The agent exits during a turn            | `arm.failed` with its last stderr lines, and **Start again**                                                 |
+| The agent answers a prompt with an error | `arm.turn_failed` with its message. The arm still runs. A rate limit [pauses](#pause-queue) instead          |
+| `git worktree add` fails                 | The arm doesn't start. The chip shows git's message                                                          |
+| The mode isn't offered                   | The mode is grayed out, with the reason. The arm doesn't start in another mode                               |
 
 #### Not signed in
 

@@ -1,5 +1,6 @@
 pub mod attach;
 pub mod batch;
+pub mod failure;
 pub mod gate;
 pub mod model;
 pub mod modes;

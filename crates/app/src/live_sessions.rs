@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use jiff::Zoned;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
@@ -35,13 +34,7 @@ pub struct LiveArm {
     transcript: Transcript,
     history: History,
     waiting: Vec<Waiting>,
-    failure: Option<Failure>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Failure {
-    pub failed: ArmFailed,
-    pub at: String,
+    turn_failure: Option<ArmFailed>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -191,6 +184,7 @@ impl LiveSessions {
             }
             method::ARM_TURN_ENDED => read(params).is_some_and(|ended| self.turn_ended(ended)),
             method::ARM_FAILED => read(params).is_some_and(|failed| self.arm_failed(failed)),
+            method::ARM_TURN_FAILED => read(params).is_some_and(|failed| self.turn_failed(failed)),
             method::ARM_PAUSED => read(params).is_some_and(|paused| self.arm_paused(paused)),
             method::ARM_RESUMED => read(params).is_some_and(|resumed| self.arm_resumed(resumed)),
             method::ARM_STOPPED => read(params).is_some_and(|stopped| self.arm_stopped(stopped)),
@@ -224,6 +218,7 @@ impl LiveSessions {
         live.arms.insert(started.arm.clone(), arm);
         if let Some(info) = live.arm_info_mut(&started.arm) {
             info.state = ArmState::Running;
+            info.failure = None;
         }
         true
     }
@@ -234,6 +229,9 @@ impl LiveSessions {
     }
 
     fn turn_started(&mut self, started: ArmParams) -> bool {
+        if let Some(arm) = self.live_arm_mut(&started.arm) {
+            arm.turn_failure = None;
+        }
         self.change_arm(&started.arm, |info| info.in_turn = true)
     }
 
@@ -251,16 +249,24 @@ impl LiveSessions {
     }
 
     fn arm_failed(&mut self, failed: ArmFailed) -> bool {
-        let Some(live) = self.session_of_mut(&failed.arm) else {
-            return false;
-        };
-        if let Some(info) = live.arm_info_mut(&failed.arm) {
+        let arm = failed.arm.clone();
+        if let Some(live) = self.live_arm_mut(&arm) {
+            live.turn_failure = None;
+        }
+        self.change_arm(&arm, |info| {
+            info.state = ArmState::Failed;
             info.in_turn = false;
+            info.paused = None;
+            info.failure = Some(failed);
+        })
+    }
+
+    fn turn_failed(&mut self, failed: ArmFailed) -> bool {
+        let arm = failed.arm.clone();
+        if let Some(live) = self.live_arm_mut(&arm) {
+            live.turn_failure = Some(failed);
         }
-        if let Some(arm) = live.arms.get_mut(&failed.arm) {
-            arm.failure = Some(Failure { failed, at: now() });
-        }
-        true
+        self.change_arm(&arm, |info| info.in_turn = false)
     }
 
     fn arm_paused(&mut self, paused: ArmPaused) -> bool {
@@ -281,6 +287,7 @@ impl LiveSessions {
             info.state = ArmState::Stopped;
             info.in_turn = false;
             info.paused = None;
+            info.failure = None;
         })
     }
 
@@ -336,6 +343,14 @@ impl LiveSession {
         self.arms.get(arm)
     }
 
+    pub fn failure(&self, arm: &ArmId) -> Option<&ArmFailed> {
+        let info = self.arm_info(arm)?;
+        match info.state {
+            ArmState::Failed => info.failure.as_ref(),
+            _ => self.arm(arm)?.turn_failure.as_ref(),
+        }
+    }
+
     pub fn waits_for_the_limit(&self, arm: &ArmId) -> bool {
         let paused = self.arm_info(arm).is_some_and(|info| info.paused.is_some());
         let ends_with_your_prompt = self
@@ -378,10 +393,6 @@ impl LiveArm {
 
     pub fn history(&self) -> History {
         self.history
-    }
-
-    pub fn failure(&self) -> Option<&Failure> {
-        self.failure.as_ref()
     }
 
     fn take(&mut self, waiting: Waiting) -> bool {
@@ -440,10 +451,6 @@ fn shown_in_history(history: &[Value], waiting: &[Waiting]) -> usize {
         .unwrap_or(0)
 }
 
-fn now() -> String {
-    Zoned::now().strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
-}
-
 fn read<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {
     params.and_then(|params| serde_json::from_value(params).ok())
 }
@@ -452,7 +459,6 @@ fn read<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {
 mod tests {
     use std::path::PathBuf;
 
-    use jiff::Timestamp;
     use serde_json::json;
     use tako_protocol::model::ModelSource;
     use tako_protocol::storage::RepoId;
@@ -480,6 +486,7 @@ mod tests {
             model: None,
             paused: None,
             in_turn: false,
+            failure: None,
         }
     }
 
@@ -586,6 +593,7 @@ mod tests {
             model: Some(arm_model()),
             paused: Some(paused.clone()),
             in_turn: true,
+            failure: None,
             ..arm_info()
         };
         let live = opened(vec![arm]);
@@ -883,12 +891,30 @@ mod tests {
             code: -32000,
             message: "Claude Code exited.".to_string(),
             stderr: "boom".to_string(),
+            at: "2026-12-21T09:42:00Z".to_string(),
         };
         assert!(note(&mut live, method::ARM_FAILED, json!(failed)));
-        let session = session(&live);
-        let failure = session.arm(&arm_id()).unwrap().failure().unwrap();
-        assert_eq!(failure.failed, failed);
-        assert!(failure.at.parse::<Timestamp>().is_ok(), "{}", failure.at);
+        assert_eq!(info(&live).state, ArmState::Failed);
+        assert_eq!(session(&live).failure(&arm_id()), Some(&failed));
+    }
+
+    #[test]
+    fn the_next_turn_clears_the_error_of_a_failed_turn() {
+        let mut live = started();
+        let failed = ArmFailed {
+            arm: arm_id(),
+            code: -32603,
+            message: "API Error: 500".to_string(),
+            stderr: String::new(),
+            at: "2026-12-21T09:42:00Z".to_string(),
+        };
+        assert!(note(&mut live, method::ARM_TURN_FAILED, json!(failed)));
+        assert_eq!(info(&live).state, ArmState::Running);
+        assert!(!info(&live).in_turn);
+        assert_eq!(session(&live).failure(&arm_id()), Some(&failed));
+        let turn = json!({"arm": arm_id()});
+        assert!(note(&mut live, method::ARM_TURN_STARTED, turn));
+        assert_eq!(session(&live).failure(&arm_id()), None);
     }
 
     fn prompt(permission: &str, arm: &str) -> PermissionAsked {

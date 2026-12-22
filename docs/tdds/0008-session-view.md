@@ -145,8 +145,8 @@ pub enum Entry {
 ```
 
 - **Open prompts** sit beside the sessions, not in them, so the sidebar can mark a session you haven't opened. Each prompt goes under the `session` that `permission.asked` names.
-- **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, and `arm.stopped` change it there, so each value has one home. `session.changed` replaces `info` and keeps each listed arm's transcript.
-- **In a turn.** `arm.turn_started` sets `in_turn`. Your prompt in `arm.update` doesn't: it can wait in the pause queue, or behind the turn that runs now. `arm.turn_ended`, `arm.failed`, and `arm.stopped` clear it. A turn that fails on a rate limit ends with the stop reason `queued`: it clears `in_turn` but adds no turn end to the transcript, so "Waits for the limit" shows.
+- **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, `arm.failed`, and `arm.stopped` change it there, so each value has one home. The error of a failed turn stays with the transcript until the next `arm.turn_started`. `session.changed` replaces `info` and keeps each listed arm's transcript.
+- **In a turn.** `arm.turn_started` sets `in_turn`. Your prompt in `arm.update` doesn't: it can wait in the pause queue, or behind the turn that runs now. `arm.turn_ended`, `arm.turn_failed`, `arm.failed`, and `arm.stopped` clear it. A turn that fails on a rate limit ends with the stop reason `queued`: it clears `in_turn` but adds no turn end to the transcript, so "Waits for the limit" shows.
 - **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry: they are the agent's own to-do list, not tako's plan ([TDD 0014](0014-plan-compare.md#non-goals)). An update the app can't parse adds no entry, and goes to the log.
 - **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, a terminal ID, or "`src/sync/client.ts` +9 −2" for a diff. A `tool_call_update` that comes before its `tool_call` adds the entry, and the `tool_call` fills it in. The line counts leave out the lines the old and new text share at the start and the end. That's exact for one changed block, and counts too many for several. M3 brings real diffs.
 - **Revisions.** Each entry keeps the revision of its last change. The view asks `changed_since(revision)` and measures only those rows again.
@@ -175,7 +175,7 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
 - **What it redacts:** every text in the update except the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. That covers the text of `user_message_chunk`, `agent_message_chunk`, and `agent_thought_chunk`, and each tool call's `title`, `rawInput`, `rawOutput`, `content`, and `_meta`.
 - **Permission prompts too:** the tool call, the `suggested` rules, and the options in `permission.asked` and `permission.list` get the same redaction, so a `curl` command with a token never shows in a prompt. An option keeps its `optionId` and `kind`, so your answer still picks the right one.
 - **Failures too:** the same redaction covers each error that carries an agent's or a program's own text:
-    - `arm.failed`: the `message` and the last stderr lines.
+    - `arm.failed` and `arm.turn_failed`: the `message` and the last stderr lines. The session file keeps the redacted text.
     - A mode change that fails: the `reason` in the `session.set_mode` reply and in `arm.mode`.
     - **Sign in again**: the agent's error in the `mcp_server.reconnect` reply.
     - **Add to an agent**: the last stderr line of the agent's command.
@@ -214,7 +214,7 @@ The three `task.*` calls are for the plan view and the compare view ([TDD 0014](
 
 `list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 
-`Connection::note` handles `session.changed`, `task.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once. `session.state` updates the session's `state` and `waits_for` in the sidebar's list instead.
+`Connection::note` handles `session.changed`, `task.changed`, `arm.started`, `arm.update`, `arm.turn_started`, `arm.turn_ended`, `arm.turn_failed`, `arm.failed`, `arm.paused`, `arm.resumed`, `arm.stopped`, `arm.mode`, `arm.model`, `permission.asked`, and `permission.closed`. Each one updates `LiveSessions`, then calls `cx.notify()` once. `session.state` updates the session's `state` and `waits_for` in the sidebar's list instead.
 
 ### The screen
 
@@ -367,6 +367,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 | `arm.start` gets `-32009` Agent not ready       | Under the composer: the agent's `reason`, like "Claude Code needs Node. Install it, then try again"                                                                           |
 | `arm.start` gets `-32019` Model not offered     | Under the composer, with the model's name. The prompt stays in the composer                                                                                                   |
 | `arm.failed`                                    | The chip turns red. The transcript ends with an error line: the message, the last stderr lines, and **Ask an agent** ([TDD 0010](0010-ask-an-agent.md)). Then **Start again** |
+| `arm.turn_failed`                               | The same error line. The chip shows that the arm still runs, and the composer is free. The next turn clears the error                                                         |
 | `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                                                                                           |
 | `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access" next to it                                                                                 |
 | `session.set_model` fails                       | Under the composer. The model button keeps the old model                                                                                                                      |

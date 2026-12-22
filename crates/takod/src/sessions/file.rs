@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::ArmId;
+use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionRepo;
@@ -51,6 +51,8 @@ pub struct ArmRecord {
     pub queue: Vec<QueuedPrompt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Resolved>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<ArmFailed>,
 }
 
 impl SessionFile {
@@ -192,6 +194,13 @@ mod tests {
                     effort: Some("low".to_string()),
                 },
                 from: ModelSource::Session,
+            }),
+            failure: Some(ArmFailed {
+                arm: ArmId("writer-1".to_string()),
+                code: -32603,
+                message: "Claude Code stopped.".to_string(),
+                stderr: "exit 9".to_string(),
+                at: "2026-12-21T14:05:00Z".to_string(),
             }),
         });
         file.model = Some(ModelSetting {

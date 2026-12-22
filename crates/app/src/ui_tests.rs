@@ -35,6 +35,7 @@ use crate::workspace::{Selection, Workspace};
 mod ask_an_agent;
 mod attach;
 mod delete_session;
+mod failed_arm;
 mod long_log;
 mod palette;
 mod stop_and_folders;

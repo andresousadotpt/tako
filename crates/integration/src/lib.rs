@@ -1,5 +1,6 @@
 pub mod arms;
 pub mod git;
+pub mod one_agent;
 pub mod program;
 pub mod remote_mcp;
 

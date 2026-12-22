@@ -5,13 +5,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::storage::RepoId;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use super::digest::{self, Hashes};
 use super::files::{ConfigFile, Content};
 use crate::atomic::{self, NEW_FILE_MODE};
 use crate::layout::FOLDER_MODE;
+use crate::timestamp;
 use crate::yaml;
 
 pub const REPOS_FOLDER: &str = "repos";
@@ -50,7 +49,7 @@ pub fn write(home: &Path, repo: &RepoId, files: &[ConfigFile]) -> io::Result<()>
     replace_copies(&folder, files)?;
     let hashes = digest::hashes(files);
     let record = TrustRecord {
-        trusted: now(),
+        trusted: timestamp::now_in_seconds(),
         digest: digest::digest(&hashes),
         files: hashes,
     };
@@ -132,14 +131,6 @@ fn remove_folder(path: &Path) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         other => other,
     }
-}
-
-fn now() -> String {
-    OffsetDateTime::now_utc()
-        .replace_nanosecond(0)
-        .ok()
-        .and_then(|time| time.format(&Rfc3339).ok())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

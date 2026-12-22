@@ -75,6 +75,7 @@ fn describe(arm: &SessionArm, agents: &[Agent]) -> String {
     let state = match arm.state {
         ArmState::Running => "running",
         ArmState::Attached => "open in its CLI",
+        ArmState::Failed => "failed",
         ArmState::Stopped => "stopped",
     };
     format!("{} ({}, {state})", arm.arm, shown_name(agents, &arm.agent))

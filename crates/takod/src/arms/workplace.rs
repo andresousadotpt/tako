@@ -65,6 +65,7 @@ fn add_to_session(daemon: &Daemon, spec: &ArmSpec, worktree: &Worktree) {
         context: None,
         queue: Vec::new(),
         model: spec.model.resolved.clone(),
+        failure: None,
     };
     daemon.change_session(&spec.session, |file| file.arms.push(record));
 }

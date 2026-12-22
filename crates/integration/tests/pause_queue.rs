@@ -104,7 +104,7 @@ fn another_error_in_the_first_turn_after_a_limit_lets_every_arm_go_on() {
         "    - expect: session/prompt\n    - error: {{ code: -32603, message: Tool crashed }}\n{TURN}"
     );
     let limited = limited_arm(&arms, PAST, &fails_once);
-    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &limited);
+    let failed: ArmFailed = arms.next_of(method::ARM_TURN_FAILED, &limited);
     assert_eq!(failed.message, "Tool crashed");
     arms.goes_on(&calm);
     arms.goes_on(&limited);

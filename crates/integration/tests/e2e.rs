@@ -79,7 +79,12 @@ fn trust(arms: &Arms<TakodProgram>, folder: &Path) {
 
 fn run_turn(arms: &Arms<TakodProgram>, arm: &ArmId) -> Vec<String> {
     let seen = arms.until(|notification| {
-        [method::ARM_TURN_ENDED, method::ARM_FAILED].contains(&notification.method.as_str())
+        [
+            method::ARM_TURN_ENDED,
+            method::ARM_TURN_FAILED,
+            method::ARM_FAILED,
+        ]
+        .contains(&notification.method.as_str())
             && arm_of(notification) == Some(arm.0.as_str())
     });
     let last = seen.last().unwrap();

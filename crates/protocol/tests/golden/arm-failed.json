@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"arm.failed","params":{"arm":"claude-code-1","code":-32603,"message":"The agent stopped during a turn.","stderr":"Error: not signed in"}}
+{"jsonrpc":"2.0","method":"arm.failed","params":{"arm":"claude-code-1","at":"2026-12-21T14:05:00Z","code":-32603,"message":"The agent stopped during a turn.","stderr":"Error: not signed in"}}

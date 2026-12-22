@@ -38,7 +38,7 @@ Read in the code at commit `9e1ee88`:
 - **The composer is one `TextareaState`** for every session ([`session_view.rs`](../../crates/app/src/session_view.rs)). The view keeps each session's unsent text in memory and puts it back when you return ([TDD 0008](0008-session-view.md#the-screen)). It grows from 1 to 8 lines.
 - **`set_value` sends no event.** gpui-base 1.0.0's `InputState::set_value` turns events off while it replaces the text, and resets the selection to `0..0` for a multi-line input. Only the Enter key sends `PressEnter`, which the composer treats as send.
 - **`tako_redact::redact(text, known_values)`** returns the text with each secret as `[REDACTED]`. It doesn't say how many it found. `takod` calls it for `arm.update`, `arm.failed`, and permission prompts, and `tako-crash` for crash reports. `crates/README.md` already lists Ask an agent as a user.
-- **`arm.failed` is redacted.** `takod` redacts the agent's `message` and the last stderr lines before it sends them ([`runner.rs`](../../crates/takod/src/arms/runner.rs) `notify_failed`).
+- **`arm.failed` is redacted.** `takod` redacts the agent's `message` and the last stderr lines before it sends them ([`failure.rs`](../../crates/takod/src/arms/failure.rs)). `arm.turn_failed` gets the same.
 - **`takod` knows the versions:** its own (`tako_protocol::VERSION`), each agent's from `agent.list`'s status check, and macOS's from `tako_platform::system::os_version`.
 - **Loops don't exist in code.** #43 runs loops from YAML, and #45 ships the debug loop. `ModelSource::Loop` exists, but nothing sets a loop.
 
@@ -47,6 +47,7 @@ Read in the code at commit `9e1ee88`:
 | Error                                                                     | Where it shows                                              | Button in this build  |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------- |
 | `arm.failed`: an arm that failed to start, crashed, or couldn't come back | The end of the arm's transcript (`transcript_view::failed`) | **Yes**               |
+| `arm.turn_failed`: a turn that failed                                     | The same                                                    | **Yes**               |
 | A call that failed, like `arm.start`'s `-32009` Agent not ready           | One line under the composer or the header                   | No. See [Open](#open) |
 | The link to `takod`: "takod stopped", "tako can't run in the background"  | The banner                                                  | No: it needs `takod`  |
 | `file.failed`: a file in `~/.tako` that doesn't parse                     | Nowhere: the app doesn't handle it yet                      | No: no screen yet     |
@@ -156,7 +157,7 @@ Later builds add `schedule`, `bot`, `push`, and `index`.
 
 - `message`: the error line's text, like "The agent quit."
 - `output`: the output under it, like the arm's last stderr lines. Can be empty.
-- `at`: when the app got the error, as RFC 3339 with your UTC offset, from `jiff`. `takod` prints it in that offset, so it needs no time zone of its own. Any other format gets `-32602`.
+- `at`: when the error happened, as RFC 3339 with your UTC offset, from `jiff`. For an arm, it's the `at` of `arm.failed` or `arm.turn_failed`, which `takod` sends in UTC. `takod` prints it in that offset, so it needs no time zone of its own. Any other format gets `-32602`.
 
 **The result:** `session`, `shown` (as in `session.open`), and `removed`: how many `[REDACTED]` the message holds. That counts the secrets `takod` removed before too, in the arm's history or its stderr.
 

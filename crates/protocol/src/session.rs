@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::PermissionMode;
-use crate::arm::ArmId;
+use crate::arm::{ArmFailed, ArmId};
 use crate::ask::FirstMessage;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
@@ -52,6 +52,7 @@ pub struct SessionArm {
     pub model: Option<ArmModel>,
     pub paused: Option<ArmPause>,
     pub in_turn: bool,
+    pub failure: Option<ArmFailed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,7 +66,14 @@ pub struct ArmPause {
 pub enum ArmState {
     Running,
     Attached,
+    Failed,
     Stopped,
+}
+
+impl ArmState {
+    pub fn is_live(self) -> bool {
+        matches!(self, ArmState::Running | ArmState::Attached)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

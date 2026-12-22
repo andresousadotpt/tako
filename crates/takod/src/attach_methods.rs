@@ -49,6 +49,7 @@ pub async fn attach(
     daemon.arms().lock_for_attach(&arm, connection)?;
     match close_agent_session(&daemon, &record).await {
         Ok(agent_session) => {
+            daemon.forget_failure(&arm);
             notify_session_changed(&daemon, &arm);
             let session = FilledIn {
                 agent_session: &agent_session,

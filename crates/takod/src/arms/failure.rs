@@ -1,0 +1,61 @@
+use std::sync::Arc;
+
+use tako_protocol::RpcError;
+use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::method;
+
+use super::signed_out::{self, Said};
+use crate::acp::process::AgentProcess;
+use crate::daemon::Daemon;
+use crate::timestamp;
+
+pub struct Failure {
+    pub code: i32,
+    pub message: String,
+}
+
+impl From<RpcError> for Failure {
+    fn from(error: RpcError) -> Failure {
+        Failure {
+            code: error.code,
+            message: error.message,
+        }
+    }
+}
+
+pub struct Failing<'a> {
+    pub arm: &'a ArmId,
+    pub agent: &'a str,
+    pub shown_name: &'a str,
+    pub process: Option<&'a AgentProcess>,
+}
+
+impl Failing<'_> {
+    pub fn arm_failed(&self, daemon: &Arc<Daemon>, failure: &Failure) {
+        daemon.arm_failed(self.shown(daemon, failure));
+    }
+
+    pub fn turn_failed(&self, daemon: &Daemon, failure: &Failure) {
+        daemon.notify_apps(method::ARM_TURN_FAILED, self.shown(daemon, failure));
+    }
+
+    fn shown(&self, daemon: &Daemon, failure: &Failure) -> ArmFailed {
+        let known_values = daemon.secret_values();
+        let said = Said {
+            agent: self.agent,
+            shown_name: self.shown_name,
+            code: failure.code,
+            message: &failure.message,
+        };
+        ArmFailed {
+            arm: self.arm.clone(),
+            code: failure.code,
+            message: signed_out::shown_message(&said, &known_values),
+            stderr: self
+                .process
+                .map(|process| process.last_stderr_lines(&known_values))
+                .unwrap_or_default(),
+            at: timestamp::now(),
+        }
+    }
+}

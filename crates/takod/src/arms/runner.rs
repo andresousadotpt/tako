@@ -12,9 +12,7 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{Error, is_connection_terminated, is_incoming_transport_closed};
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::{
-    ArmFailed, ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED,
-};
+use tako_protocol::arm::{ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED};
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId as TakoSessionId;
@@ -24,13 +22,13 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::batch::{BATCH_GAP, Batch};
+use super::failure::{Failing, Failure};
 use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, Waiting};
 use super::queued::QueuedPrompt;
 use super::redaction::redact_shown;
-use super::signed_out::{self, Said};
 use super::workplace::{self, Workplace};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
@@ -73,9 +71,15 @@ pub struct ArmSpec {
     pub temp: PathBuf,
 }
 
-struct Failure {
-    code: i32,
-    message: String,
+impl ArmSpec {
+    fn failing<'a>(&'a self, process: Option<&'a AgentProcess>) -> Failing<'a> {
+        Failing {
+            arm: &self.arm,
+            agent: &self.agent,
+            shown_name: &self.shown_name,
+            process,
+        }
+    }
 }
 
 struct Turn {
@@ -207,8 +211,8 @@ fn fail_start(
     failure: Failure,
     process: Option<&AgentProcess>,
 ) {
-    notify_failed(daemon, spec, failure, process);
     end_arm(daemon, spec);
+    spec.failing(process).arm_failed(daemon, &failure);
     temp::remove(&spec.temp);
 }
 
@@ -393,30 +397,6 @@ fn agent_failure(error: &Error) -> Failure {
         code: i32::from(error.code),
         message: error.message.clone(),
     }
-}
-
-fn notify_failed(
-    daemon: &Daemon,
-    spec: &ArmSpec,
-    failure: Failure,
-    process: Option<&AgentProcess>,
-) {
-    let known_values = daemon.secret_values();
-    let said = Said {
-        agent: &spec.agent,
-        shown_name: &spec.shown_name,
-        code: failure.code,
-        message: &failure.message,
-    };
-    let failed = ArmFailed {
-        arm: spec.arm.clone(),
-        code: failure.code,
-        message: signed_out::shown_message(&said, &known_values),
-        stderr: process
-            .map(|process| process.last_stderr_lines(&known_values))
-            .unwrap_or_default(),
-    };
-    daemon.notify_apps(method::ARM_FAILED, failed);
 }
 
 impl Runner {
@@ -830,7 +810,9 @@ impl Runner {
     fn turn_failed(&mut self, turn: &Turn, error: &Error) {
         let Some(limit) = pause::rate_limit(i32::from(error.code), error.data.as_ref()) else {
             let failure = agent_failure(error);
-            notify_failed(&self.daemon, &self.spec, failure, Some(&self.process));
+            self.spec
+                .failing(Some(&self.process))
+                .turn_failed(&self.daemon, &failure);
             self.went_on();
             return;
         };
@@ -945,9 +927,11 @@ impl Runner {
             code: code::INTERNAL_ERROR,
             message: format!("{} stopped.", self.spec.shown_name),
         };
-        notify_failed(&self.daemon, &self.spec, failure, Some(&self.process));
         end_arm(&self.daemon, &self.spec);
         workplace::forget_agent_session(&self.daemon, &self.spec.arm);
+        self.spec
+            .failing(Some(&self.process))
+            .arm_failed(&self.daemon, &failure);
         temp::remove(&self.spec.temp);
     }
 }

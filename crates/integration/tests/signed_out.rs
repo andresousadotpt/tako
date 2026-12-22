@@ -84,7 +84,7 @@ fn an_agent_that_says_it_at_the_prompt_shows_how_to_sign_in_and_still_runs() {
         "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - error: { code: -32000, message: Authentication required }\n    - expect: session/prompt\n    - end_turn\n",
     );
     let arm = arms.start("claude-code", "Fix the bug");
-    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+    let failed: ArmFailed = arms.next_of(method::ARM_TURN_FAILED, &arm);
     assert_eq!(failed.message, SIGNED_OUT);
     arms.app.prompt_arm(&arm, "Try again").unwrap();
     let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
@@ -97,7 +97,7 @@ fn another_error_with_the_same_code_keeps_its_own_text() {
         "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - error: { code: -32000, message: Connection closed }\n",
     );
     let arm = arms.start("claude-code", "Fix the bug");
-    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+    let failed: ArmFailed = arms.next_of(method::ARM_TURN_FAILED, &arm);
     assert_eq!(failed.message, "Connection closed");
 }
 

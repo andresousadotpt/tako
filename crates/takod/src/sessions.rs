@@ -11,7 +11,7 @@ use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
-use tako_protocol::types::{SessionId, SessionSummary};
+use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 
 use self::file::SessionFile;
 use self::state::States;
@@ -126,6 +126,13 @@ impl Sessions {
         self.newest_first
             .iter()
             .flat_map(|file| file.arms.iter().map(|record| &record.arm))
+    }
+
+    pub fn with_a_failed_arm(&self) -> impl Iterator<Item = (&SessionId, WaitsFor)> {
+        self.newest_first
+            .iter()
+            .filter(|file| file.arms.iter().any(|record| record.failure.is_some()))
+            .map(|file| (&file.session, WaitsFor::Failed))
     }
 
     pub fn change(

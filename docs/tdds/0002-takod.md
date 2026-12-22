@@ -140,7 +140,7 @@ M1 is the first milestone, M1 Foundation.
 
 `session.open` also takes an optional `model`: the [model setting](../adrs/0016-model-settings.md) you pick for the session ([TDD 0005](0005-agents.md#models)).
 
-`state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`. `waits_for` says why a session needs you: `permission`, `plan`, `compare`, or `null`.
+`state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`. `waits_for` says why a session needs you: `permission`, `plan`, `compare`, `failed`, or `null`.
 
 `shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, and `title`, so a client can show which shells a restart ends.
 

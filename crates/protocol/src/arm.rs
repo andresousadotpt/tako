@@ -91,6 +91,7 @@ pub struct ArmFailed {
     pub code: i32,
     pub message: String,
     pub stderr: String,
+    pub at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::ArmId;
+use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
@@ -302,6 +302,24 @@ impl Daemon {
         });
     }
 
+    pub fn arm_failed(&self, failed: ArmFailed) {
+        self.change_arm_record(&failed.arm, |record| record.failure = Some(failed.clone()));
+        let mut shared = self.shared();
+        shared.notify_apps(method::ARM_FAILED, failed);
+        self.send_session_states(&mut shared);
+    }
+
+    pub fn forget_failure(&self, arm: &ArmId) {
+        let has_failed = self
+            .session_of(arm)
+            .and_then(|session| self.session_file(&session).ok())
+            .and_then(|file| file.arm(arm).map(|record| record.failure.is_some()));
+        if has_failed == Some(true) {
+            self.change_arm_record(arm, |record| record.failure = None);
+            self.send_session_states(&mut self.shared());
+        }
+    }
+
     pub fn set_arm_queue(&self, arm: &ArmId, prompts: Vec<QueuedPrompt>) {
         let is_same = {
             let shared = self.shared();
@@ -375,6 +393,7 @@ impl Daemon {
     fn session_states(&self, shared: &Shared) -> States {
         let mut states = self.arms.session_states();
         state::add_waits(&mut states, shared.tasks.waits());
+        state::add_waits(&mut states, shared.sessions.with_a_failed_arm());
         states
     }
 

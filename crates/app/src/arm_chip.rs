@@ -2,7 +2,6 @@ use gpui::{
     AnyElement, App, Div, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString,
     Stateful, StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
-use tako_protocol::arm::ArmFailed;
 use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::arm_card::{self, CardBounds};
@@ -23,7 +22,6 @@ pub fn prompt_dot_id(arm: &SessionArm) -> String {
 #[derive(Clone)]
 pub struct ChipState {
     pub agent: String,
-    pub failure: Option<ArmFailed>,
     pub mode_note: Option<String>,
     pub selected: bool,
     pub asking: bool,
@@ -77,7 +75,7 @@ fn arm_chip(
             view.update(cx, |view, cx| view.pick_and_open_card(picking.clone(), cx))
                 .ok();
         })
-        .child(dot(dot_color(arm, state.failure.as_ref(), cx)))
+        .child(dot(dot_color(arm, cx)))
         .child(
             div()
                 .text_color(hsla(cx.palette().text))
@@ -124,13 +122,13 @@ fn prompt_dot(arm: &SessionArm, cx: &App) -> impl IntoElement {
         .child(dot(hsla(cx.palette().soon)))
 }
 
-fn dot_color(arm: &SessionArm, failure: Option<&ArmFailed>, cx: &App) -> Hsla {
+fn dot_color(arm: &SessionArm, cx: &App) -> Hsla {
     let palette = cx.palette();
     let color = match arm.state {
-        _ if failure.is_some() => palette.error,
         ArmState::Running if arm.paused.is_some() => palette.soon,
         ArmState::Running if arm.in_turn => palette.active,
         ArmState::Running => palette.success,
+        ArmState::Failed => palette.error,
         ArmState::Attached | ArmState::Stopped => palette.faint,
     };
     hsla(color)

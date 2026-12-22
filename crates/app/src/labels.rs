@@ -84,23 +84,15 @@ pub const ATTACH: &str = "Attach";
 pub const ATTACH_COPIED: &str = "Copied. Run it in a terminal, then pick the arm.";
 pub const CANT_ATTACH: &str = "This agent can't open in a terminal";
 
-pub fn chip_state(
-    arm: &SessionArm,
-    failure: Option<&ArmFailed>,
-    stopping: bool,
-    agent: &str,
-    zone: &TimeZone,
-) -> String {
-    if failure.is_some() {
-        return "Failed".to_string();
-    }
+pub fn chip_state(arm: &SessionArm, stopping: bool, agent: &str, zone: &TimeZone) -> String {
     if stopping && arm.state == ArmState::Running {
         return STOPPING.to_string();
     }
-    if let Some(pause) = shown_pause(arm, failure) {
+    if let Some(pause) = shown_pause(arm) {
         return paused(pause, agent, zone);
     }
     match arm.state {
+        ArmState::Failed => "Failed".to_string(),
         ArmState::Stopped => "Stopped".to_string(),
         ArmState::Attached => format!("Open in {agent}'s CLI"),
         ArmState::Running if arm.in_turn => "Working".to_string(),
@@ -119,8 +111,8 @@ pub fn can_attach(arm: &SessionArm, agents: &[Agent]) -> bool {
         .is_none_or(|agent| agent.attach)
 }
 
-pub fn shown_pause<'a>(arm: &'a SessionArm, failure: Option<&ArmFailed>) -> Option<&'a ArmPause> {
-    let running = arm.state == ArmState::Running && failure.is_none();
+pub fn shown_pause(arm: &SessionArm) -> Option<&ArmPause> {
+    let running = arm.state == ArmState::Running;
     arm.paused.as_ref().filter(|_| running)
 }
 
@@ -272,7 +264,7 @@ impl Composer {
             ArmState::Stopped => Composer::Off("This arm stopped. Pick + Arm to start a new one."),
             ArmState::Attached => Composer::Off("Exit the CLI to use this arm in tako."),
             ArmState::Running if arm.in_turn => Composer::InTurn,
-            ArmState::Running => Composer::Free,
+            ArmState::Running | ArmState::Failed => Composer::Free,
         }
     }
 
@@ -377,6 +369,17 @@ pub fn show_last_lines(lines: usize) -> String {
 fn line_count(lines: usize) -> String {
     let noun = if lines == 1 { "line" } else { "lines" };
     format!("{lines} {noun}")
+}
+
+pub fn in_your_time(at: &str, zone: &TimeZone) -> String {
+    at.parse::<Timestamp>().map_or_else(
+        |_| at.to_string(),
+        |at| {
+            at.to_zoned(zone.clone())
+                .strftime("%Y-%m-%dT%H:%M:%S%:z")
+                .to_string()
+        },
+    )
 }
 
 pub fn arm_failed(failure: &ArmFailed) -> String {
@@ -517,6 +520,7 @@ mod tests {
             model: None,
             paused: None,
             in_turn,
+            failure: None,
         }
     }
 
@@ -546,11 +550,12 @@ mod tests {
             code: -32603,
             message: "The agent quit.".to_string(),
             stderr: stderr.to_string(),
+            at: "2026-12-21T09:42:00Z".to_string(),
         }
     }
 
     fn state(arm: &SessionArm) -> String {
-        chip_state(arm, None, false, CLAUDE_CODE, &TimeZone::UTC)
+        chip_state(arm, false, CLAUDE_CODE, &TimeZone::UTC)
     }
 
     fn paused_arm(until: Option<&str>) -> SessionArm {
@@ -567,6 +572,7 @@ mod tests {
     fn the_chip_says_what_the_arm_is_doing() {
         assert_eq!(state(&arm(ArmState::Running, true)), "Working");
         assert_eq!(state(&arm(ArmState::Running, false)), "Ready");
+        assert_eq!(state(&arm(ArmState::Failed, false)), "Failed");
         assert_eq!(state(&arm(ArmState::Stopped, false)), "Stopped");
         assert_eq!(
             state(&arm(ArmState::Attached, false)),
@@ -576,7 +582,7 @@ mod tests {
 
     #[test]
     fn a_stopping_arm_says_so_until_it_stops() {
-        let stopping = |arm: &SessionArm| chip_state(arm, None, true, CLAUDE_CODE, &TimeZone::UTC);
+        let stopping = |arm: &SessionArm| chip_state(arm, true, CLAUDE_CODE, &TimeZone::UTC);
         assert_eq!(stopping(&paused_arm(None)), "Stopping…");
         assert_eq!(stopping(&arm(ArmState::Stopped, false)), "Stopped");
     }
@@ -594,27 +600,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_wins_over_the_state() {
-        let failed = failure("");
-        assert_eq!(
-            chip_state(
-                &paused_arm(None),
-                Some(&failed),
-                false,
-                CLAUDE_CODE,
-                &TimeZone::UTC
-            ),
-            "Failed"
-        );
-    }
-
-    #[test]
     fn a_paused_arm_says_when_it_resumes_in_your_time() {
         let arm = paused_arm(Some("2026-12-20T13:00:00Z"));
         assert_eq!(state(&arm), "Paused: Claude Code limit. Resumes at 13:00");
         let one_hour_east = TimeZone::fixed(jiff::tz::offset(1));
         assert_eq!(
-            chip_state(&arm, None, false, CLAUDE_CODE, &one_hour_east),
+            chip_state(&arm, false, CLAUDE_CODE, &one_hour_east),
             "Paused: Claude Code limit. Resumes at 14:00"
         );
     }
@@ -867,6 +858,15 @@ mod tests {
         assert_eq!(
             prompt_meta(&arm, &serde_json::json!({"kind": "other"})),
             "tester asks for permission"
+        );
+    }
+
+    #[test]
+    fn the_time_of_a_failure_is_in_your_time() {
+        let one_hour_east = TimeZone::fixed(jiff::tz::offset(1));
+        assert_eq!(
+            in_your_time("2026-12-21T09:42:00.5Z", &one_hour_east),
+            "2026-12-21T10:42:00+01:00"
         );
     }
 

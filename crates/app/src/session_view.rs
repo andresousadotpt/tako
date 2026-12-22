@@ -14,9 +14,10 @@ use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::select::{Select, SelectEvent, SelectState};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, IconName, Size};
+use jiff::tz::TimeZone;
 use tako_app::live_sessions::{History, LiveSession};
 use tako_protocol::agent::{Agent, AgentState, PermissionMode, shown_name};
-use tako_protocol::arm::{ArmFailed, ArmId, ArmStartParams, ArmStartResult};
+use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
 use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
 use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
 use tako_protocol::model::ModelSetting;
@@ -350,11 +351,9 @@ impl SessionView {
     pub fn chip_state(&self, arm: &ArmId, cx: &gpui::App) -> Option<String> {
         let session = self.session.as_ref()?;
         let live = self.connection.read(cx).live_sessions().session(session)?;
-        let failure = failure_of(live, arm);
         let info = live.arm_info(arm)?;
         Some(labels::chip_state(
             info,
-            failure,
             self.stopping.contains(arm),
             shown_name(&self.agents, &info.agent),
             &jiff::tz::TimeZone::UTC,
@@ -486,19 +485,15 @@ impl SessionView {
     }
 
     pub fn ask_an_agent(&mut self, arm: &ArmId, cx: &mut Context<SessionView>) {
-        let Some(failure) = self
-            .live(cx)
-            .and_then(|live| live.arm(arm))
-            .and_then(|live| live.failure())
-        else {
+        let Some(failure) = self.live(cx).and_then(|live| live.failure(arm)) else {
             return;
         };
         let ask = AskAnAgent {
             source: ErrorSource::Arm { arm: arm.clone() },
             shown: ShownError {
-                message: failure.failed.message.clone(),
-                output: failure.failed.stderr.clone(),
-                at: failure.at.clone(),
+                message: failure.message.clone(),
+                output: failure.stderr.clone(),
+                at: labels::in_your_time(&failure.at, &TimeZone::system()),
             },
         };
         cx.emit(ask);
@@ -1047,7 +1042,7 @@ impl SessionView {
         let tail = Tail {
             entries: transcript.entries().len(),
             waits: session.waits_for_the_limit(&arm),
-            failed: live.failure().is_some(),
+            failed: session.failure(&arm).is_some(),
             ask_error: self.ask_error_of(&arm).cloned(),
             arms: session
                 .info()
@@ -1505,7 +1500,6 @@ impl SessionView {
             .children(info.arms.iter().map(|arm| {
                 let state = ChipState {
                     agent: shown_name(&self.agents, &arm.agent).to_string(),
-                    failure: failure_of(live, &arm.arm).cloned(),
                     mode_note: labels::mode_note(arm, self.mode_outcomes.get(&arm.arm)),
                     selected: target == Target::Arm(arm.arm.clone()),
                     asking: !self.prompts_of(&arm.arm, cx).is_empty(),
@@ -1925,10 +1919,6 @@ pub fn agent_for_new_arm(
                 .find(|agent| agent.state == AgentState::Ready)
                 .map(|agent| agent.name.clone())
         })
-}
-
-fn failure_of<'a>(live: &'a LiveSession, arm: &ArmId) -> Option<&'a ArmFailed> {
-    live.arm(arm)?.failure().map(|failure| &failure.failed)
 }
 
 fn running_arms(info: &SessionInfo) -> Vec<ArmId> {

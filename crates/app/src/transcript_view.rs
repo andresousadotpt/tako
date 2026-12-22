@@ -80,9 +80,7 @@ impl Rows {
         let waits = live
             .waits_for_the_limit(&self.arm)
             .then_some(Row::WaitsForTheLimit);
-        let failure = arm
-            .failure()
-            .map(|failure| Row::Failure(failure.failed.clone()));
+        let failure = live.failure(&self.arm).cloned().map(Row::Failure);
         let arms = (!live.info().arms.is_empty()).then_some(Row::Arms);
         let row = waits
             .into_iter()

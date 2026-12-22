@@ -414,7 +414,7 @@ fn another_error_fails_only_the_turn() {
     );
     let arms = one_agent(&script);
     let arm = arms.start("fake", "Fix the bug");
-    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+    let failed: ArmFailed = arms.next_of(method::ARM_TURN_FAILED, &arm);
     assert_eq!(failed.message, "Tool crashed");
     arms.app.prompt_arm(&arm, "Try again").unwrap();
     let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);

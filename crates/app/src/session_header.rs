@@ -9,7 +9,7 @@ use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme, Disableable, Sizable};
 use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::session::{ArmState, SessionArm};
+use tako_protocol::session::SessionArm;
 
 use crate::actions::{AddFolder, SetMode, StopSessionArms};
 use crate::labels;
@@ -86,10 +86,7 @@ pub struct StopAll {
 impl StopAll {
     pub fn of(arms: &[SessionArm], busy: bool) -> StopAll {
         StopAll {
-            arms: arms
-                .iter()
-                .filter(|arm| arm.state != ArmState::Stopped)
-                .count(),
+            arms: arms.iter().filter(|arm| arm.state.is_live()).count(),
             asks: arms.iter().any(|arm| arm.in_turn),
             busy,
         }
@@ -223,6 +220,7 @@ mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::arm::ArmId;
+    use tako_protocol::session::ArmState;
     use tako_protocol::storage::RepoId;
 
     use super::*;
@@ -239,6 +237,7 @@ mod tests {
             model: None,
             paused: None,
             in_turn,
+            failure: None,
         }
     }
 
@@ -247,6 +246,7 @@ mod tests {
         let arms = [
             arm("codex-1", ArmState::Running, false),
             arm("codex-2", ArmState::Stopped, false),
+            arm("codex-3", ArmState::Failed, false),
             arm("claude-code-1", ArmState::Attached, false),
         ];
         assert_eq!(

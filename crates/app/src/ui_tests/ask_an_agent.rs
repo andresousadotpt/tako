@@ -17,6 +17,7 @@ use crate::labels;
 use crate::workspace::Selection;
 
 const MESSAGE: &str = "**The arm “codex-1” failed.** Please find the cause and fix it.\n\nWhat failed: the arm codex-1 in the session api, on Mon 21 Dec 2026 at 10:42\nError: The agent quit.\n\nLog (last 2 lines):\n```text\nTOKEN=[REDACTED]\nexit 9\n```\n";
+const FAILED_AT: &str = "2026-12-21T09:42:00Z";
 const STDERR: &str = "TOKEN=[REDACTED]\nexit 9";
 
 fn asked_session(id: &str) -> Value {
@@ -30,7 +31,7 @@ fn with_a_failed_arm(cx: &mut TestAppContext) -> Harness {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
     harness.takod.notify_app(
         method::ARM_FAILED,
-        Some(json!({"arm": "codex-1", "code": -32000, "message": "The agent quit.", "stderr": STDERR})),
+        Some(json!({"arm": "codex-1", "code": -32000, "message": "The agent quit.", "stderr": STDERR, "at": FAILED_AT})),
     );
     cx.run_until_parked();
     harness
@@ -121,7 +122,7 @@ fn ask_an_agent_sends_the_arm_and_the_error_it_showed(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["shown"]["output"], STDERR);
     assert_eq!(sent[0]["folder"], Value::Null);
     let at: Timestamp = sent[0]["shown"]["at"].as_str().unwrap().parse().unwrap();
-    assert!(Timestamp::now().duration_since(at).as_secs().abs() < 60);
+    assert_eq!(at, FAILED_AT.parse().unwrap());
 
     harness.takod.set_sessions(vec![
         session("api", API_FOLDER),

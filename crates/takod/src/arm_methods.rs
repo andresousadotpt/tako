@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tako_protocol::arm::{
-    AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPromptParams,
-    ArmStartParams, ArmStartResult, ArmUpdate, SessionStopParams, SessionStopResult,
+    AgentNotReadyData, ArmHistoryResult, ArmId, ArmParams, ArmPromptParams, ArmStartParams,
+    ArmStartResult, ArmUpdate, SessionStopParams, SessionStopResult,
 };
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionListParams, PermissionListResult,
@@ -19,10 +19,11 @@ use tokio::time::timeout;
 
 use crate::agents::delivery;
 use crate::agents::start::StartPlan;
+use crate::arms::failure::{Failing, Failure};
 use crate::arms::model::ModelPlan;
 use crate::arms::queued::QueuedPrompt;
 use crate::arms::runner::{self, ArmSpec};
-use crate::arms::workplace::Workplace;
+use crate::arms::workplace::{self, Workplace};
 use crate::arms::{self, Command, Commands, StopKind};
 use crate::attach_methods;
 use crate::daemon::Daemon;
@@ -207,7 +208,7 @@ pub async fn restore_arm(
     trust_methods::check_unchecked(daemon, identified).await;
     let plan = match plan(daemon, &record.agent).await {
         Ok(plan) => trust_methods::fit_plan(daemon, &file.folders, &record.agent, plan),
-        Err(error) => return notify_not_restored(daemon, &record.arm, error),
+        Err(error) => return not_restored(daemon, record, error),
     };
     if daemon.session_file(&file.session).is_err() {
         return;
@@ -219,6 +220,7 @@ pub async fn restore_arm(
     else {
         return;
     };
+    daemon.forget_failure(&record.arm);
     let placement = Placement {
         repo: record.repo.clone(),
         workplace: Workplace::Restore {
@@ -256,14 +258,14 @@ fn run_restored(daemon: &Arc<Daemon>, spec: ArmSpec, commands: Commands, queue: 
     }
 }
 
-fn notify_not_restored(daemon: &Daemon, arm: &ArmId, error: RpcError) {
-    let failed = ArmFailed {
-        arm: arm.clone(),
-        code: error.code,
-        message: error.message,
-        stderr: String::new(),
+fn not_restored(daemon: &Arc<Daemon>, record: &ArmRecord, error: RpcError) {
+    let failing = Failing {
+        arm: &record.arm,
+        agent: &record.agent,
+        shown_name: &daemon.agents().shown_name(&record.agent),
+        process: None,
     };
-    daemon.notify_apps(method::ARM_FAILED, failed);
+    failing.arm_failed(daemon, &Failure::from(error));
 }
 
 pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
@@ -335,8 +337,21 @@ pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     let params = ArmParams {
         arm: field(params.as_ref(), "arm")?,
     };
-    stop_arm(&daemon, &params.arm, StopKind::Arm).await?;
-    Ok(Empty {})
+    match stop_arm(&daemon, &params.arm, StopKind::Arm).await {
+        Err(error) if !stop_failed_arm(&daemon, &params.arm) => Err(error),
+        Ok(()) | Err(_) => Ok(Empty {}),
+    }
+}
+
+fn stop_failed_arm(daemon: &Daemon, arm: &ArmId) -> bool {
+    let has_failed =
+        attach_methods::arm_record(daemon, arm).is_ok_and(|(_, record)| record.failure.is_some());
+    if has_failed {
+        workplace::forget_agent_session(daemon, arm);
+        daemon.forget_failure(arm);
+        daemon.notify_apps(method::ARM_STOPPED, ArmParams { arm: arm.clone() });
+    }
+    has_failed
 }
 
 async fn stop_arm(daemon: &Daemon, arm: &ArmId, kind: StopKind) -> Result<(), RpcError> {

@@ -240,8 +240,7 @@ fn model_line(arm: &SessionArm, cx: &App) -> AnyElement {
 
 fn state_line(arm: &SessionArm, state: &ChipState, cx: &App) -> AnyElement {
     let palette = cx.palette();
-    let failure = state.failure.as_ref();
-    let color = if failure.is_some() {
+    let color = if arm.state == ArmState::Failed {
         palette.error
     } else {
         palette.label
@@ -251,12 +250,11 @@ fn state_line(arm: &SessionArm, state: &ChipState, cx: &App) -> AnyElement {
         .text_color(hsla(color))
         .child(labels::chip_state(
             arm,
-            failure,
             state.stopping,
             &state.agent,
             &TimeZone::system(),
         ));
-    if labels::shown_pause(arm, failure).is_some() {
+    if labels::shown_pause(arm).is_some() {
         let selector = paused_id(arm);
         line.debug_selector(move || selector).into_any_element()
     } else {
@@ -270,7 +268,7 @@ fn mode_note(arm: &SessionArm, note: String, cx: &App) -> impl IntoElement {
 }
 
 fn can_stop(arm: &SessionArm, stopping: bool) -> bool {
-    arm.state == ArmState::Running && !stopping
+    matches!(arm.state, ArmState::Running | ArmState::Failed) && !stopping
 }
 
 fn cancel_button(arm: &SessionArm, view: WeakEntity<SessionView>, cx: &App) -> impl IntoElement {

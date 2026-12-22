@@ -5,7 +5,7 @@ use gpui_component::ActiveTheme;
 use gpui_component::select::SelectItem;
 use tako_protocol::agent::{Agent, PermissionMode};
 use tako_protocol::mode::ArmMode;
-use tako_protocol::session::{ArmState, SessionArm};
+use tako_protocol::session::SessionArm;
 
 use crate::labels;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -41,7 +41,7 @@ pub fn note_id(mode: PermissionMode) -> String {
 pub fn header_modes(arms: &[SessionArm], agent: Option<&Agent>) -> Vec<ModeOption> {
     let reporting: Vec<&ArmMode> = arms
         .iter()
-        .filter(|arm| arm.state != ArmState::Stopped)
+        .filter(|arm| arm.state.is_live())
         .filter_map(|arm| arm.mode.as_ref())
         .collect();
     PermissionMode::ALL
@@ -159,6 +159,7 @@ mod tests {
     use tako_protocol::agent::{AgentSource, AgentState};
     use tako_protocol::arm::ArmId;
     use tako_protocol::mode::GrayedOutMode;
+    use tako_protocol::session::ArmState;
     use tako_protocol::storage::RepoId;
 
     use super::*;
@@ -175,6 +176,7 @@ mod tests {
             model: None,
             paused: None,
             in_turn: false,
+            failure: None,
         }
     }
 

@@ -313,6 +313,7 @@ fn sample_failure() -> Value {
         "code": -32000,
         "message": "The agent quit.",
         "stderr": "node: --experimental-vm-modules is not allowed in NODE_OPTIONS\nexit 9",
+        "at": "2026-12-21T09:42:00Z",
     })
 }
 
