@@ -8,17 +8,10 @@ use tako_protocol::types::SessionId;
 
 use super::BRANCH_PREFIX;
 use super::place::{self, GIT_POINTER, Place, is_missing, refused};
+use super::record;
 use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT};
 
-const COMMITS_ON_NO_BRANCH: [&str; 7] = [
-    "rev-list",
-    "--count",
-    "HEAD",
-    "--not",
-    "--branches",
-    "--tags",
-    "--remotes",
-];
+const ON_NO_BRANCH: [&str; 4] = ["--not", "--branches", "--tags", "--remotes"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Removal {
@@ -43,7 +36,7 @@ pub fn remove(git: &Git, removal: &Removal) -> Result<Vec<KeptBranch>, GitError>
     }
     let removal = &with_the_repo_of_the_worktree(git, removal)?;
     let for_detached = format!("{}-detached", removal.branch);
-    keep_detached_commits(git, &removal.worktree, &for_detached)?;
+    keep_detached_commits(git, removal, &for_detached)?;
     if has_files {
         delete_files(&removal.worktree).map_err(GitError::Io)?;
     }
@@ -95,19 +88,30 @@ fn with_the_repo_of_the_worktree(git: &Git, removal: &Removal) -> Result<Removal
     })
 }
 
-fn keep_detached_commits(git: &Git, worktree: &Path, branch: &str) -> Result<(), GitError> {
-    if !worktree.is_dir() || !has_a_commit(git, worktree)? {
-        return Ok(());
+fn keep_detached_commits(git: &Git, removal: &Removal, branch: &str) -> Result<(), GitError> {
+    if removal.worktree.is_dir() {
+        return keep_commits_of(git, &removal.worktree, "HEAD", branch);
     }
-    if git.read_line(worktree, &COMMITS_ON_NO_BRANCH)? == "0" {
-        return Ok(());
+    match record::of(git, removal)? {
+        Some(record) => keep_commits_of(git, &removal.folder, &record.head(), branch),
+        None => Ok(()),
     }
-    git.write(worktree, &["branch", branch, "HEAD"], LOCAL_LIMIT)
 }
 
-fn has_a_commit(git: &Git, worktree: &Path) -> Result<bool, GitError> {
-    let args = ["rev-parse", "--verify", "--quiet", "HEAD"];
-    Ok(git.read_lines(worktree, &args)?.is_some())
+fn keep_commits_of(git: &Git, folder: &Path, head: &str, branch: &str) -> Result<(), GitError> {
+    if !has_a_commit(git, folder, head)? {
+        return Ok(());
+    }
+    let count = [&["rev-list", "--count", head], ON_NO_BRANCH.as_slice()].concat();
+    if git.read_line(folder, &count)? == "0" {
+        return Ok(());
+    }
+    git.write(folder, &["branch", branch, head], LOCAL_LIMIT)
+}
+
+fn has_a_commit(git: &Git, folder: &Path, head: &str) -> Result<bool, GitError> {
+    let args = ["rev-parse", "--verify", "--quiet", head];
+    Ok(git.read_lines(folder, &args)?.is_some())
 }
 
 fn remove_worktree(git: &Git, removal: &Removal) -> Result<(), GitError> {
@@ -253,6 +257,18 @@ mod tests {
         let setup = TestWorktree::new();
         setup.git(&["switch", "-q", "--detach"]);
         setup.commit_file("one.txt");
+        assert_eq!(
+            setup.remove(),
+            [("tako/api/fake-1-detached".to_string(), 1)]
+        );
+    }
+
+    #[test]
+    fn commits_on_no_branch_get_one_when_the_worktree_folder_is_gone() {
+        let setup = TestWorktree::new();
+        setup.git(&["switch", "-q", "--detach"]);
+        setup.commit_file("one.txt");
+        fs::remove_dir_all(setup.path()).unwrap();
         assert_eq!(
             setup.remove(),
             [("tako/api/fake-1-detached".to_string(), 1)]
