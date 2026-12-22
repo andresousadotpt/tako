@@ -477,9 +477,11 @@ An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.m
 
 ### Attach
 
-`tako attach <session>` moves one arm to its agent's own CLI (#24).
+`tako attach <session> [arm]` moves one arm to its agent's own CLI (#24).
 
-1. The CLI calls `session.get` and lists the arms. You pick one. With one arm, the CLI picks it.
+1. The CLI calls `session.get` and finds the arm:
+    - **You name it:** by its ID, like `writer-1`, or by the ID without its number, like `writer`. If no arm has that name, or two arms fit it, the CLI says so, lists the arms, and opens none.
+    - **You don't:** it lists the arms and you pick one. With one arm, the CLI picks it.
 2. The CLI calls `arm.attach`. `takod` refuses with `-32011` when the profile has no `attach`, with `-32010` when a turn runs, a prompt waits, or the arm is already attached, with `-32009` when the command in `attach` isn't on your `PATH`, and with `-32015` when you haven't trusted the arm's repo. You can attach a failed arm, and that clears its failure.
 3. `takod` locks the arm, then closes its agent session: `session/close` and a stop of the agent process. It keeps `agent_session` in the session file. Two programs never hold one agent session.
 4. `takod` returns the command from `attach`, split on spaces, with `{session}` filled in, the worktree as the folder, and your login `PATH`. An arm with no agent session yet, or with an ID that breaks [the rule](#sessions), gets `-32004`.

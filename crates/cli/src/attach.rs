@@ -16,13 +16,16 @@ use crate::connect::{connect, say_hello};
 use crate::failure::Failure;
 use crate::interrupts::IgnoredInterrupts;
 
-pub fn attach(cli: &mut Cli, session: OsString) -> Result<(), Failure> {
+pub fn attach(cli: &mut Cli, session: OsString, arm: Option<OsString>) -> Result<(), Failure> {
     let session = SessionId(session.to_string_lossy().into_owned());
     let client = connect(cli)?;
     say_hello(&client)?;
     let arms = client.get_session(&session)?.arms;
     let agents = client.list_agents()?.agents;
-    let chosen = pick_arm(cli, &session, &arms, &agents)?;
+    let chosen = match arm {
+        Some(name) => named_arm(&session, &name.to_string_lossy(), &arms, &agents)?,
+        None => pick_arm(cli, &session, &arms, &agents)?,
+    };
     let command = client.attach_arm(&chosen.arm).map_err(refusal)?;
     writeln!(cli.output, "{}", notice(shown_name(&agents, &chosen.agent)))?;
     if let Some(note) = &command.note {
@@ -59,6 +62,50 @@ fn untrusted_folder(error: &CallError) -> Option<PathBuf> {
     }
 }
 
+fn named_arm<'a>(
+    session: &SessionId,
+    name: &str,
+    arms: &'a [SessionArm],
+    agents: &[Agent],
+) -> Result<&'a SessionArm, Failure> {
+    if let Some(exact) = arms.iter().find(|arm| arm.arm.0 == name) {
+        return Ok(exact);
+    }
+    let fitting: Vec<&SessionArm> = arms
+        .iter()
+        .filter(|arm| without_number(&arm.arm) == Some(name))
+        .collect();
+    match fitting.as_slice() {
+        [only] => Ok(only),
+        _ if arms.is_empty() => Err(no_arms(session)),
+        [] => Err(Failure::new(format!(
+            "{session} has no arm named {name}. Its arms:\n{}",
+            listed(arms.iter(), agents)
+        ))),
+        several => Err(Failure::new(format!(
+            "{name} fits {} arms in {session}. Name one of them:\n{}",
+            several.len(),
+            listed(several.iter().copied(), agents)
+        ))),
+    }
+}
+
+fn without_number(arm: &ArmId) -> Option<&str> {
+    let (name, number) = arm.0.rsplit_once('-')?;
+    number.parse::<u64>().ok().map(|_| name)
+}
+
+fn listed<'a>(arms: impl Iterator<Item = &'a SessionArm>, agents: &[Agent]) -> String {
+    let lines: Vec<String> = arms
+        .map(|arm| format!("  {}", describe(arm, agents)))
+        .collect();
+    lines.join("\n")
+}
+
+fn no_arms(session: &SessionId) -> Failure {
+    Failure::new(format!("{session} has no arms yet."))
+}
+
 fn pick_arm<'a>(
     cli: &mut Cli,
     session: &SessionId,
@@ -66,7 +113,7 @@ fn pick_arm<'a>(
     agents: &[Agent],
 ) -> Result<&'a SessionArm, Failure> {
     match arms {
-        [] => Err(Failure::new(format!("{session} has no arms yet."))),
+        [] => Err(no_arms(session)),
         [only] => Ok(only),
         several => ask_for_arm(cli, several, agents),
     }

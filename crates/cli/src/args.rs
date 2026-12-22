@@ -8,7 +8,7 @@ use crate::mcp_relay::Mode;
 pub const USAGE: &str = "\
 Usage:
   tako [folder]...   Open a session in these folders, or in this folder
-  tako attach <session>
+  tako attach <session> [arm]
                      Open an arm of this session in its agent's CLI
   tako check [folder]...
                      Check your tako files, and those of these folders
@@ -25,10 +25,16 @@ To open a folder named attach, check, mcp, or restart, write ./attach,
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Open(Vec<OsString>),
-    Attach(OsString),
+    Attach {
+        session: OsString,
+        arm: Option<OsString>,
+    },
     Check(Vec<OsString>),
     Restart,
-    McpRelay { mode: Mode, url: String },
+    McpRelay {
+        mode: Mode,
+        url: String,
+    },
     Version,
     Help,
 }
@@ -56,9 +62,24 @@ fn alone(command: Command, args: &[OsString]) -> Result<Command, Failure> {
 }
 
 fn attach(args: &[OsString]) -> Result<Command, Failure> {
-    match args {
-        [_, session] if !is_option(session) => Ok(Command::Attach(session.clone())),
-        _ => Err(usage_failure("takes one session name", &args[0])),
+    let words = &args[1..];
+    if let Some(option) = words.iter().find(|arg| is_option(arg)) {
+        return Err(usage_failure("is not an option of tako attach", option));
+    }
+    match words {
+        [session] => Ok(attach_command(session, None)),
+        [session, arm] => Ok(attach_command(session, Some(arm))),
+        _ => Err(usage_failure(
+            "takes a session name and at most one arm",
+            &args[0],
+        )),
+    }
+}
+
+fn attach_command(session: &OsString, arm: Option<&OsString>) -> Command {
+    Command::Attach {
+        session: session.clone(),
+        arm: arm.cloned(),
     }
 }
 
@@ -145,20 +166,39 @@ mod tests {
     }
 
     #[test]
-    fn attach_takes_one_session() {
+    fn attach_takes_a_session_and_an_arm_if_you_name_one() {
+        let session = OsString::from("api-2");
         assert_eq!(
             parse_words(&["attach", "api-2"]).unwrap(),
-            Command::Attach(OsString::from("api-2"))
+            Command::Attach {
+                session: session.clone(),
+                arm: None
+            }
+        );
+        assert_eq!(
+            parse_words(&["attach", "api-2", "writer"]).unwrap(),
+            Command::Attach {
+                session,
+                arm: Some(OsString::from("writer"))
+            }
         );
     }
 
     #[test]
-    fn attach_needs_a_session() {
-        let failure = parse_words(&["attach"]).unwrap_err();
+    fn attach_needs_a_session_and_takes_only_one_arm() {
+        for words in [&["attach"][..], &["attach", "api", "writer", "tester"]] {
+            let failure = parse_words(words).unwrap_err();
+            assert!(
+                failure
+                    .message
+                    .starts_with("attach takes a session name and at most one arm.")
+            );
+        }
+        let failure = parse_words(&["attach", "api", "--force"]).unwrap_err();
         assert!(
             failure
                 .message
-                .starts_with("attach takes one session name.")
+                .starts_with("--force is not an option of tako attach.")
         );
     }
 

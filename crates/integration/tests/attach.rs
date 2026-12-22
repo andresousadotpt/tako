@@ -134,6 +134,10 @@ struct Printed {
 }
 
 fn tako_attach(attachable: &Attachable) -> Printed {
+    tako_attach_to(attachable, None)
+}
+
+fn tako_attach_to(attachable: &Attachable, arm: Option<&str>) -> Printed {
     let home = attachable.arms.takod.home();
     let mut input: &[u8] = b"";
     let mut output = Vec::new();
@@ -147,10 +151,8 @@ fn tako_attach(attachable: &Attachable) -> Printed {
         output: &mut output,
         errors: &mut errors,
     };
-    let args = vec![
-        OsString::from("attach"),
-        OsString::from(&attachable.arms.session.0),
-    ];
+    let words = [Some("attach"), Some(&attachable.arms.session.0), arm];
+    let args = words.into_iter().flatten().map(OsString::from).collect();
     let code = tako::run(&mut cli, args);
     Printed {
         code,
@@ -227,6 +229,44 @@ fn assert_refused_until_you_trust_it(attachable: &Attachable) {
     assert!(printed.errors.contains(&why), "{}", printed.errors);
     assert!(!attachable.record.exists());
     assert_eq!(state_of(attachable), ArmState::Running);
+}
+
+fn assert_opens_no_arm(attachable: &Attachable, name: &str, why: &str, listed: &[&ArmId]) {
+    let printed = tako_attach_to(attachable, Some(name));
+    assert_eq!(printed.code, EXIT_FAILED);
+    assert!(printed.errors.contains(why), "{}", printed.errors);
+    for arm in listed {
+        let line = format!("  {arm} (Fake Agent, ");
+        assert!(printed.errors.contains(&line), "{}", printed.errors);
+    }
+    assert!(!attachable.record.exists());
+}
+
+#[test]
+fn tako_attach_opens_the_arm_you_name() {
+    let attachable = start_with_modes(ONE_TURN_THEN_CLOSE, true, "shown_name: Fake Agent\n");
+    turn_ended(&attachable);
+    let (first, session) = (&attachable.arm, &attachable.arms.session);
+    assert_opens_no_arm(
+        &attachable,
+        "writer",
+        &format!("{session} has no arm named writer. Its arms:"),
+        &[first],
+    );
+    assert_eq!(tako_attach_to(&attachable, Some(AGENT)).code, EXIT_OK);
+    fs::remove_file(&attachable.record).unwrap();
+    let second = attachable.arms.start(AGENT, "Test the bug fix");
+    let _: ArmTurnEnded = attachable.arms.next_of(method::ARM_TURN_ENDED, &second);
+    assert_opens_no_arm(
+        &attachable,
+        AGENT,
+        &format!("{AGENT} fits 2 arms in {session}. Name one of them:"),
+        &[first, &second],
+    );
+    assert_eq!(tako_attach_to(&attachable, Some(&second.0)).code, EXIT_OK);
+    let record = fs::read_to_string(&attachable.record).unwrap();
+    let worktree = record.lines().last().unwrap();
+    assert!(worktree.ends_with(&second.0), "{record}");
 }
 
 #[test]

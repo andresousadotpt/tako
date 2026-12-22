@@ -46,7 +46,7 @@ pub fn run(cli: &mut Cli, args: Vec<OsString>) -> u8 {
 fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
     match command {
         Command::Open(folders) => open::open(cli, folders),
-        Command::Attach(session) => attach::attach(cli, session),
+        Command::Attach { session, arm } => attach::attach(cli, session, arm),
         Command::Check(folders) => check::check(cli, folders),
         Command::Restart => restart::restart(cli),
         Command::McpRelay { mode, url } => mcp_relay::run_on_stdio(mode, &url),

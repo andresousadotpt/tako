@@ -473,7 +473,7 @@ kill %1
 ```text
 Usage:
   tako [folder]...   Open a session in these folders, or in this folder
-  tako attach <session>
+  tako attach <session> [arm]
                      Open an arm of this session in its agent's CLI
   tako check [folder]...
                      Check your tako files, and those of these folders
