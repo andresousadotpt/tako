@@ -33,7 +33,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92                                                | [repos-and-settings](previews/repos-and-settings/README.md)       |
 | 10 Progress                      | 20                                                                                         | [progress](previews/progress/README.md)                           |
 | 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111                                                         | [scale](previews/scale/README.md)                                 |
-| 12 Terminal                      | 68–74                                                                                      | [terminal](previews/terminal/README.md)                           |
+| 12 Terminal                      | 68–74, 127                                                                                 | [terminal](previews/terminal/README.md)                           |
 | 13 Editor                        | 75–79, 88–91, 112–121, 124                                                                 | [editor](previews/editor/README.md)                               |
 
 ## Screens
@@ -165,6 +165,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 124 | [Markdown mode](previews/editor/124-markdown-mode.png)                                                   | Obsidian's source mode      | In light and dark. The marks stay visible in gray. **Source view** and **Markdown mode** in the head switch between the two |
 | 125 | [Changes can't load](previews/ship-a-feature/125-changes-cant-load.png)                                  | Screens 102, 113            | In light and dark. One line says what went wrong, with git's output in small text. **Try again**, **Ask an agent**          |
 | 126 | [A link in a message](previews/ship-a-feature/126-link-in-a-message.png)                                 | Screen 74, browsers         | In light and dark. The box shows the real address before you click. A link tako won't open has a dotted line                |
+| 127 | [Open in terminal](previews/terminal/127-open-in-terminal.png)                                           | Screens 12, 123             | In light and dark. A row for each arm, with the arm you picked in the thread checked. An arm that can't open says why       |
 
 ## Brain map
 

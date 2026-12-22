@@ -14,6 +14,7 @@ New drawings. Nobody builds them until the user approves them.
 | 124 | [Markdown mode](previews/editor/124-markdown-mode.png), [in dark](previews/editor/124-markdown-mode-dark.png)                               | [#33](https://github.com/andresousadotpt/tako/issues/33) |
 | 125 | [Changes can't load](previews/ship-a-feature/125-changes-cant-load.png), [in dark](previews/ship-a-feature/125-changes-cant-load-dark.png)  | [#37](https://github.com/andresousadotpt/tako/issues/37) |
 | 126 | [A link in a message](previews/ship-a-feature/126-link-in-a-message.png), [in dark](previews/ship-a-feature/126-link-in-a-message-dark.png) | [#33](https://github.com/andresousadotpt/tako/issues/33) |
+| 127 | [Open in terminal](previews/terminal/127-open-in-terminal.png), [in dark](previews/terminal/127-open-in-terminal-dark.png)                  | [#32](https://github.com/andresousadotpt/tako/issues/32) |
 
 ## Every screen
 
