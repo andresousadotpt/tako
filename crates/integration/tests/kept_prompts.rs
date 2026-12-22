@@ -85,12 +85,14 @@ fn a_crash_between_turns_leaves_nothing_to_send() {
 fn a_failed_arm_keeps_its_transcript_and_looking_at_it_starts_nothing() {
     let (agent, arms, arm) = crashed(CRASH_AFTER_AN_UPDATE);
     let requests = agent.methods().len();
-    let history = arms.app.arm_history(&arm).unwrap().updates;
-    assert_eq!(texts(&history), ["Fix the bug", "Reading"]);
+    let history = arms.app.arm_history(&arm).unwrap();
+    assert_eq!(texts(&history.updates), ["Fix the bug", "Reading"]);
+    assert!(!history.lost);
     drop(arms);
     let arms = agent.open();
-    let history = arms.app.arm_history(&arm).unwrap().updates;
-    assert!(history.is_empty(), "{history:?}");
+    let history = arms.app.arm_history(&arm).unwrap();
+    assert!(history.updates.is_empty(), "{history:?}");
+    assert!(history.lost);
     assert_eq!(listed_arm(&arms, &arm).state, ArmState::Failed);
     assert_eq!(agent.methods().len(), requests);
 }

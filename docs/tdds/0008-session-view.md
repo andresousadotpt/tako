@@ -86,20 +86,22 @@ Facts this design starts from, read on 2026-12-20:
 
 ### Parts
 
-| Part              | File in `crates/app/src` | Job                                                                                                                    |
-| ----------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript and failure. No GPUI                                    |
-| Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end. No GPUI                        |
-| Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                                             |
-| Session header    | `session_header.rs`      | The folder badges, **+ Folder**, **Stop all** and its question, and the error line under it                            |
-| Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, a folded thought or tool call, or a failure with **Ask an agent** |
-| Message card      | `message_card.rs`        | The first message tako wrote for an error, on top of the composer ([TDD 0010](0010-ask-an-agent.md#the-composer))      |
-| Arm chip          | `arm_chip.rs`            | One arm: its state dot, name, repo badge, and a dot for an open prompt                                                 |
-| Arm card          | `arm_card.rs`            | The context card for one arm: model label, state, pause, mode note, Cancel, Stop, and Attach                           |
-| Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                                                    |
-| Mode picker       | `mode_picker.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function                        |
-| Model picker      | `model_picker.rs`        | The composer's model button and its popover: agent, model, effort                                                      |
-| Labels            | `labels.rs`              | Every text the view builds from data, like the model label and the paused text. Pure functions                         |
+| Part              | File in `crates/app/src` | Job                                                                                                                                   |
+| ----------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript, failure, and how **Start again** goes. No GPUI                        |
+| Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end, new agent session. No GPUI                    |
+| Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                                                            |
+| Session header    | `session_header.rs`      | The folder badges, **+ Folder**, **Stop all** and its question, and the error line under it                                           |
+| Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, or a folded thought or tool call                                                 |
+| Arm ending        | `arm_ending.rs`          | The end of a transcript: a failure with **Start again** and **Ask an agent**, "Starting again…", and the line for a new agent session |
+| Message card      | `message_card.rs`        | The first message tako wrote for an error, on top of the composer ([TDD 0010](0010-ask-an-agent.md#the-composer))                     |
+| Arm chip          | `arm_chip.rs`            | One arm: its state dot, name, repo badge, and a dot for an open prompt                                                                |
+| Arm card          | `arm_card.rs`            | The context card for one arm: model label, state, pause, mode note, Cancel, Stop, and Attach                                          |
+| Session status    | `session_status.rs`      | The status line of a session's sidebar row                                                                                            |
+| Permission prompt | `permission_prompt.rs`   | The prompt, its three buttons, and the **Always allow** rule editor                                                                   |
+| Mode picker       | `mode_picker.rs`         | The header's mode `Select`, and which modes it grays out. The gray-out logic is a pure function                                       |
+| Model picker      | `model_picker.rs`        | The composer's model button and its popover: agent, model, effort                                                                     |
+| Labels            | `labels.rs`              | Every text the view builds from data, like the model label and the paused text. Pure functions                                        |
 
 `live_sessions.rs` and `transcript.rs` sit in the app's library target (`lib.rs`), like `takod`'s, since they have no GPUI. The program and the tests use them from there.
 
@@ -146,6 +148,7 @@ pub enum Entry {
 
 - **Open prompts** sit beside the sessions, not in them, so the sidebar can mark a session you haven't opened. Each prompt goes under the `session` that `permission.asked` names.
 - **Arm state.** Each arm's state, mode, model, pause, and `in_turn` stay in `info.arms`, the `SessionArm` from `session.get`. `arm.mode`, `arm.model`, `arm.paused`, `arm.resumed`, `arm.failed`, and `arm.stopped` change it there, so each value has one home. The error of a failed turn stays with the transcript until the next `arm.turn_started`. `session.changed` replaces `info` and keeps each listed arm's transcript.
+- **Start again.** Your press marks the arm as starting, so a second press sends nothing. `arm.started`, `arm.failed`, `arm.stopped`, or a refusal clears the mark. When `session.changed` turns a failed arm to `running`, a prompt or another window started it, and the arm gets the mark too.
 - **In a turn.** `arm.turn_started` sets `in_turn`. Your prompt in `arm.update` doesn't: it can wait in the pause queue, or behind the turn that runs now. `arm.turn_ended`, `arm.turn_failed`, `arm.failed`, and `arm.stopped` clear it. A turn that fails on a rate limit ends with the stop reason `queued`: it clears `in_turn` but adds no turn end to the transcript, so "Waits for the limit" shows.
 - **Transcript.** `Transcript::apply(update)` parses one `SessionUpdate` with the pinned schema types. Agent text and thought chunks join the last entry of the same kind, unless their `messageId`s differ. Your prompts join only with the same `messageId`, so two prompts stay two entries. `tool_call` adds a `ToolEntry`, and `tool_call_update` changes it by `toolCallId`. `usage_update`, `config_option_update`, `current_mode_update`, and `available_commands_update` add no entry: `arm.mode` and `arm.model` already carry what they mean. The plan updates add no entry: they are the agent's own to-do list, not tako's plan ([TDD 0014](0014-plan-compare.md#non-goals)). An update the app can't parse adds no entry, and goes to the log.
 - **A tool entry** holds the title, kind, status, locations, and a short form of its content: text, a terminal ID, or "`src/sync/client.ts` +9 −2" for a diff. A `tool_call_update` that comes before its `tool_call` adds the entry, and the `tool_call` fills it in. The line counts leave out the lines the old and new text share at the start and the end. That's exact for one changed block, and counts too many for several. M3 brings real diffs.
@@ -204,6 +207,7 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 | `prompt_arm`        | `arm.prompt`          |
 | `cancel_arm`        | `arm.cancel`          |
 | `stop_arm`          | `arm.stop`            |
+| `start_arm_again`   | `arm.start_again`     |
 | `arm_history`       | `arm.history`         |
 | `list_permissions`  | `permission.list`     |
 | `answer_permission` | `permission.answer`   |
@@ -280,6 +284,7 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 - **After you answer,** the buttons are off until the reply. The prompt stays until `permission.closed`. Another error shows under the composer.
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
 - **The sidebar** groups sessions as Needs you, Running, and Done, like screen 1, from each session's `state` in `session.list`. `session.state` moves a session to another group, even one you haven't opened. An empty group doesn't show. See [TDD 0005](0005-agents.md#session-state).
+- **The sidebar row's status line** shows the first of these: an open prompt, "claude-code-1 failed · 2 arms working" in red, "claude-code-1 starting · 2 arms working" in blue, or "2 arms working" in blue. Apart from open prompts, it shows only for a session you opened, since `session.list` doesn't name the arms.
 - **Prompts from before the app connected:** the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
 ### Mode picker
@@ -362,19 +367,20 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 
 ### Errors
 
-| What fails                                      | What you see                                                                                                                                                                  |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `arm.start` gets `-32009` Agent not ready       | Under the composer: the agent's `reason`, like "Claude Code needs Node. Install it, then try again"                                                                           |
-| `arm.start` gets `-32019` Model not offered     | Under the composer, with the model's name. The prompt stays in the composer                                                                                                   |
-| `arm.failed`                                    | The chip turns red. The transcript ends with an error line: the message, the last stderr lines, and **Ask an agent** ([TDD 0010](0010-ask-an-agent.md)). Then **Start again** |
-| `arm.turn_failed`                               | The same error line. The chip shows that the arm still runs, and the composer is free. The next turn clears the error                                                         |
-| `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                                                                                           |
-| `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access" next to it                                                                                 |
-| `session.set_model` fails                       | Under the composer. The model button keeps the old model                                                                                                                      |
-| `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                                                                                                       |
-| `session.add_folder` fails                      | A line under the header with the message                                                                                                                                      |
-| `arm.stop` or `session.stop` fails              | A line under the header with the message. The chip goes back to its state                                                                                                     |
-| The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                                                                                               |
+| What fails                                      | What you see                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `arm.start` gets `-32009` Agent not ready       | Under the composer: the agent's `reason`, like "Claude Code needs Node. Install it, then try again"                                                                                                                                                                                           |
+| `arm.start` gets `-32019` Model not offered     | Under the composer, with the model's name. The prompt stays in the composer                                                                                                                                                                                                                   |
+| `arm.failed`                                    | The chip turns red. The transcript ends with a red box: the message, the last stderr lines, **Start again**, and **Ask an agent** ([TDD 0010](0010-ask-an-agent.md)). When `arm.history` says `lost`, a gray line says why the transcript is empty. See [the screens](0005-agents.md#screens) |
+| `arm.turn_failed`                               | A red box: "The turn failed.", the message, "claude-code-1 still runs. Write to it to go on.", and only **Ask an agent**. The chip is green, and the composer is free. The next turn clears it                                                                                                |
+| `arm.start_again` is refused                    | Under the first error: "Can't start again." and the reason. The buttons stay. When the worktree is gone, its path shows and **Start again** goes away                                                                                                                                         |
+| `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                                                                                                                                                                                                           |
+| `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access" next to it                                                                                                                                                                                                 |
+| `session.set_model` fails                       | Under the composer. The model button keeps the old model                                                                                                                                                                                                                                      |
+| `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                                                                                                                                                                                                                       |
+| `session.add_folder` fails                      | A line under the header with the message                                                                                                                                                                                                                                                      |
+| `arm.stop` or `session.stop` fails              | A line under the header with the message. The chip goes back to its state                                                                                                                                                                                                                     |
+| The link to `takod` drops                       | Today's banner. On reconnect, the view loads the session again, like a late app                                                                                                                                                                                                               |
 
 ## Options
 
@@ -442,6 +448,10 @@ Each step ships on its own and leaves tako working. The last column says which i
 What the user decided on 2026-12-21:
 
 - **An agent has a shown name,** in its [profile](../adrs/0003-agents.md#shown-name). The session view says "Claude Code", not `claude-code`. A profile without one shows its ID.
+
+What the user decided on 2026-12-22:
+
+- **Starting again between turns, and an empty transcript after a restart:** the texts are in [TDD 0005](0005-agents.md#decided).
 
 ## Sources
 

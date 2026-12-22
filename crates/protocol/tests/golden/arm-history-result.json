@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"updates":[{"content":{"text":"Reading src/lib.rs","type":"text"},"sessionUpdate":"agent_message_chunk"}]}}
+{"id":1,"jsonrpc":"2.0","result":{"lost":false,"updates":[{"content":{"text":"Reading src/lib.rs","type":"text"},"sessionUpdate":"agent_message_chunk"}]}}

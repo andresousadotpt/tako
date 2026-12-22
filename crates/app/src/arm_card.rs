@@ -240,7 +240,7 @@ fn model_line(arm: &SessionArm, cx: &App) -> AnyElement {
 
 fn state_line(arm: &SessionArm, state: &ChipState, cx: &App) -> AnyElement {
     let palette = cx.palette();
-    let color = if arm.state == ArmState::Failed {
+    let color = if arm.state == ArmState::Failed && !state.starting {
         palette.error
     } else {
         palette.label
@@ -248,12 +248,11 @@ fn state_line(arm: &SessionArm, state: &ChipState, cx: &App) -> AnyElement {
     let line = div()
         .text_role(TextRole::Detail, cx)
         .text_color(hsla(color))
-        .child(labels::chip_state(
-            arm,
-            state.stopping,
-            &state.agent,
-            &TimeZone::system(),
-        ));
+        .child(if state.starting {
+            labels::STARTING_AGAIN.to_string()
+        } else {
+            labels::chip_state(arm, state.stopping, &state.agent, &TimeZone::system())
+        });
     if labels::shown_pause(arm).is_some() {
         let selector = paused_id(arm);
         line.debug_selector(move || selector).into_any_element()

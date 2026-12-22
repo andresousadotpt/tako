@@ -15,7 +15,7 @@ use gpui_component::select::{Select, SelectEvent, SelectState};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, IconName, Size};
 use jiff::tz::TimeZone;
-use tako_app::live_sessions::{History, LiveSession};
+use tako_app::live_sessions::{Ending, History, LiveSession};
 use tako_protocol::agent::{Agent, AgentState, PermissionMode, shown_name};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
 use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
@@ -55,11 +55,11 @@ pub enum Target {
     NewArm,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq)]
 struct Tail {
     entries: usize,
     waits: bool,
-    failed: bool,
+    endings: Vec<Ending>,
     ask_error: Option<String>,
     arms: Vec<ArmId>,
 }
@@ -352,6 +352,9 @@ impl SessionView {
         let session = self.session.as_ref()?;
         let live = self.connection.read(cx).live_sessions().session(session)?;
         let info = live.arm_info(arm)?;
+        if live.starting(arm).is_some() {
+            return Some(labels::STARTING_AGAIN.to_string());
+        }
         Some(labels::chip_state(
             info,
             self.stopping.contains(arm),
@@ -1042,7 +1045,7 @@ impl SessionView {
         let tail = Tail {
             entries: transcript.entries().len(),
             waits: session.waits_for_the_limit(&arm),
-            failed: session.failure(&arm).is_some(),
+            endings: session.endings(&arm),
             ask_error: self.ask_error_of(&arm).cloned(),
             arms: session
                 .info()
@@ -1053,7 +1056,7 @@ impl SessionView {
         };
         let rows = tail.entries
             + usize::from(tail.waits)
-            + usize::from(tail.failed)
+            + tail.endings.len()
             + usize::from(!tail.arms.is_empty());
         let seen = self.shown.as_ref().map_or(0, |shown| shown.revision);
         Some(RowsNow {
@@ -1504,6 +1507,9 @@ impl SessionView {
                     selected: target == Target::Arm(arm.arm.clone()),
                     asking: !self.prompts_of(&arm.arm, cx).is_empty(),
                     stopping: self.stopping.contains(&arm.arm),
+                    starting: self
+                        .live(cx)
+                        .is_some_and(|live| live.starting(&arm.arm).is_some()),
                     can_attach: labels::can_attach(arm, &self.agents),
                     copied: self.copied.as_ref() == Some(&arm.arm),
                     card_open: self.card.is_open(&arm.arm),

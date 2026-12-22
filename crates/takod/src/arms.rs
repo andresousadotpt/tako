@@ -773,7 +773,7 @@ mod tests {
             has_failed: true,
         };
         let _commands = arms.restore(restored).unwrap();
-        assert_eq!(arms.working(), [arm.clone()]);
+        assert_eq!(arms.working(), std::slice::from_ref(&arm));
         assert!(arms.in_turn().is_empty());
         arms.has_started_again(&arm);
         assert!(arms.working().is_empty());

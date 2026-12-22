@@ -53,6 +53,8 @@ pub struct SessionArm {
     pub paused: Option<ArmPause>,
     pub in_turn: bool,
     pub failure: Option<ArmFailed>,
+    #[serde(default)]
+    pub goes_on: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

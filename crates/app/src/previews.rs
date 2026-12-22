@@ -26,6 +26,7 @@ use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
 mod delete_session;
+mod start_again;
 
 const MOCKUPS: &str = "../../design/previews";
 
@@ -304,24 +305,7 @@ fn sample_takod() -> Arc<FakeTakod> {
     takod
 }
 
-const SAMPLE_FAILED: &str = "reader";
 const SAMPLE_ASKED_SESSION: &str = "infra";
-
-fn sample_failure() -> Value {
-    json!({
-        "arm": SAMPLE_FAILED,
-        "code": -32000,
-        "message": "The agent quit.",
-        "stderr": "node: --experimental-vm-modules is not allowed in NODE_OPTIONS\nexit 9",
-        "at": "2026-12-21T09:42:00Z",
-    })
-}
-
-fn failed_takod() -> Arc<FakeTakod> {
-    let takod = sample_takod();
-    takod.fail_with(method::ERROR_ASK, RpcError::not_found("arm", SAMPLE_FAILED));
-    takod
-}
 
 fn asked_takod(log: &str) -> Arc<FakeTakod> {
     let takod = sample_takod();
@@ -450,7 +434,6 @@ struct Screen {
     selection: Selection,
     card: Option<&'static str>,
     prompted: Prompted,
-    asks: bool,
     opens_log: bool,
     palette: Option<&'static str>,
     palette_state: PaletteState,
@@ -470,7 +453,6 @@ impl Screen {
             selection,
             card: None,
             prompted: Prompted::No,
-            asks: false,
             opens_log: false,
             palette: None,
             palette_state: PaletteState::Open,
@@ -488,7 +470,6 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         selection,
         card,
         prompted,
-        asks,
         opens_log,
         palette,
         palette_state,
@@ -540,19 +521,6 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
             })
         })
         .expect("can't open the prompt");
-        cx.run_until_parked();
-    }
-    if asks {
-        takod.notify_app(method::ARM_FAILED, Some(sample_failure()));
-        cx.run_until_parked();
-        cx.update(|cx| {
-            window.update(cx, |workspace, _, cx| {
-                workspace.session_view().update(cx, |view, cx| {
-                    view.ask_an_agent(&ArmId(SAMPLE_FAILED.to_string()), cx)
-                })
-            })
-        })
-        .expect("can't ask an agent");
         cx.run_until_parked();
     }
     if opens_log {
@@ -719,20 +687,6 @@ fn long_log_screens() {
         "40-long-log-opened",
         "fix-an-error/40-long-log-opened.png",
         opened,
-    );
-}
-
-#[test]
-#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
-fn failed_arm_screen() {
-    preview_screen(
-        "42-failed-arm",
-        "fix-an-error/42-failed-arm.png",
-        Screen {
-            takod: failed_takod,
-            asks: true,
-            ..Screen::session()
-        },
     );
 }
 

@@ -501,6 +501,7 @@ mod tests {
         let takod = FakeTakod::new();
         let reply = ArmHistoryResult {
             updates: vec![json!({"sessionUpdate": "agent_message_chunk"})],
+            lost: false,
         };
         takod.set_reply(method::ARM_HISTORY, &reply);
         let arm = ArmId("claude-code-1".to_string());

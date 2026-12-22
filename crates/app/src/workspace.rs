@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -10,7 +9,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_kit_assets::IconName;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, ShownError};
-use tako_protocol::types::{SessionId, SessionSummary};
+use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
 use crate::actions::{AddFolder, CloseWindow, NewSession, SetMode, StopSessionArms};
@@ -22,6 +21,7 @@ use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::view::{PaletteEvent, PaletteView};
 use crate::session_menu::{DeletePicked, SessionMenu};
+use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
 use crate::trust_view::{self, SessionTrust};
@@ -442,7 +442,7 @@ impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         let connection = self.connection.read(cx);
         let sessions = connection.sessions().to_vec();
-        let asking = asking_lines(&sessions, connection);
+        let lines = session_status::lines(connection);
         let arms = connection.status().arms;
         let banner = connection.state().banner();
         let trust = self.session_trust(cx);
@@ -466,7 +466,7 @@ impl Render for Workspace {
                     selection: &self.selection,
                     sessions: &sessions,
                     search: &self.search,
-                    asking: &asking,
+                    lines: &lines,
                     arms,
                 },
                 cx,
@@ -486,21 +486,4 @@ impl Render for Workspace {
                     .map(|palette| overlay::render(palette.view.clone(), cx)),
             )
     }
-}
-
-pub fn asking_lines(
-    sessions: &[SessionSummary],
-    connection: &Connection,
-) -> BTreeMap<SessionId, String> {
-    let live = connection.live_sessions();
-    sessions
-        .iter()
-        .filter_map(|summary| {
-            let asked = live.prompts(&summary.session).next()?;
-            Some((
-                summary.session.clone(),
-                labels::prompt_meta(&asked.arm, &asked.tool_call),
-            ))
-        })
-        .collect()
 }

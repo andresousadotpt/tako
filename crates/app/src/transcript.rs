@@ -5,6 +5,7 @@ use agent_client_protocol_schema::v1::{
     ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use serde_json::Value;
+use tako_protocol::arm::NEW_AGENT_SESSION;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
@@ -14,6 +15,7 @@ pub enum Entry {
     Tool(ToolEntry),
     Notice(String),
     TurnEnded(String),
+    NewAgentSession,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -78,6 +80,10 @@ impl Transcript {
     }
 
     pub fn apply(&mut self, update: &Value) -> bool {
+        if update["sessionUpdate"] == NEW_AGENT_SESSION {
+            self.push(Entry::NewAgentSession);
+            return true;
+        }
         match serde_json::from_value::<SessionUpdate>(update.clone()) {
             Ok(update) => self.apply_update(update),
             Err(error) => {

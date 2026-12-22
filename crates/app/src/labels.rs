@@ -74,6 +74,12 @@ pub const CLEAR_SESSION_MODEL: &str = "Clear the session's model";
 pub const STOP: &str = "Stop";
 pub const STOP_ALL: &str = "Stop all";
 pub const STOPPING: &str = "Stopping…";
+pub const START_AGAIN: &str = "Start again";
+pub const STARTING_AGAIN: &str = "Starting again…";
+pub const SAME_WORKTREE_AND_MODEL: &str = "Same worktree, same model.";
+pub const EMPTY_TRANSCRIPT: &str =
+    "takod restarted, so this transcript is empty. Start again loads it from the agent.";
+pub const TURN_FAILED: &str = "The turn failed.";
 pub const ADD_FOLDER: &str = "+ Folder";
 pub const FOLDER_FOR_THE_ERROR: &str = "Open here";
 pub const ERROR_GONE: &str = "This error is gone. tako can't write the message for it.";
@@ -382,6 +388,34 @@ pub fn in_your_time(at: &str, zone: &TimeZone) -> String {
     )
 }
 
+pub fn arm_has_failed(arm: &ArmId) -> String {
+    format!("{arm} failed")
+}
+
+pub fn arm_is_starting(arm: &ArmId) -> String {
+    format!("{arm} starting")
+}
+
+pub fn how_it_starts(arm: &ArmId, goes_on: bool) -> String {
+    if goes_on {
+        format!("{SAME_WORKTREE_AND_MODEL} Then {arm} goes on with the turn that failed.")
+    } else {
+        SAME_WORKTREE_AND_MODEL.to_string()
+    }
+}
+
+pub fn cant_start_again(reason: &str) -> String {
+    format!("Can't start again. {reason}")
+}
+
+pub fn still_runs(arm: &ArmId) -> String {
+    format!("{arm} still runs. Write to it to go on.")
+}
+
+pub fn new_agent_session(arm: &ArmId) -> String {
+    format!("{arm} started a new agent session. It doesn't know what's above.")
+}
+
 pub fn arm_failed(failure: &ArmFailed) -> String {
     let stderr = failure.stderr.trim();
     if stderr.is_empty() {
@@ -521,6 +555,7 @@ mod tests {
             paused: None,
             in_turn,
             failure: None,
+            goes_on: false,
         }
     }
 
@@ -910,6 +945,20 @@ mod tests {
         assert_eq!(
             attach_command(&SessionId("api".to_string())),
             "tako attach api"
+        );
+    }
+
+    #[test]
+    fn a_start_says_what_goes_on() {
+        let arm = ArmId("codex-1".to_string());
+        assert_eq!(
+            how_it_starts(&arm, true),
+            "Same worktree, same model. Then codex-1 goes on with the turn that failed."
+        );
+        assert_eq!(how_it_starts(&arm, false), "Same worktree, same model.");
+        assert_eq!(
+            cant_start_again("The worktree is gone."),
+            "Can't start again. The worktree is gone."
         );
     }
 

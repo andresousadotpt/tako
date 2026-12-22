@@ -184,7 +184,7 @@ impl Connection {
                 }
                 let loaded = match history {
                     Ok(history) => {
-                        connection.live.finish_history(&arm, &history.updates);
+                        connection.live.finish_history(&arm, &history);
                         Ok(())
                     }
                     Err(error) => {
@@ -255,6 +255,29 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.stop_arm(&arm))
+    }
+
+    pub fn start_arm_again(&mut self, arm: ArmId, cx: &mut Context<Connection>) {
+        if !self.live.start_again(&arm) {
+            return;
+        }
+        cx.notify();
+        let starting = arm.clone();
+        let call = self.call(cx, move |takod| takod.start_arm_again(&starting));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let Err(error) = call.await else {
+                return;
+            };
+            this.update(cx, |connection, cx| {
+                if connection.generation == generation {
+                    connection.live.refuse_start(&arm, &error);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn stop_session(

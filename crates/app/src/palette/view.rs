@@ -25,10 +25,10 @@ use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
 use crate::palette::rows::{self, Group, ListedAction, Lists, Pick, Row};
 use crate::parts::button::shortcut_hint;
 use crate::parts::key_cap::key_cap;
+use crate::session_status;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
-use crate::workspace;
 
 actions!(
     command_palette,
@@ -197,7 +197,7 @@ impl PaletteView {
             &Lists {
                 now: &self.now(cx),
                 sessions: connection.sessions(),
-                asking: &workspace::asking_lines(connection.sessions(), connection),
+                asking: &session_status::asking_lines(connection),
                 repos: connection.repos(),
                 home: self.home.as_deref(),
                 linked: self.linked(cx),

@@ -62,6 +62,7 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
         paused: live.paused,
         in_turn: live.in_turn,
         failure: record.failure.clone(),
+        goes_on: state == ArmState::Failed && !record.queue.is_empty(),
     }
 }
 

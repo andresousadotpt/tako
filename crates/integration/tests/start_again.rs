@@ -230,6 +230,7 @@ fn a_failed_arm_can_be_attached_when_no_prompt_waits() {
         0
     );
     let _: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
+    assert!(!listed_arm(&arms, &arm).goes_on);
     let cli = arms.takod.connect_as(ClientKind::Cli);
     cli.attach_arm(&arm).unwrap();
     let listed = listed_arm(&arms, &arm);
@@ -261,5 +262,6 @@ fn assert_still_failed(agent: &OneAgent, arms: &Arms, arm: &ArmId) {
     let listed = listed_arm(arms, arm);
     assert_eq!(listed.state, ArmState::Failed);
     assert!(listed.failure.is_some());
+    assert!(listed.goes_on);
     assert!(agent.saved(arms).contains("- tako: Go on"));
 }

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, Div, ElementId, InteractiveElement, ParentElement, SharedString,
+    App, ClickEvent, Div, ElementId, InteractiveElement, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 
@@ -19,6 +19,14 @@ pub fn error_line(
     on_ask: OnAsk,
     cx: &App,
 ) -> Div {
+    error_box(
+        div().child(message.into()),
+        vec![ask_button(id, on_ask, cx)],
+        cx,
+    )
+}
+
+pub fn error_box(text: Div, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
     let palette = cx.palette();
     div()
         .flex()
@@ -32,15 +40,15 @@ pub fn error_line(
         .border_color(hsla(palette.error_border))
         .bg(hsla(palette.error_box))
         .child(
-            div()
-                .min_w_0()
+            text.min_w_0()
                 .text_role(TextRole::Detail, cx)
-                .text_color(hsla(palette.error))
-                .child(message.into()),
+                .text_color(hsla(palette.error)),
         )
-        .child(
-            button(id, ASK_AN_AGENT, ButtonKind::Primary, cx)
-                .debug_selector(|| "ask-an-agent".to_string())
-                .on_click(move |event, window, cx| on_ask(event, window, cx)),
-        )
+        .child(div().flex().flex_none().gap_3().children(buttons))
+}
+
+pub fn ask_button(id: impl Into<ElementId>, on_ask: OnAsk, cx: &App) -> Stateful<Div> {
+    button(id, ASK_AN_AGENT, ButtonKind::Primary, cx)
+        .debug_selector(|| "ask-an-agent".to_string())
+        .on_click(move |event, window, cx| on_ask(event, window, cx))
 }

@@ -1,19 +1,21 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
-    ArmFailed, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED,
+    ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate,
+    QUEUED, WORKTREE,
 };
 use tako_protocol::ask::FirstMessage;
-use tako_protocol::method;
 use tako_protocol::mode::ArmMode;
 use tako_protocol::model::{ArmModel, ModelSetting};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
 use tako_protocol::task::TaskChanged;
-use tako_protocol::types::SessionId;
+use tako_protocol::types::{NotFoundData, SessionId};
+use tako_protocol::{CallError, method};
 
 use crate::transcript::{Entry, Transcript};
 
@@ -34,7 +36,29 @@ pub struct LiveArm {
     transcript: Transcript,
     history: History,
     waiting: Vec<Waiting>,
+    lost_history: bool,
     turn_failure: Option<ArmFailed>,
+    starting: Option<Starting>,
+    refusal: Option<Refusal>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Starting {
+    pub goes_on: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub reason: String,
+    pub gone_worktree: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ending {
+    EmptyTranscript,
+    ArmFailed(ArmFailed, Option<Refusal>),
+    TurnFailed(ArmFailed),
+    StartingAgain(Starting),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -154,10 +178,11 @@ impl LiveSessions {
         }
     }
 
-    pub fn finish_history(&mut self, arm: &ArmId, updates: &[Value]) -> bool {
+    pub fn finish_history(&mut self, arm: &ArmId, history: &ArmHistoryResult) -> bool {
         match self.live_arm_mut(arm) {
             Some(live) if live.history == History::Loading => {
-                live.load(updates);
+                live.lost_history = history.lost;
+                live.load(&history.updates);
                 true
             }
             _ => false,
@@ -170,6 +195,25 @@ impl LiveSessions {
         {
             live.history = History::NotLoaded;
             live.waiting.clear();
+        }
+    }
+
+    pub fn start_again(&mut self, arm: &ArmId) -> bool {
+        let Some(starting) = self.session_of_mut(arm).and_then(|live| live.way_back(arm)) else {
+            return false;
+        };
+        if let Some(live) = self.live_arm_mut(arm) {
+            live.starting = Some(starting);
+            live.refusal = None;
+        }
+        true
+    }
+
+    pub fn refuse_start(&mut self, arm: &ArmId, error: &CallError) {
+        if let Some(live) = self.live_arm_mut(arm)
+            && live.starting.take().is_some()
+        {
+            live.refusal = Some(Refusal::from(error));
         }
     }
 
@@ -252,6 +296,8 @@ impl LiveSessions {
         let arm = failed.arm.clone();
         if let Some(live) = self.live_arm_mut(&arm) {
             live.turn_failure = None;
+            live.starting = None;
+            live.refusal = None;
         }
         self.change_arm(&arm, |info| {
             info.state = ArmState::Failed;
@@ -283,6 +329,10 @@ impl LiveSessions {
     }
 
     fn arm_stopped(&mut self, stopped: ArmParams) -> bool {
+        if let Some(live) = self.live_arm_mut(&stopped.arm) {
+            live.starting = None;
+            live.refusal = None;
+        }
         self.change_arm(&stopped.arm, |info| {
             info.state = ArmState::Stopped;
             info.in_turn = false;
@@ -344,11 +394,37 @@ impl LiveSession {
     }
 
     pub fn failure(&self, arm: &ArmId) -> Option<&ArmFailed> {
+        if self.starting(arm).is_some() {
+            return None;
+        }
         let info = self.arm_info(arm)?;
         match info.state {
             ArmState::Failed => info.failure.as_ref(),
             _ => self.arm(arm)?.turn_failure.as_ref(),
         }
+    }
+
+    pub fn starting(&self, arm: &ArmId) -> Option<Starting> {
+        self.arm(arm)?.starting
+    }
+
+    pub fn endings(&self, arm: &ArmId) -> Vec<Ending> {
+        if let Some(starting) = self.starting(arm) {
+            return vec![Ending::StartingAgain(starting)];
+        }
+        let (Some(info), Some(live)) = (self.arm_info(arm), self.arm(arm)) else {
+            return Vec::new();
+        };
+        let Some(failure) = self.failure(arm).cloned() else {
+            return Vec::new();
+        };
+        if info.state != ArmState::Failed {
+            return vec![Ending::TurnFailed(failure)];
+        }
+        let is_empty = live.lost_history && live.transcript.entries().is_empty();
+        let empty = is_empty.then_some(Ending::EmptyTranscript);
+        let failed = Ending::ArmFailed(failure, live.refusal.clone());
+        empty.into_iter().chain([failed]).collect()
     }
 
     pub fn waits_for_the_limit(&self, arm: &ArmId) -> bool {
@@ -368,11 +444,39 @@ impl LiveSession {
         LiveSession { info, arms }
     }
 
+    fn way_back(&self, arm: &ArmId) -> Option<Starting> {
+        let info = self.arm_info(arm)?;
+        let can_start = info.state == ArmState::Failed && self.starting(arm).is_none();
+        can_start.then_some(Starting {
+            goes_on: info.goes_on,
+        })
+    }
+
+    fn follow_state(&mut self, listed: &SessionArm) {
+        let way_back = self.way_back(&listed.arm);
+        let was = self.arm_info(&listed.arm).map(|info| info.state);
+        let Some(live) = self.arms.get_mut(&listed.arm) else {
+            return;
+        };
+        match (was, listed.state) {
+            (Some(ArmState::Failed), ArmState::Running) => {
+                live.starting = live.starting.or(way_back);
+            }
+            (Some(ArmState::Failed), ArmState::Failed)
+            | (Some(ArmState::Running), ArmState::Running) => {}
+            _ => live.starting = None,
+        }
+        if listed.state != ArmState::Failed {
+            live.refusal = None;
+        }
+    }
+
     fn replace_info(&mut self, info: SessionInfo) {
         self.arms
             .retain(|arm, _| info.arms.iter().any(|listed| &listed.arm == arm));
         for listed in &info.arms {
             self.arms.entry(listed.arm.clone()).or_default();
+            self.follow_state(listed);
         }
         self.info = info;
     }
@@ -383,6 +487,25 @@ impl LiveSession {
 
     fn arm_info_mut(&mut self, arm: &ArmId) -> Option<&mut SessionArm> {
         self.info.arms.iter_mut().find(|info| &info.arm == arm)
+    }
+}
+
+impl From<&CallError> for Refusal {
+    fn from(error: &CallError) -> Refusal {
+        let CallError::Rpc(error) = error else {
+            return Refusal {
+                reason: error.to_string(),
+                gone_worktree: None,
+            };
+        };
+        let gone_worktree = error
+            .data_as::<NotFoundData>()
+            .filter(|missing| missing.kind == WORKTREE)
+            .map(|missing| PathBuf::from(missing.id));
+        Refusal {
+            reason: error.message.clone(),
+            gone_worktree,
+        }
     }
 }
 
@@ -474,6 +597,13 @@ mod tests {
         ArmId("claude-code-1".to_string())
     }
 
+    fn loaded(updates: Vec<Value>) -> ArmHistoryResult {
+        ArmHistoryResult {
+            updates,
+            lost: false,
+        }
+    }
+
     fn arm_info() -> SessionArm {
         SessionArm {
             arm: arm_id(),
@@ -487,6 +617,7 @@ mod tests {
             paused: None,
             in_turn: false,
             failure: None,
+            goes_on: false,
         }
     }
 
@@ -594,6 +725,7 @@ mod tests {
             paused: Some(paused.clone()),
             in_turn: true,
             failure: None,
+            goes_on: false,
             ..arm_info()
         };
         let live = opened(vec![arm]);
@@ -694,7 +826,10 @@ mod tests {
         assert!(!update(&mut live, text("Lost.")));
         assert!(entries(&live).is_empty());
         assert!(live.start_history(&arm_id()));
-        assert!(live.finish_history(&arm_id(), &[your_prompt("Add retry."), text("Lost.")]));
+        assert!(live.finish_history(
+            &arm_id(),
+            &loaded(vec![your_prompt("Add retry."), text("Lost.")])
+        ));
         assert_eq!(
             entries(&live),
             [
@@ -715,7 +850,10 @@ mod tests {
         note(&mut live, method::ARM_TURN_ENDED, ended);
         update(&mut live, your_prompt("Next."));
         assert!(entries(&live).is_empty());
-        live.finish_history(&arm_id(), &[your_prompt("Go."), text("A"), text("B")]);
+        live.finish_history(
+            &arm_id(),
+            &loaded(vec![your_prompt("Go."), text("A"), text("B")]),
+        );
         assert_eq!(
             entries(&live),
             [
@@ -743,7 +881,7 @@ mod tests {
         });
         note(&mut live, method::ARM_STARTED, started);
         update(&mut live, your_prompt("Add retry."));
-        assert!(!live.finish_history(&arm_id(), &[text("Old.")]));
+        assert!(!live.finish_history(&arm_id(), &loaded(vec![text("Old.")])));
         assert_eq!(entries(&live), [Entry::You("Add retry.".to_string())]);
     }
 
@@ -758,7 +896,7 @@ mod tests {
             History::NotLoaded
         );
         assert!(live.start_history(&arm_id()));
-        live.finish_history(&arm_id(), &[]);
+        live.finish_history(&arm_id(), &loaded(vec![]));
         assert!(entries(&live).is_empty());
     }
 

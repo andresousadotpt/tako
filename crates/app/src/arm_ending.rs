@@ -1,0 +1,165 @@
+use std::env;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, ClickEvent, Div, InteractiveElement, IntoElement, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px,
+};
+use tako_app::live_sessions::{Ending, Refusal, Starting};
+use tako_protocol::arm::{ArmFailed, ArmId};
+
+use crate::labels;
+use crate::parts::button::{ButtonKind, button};
+use crate::parts::error_line::{ask_button, error_box};
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+use crate::transcript_view::{Rows, muted};
+
+pub fn render(rows: &Rows, ending: &Ending, cx: &App) -> AnyElement {
+    match ending {
+        Ending::EmptyTranscript => named(
+            "empty-transcript",
+            muted(labels::EMPTY_TRANSCRIPT.to_string(), cx),
+        ),
+        Ending::ArmFailed(failure, refusal) => arm_failed(rows, failure, refusal.as_ref(), cx),
+        Ending::TurnFailed(failure) => turn_failed(rows, failure, cx),
+        Ending::StartingAgain(starting) => starting_again(&rows.arm, *starting, cx),
+    }
+}
+
+pub fn new_agent_session(arm: &ArmId, cx: &App) -> AnyElement {
+    let line = || div().flex_1().h(px(1.)).bg(hsla(cx.palette().border));
+    div()
+        .debug_selector(|| "new-agent-session".to_string())
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(line())
+        .child(
+            div()
+                .text_role(TextRole::Detail, cx)
+                .text_color(hsla(cx.palette().muted))
+                .child(labels::new_agent_session(arm)),
+        )
+        .child(line())
+        .into_any_element()
+}
+
+fn named(name: &'static str, element: AnyElement) -> AnyElement {
+    div()
+        .debug_selector(move || name.to_string())
+        .child(element)
+        .into_any_element()
+}
+
+fn arm_failed(rows: &Rows, failure: &ArmFailed, refusal: Option<&Refusal>, cx: &App) -> AnyElement {
+    let text = div()
+        .child(labels::arm_failed(failure))
+        .children(refusal.map(|refusal| refused(refusal, cx)));
+    let can_start = refusal.is_none_or(|refusal| refusal.gone_worktree.is_none());
+    let buttons = can_start
+        .then(|| start_again_button(rows, cx))
+        .into_iter()
+        .chain([ask_about(rows, cx)])
+        .collect();
+    with_ask_error(rows, error_box(text, buttons, cx), cx)
+}
+
+fn refused(refusal: &Refusal, cx: &App) -> impl IntoElement {
+    let home = env::home_dir();
+    let worktree = refusal
+        .gone_worktree
+        .as_ref()
+        .map(|path| labels::home_path(path, home.as_deref()));
+    div()
+        .debug_selector(|| "start-refused".to_string())
+        .pt(px(15.))
+        .child(
+            div()
+                .text_role(TextRole::Button, cx)
+                .child(labels::cant_start_again(&refusal.reason)),
+        )
+        .children(worktree.map(|path| div().text_role(TextRole::MonoSmall, cx).child(path)))
+}
+
+fn turn_failed(rows: &Rows, failure: &ArmFailed, cx: &App) -> AnyElement {
+    let text = div()
+        .child(labels::TURN_FAILED)
+        .child(div().child(failure.message.clone()))
+        .child(
+            div()
+                .text_color(hsla(cx.palette().text_soft))
+                .child(labels::still_runs(&rows.arm)),
+        );
+    with_ask_error(rows, error_box(text, vec![ask_about(rows, cx)], cx), cx)
+}
+
+fn starting_again(arm: &ArmId, starting: Starting, cx: &App) -> AnyElement {
+    let palette = cx.palette();
+    div()
+        .debug_selector(|| "starting-again".to_string())
+        .px_3()
+        .py(px(10.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.subtle))
+        .text_role(TextRole::Detail, cx)
+        .child(
+            div()
+                .text_color(hsla(palette.text))
+                .child(labels::STARTING_AGAIN),
+        )
+        .child(
+            div()
+                .text_color(hsla(palette.muted))
+                .child(labels::how_it_starts(arm, starting.goes_on)),
+        )
+        .into_any_element()
+}
+
+fn start_again_button(rows: &Rows, cx: &App) -> Stateful<Div> {
+    let connection = rows.connection.clone();
+    let arm = rows.arm.clone();
+    button(
+        "start-again",
+        labels::START_AGAIN,
+        ButtonKind::Secondary,
+        cx,
+    )
+    .debug_selector(|| "start-again".to_string())
+    .on_click(move |_, _, cx| {
+        connection.update(cx, |connection, cx| {
+            connection.start_arm_again(arm.clone(), cx)
+        });
+    })
+}
+
+fn ask_about(rows: &Rows, cx: &App) -> Stateful<Div> {
+    let view = rows.view.clone();
+    let arm = rows.arm.clone();
+    let ask = Rc::new(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+        view.update(cx, |view, cx| view.ask_an_agent(&arm, cx)).ok();
+    });
+    ask_button("ask-an-agent", ask, cx)
+}
+
+fn with_ask_error(rows: &Rows, error_box: Div, cx: &App) -> AnyElement {
+    let ask_error = rows
+        .view
+        .upgrade()
+        .and_then(|view| view.read(cx).ask_error_of(&rows.arm).cloned());
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(error_box)
+        .children(ask_error.map(|error| {
+            div()
+                .debug_selector(|| "ask-error".to_string())
+                .text_role(TextRole::Detail, cx)
+                .text_color(hsla(cx.palette().error))
+                .child(error)
+        }))
+        .into_any_element()
+}

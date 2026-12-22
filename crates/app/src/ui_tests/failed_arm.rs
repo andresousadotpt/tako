@@ -5,7 +5,7 @@ use tako_protocol::method;
 
 use super::{Harness, listed_arm, open_api_session};
 
-const ARM: &str = "codex-1";
+pub const ARM: &str = "codex-1";
 
 pub fn failure(message: &str) -> Value {
     json!({
@@ -21,12 +21,12 @@ fn working_arm(cx: &mut TestAppContext) -> Harness {
     open_api_session(vec![listed_arm(ARM, "codex", true)], cx)
 }
 
-fn notify(harness: &Harness, method: &str, params: Value, cx: &mut TestAppContext) {
+pub fn notify(harness: &Harness, method: &str, params: Value, cx: &mut TestAppContext) {
     harness.takod.notify_app(method, Some(params));
     cx.run_until_parked();
 }
 
-fn chip_state(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
+pub fn chip_state(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
     let arm = ArmId(ARM.to_string());
     harness
         .window(cx)

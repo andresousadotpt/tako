@@ -416,6 +416,7 @@ mod tests {
             paused: None,
             in_turn: false,
             failure: None,
+            goes_on: false,
         }
     }
 

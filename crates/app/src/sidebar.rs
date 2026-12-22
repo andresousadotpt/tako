@@ -17,6 +17,7 @@ use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
 use crate::parts::button::shortcut_hint;
 use crate::parts::repo_badge::{BadgeSize, repo_badge, repo_name};
+use crate::session_status::{StatusLine, Tone};
 use crate::sessions;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -35,7 +36,7 @@ pub struct SidebarData<'a> {
     pub selection: &'a Selection,
     pub sessions: &'a [SessionSummary],
     pub search: &'a Entity<InputState>,
-    pub asking: &'a BTreeMap<SessionId, String>,
+    pub lines: &'a BTreeMap<SessionId, StatusLine>,
     pub arms: u32,
 }
 
@@ -270,7 +271,7 @@ fn group(
         div().debug_selector(move || selector).child(session_item(
             summary,
             data.selection,
-            data.asking.get(&summary.session),
+            data.lines.get(&summary.session),
             cx,
         ))
     });
@@ -290,7 +291,7 @@ fn group(
 fn session_item(
     summary: &SessionSummary,
     selection: &Selection,
-    asking: Option<&String>,
+    line: Option<&StatusLine>,
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let session = summary.session.clone();
@@ -327,26 +328,28 @@ fn session_item(
                 .child(sessions::title(summary)),
         )
         .child(folder_chips(summary, cx))
-        .children(asking.map(|line| asking_line(summary, line.clone(), cx)))
+        .children(line.map(|line| status_line(summary, line, cx)))
         .into_any_element()
 }
 
-pub fn asking_line_id(summary: &SessionSummary) -> String {
-    format!("asking-{}", summary.session)
-}
-
-fn asking_line(summary: &SessionSummary, line: String, cx: &App) -> impl IntoElement {
-    let soon = hsla(cx.palette().soon);
-    let selector = asking_line_id(summary);
+fn status_line(summary: &SessionSummary, line: &StatusLine, cx: &App) -> impl IntoElement {
+    let palette = cx.palette();
+    let (name, color) = match line.tone {
+        Tone::Asking => ("asking", palette.soon),
+        Tone::Failed => ("failed", palette.error),
+        Tone::Working => ("working", palette.tako_blue_text),
+    };
+    let color = hsla(color);
+    let selector = format!("{name}-{}", summary.session);
     div()
         .debug_selector(move || selector)
         .flex()
         .items_center()
         .gap_1p5()
         .text_role(TextRole::Small, cx)
-        .text_color(soon)
-        .child(div().flex_none().size(px(6.)).rounded_full().bg(soon))
-        .child(div().truncate().child(line))
+        .text_color(color)
+        .child(div().flex_none().size(px(6.)).rounded_full().bg(color))
+        .child(div().truncate().child(line.text.clone()))
 }
 
 fn folder_chips(summary: &SessionSummary, cx: &App) -> impl IntoElement {

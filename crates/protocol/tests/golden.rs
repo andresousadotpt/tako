@@ -882,6 +882,7 @@ fn arm_messages() -> Vec<(&'static str, String)> {
             "arm-history-result",
             result(ArmHistoryResult {
                 updates: vec![text_chunk()],
+                lost: false,
             }),
         ),
         (
@@ -1159,6 +1160,7 @@ fn session_info() -> SessionInfo {
                 }),
                 in_turn: true,
                 failure: None,
+                goes_on: false,
             },
             SessionArm {
                 arm: ArmId("codex-1".to_string()),
@@ -1180,6 +1182,7 @@ fn session_info() -> SessionInfo {
                     stderr: "exit 9".to_string(),
                     at: "2026-12-21T14:05:00Z".to_string(),
                 }),
+                goes_on: true,
             },
         ],
         first_message: Some(FirstMessage {

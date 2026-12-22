@@ -238,6 +238,7 @@ mod tests {
             paused: None,
             in_turn,
             failure: None,
+            goes_on: false,
         }
     }
 

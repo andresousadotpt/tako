@@ -243,11 +243,17 @@ pub async fn history(
         arm: field(params.as_ref(), "arm")?,
     };
     comeback_methods::bring_back(&daemon, &params.arm).await;
-    let updates = match daemon.arms().history(&params.arm) {
-        Err(_) if has_failed(&daemon, &params.arm) => Vec::new(),
-        history => history?,
-    };
-    Ok(ArmHistoryResult { updates })
+    match daemon.arms().history(&params.arm) {
+        Ok(updates) => Ok(ArmHistoryResult {
+            updates,
+            lost: false,
+        }),
+        Err(_) if has_failed(&daemon, &params.arm) => Ok(ArmHistoryResult {
+            updates: Vec::new(),
+            lost: true,
+        }),
+        Err(error) => Err(error),
+    }
 }
 
 fn has_failed(daemon: &Daemon, arm: &ArmId) -> bool {

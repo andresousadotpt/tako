@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
-use tako_protocol::arm::{ArmId, ArmPromptParams};
+use tako_protocol::arm::{ArmId, ArmPromptParams, WORKTREE};
 use tako_protocol::code;
 use tako_protocol::types::{Empty, NotFoundData};
 
@@ -19,8 +19,6 @@ use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::trust_methods;
-
-pub const WORKTREE: &str = "worktree";
 
 pub enum Revived {
     Now(Option<Value>),

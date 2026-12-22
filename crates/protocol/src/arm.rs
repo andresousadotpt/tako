@@ -13,6 +13,7 @@ use crate::types::{Empty, SessionId};
 use crate::{code, method};
 
 pub const QUEUED: &str = "queued";
+pub const WORKTREE: &str = "worktree";
 pub const NEW_AGENT_SESSION: &str = "_tako/new_agent_session";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -54,6 +55,8 @@ pub struct ArmParams {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ArmHistoryResult {
     pub updates: Vec<Value>,
+    #[serde(default)]
+    pub lost: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

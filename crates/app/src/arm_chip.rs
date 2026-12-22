@@ -26,6 +26,7 @@ pub struct ChipState {
     pub selected: bool,
     pub asking: bool,
     pub stopping: bool,
+    pub starting: bool,
     pub can_attach: bool,
     pub copied: bool,
     pub card_open: bool,
@@ -75,7 +76,7 @@ fn arm_chip(
             view.update(cx, |view, cx| view.pick_and_open_card(picking.clone(), cx))
                 .ok();
         })
-        .child(dot(dot_color(arm, cx)))
+        .child(dot(dot_color(arm, state.starting, cx)))
         .child(
             div()
                 .text_color(hsla(cx.palette().text))
@@ -122,9 +123,10 @@ fn prompt_dot(arm: &SessionArm, cx: &App) -> impl IntoElement {
         .child(dot(hsla(cx.palette().soon)))
 }
 
-fn dot_color(arm: &SessionArm, cx: &App) -> Hsla {
+fn dot_color(arm: &SessionArm, starting: bool, cx: &App) -> Hsla {
     let palette = cx.palette();
     let color = match arm.state {
+        _ if starting => palette.active,
         ArmState::Running if arm.paused.is_some() => palette.soon,
         ArmState::Running if arm.in_turn => palette.active,
         ArmState::Running => palette.success,
