@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, canvas,
-    div, px,
+    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription,
+    Window, canvas, div, px,
 };
 use gpui_component::diff::{
     Diff, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffLineRange, DiffSide,
@@ -16,7 +16,7 @@ use gpui_component::diff::{
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_app::live_sessions::LiveSession;
-use tako_app::worktrees::Listing;
+use tako_app::worktrees::{CantList, Listing, OlderChanges};
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::diff::FileDiff;
@@ -54,6 +54,8 @@ pub struct StoryView {
     top_header: Rc<RefCell<Option<TopHeader>>>,
     scrolling_to: Option<Reading>,
     listing: Option<Listing>,
+    older: Option<OlderChanges>,
+    output_scroll: ScrollHandle,
     ask_error: Option<(SharedString, String)>,
     changes_ask_error: Option<String>,
     _subscription: Subscription,
@@ -107,6 +109,8 @@ impl StoryView {
             top_header: Rc::default(),
             scrolling_to: None,
             listing: None,
+            older: None,
+            output_scroll: ScrollHandle::new(),
             ask_error: None,
             changes_ask_error: None,
             _subscription: subscription,
@@ -120,6 +124,7 @@ impl StoryView {
     pub fn show(&mut self, session: Option<SessionId>, cx: &mut Context<StoryView>) {
         self.session = session;
         self.listing = None;
+        self.older = None;
         self.forget_files(cx);
         self.sync(cx);
         cx.notify();
@@ -131,12 +136,32 @@ impl StoryView {
         self.seen = Seen::default();
         self.ask_error = None;
         self.changes_ask_error = None;
+        self.output_scroll = ScrollHandle::new();
         self.list = StoryList::default();
         self.show_files(Reading::Start, cx);
     }
 
     pub fn listing(&self) -> Option<&Listing> {
         self.listing.as_ref()
+    }
+
+    pub fn older_changes(&self) -> Option<&OlderChanges> {
+        self.older.as_ref()
+    }
+
+    pub fn output_scroll(&self) -> &ScrollHandle {
+        &self.output_scroll
+    }
+
+    fn cant_list(&self) -> Option<&CantList> {
+        match (&self.listing, &self.older) {
+            (Some(Listing::Failed(cant)), _) => Some(cant),
+            (_, older) => older.as_ref().map(|older| &older.cant),
+        }
+    }
+
+    fn is_loading_again(&self) -> bool {
+        self.older.as_ref().is_some_and(|older| older.is_loading)
     }
 
     pub fn changes_ask_error(&self) -> Option<&str> {
@@ -192,14 +217,15 @@ impl StoryView {
 
     pub fn list_again(&mut self, cx: &mut Context<StoryView>) {
         let is_connected = self.connection.read(cx).state() == LinkState::Connected;
-        if is_connected && matches!(self.listing, Some(Listing::Failed(_))) {
+        if is_connected && self.cant_list().is_some() && !self.is_loading_again() {
+            self.changes_ask_error = None;
             self.start_watching(cx);
             self.sync_listing(cx);
         }
     }
 
     pub fn ask_about_the_changes(&mut self, cx: &mut Context<StoryView>) {
-        let (Some(session), Some(Listing::Failed(cant))) = (&self.session, &self.listing) else {
+        let (Some(session), Some(cant)) = (&self.session, self.cant_list()) else {
             return;
         };
         let live = self.connection.read(cx).live_sessions().session(session);
@@ -331,16 +357,38 @@ impl StoryView {
     fn sync_listing(&mut self, cx: &mut Context<StoryView>) {
         let live = self.connection.read(cx).live_sessions();
         let session = self.session.as_ref();
-        let listing = session.and_then(|session| live.worktree_listing(session));
-        let waits_for_a_new_list = listing.is_none() && self.listing == Some(Listing::Listed);
-        if waits_for_a_new_list || listing == self.listing.as_ref() {
+        let listing = session.and_then(|session| live.worktree_listing(session).cloned());
+        let older = session.and_then(|session| live.older_changes(session));
+        if listing.is_none() && self.listing == Some(Listing::Listed) {
+            return self.keep_the_list_until_the_next_one(cx);
+        }
+        self.set_older(older, cx);
+        if listing == self.listing {
             return;
         }
-        self.listing = listing.cloned();
+        self.listing = listing;
         if matches!(self.listing, Some(Listing::Failed(_))) {
             self.forget_files(cx);
         }
         cx.notify();
+    }
+
+    fn set_older(&mut self, older: Option<OlderChanges>, cx: &mut Context<StoryView>) {
+        if older == self.older {
+            return;
+        }
+        if older.is_none() {
+            self.changes_ask_error = None;
+        }
+        self.older = older;
+        cx.notify();
+    }
+
+    fn keep_the_list_until_the_next_one(&mut self, cx: &mut Context<StoryView>) {
+        if let Some(older) = self.older.as_mut().filter(|older| !older.is_loading) {
+            older.is_loading = true;
+            cx.notify();
+        }
     }
 
     fn watch(&mut self, cx: &mut Context<StoryView>) {

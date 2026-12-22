@@ -32,6 +32,14 @@ pub struct Worktree {
     pub more_files: u32,
     pub revision: u64,
     pub watching: Watching,
+    pub read_at: String,
+    pub failed: Option<FailedRead>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailedRead {
+    pub at: String,
+    pub error: GitFailedData,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -15,6 +15,7 @@ use tako_protocol::session::{
     ConfirmedWorktree, SessionDeleteParams, SessionDeleteResult, SubmoduleCommits,
     UncommittedChangesData, UncommittedWorktree,
 };
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::worktree::{ChangedFile, FileStatus, GitFailedData, Watching, Worktree};
 use tako_protocol::{Client, code, method};
@@ -484,4 +485,104 @@ fn an_unknown_session_is_not_found() {
     let client = takod.connect_as(ClientKind::Test);
     let error = rpc_error(client.watch_worktrees(Some(&SessionId("nope".to_string()))));
     assert_eq!(error.code, code::NOT_FOUND);
+}
+
+fn break_git(worktree: &Path, output: &str) -> impl FnOnce() + use<> {
+    let git_file = worktree.join(".git");
+    let before = fs::read_to_string(&git_file).unwrap();
+    fs::write(&git_file, format!("gitdir: /no/such/{output}\n")).unwrap();
+    move || fs::write(git_file, before).unwrap()
+}
+
+#[test]
+fn a_later_read_that_fails_keeps_the_older_changes_until_the_next_good_read() {
+    let setup = setup();
+    let before = setup.view_and_settle();
+    let token = sample::github_token();
+    let repair = break_git(&setup.worktree, &token);
+    setup.write("later.txt", "two\n");
+
+    let failing = setup.change_where(|worktree| worktree.failed.is_some());
+    let failed = failing.failed.clone().unwrap();
+    assert_eq!(failing.files, before.files);
+    assert_eq!(failing.revision, before.revision);
+    assert!(failing.read_at < failed.at, "{failing:?}");
+    assert_eq!(failed.error.repo.as_ref(), Some(&before.repo));
+    assert!(failed.error.output.contains(REDACTED), "{failed:?}");
+    assert!(!format!("{failing:?}").contains(&token));
+
+    let two_more_reads = Duration::from_secs(5);
+    assert_eq!(setup.next_change(two_more_reads), None);
+    assert_eq!(setup.view(), failing);
+
+    repair();
+    let good = setup.change_where(|worktree| worktree.failed.is_none());
+    file(&good, "later.txt");
+    assert!(good.read_at > failed.at, "{good:?}");
+}
+
+#[test]
+fn a_read_that_fails_for_a_moment_says_nothing() {
+    let setup = setup();
+    setup.view_and_settle();
+    let repair = break_git(&setup.worktree, "worktree");
+    setup.write("later.txt", "two\n");
+    thread::sleep(Duration::from_millis(1_200));
+    repair();
+    let next = setup.next_change(tako_integration::WAIT).unwrap();
+    assert_eq!(next.failed, None);
+    file(&next, "later.txt");
+}
+
+#[test]
+fn a_repo_that_fails_leaves_the_others_up_to_date() {
+    let [api, web] = ["api", "web"].map(|name| {
+        let repo = repo_with_readme("# sample\n");
+        let url = format!("https://github.com/acme/{name}.git");
+        git(repo.path(), &["remote", "add", "origin", &url]);
+        repo
+    });
+    let home = Arc::new(TempHome::new());
+    let agent = FakeAgent {
+        name: "fake",
+        script: ONE_TURN,
+        extra: "",
+    };
+    write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    let arms = Arms::open(takod, &[api.path(), web.path()]);
+    let [api, web] = ["api", "web"].map(|name| {
+        let repo = RepoId(format!("github.com/acme/{name}"));
+        let arm = arms.start_in(Some(repo), "fake", "Write notes");
+        let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
+        let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+        started.worktree
+    });
+    let viewer = arms.takod.connect_as(ClientKind::Test);
+    viewer.watch_worktrees(Some(&arms.session)).unwrap();
+    let next_where = |wanted: &dyn Fn(&Worktree) -> bool| loop {
+        let notification = viewer
+            .notifications()
+            .recv_timeout(tako_integration::WAIT)
+            .expect("no change in time");
+        let changed: Worktree = params(&notification);
+        if wanted(&changed) {
+            return changed;
+        }
+    };
+
+    let _repair = break_git(&api, "worktree");
+    fs::write(api.join("later.txt"), "two\n").unwrap();
+    next_where(&|changed| changed.worktree == api && changed.failed.is_some());
+    fs::write(web.join("later.txt"), "two\n").unwrap();
+    let updated = next_where(&|changed| changed.worktree == web);
+    assert_eq!(updated.failed, None);
+    file(&updated, "later.txt");
+    let watched = viewer.watch_worktrees(Some(&arms.session)).unwrap();
+    let failing: Vec<bool> = watched
+        .worktrees
+        .iter()
+        .map(|worktree| worktree.failed.is_some())
+        .collect();
+    assert_eq!(failing, [true, false]);
 }

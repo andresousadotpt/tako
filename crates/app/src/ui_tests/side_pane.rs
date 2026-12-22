@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui::{
     AppContext, Bounds, Entity, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext, point, px,
+    VisualTestContext, point, px, size,
 };
 use gpui_component::diff::DiffSide;
 use serde_json::{Value, json};
@@ -22,6 +22,7 @@ use crate::story_view::StoryView;
 mod empty;
 mod first_load;
 mod narrow;
+mod older;
 mod states;
 mod unlisted;
 
@@ -61,7 +62,7 @@ fn worktree(folder: &str, arm: &str, changes: &[Change]) -> Value {
     json!({
         "worktree": folder,
         "session": "api",
-        "repo": format!("github.com/acme{}", folder.trim_start_matches("/w")),
+        "repo": format!("github.com/acme{}", folder.strip_prefix("/w").unwrap_or(folder)),
         "arms": [arm],
         "branch": "tako/api",
         "base": "a",
@@ -70,6 +71,7 @@ fn worktree(folder: &str, arm: &str, changes: &[Change]) -> Value {
         "more_files": 0,
         "revision": revision.unwrap_or(1),
         "watching": "events",
+        "read_at": "2026-12-21T12:04:00Z",
     })
 }
 

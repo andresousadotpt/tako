@@ -317,7 +317,7 @@ pub fn paused(pause: &ArmPause, agent: &str, zone: &TimeZone) -> String {
         .until
         .as_deref()
         .and_then(|until| until.parse::<Timestamp>().ok())
-        .map(|until| until.to_zoned(zone.clone()).strftime("%H:%M").to_string());
+        .map(|until| hours_and_minutes(until, zone));
     match resumes {
         Some(time) => format!("Paused: {agent} limit. Resumes at {time}"),
         None => format!("Paused: {agent} limit. Tries again soon"),
@@ -603,6 +603,19 @@ pub fn show_last_lines(lines: usize) -> String {
 fn line_count(lines: usize) -> String {
     let noun = if lines == 1 { "line" } else { "lines" };
     format!("{lines} {noun}")
+}
+
+pub fn changes_from(read_at: &str, names_a_repo: bool, zone: &TimeZone) -> String {
+    let whose = if names_a_repo { "its" } else { "the" };
+    let time = read_at.parse::<Timestamp>().map_or_else(
+        |_| read_at.to_string(),
+        |time| hours_and_minutes(time, zone),
+    );
+    format!("You see {whose} changes from {time}.")
+}
+
+fn hours_and_minutes(time: Timestamp, zone: &TimeZone) -> String {
+    time.to_zoned(zone.clone()).strftime("%H:%M").to_string()
 }
 
 pub fn git_failed_in(repo: Option<&str>) -> String {
@@ -1162,6 +1175,15 @@ mod tests {
         assert_eq!(
             prompt_meta(&arm, &serde_json::json!({"kind": "other"})),
             "tester asks for permission"
+        );
+    }
+
+    #[test]
+    fn older_changes_say_when_they_loaded_in_your_time() {
+        let one_hour_east = TimeZone::fixed(jiff::tz::offset(1));
+        assert_eq!(
+            changes_from("2026-12-21T11:04:59.5Z", false, &one_hour_east),
+            "You see the changes from 12:04."
         );
     }
 

@@ -9,6 +9,7 @@ use crate::theme::{TakoTheme, hsla};
 pub enum ButtonKind {
     Primary,
     Secondary,
+    Waiting,
     Danger,
     Disabled,
     Ghost,
@@ -50,6 +51,12 @@ pub fn button(
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
         }
+        ButtonKind::Waiting => base
+            .bg(hsla(palette.background))
+            .border_1()
+            .border_color(hsla(palette.border))
+            .text_color(hsla(palette.faint))
+            .text_role(TextRole::Detail, cx),
         ButtonKind::Danger => {
             let hover = hsla(palette.error.mix(palette.background, 0.15));
             base.bg(hsla(palette.error))

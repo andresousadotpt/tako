@@ -28,6 +28,7 @@ pub async fn watch(
     let reads = targets.iter().map(async |target| {
         live::read(&daemon, target, Some(connection))
             .await
+            .map(|read| read.worktree)
             .map_err(|error| git_failed_in(&daemon, &target.repo, &error))
     });
     let worktrees = futures::future::try_join_all(reads).await?;
@@ -39,10 +40,14 @@ pub fn git_failed(daemon: &Daemon, error: GitError) -> RpcError {
 }
 
 pub fn git_failed_in(daemon: &Daemon, repo: &RepoId, error: &GitError) -> RpcError {
-    RpcError::git_failed(GitFailedData {
+    RpcError::git_failed(git_failure_in(daemon, repo, error))
+}
+
+pub fn git_failure_in(daemon: &Daemon, repo: &RepoId, error: &GitError) -> GitFailedData {
+    GitFailedData {
         repo: Some(repo.clone()),
         ..git_failure(daemon, error)
-    })
+    }
 }
 
 fn git_failure(daemon: &Daemon, error: &GitError) -> GitFailedData {

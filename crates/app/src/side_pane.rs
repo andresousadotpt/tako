@@ -22,7 +22,7 @@ use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
 use crate::terminal_tab::TerminalTab;
 use crate::theme::{TakoTheme, hsla};
-use crate::unlisted_changes::unlisted_changes;
+use crate::unlisted_changes::{older_changes_band, unlisted_changes};
 
 const FILES_PADDING: f32 = 4.;
 
@@ -342,12 +342,17 @@ fn too_many_files(files: &TooManyFiles, cx: &App) -> AnyElement {
 impl Render for SidePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<SidePane>) -> impl IntoElement {
         let body = (!self.shows_the_thread()).then(|| self.body(cx));
+        let shows_changes = !self.shows_the_thread() && self.tab != Tab::Terminal;
+        let older = shows_changes
+            .then(|| older_changes_band(&self.story, self.info(cx), cx))
+            .flatten();
         div()
             .debug_selector(|| "side-pane".to_string())
             .flex()
             .flex_col()
             .size_full()
             .child(self.tabs(cx))
+            .children(older)
             .children(body)
     }
 }

@@ -8,6 +8,7 @@ use super::*;
 
 const GIT_SAYS: &str = "fatal: unable to read tree 8f3c1a2e";
 const TRY_AGAIN: &str = "changes-try-again";
+const OUTPUT_BOX: &str = "changes-output-box";
 const ASK: &str = "changes-ask-an-agent";
 pub const FAILED: &str = "changes-failed";
 pub const LOADING: &str = "changes-loading";
@@ -206,15 +207,50 @@ fn each_session_has_its_own_failure(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_long_output_scrolls_to_the_buttons(cx: &mut TestAppContext) {
+fn a_long_output_scrolls_in_its_own_box(cx: &mut TestAppContext) {
     let takod = takod_with(&[]);
     let output = [GIT_SAYS; 200].join("\n");
     takod.fail_with(method::WORKTREE_WATCH, git_failed(&output));
     let harness = open(takod, cx);
     let pane = bounds(&harness, "side-pane", cx);
-    assert!(bounds(&harness, TRY_AGAIN, cx).top() > pane.bottom());
-    scroll(&harness, -9_000., cx);
     assert!(bounds(&harness, TRY_AGAIN, cx).bottom() <= pane.bottom());
+    let output = bounds(&harness, OUTPUT_BOX, cx);
+    let (text, button) = tops(&harness, cx);
+    scroll_at(&harness, output.center(), -100., cx);
+    assert_eq!(tops(&harness, cx), (text - px(100.), button));
+    scroll_at(&harness, output.center(), 9_000., cx);
+    assert_eq!(tops(&harness, cx), (text, button));
     harness.click(ASK, cx);
     assert_eq!(asked(&harness).len(), 1);
+}
+
+#[gpui::test]
+fn at_the_end_of_the_output_the_wheel_scrolls_the_tab(cx: &mut TestAppContext) {
+    let takod = takod_with(&[]);
+    let output = [GIT_SAYS; 200].join("\n");
+    takod.fail_with(method::WORKTREE_WATCH, git_failed(&output));
+    let harness = open(takod, cx);
+    let window = harness.window(cx).into();
+    VisualTestContext::from_window(window, cx).simulate_resize(size(px(1_400.), px(330.)));
+    cx.run_until_parked();
+    let place = bounds(&harness, OUTPUT_BOX, cx).origin + point(px(20.), px(20.));
+    let (text, button) = tops(&harness, cx);
+    scroll_at(&harness, place, -9_000., cx);
+    let (text_at_the_end, unmoved) = tops(&harness, cx);
+    assert!(text_at_the_end < text);
+    assert_eq!(unmoved, button);
+    scroll_at(&harness, place, -30., cx);
+    let (_, moved) = tops(&harness, cx);
+    assert!(moved < button);
+}
+
+#[gpui::test]
+fn a_short_output_has_no_box(cx: &mut TestAppContext) {
+    let harness = cant_list(cx);
+    assert!(!harness.is_on_screen(OUTPUT_BOX, cx));
+}
+
+fn tops(harness: &Harness, cx: &mut TestAppContext) -> (Pixels, Pixels) {
+    let text = bounds(harness, "changes-output-text", cx).top();
+    (text, bounds(harness, TRY_AGAIN, cx).top())
 }

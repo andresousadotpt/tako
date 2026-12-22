@@ -78,7 +78,7 @@ use tako_protocol::types::{
     Status, StopAllResult, StopReason, Stopping, TerminalId, WaitsFor,
 };
 use tako_protocol::worktree::{
-    ChangedFile, FileStatus, GitFailedData, Watching, Worktree, WorktreeWatchParams,
+    ChangedFile, FailedRead, FileStatus, GitFailedData, Watching, Worktree, WorktreeWatchParams,
     WorktreeWatchResult,
 };
 use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method};
@@ -437,6 +437,24 @@ fn changed_worktree() -> Worktree {
         more_files: 0,
         revision: 1_787_300_000_250,
         watching: Watching::Events,
+        read_at: "2026-12-21T09:41:00Z".to_string(),
+        failed: None,
+    }
+}
+
+fn worktree_with_a_failed_read() -> Worktree {
+    let worktree = changed_worktree();
+    Worktree {
+        failed: Some(FailedRead {
+            at: "2026-12-21T09:42:00Z".to_string(),
+            error: GitFailedData {
+                command: Some("git status".to_string()),
+                exit: Some(128),
+                output: "fatal: unable to read tree 8f3c1a2e".to_string(),
+                repo: Some(worktree.repo.clone()),
+            },
+        }),
+        ..worktree
     }
 }
 
@@ -460,6 +478,10 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
         (
             "worktree-changed",
             notification(method::WORKTREE_CHANGED, changed_worktree()),
+        ),
+        (
+            "worktree-changed-failed-read",
+            notification(method::WORKTREE_CHANGED, worktree_with_a_failed_read()),
         ),
         (
             "session-delete-request",

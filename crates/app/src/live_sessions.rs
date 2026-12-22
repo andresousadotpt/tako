@@ -19,7 +19,7 @@ use tako_protocol::worktree::Worktree;
 use tako_protocol::{CallError, method};
 
 use crate::transcript::{Entry, Transcript};
-use crate::worktrees::{CantList, Listing, LiveWorktrees};
+use crate::worktrees::{CantList, Listing, LiveWorktrees, OlderChanges};
 
 #[derive(Debug, Default)]
 pub struct LiveSessions {
@@ -99,6 +99,10 @@ impl LiveSessions {
 
     pub fn worktree_listing(&self, session: &SessionId) -> Option<&Listing> {
         self.worktrees.listing(session)
+    }
+
+    pub fn older_changes(&self, session: &SessionId) -> Option<OlderChanges> {
+        self.worktrees.older_changes(session)
     }
 
     pub fn start_listing_worktrees(&mut self, session: &SessionId) -> bool {

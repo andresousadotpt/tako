@@ -251,6 +251,8 @@ mod tests {
             more_files: 0,
             revision: 1,
             watching: Watching::Events,
+            read_at: "2026-12-21T12:04:00Z".to_string(),
+            failed: None,
         }
     }
 

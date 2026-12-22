@@ -1,21 +1,26 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use tako_protocol::arm::ArmId;
 use tako_protocol::method;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
-use tako_protocol::worktree::{Watching, Worktree};
+use tako_protocol::worktree::{FailedRead, GitFailedData, Watching, Worktree};
 use tokio::sync::{Mutex as ReadLock, Notify};
 
-use super::reading;
+use super::reading::{self, Reading};
 use super::snapshot::{Snapshot, milliseconds_now};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::git::GitError;
 use crate::git::changes::Change;
 use crate::sessions::file::SessionFile;
+use crate::timestamp;
+use crate::worktree_methods::git_failure_in;
+
+const SHORTEST_SHOWN_FAILURE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
@@ -27,10 +32,64 @@ pub struct Target {
     pub base: String,
 }
 
+struct GoodRead {
+    snapshot: Snapshot,
+    at: String,
+}
+
+impl GoodRead {
+    fn after(before: Option<&GoodRead>, reading: Reading) -> GoodRead {
+        let before = before.map(|good| &good.snapshot);
+        GoodRead {
+            snapshot: Snapshot::next(before, reading, milliseconds_now()),
+            at: timestamp::now(),
+        }
+    }
+}
+
+struct Failing {
+    since: Instant,
+    read: FailedRead,
+}
+
 #[derive(Default)]
 struct Known {
-    snapshot: Option<Snapshot>,
+    good: Option<GoodRead>,
+    failing: Option<Failing>,
     sent: Option<Worktree>,
+}
+
+impl Known {
+    fn fail(&mut self, error: GitFailedData) {
+        let (since, at) = match self.failing.take() {
+            Some(failing) => (failing.since, failing.read.at),
+            None => (Instant::now(), timestamp::now()),
+        };
+        self.failing = Some(Failing {
+            since,
+            read: FailedRead { at, error },
+        });
+    }
+
+    fn shown_failure(&self) -> Option<FailedRead> {
+        self.failing
+            .as_ref()
+            .filter(|failing| failing.since.elapsed() >= SHORTEST_SHOWN_FAILURE)
+            .map(|failing| failing.read.clone())
+    }
+
+    fn is_news(&self, worktree: &Worktree) -> bool {
+        let sent = self.sent.as_ref().map(|sent| Worktree {
+            read_at: worktree.read_at.clone(),
+            ..sent.clone()
+        });
+        sent.as_ref() != Some(worktree)
+    }
+}
+
+pub struct LatestRead {
+    pub worktree: Worktree,
+    pub is_failing: bool,
 }
 
 #[derive(Default)]
@@ -104,6 +163,14 @@ impl LiveWorktrees {
             .insert(worktree.to_path_buf(), watching);
     }
 
+    fn watching(&self, worktree: &Path) -> Watching {
+        self.state()
+            .watching
+            .get(worktree)
+            .copied()
+            .unwrap_or_default()
+    }
+
     pub fn keep_watching(&self, is_followed: impl Fn(&Path) -> bool) {
         self.state()
             .watching
@@ -161,11 +228,11 @@ pub async fn changed_file(
     let live = daemon.worktrees();
     let known = live.known(&target.worktree);
     let is_followed = live.state().watching.contains_key(&target.worktree);
-    if !is_followed || known.lock().await.snapshot.is_none() {
+    if !is_followed || known.lock().await.good.is_none() {
         read(daemon, target, None).await?;
     }
     let known = known.lock().await;
-    Ok(known.snapshot.as_ref().and_then(|snapshot| {
+    Ok(known.good.as_ref().and_then(|GoodRead { snapshot, .. }| {
         let file = snapshot.reading.files.get(path)?;
         Some(FileInWorktree {
             change: file.change.clone(),
@@ -179,7 +246,7 @@ pub async fn read(
     daemon: &Daemon,
     target: &Target,
     asking: Option<ConnectionId>,
-) -> Result<Worktree, GitError> {
+) -> Result<LatestRead, GitError> {
     let live = daemon.worktrees();
     let known = live.known(&target.worktree);
     let mut known = known.lock().await;
@@ -187,21 +254,42 @@ pub async fn read(
     let (worktree, base) = (target.worktree.clone(), target.base.clone());
     let reading = tokio::task::spawn_blocking(move || reading::read(&git, &worktree, &base))
         .await
-        .map_err(|error| GitError::Io(error.into()))??;
-    let snapshot = Snapshot::next(known.snapshot.as_ref(), reading, milliseconds_now());
-    let watching = live.state().watching.get(&target.worktree).copied();
-    let read = worktree_of(target, &snapshot, watching.unwrap_or_default());
-    known.snapshot = Some(snapshot);
-    if known.sent.as_ref() != Some(&read) {
-        known.sent = Some(read.clone());
+        .unwrap_or_else(|error| Err(GitError::Io(error.into())));
+    let good = match reading {
+        Ok(reading) => {
+            known.failing = None;
+            GoodRead::after(known.good.as_ref(), reading)
+        }
+        Err(error) => {
+            if known.failing.is_none() {
+                tracing::warn!(%error, worktree = %target.worktree.display(), "can't read a worktree's changes");
+            }
+            known.fail(git_failure_in(daemon, &target.repo, &error));
+            known.good.take().ok_or(error)?
+        }
+    };
+    let watching = live.watching(&target.worktree);
+    let worktree = worktree_of(target, &good, known.shown_failure(), watching);
+    known.good = Some(good);
+    if known.is_news(&worktree) {
+        known.sent = Some(worktree.clone());
         let mut viewers = live.viewers_of(&target.session);
         viewers.retain(|viewer| Some(*viewer) != asking);
-        daemon.notify_connections(&viewers, method::WORKTREE_CHANGED, &read);
+        daemon.notify_connections(&viewers, method::WORKTREE_CHANGED, &worktree);
     }
-    Ok(read)
+    Ok(LatestRead {
+        worktree,
+        is_failing: known.failing.is_some(),
+    })
 }
 
-fn worktree_of(target: &Target, snapshot: &Snapshot, watching: Watching) -> Worktree {
+fn worktree_of(
+    target: &Target,
+    good: &GoodRead,
+    failed: Option<FailedRead>,
+    watching: Watching,
+) -> Worktree {
+    let snapshot = &good.snapshot;
     let reading = &snapshot.reading;
     Worktree {
         worktree: target.worktree.clone(),
@@ -223,5 +311,7 @@ fn worktree_of(target: &Target, snapshot: &Snapshot, watching: Watching) -> Work
         } else {
             watching
         },
+        read_at: good.at.clone(),
+        failed,
     }
 }

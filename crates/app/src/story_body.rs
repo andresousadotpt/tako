@@ -77,6 +77,8 @@ impl BodyOf {
                     title: labels::DIFF_FAILED,
                     text: message,
                     text_role: TextRole::MonoSmall,
+                    output: None,
+                    indent: PATH_INDENT,
                     ask_error: self.ask_error,
                 };
                 error_band(band, buttons, cx).into_any_element()
@@ -87,6 +89,8 @@ impl BodyOf {
                     title: labels::WORKTREE_GONE,
                     text: labels::WORKTREE_GONE_MEANS.into(),
                     text_role: TextRole::Detail,
+                    output: None,
+                    indent: PATH_INDENT,
                     ask_error: self.ask_error,
                 };
                 error_band(band, buttons, cx).into_any_element()

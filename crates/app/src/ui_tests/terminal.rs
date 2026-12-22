@@ -70,6 +70,7 @@ fn changed_worktree() -> Value {
         "more_files": 0,
         "revision": 1,
         "watching": "events",
+        "read_at": "2026-12-21T12:04:00Z",
     })
 }
 

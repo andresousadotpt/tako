@@ -14,7 +14,7 @@ use crate::parts::context_ring::context_ring;
 use crate::parts::dialog::{dialog_box, title_line};
 use crate::parts::dropdown::dropdown;
 use crate::parts::empty_tab::empty_tab;
-use crate::parts::error_band::{ErrorBand, error_band};
+use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
 use crate::parts::key_cap::key_cap;
@@ -148,6 +148,7 @@ fn controls(cx: &App) -> Div {
                         ButtonKind::Secondary,
                         cx,
                     ))
+                    .child(button("sheet-waiting", "Loading…", ButtonKind::Waiting, cx))
                     .child(button("sheet-primary", "Button", ButtonKind::Primary, cx))
                     .child(button("sheet-danger", "Button", ButtonKind::Danger, cx))
                     .child(button("sheet-disabled", "Button", ButtonKind::Disabled, cx))
@@ -371,6 +372,8 @@ fn diff_failed(cx: &App) -> Div {
         title: "tako couldn't load this diff",
         text: "fatal: unable to read tree 8f3c1a2e".into(),
         text_role: TextRole::MonoSmall,
+        output: None,
+        indent: PATH_INDENT,
         ask_error: None,
     };
     let buttons = vec![

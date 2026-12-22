@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use tako_protocol::storage::RepoId;
-use tako_protocol::worktree::GitFailedData;
+use tako_protocol::worktree::{FailedRead, GitFailedData};
 use tako_protocol::{CallError, RpcError, code};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,27 @@ pub enum WhyNot {
     Other(String),
 }
 
+impl CantList {
+    pub fn from_read(failed: &FailedRead) -> CantList {
+        CantList {
+            why: WhyNot::of_git(failed.error.clone()),
+            at: failed.at.parse().unwrap_or(Timestamp::UNIX_EPOCH),
+        }
+    }
+}
+
 impl WhyNot {
+    fn of_git(failed: GitFailedData) -> WhyNot {
+        let output = failed.output.trim().to_string();
+        match failed.command {
+            Some(_) => WhyNot::GitFailed {
+                repo: failed.repo,
+                output,
+            },
+            None => WhyNot::Other(output),
+        }
+    }
+
     pub fn of(error: &CallError) -> WhyNot {
         match error {
             CallError::TimedOut(_) => WhyNot::NoAnswer,
@@ -48,17 +68,9 @@ impl WhyNot {
 }
 
 fn git_failed(error: &RpcError) -> Option<WhyNot> {
-    let failed: GitFailedData = (error.code == code::GIT_FAILED)
-        .then(|| error.data_as())
-        .flatten()?;
-    let output = failed.output.trim().to_string();
-    Some(match failed.command {
-        Some(_) => WhyNot::GitFailed {
-            repo: failed.repo,
-            output,
-        },
-        None => WhyNot::Other(output),
-    })
+    let is_from_git = error.code == code::GIT_FAILED;
+    let failed = is_from_git.then(|| error.data_as()).flatten()?;
+    Some(WhyNot::of_git(failed))
 }
 
 #[cfg(test)]

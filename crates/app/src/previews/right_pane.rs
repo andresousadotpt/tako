@@ -70,6 +70,7 @@ pub fn sample_worktree(repo: &str, arm: &str, files: &Value) -> Value {
         "more_files": 0,
         "revision": 1,
         "watching": "events",
+        "read_at": "2026-12-21T12:04:00Z",
     })
 }
 
@@ -420,15 +421,93 @@ fn git_cant_read_sync() -> Arc<FakeTakod> {
 
 fn git_says_a_lot() -> Arc<FakeTakod> {
     let takod = sample_takod();
-    let line = "error: object file .git/objects/8f/3c1a2e9b7d40c6f5a1e2b3c4d5e6f708192a3b is empty";
+    let files = [
+        ("client.test.ts", "77ab03de"),
+        ("client.ts", "8f3c1a2e"),
+        ("index.ts", "41d0b7c9"),
+        ("mock.ts", "c2e95f10"),
+        ("pull.ts", "0b6d2f84"),
+        ("push.ts", "e81a47c3"),
+        ("queue.ts", "5f90d1ab"),
+        ("state.ts", "d37c6e02"),
+    ];
+    let line = |(file, object): (&str, &str)| {
+        format!("error: unable to read sha1 file of src/sync/{file} ({object})")
+    };
     let failed = GitFailedData {
         command: Some("git diff".to_string()),
         repo: Some(RepoId(format!("github.com/acme/{SYNC}"))),
         exit: Some(128),
-        output: [line; 60].join("\n"),
+        output: files
+            .repeat(3)
+            .into_iter()
+            .map(line)
+            .collect::<Vec<_>>()
+            .join("\n"),
     };
     takod.fail_with(method::WORKTREE_WATCH, RpcError::git_failed(failed));
     takod
+}
+
+fn older(mut worktree: Value) -> Value {
+    worktree["failed"] = json!({
+        "at": "2026-12-21T12:08:00Z",
+        "error": {
+            "command": "git diff",
+            "exit": 128,
+            "output": "fatal: unable to read tree 8f3c1a2e",
+            "repo": worktree["repo"],
+        },
+    });
+    worktree
+}
+
+fn older_diff() -> Arc<FakeTakod> {
+    let banner = json!([sample_changed_file(BANNER, 4, 1)]);
+    let sync = older(sample_worktree(SYNC, "reader", &json!([])));
+    let takod = with_worktrees(&[sync, sample_worktree(WEB, "tester", &banner)]);
+    takod.set_diff(&sample_worktree_folder(WEB), BANNER, banner_diff());
+    takod
+}
+
+fn older_files() -> Arc<FakeTakod> {
+    let sync_files = json!([
+        sample_changed_file("src/sync/client.test.ts", 42, 0),
+        sample_changed_file("src/sync/client.ts", 9, 2),
+        sample_changed_file("src/sync/index.ts", 1, 1),
+        sample_changed_file("src/sync/mock.ts", 6, 1),
+    ]);
+    let web_files = json!([
+        sample_changed_file("src/components/SyncBanner.test.tsx", 18, 0),
+        sample_changed_file(BANNER, 4, 1),
+        sample_changed_file("src/i18n/en.json", 2, 0),
+    ]);
+    let takod = with_worktrees(&[
+        older(sample_worktree(SYNC, "tester", &sync_files)),
+        sample_worktree(WEB, "writer", &web_files),
+    ]);
+    set_counted_diffs(&takod, SYNC, &sync_files);
+    set_counted_diffs(&takod, WEB, &web_files);
+    takod
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn older_changes_screens() {
+    let mockup = "133-changes-cant-load-more";
+    let trying_again = Look {
+        tries_again: true,
+        ..DIFF
+    };
+    let narrow = Look {
+        window: NARROW,
+        ..DIFF
+    };
+    preview_pane("133-long-output", mockup, git_says_a_lot, DIFF);
+    preview_pane("133-older-diff", mockup, older_diff, DIFF);
+    preview_pane("133-older-files", mockup, older_files, FILES);
+    preview_pane("133-older-trying-again", mockup, older_diff, trying_again);
+    preview_pane("133-older-narrow", mockup, older_diff, narrow);
 }
 
 fn no_answer() -> Arc<FakeTakod> {
@@ -462,7 +541,6 @@ fn unlisted_changes_screens() {
     preview_pane("125-first-load-diff", mockup, no_answer_yet, DIFF);
     preview_pane("125-first-load-files", mockup, no_answer_yet, FILES);
     preview_pane("125-narrow", mockup, git_cant_read_sync, narrow);
-    preview_pane("125-long-output", mockup, git_says_a_lot, DIFF);
 }
 
 fn no_changes() -> Arc<FakeTakod> {

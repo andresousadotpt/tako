@@ -13,12 +13,11 @@ use super::live::{Target, read, targets};
 use super::watch::{self, WorktreeWatcher};
 use crate::daemon::Daemon;
 
-const POLL_EVERY: Duration = Duration::from_secs(2);
+const READ_AGAIN_AFTER: Duration = Duration::from_secs(2);
 
-async fn read_or_log(daemon: &Daemon, target: &Target) {
-    if let Err(error) = read(daemon, target, None).await {
-        tracing::warn!(%error, worktree = %target.worktree.display(), "can't read a worktree's changes");
-    }
+async fn is_read(daemon: &Daemon, target: &Target) -> bool {
+    let latest = read(daemon, target, None).await;
+    latest.is_ok_and(|latest| !latest.is_failing)
 }
 
 struct Follower {
@@ -120,7 +119,7 @@ fn ended_turns(daemon: &Daemon) -> Vec<Target> {
 
 fn read_later(daemon: &Arc<Daemon>, target: Target) {
     let daemon = Arc::clone(daemon);
-    tokio::spawn(async move { read_or_log(&daemon, &target).await });
+    tokio::spawn(async move { read(&daemon, &target, None).await.ok() });
 }
 
 async fn follow(daemon: Arc<Daemon>, mut target: latest::Receiver<Target>, changed: Arc<Notify>) {
@@ -134,10 +133,10 @@ async fn follow(daemon: Arc<Daemon>, mut target: latest::Receiver<Target>, chang
     daemon.worktrees().set_watching(&worktree, watching);
     loop {
         let current = target.borrow_and_update().clone();
-        read_or_log(&daemon, &current).await;
+        let reads_again = !is_read(&daemon, &current).await || watching == Watching::Polling;
         tokio::select! {
             () = changed.notified() => {}
-            () = sleep(POLL_EVERY), if watching == Watching::Polling => {}
+            () = sleep(READ_AGAIN_AFTER), if reads_again => {}
             is_open = target.changed() => if is_open.is_err() {
                 return;
             }

@@ -442,6 +442,7 @@ fn a_file_too_big_for_the_diff_opens_from_its_link(cx: &mut TestAppContext) {
         "more_files": 0,
         "revision": 1,
         "watching": "events",
+        "read_at": "2026-12-21T12:04:00Z",
     });
     takod.notify_app(method::WORKTREE_CHANGED, Some(listed));
     cx.run_until_parked();
