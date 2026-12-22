@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use gpui::{
     App, BorderStyle, Bounds, Edges, Font, FontFeatures, FontStyle, FontWeight, Hsla, Pixels,
     Point, Rgba, ShapedLine, SharedString, Size, StrikethroughStyle, TextAlign, TextRun,
@@ -5,7 +7,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme;
 use tako_protocol::terminal::{GridSize, Rgb};
-use tako_terminal::{Cursor, CursorShape, Look, Row, Screen, Span};
+use tako_terminal::{Cell, Cursor, CursorShape, LinkCells, Look, Row, Screen, Span};
 
 use crate::theme::type_scale::TextRole;
 use crate::theme::{TakoTheme, hsla};
@@ -31,8 +33,31 @@ pub enum CursorLook {
 
 pub struct Source<'a> {
     pub screen: &'a Screen,
+    pub link: &'a [LinkCells],
     pub channel: u32,
     pub is_muted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pointed {
+    pub cell: Cell,
+    pub into_column: f32,
+    pub into_row: f32,
+    pub beyond: Beyond,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Beyond {
+    Above,
+    Inside,
+    Below,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marked {
+    Nothing,
+    Selection,
+    Link,
 }
 
 #[derive(Clone, PartialEq)]
@@ -42,6 +67,7 @@ struct GridStyle {
     text: Hsla,
     background: Hsla,
     selection: Hsla,
+    link: Hsla,
     thumb: Hsla,
     only_color: Option<Hsla>,
     cell_width: Pixels,
@@ -50,6 +76,7 @@ struct GridStyle {
 #[derive(Default)]
 struct ShapedRow {
     revision: Option<u64>,
+    link: Option<Range<u16>>,
     spans: Vec<ShapedSpan>,
     selected: Option<(u16, u16)>,
 }
@@ -96,6 +123,10 @@ pub fn grid_size(area: Size<Pixels>, window: &Window, cx: &App) -> GridSize {
     }
 }
 
+pub fn row_top(row: u16) -> f32 {
+    TOP + ROW_HEIGHT * f32::from(row)
+}
+
 fn cell_width(window: &Window, cx: &App) -> Pixels {
     let text_system = window.text_system();
     let font = styled_font(cx.theme().mono_font_family.clone(), Look::default());
@@ -119,6 +150,7 @@ impl Grid {
             text: color_of(screen.text),
             background: color_of(screen.background),
             selection: hsla(palette.ice_strong),
+            link: hsla(palette.terminal_bright_blue),
             thumb: hsla(palette.border_strong),
             only_color: source.is_muted.then(|| hsla(palette.muted)),
             cell_width: cell_width(window, cx),
@@ -127,9 +159,10 @@ impl Grid {
             self.rows.clear();
         }
         self.rows.resize_with(screen.rows.len(), ShapedRow::default);
-        for (shaped, row) in self.rows.iter_mut().zip(&screen.rows) {
-            if shaped.revision != Some(row.revision) {
-                *shaped = shape_row(row, &style, window);
+        for (place, (shaped, row)) in self.rows.iter_mut().zip(&screen.rows).enumerate() {
+            let link = link_in_row(source.link, place);
+            if shaped.revision != Some(row.revision) || shaped.link != link {
+                *shaped = shape_row(row, link, &style, window);
             }
         }
         self.cursor = screen
@@ -137,6 +170,40 @@ impl Grid {
             .map(|cursor| shape_cursor(cursor, screen, &style, window));
         self.thumb = thumb(screen);
         self.style = Some(style);
+    }
+
+    pub fn cell_width(&self) -> Option<Pixels> {
+        self.style.as_ref().map(|style| style.cell_width)
+    }
+
+    pub fn column_left(&self, column: u16) -> f32 {
+        let width = self.cell_width().map_or(0., f32::from);
+        LEFT + width * f32::from(column)
+    }
+
+    pub fn cell_under(
+        &self,
+        position: Point<Pixels>,
+        area: Bounds<Pixels>,
+        size: GridSize,
+    ) -> Option<Pointed> {
+        let place = position - area.origin - point(px(LEFT), px(TOP));
+        let row = f32::from(place.y) / ROW_HEIGHT;
+        let (column, into_column) = cell_and_rest(place.x / self.cell_width()?, size.columns);
+        let beyond = if row < 0. {
+            Beyond::Above
+        } else if row >= f32::from(size.rows) {
+            Beyond::Below
+        } else {
+            Beyond::Inside
+        };
+        let (row, into_row) = cell_and_rest(row, size.rows);
+        Some(Pointed {
+            cell: Cell { column, row },
+            into_column,
+            into_row,
+            beyond,
+        })
     }
 
     pub fn paint(
@@ -287,20 +354,81 @@ fn paint_line(line: &ShapedLine, origin: Point<Pixels>, window: &mut Window, cx:
     }
 }
 
-fn shape_row(row: &Row, style: &GridStyle, window: &Window) -> ShapedRow {
+fn cell_and_rest(place: f32, cells: u16) -> (u16, f32) {
+    let last = f32::from(cells.saturating_sub(1));
+    let cell = place.floor().clamp(0., last);
+    (cell as u16, (place - cell).clamp(0., 1.))
+}
+
+fn link_in_row(link: &[LinkCells], row: usize) -> Option<Range<u16>> {
+    let cells = link.iter().find(|cells| usize::from(cells.row) == row)?;
+    Some(cells.columns.clone())
+}
+
+fn shape_row(row: &Row, link: Option<Range<u16>>, style: &GridStyle, window: &Window) -> ShapedRow {
+    let marks = [
+        (row.selected.as_ref(), Marked::Selection),
+        (link.as_ref(), Marked::Link),
+    ];
+    let spans = row.spans.iter().flat_map(|span| pieces_of(span, &marks));
     ShapedRow {
         revision: Some(row.revision),
-        spans: row
-            .spans
-            .iter()
-            .map(|span| shape_span(span, style, window))
+        spans: spans
+            .map(|(span, marked)| shape_span(&span, marked, style, window))
             .collect(),
         selected: row.selected.as_ref().map(|cells| (cells.start, cells.end)),
+        link,
     }
 }
 
-fn shape_span(span: &Span, style: &GridStyle, window: &Window) -> ShapedSpan {
+fn pieces_of(span: &Span, marks: &[(Option<&Range<u16>>, Marked)]) -> Vec<(Span, Marked)> {
+    let marked_at = |column: u16| {
+        let mark = marks
+            .iter()
+            .find(|(cells, _)| cells.is_some_and(|cells| cells.contains(&column)));
+        mark.map_or(Marked::Nothing, |(_, marked)| *marked)
+    };
+    if !span.text.is_ascii() {
+        return vec![(span.clone(), marked_at(span.column))];
+    }
+    let end = span.column + span.columns;
+    let edges = marks.iter().filter_map(|(cells, _)| *cells);
+    let mut cuts: Vec<u16> = edges
+        .flat_map(|cells| [cells.start, cells.end])
+        .filter(|cut| (span.column + 1..end).contains(cut))
+        .chain([span.column, end])
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.windows(2)
+        .map(|cut| (part_of(span, cut[0]..cut[1]), marked_at(cut[0])))
+        .collect()
+}
+
+fn part_of(span: &Span, columns: Range<u16>) -> Span {
+    let place = |column: u16| usize::from(column - span.column);
+    let text = span.text.get(place(columns.start)..place(columns.end));
+    Span {
+        column: columns.start,
+        columns: columns.end - columns.start,
+        text: text.unwrap_or_default().to_string(),
+        look: span.look,
+    }
+}
+
+fn shape_span(span: &Span, marked: Marked, style: &GridStyle, window: &Window) -> ShapedSpan {
     let (text, background) = colors_of(span.look, style);
+    let (text, look) = match marked {
+        Marked::Nothing => (text, span.look),
+        Marked::Selection => (style.text, span.look),
+        Marked::Link => (
+            style.link,
+            Look {
+                underline: true,
+                ..span.look
+            },
+        ),
+    };
     let shown = if span.look.hidden {
         " ".repeat(usize::from(span.columns))
     } else {
@@ -310,7 +438,7 @@ fn shape_span(span: &Span, style: &GridStyle, window: &Window) -> ShapedSpan {
         column: span.column,
         columns: span.columns,
         background,
-        line: shape_text(shown, span.look, text, style, window),
+        line: shape_text(shown, look, text, style, window),
     }
 }
 
@@ -460,6 +588,34 @@ mod tests {
     #[test]
     fn the_cursor_covers_both_cells_of_a_wide_character() {
         assert_eq!(character_at(&row(), 5), Some(span(5, 2, "字")));
+    }
+
+    #[test]
+    fn a_selection_cuts_a_run_into_pieces() {
+        let run = span(2, 6, "status");
+        let cells = 4..6;
+        let pieces: Vec<(u16, String, bool)> = pieces_of(
+            &run,
+            &[(Some(&cells), Marked::Selection), (None, Marked::Link)],
+        )
+        .into_iter()
+        .map(|(piece, marked)| (piece.column, piece.text, marked == Marked::Selection))
+        .collect();
+        assert_eq!(
+            pieces,
+            [
+                (2, "st".to_string(), false),
+                (4, "at".to_string(), true),
+                (6, "us".to_string(), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_place_outside_the_grid_is_the_nearest_cell() {
+        assert_eq!(cell_and_rest(2.25, 80), (2, 0.25));
+        assert_eq!(cell_and_rest(-3., 80), (0, 0.));
+        assert_eq!(cell_and_rest(90., 80), (79, 1.));
     }
 
     fn screen_at(first_shown: u64) -> Screen {

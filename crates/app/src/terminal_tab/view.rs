@@ -1,32 +1,49 @@
+mod copy_notice;
+mod links;
+mod pointer;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+use crate::parts::terminal::row_top;
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use gpui::{
-    BoxShadow, Context, EventEmitter, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Pixels, Render, ScrollEvent, Size,
-    StatefulInteractiveElement, Styled, Task, WeakEntity, Window, canvas, div, point, px,
+    AnyWindowHandle, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, HitboxBehavior,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render,
+    StatefulInteractiveElement, Styled, Task, WeakEntity, Window, canvas, div, px,
 };
+#[cfg(test)]
+use gpui::{Point, point};
 use tako_app::terminal::{Channel, Command, Event, LiveTerminal};
 use tako_protocol::terminal::{GridSize, TerminalColors};
-use tako_terminal::Scroll;
+#[cfg(test)]
+use tako_terminal::{Cell, Link};
+use tako_terminal::{Scroll, SelectStep};
 
+use self::copy_notice::CopyNotice;
+use self::links::Links;
+use self::pointer::Pointer;
 use super::keys;
-use crate::actions::PasteIntoTerminal;
+use crate::actions::{CopyFromTerminal, PasteIntoTerminal};
 use crate::labels;
-use crate::parts::terminal::{CursorLook, Grid, Source, grid_size, row_height};
+use crate::parts::raised::raised;
+use crate::parts::terminal::{CursorLook, Grid, Source, grid_size};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const KEY_CONTEXT: &str = "Terminal";
 const BLINK: Duration = Duration::from_millis(500);
+const END_BUTTON_HEIGHT: f32 = 26.;
+const FROM_THE_BOTTOM: f32 = 16.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ViewEvent {
     LaidOut(GridSize),
     PasteNeedsAnswer(String),
+    ProgramCopied { lines: usize },
     ChannelClosed,
 }
 
@@ -55,6 +72,11 @@ pub struct TerminalView {
     has_ended: bool,
     drawn_cursor: Option<CursorPlace>,
     drawn: Option<UnboundedSender<Drawn>>,
+    window: Option<AnyWindowHandle>,
+    area: Option<Bounds<Pixels>>,
+    pointer: Pointer,
+    links: Links,
+    copy_notice: Option<CopyNotice>,
     wheel: Pixels,
     cursor_is_on: bool,
     blink: Option<Task<()>>,
@@ -75,6 +97,11 @@ impl TerminalView {
             has_ended: false,
             drawn_cursor: None,
             drawn: None,
+            window: None,
+            area: None,
+            pointer: Pointer::default(),
+            links: Links::default(),
+            copy_notice: None,
             wheel: Pixels::ZERO,
             cursor_is_on: true,
             blink: None,
@@ -95,6 +122,24 @@ impl TerminalView {
         self.live.as_ref()
     }
 
+    #[cfg(test)]
+    pub fn place_in(&self, cell: Cell, into_column: f32) -> Option<Point<Pixels>> {
+        let grid = self.grid.borrow();
+        let across = f32::from(grid.cell_width()?) * into_column;
+        let middle = f32::midpoint(row_top(cell.row), row_top(cell.row + 1));
+        Some(self.area?.origin + point(px(grid.column_left(cell.column) + across), px(middle)))
+    }
+
+    #[cfg(test)]
+    pub fn shown_link(&self) -> Option<&Link> {
+        self.links.shown.as_ref()
+    }
+
+    #[cfg(test)]
+    pub fn shown_notice(&self) -> Option<&str> {
+        self.copy_notice.as_ref().map(CopyNotice::text)
+    }
+
     pub fn show(
         &mut self,
         channel: Channel,
@@ -110,6 +155,8 @@ impl TerminalView {
                 self.colors = Some(colors);
                 self.told_focus = false;
                 self.live = Some(live);
+                self.forget_the_pointer();
+                self.forget_the_link(cx);
                 self.channel += 1;
                 self.events = follow(events, cx);
             }
@@ -155,14 +202,22 @@ impl TerminalView {
 
     fn on_event(&mut self, event: Event, cx: &mut Context<TerminalView>) {
         match event {
-            Event::Changed => cx.notify(),
+            Event::Changed => {
+                self.check_the_link();
+                cx.notify();
+            }
+            Event::SelectedText(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            Event::LinkFound(question, link) => self.on_link(question, link, cx),
+            Event::ProgramCopied => self.copy_for_the_program(cx),
             Event::PasteNeedsAnswer(text) => cx.emit(ViewEvent::PasteNeedsAnswer(text)),
             Event::OutputEnded | Event::CantRestore => cx.emit(ViewEvent::ChannelClosed),
         }
     }
 
-    fn laid_out(&mut self, area: Size<Pixels>, window: &Window, cx: &mut Context<TerminalView>) {
-        let size = grid_size(area, window, cx);
+    fn laid_out(&mut self, area: Bounds<Pixels>, window: &Window, cx: &mut Context<TerminalView>) {
+        self.window = Some(window.window_handle());
+        self.area = Some(area);
+        let size = grid_size(area.size, window, cx);
         if self.size.replace(size) != Some(size) {
             self.send(Command::Resize(size));
             cx.emit(ViewEvent::LaidOut(size));
@@ -222,15 +277,29 @@ impl TerminalView {
         }
     }
 
-    fn on_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
-        let row = row_height();
-        self.wheel += event.delta.pixel_delta(row).y;
-        let lines = (self.wheel / row).trunc();
-        if lines != 0. {
-            self.wheel -= row * lines;
-            self.send(Command::Wheel(-(lines as isize)));
-        }
-        cx.stop_propagation();
+    fn on_copy(&mut self, _: &CopyFromTerminal, _: &mut Window, _: &mut Context<TerminalView>) {
+        self.send(Command::Select(SelectStep::Copy));
+    }
+
+    fn copy_for_the_program(&mut self, cx: &mut Context<TerminalView>) {
+        let copied = self.live.as_ref().and_then(LiveTerminal::take_copied);
+        let Some(text) = copied.filter(|_| self.has_focus_now(cx)) else {
+            return;
+        };
+        let lines = text.lines().count();
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.emit(ViewEvent::ProgramCopied { lines });
+    }
+
+    fn has_focus_now(&self, cx: &mut Context<TerminalView>) -> bool {
+        let focus = self.focus.clone();
+        self.window.is_some_and(|window| {
+            window
+                .update(cx, |_, window, _| {
+                    focus.is_focused(window) && window.is_window_active()
+                })
+                .unwrap_or(false)
+        })
     }
 
     fn go_to_the_end(&mut self) {
@@ -249,28 +318,17 @@ impl TerminalView {
     fn end_button(&self, cx: &Context<TerminalView>) -> impl IntoElement {
         let palette = cx.palette();
         let hover = hsla(palette.fill);
-        div()
+        raised(END_BUTTON_HEIGHT / 2., cx)
             .id("go-to-the-end")
             .debug_selector(|| "go-to-the-end".to_string())
+            .occlude()
             .absolute()
             .right(px(28.))
-            .bottom(px(16.))
-            .flex()
+            .bottom(px(FROM_THE_BOTTOM))
             .items_center()
             .gap(px(10.))
-            .h(px(26.))
+            .h(px(END_BUTTON_HEIGHT))
             .px(px(11.))
-            .rounded(px(13.))
-            .border_1()
-            .border_color(hsla(palette.border))
-            .bg(hsla(palette.raised))
-            .shadow(vec![BoxShadow {
-                color: Hsla::black().opacity(palette.shadow_alpha),
-                offset: point(px(0.), px(8.)),
-                blur_radius: px(24.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
             .text_role(TextRole::Detail, cx)
             .text_color(hsla(palette.text_soft))
             .cursor_pointer()
@@ -298,6 +356,9 @@ impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
         self.follow_theme(cx);
         let is_focused = self.follow_focus(window);
+        if !window.is_window_active() {
+            self.forget_the_link(cx);
+        }
         let (is_at_end, blinks) = self.live.as_ref().map_or((true, false), |live| {
             live.read_screen(|screen| {
                 let blinks = screen.cursor.is_some_and(|cursor| cursor.blinks);
@@ -306,7 +367,9 @@ impl Render for TerminalView {
         });
         self.keep_blinking(blinks && is_focused, cx);
         let cursor = self.cursor_look(is_focused);
+        let pointer = self.pointer_look(window);
         let laid_out = cx.weak_entity();
+        let listening = laid_out.clone();
         let grid = Rc::clone(&self.grid);
         div()
             .id("terminal-screen")
@@ -315,30 +378,33 @@ impl Render for TerminalView {
             .size_full()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            .on_action(cx.listener(TerminalView::on_copy))
             .on_action(cx.listener(TerminalView::on_paste))
             .on_key_down(cx.listener(TerminalView::on_key))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|view, _, window, cx| view.focus.focus(window, cx)),
-            )
+            .on_modifiers_changed(cx.listener(TerminalView::on_modifiers))
             .on_scroll(cx.listener(TerminalView::on_wheel))
             .child(
                 canvas(
                     move |bounds, window, cx| {
                         laid_out
                             .update(cx, |view, cx| {
-                                view.laid_out(bounds.size, window, cx);
+                                view.laid_out(bounds, window, cx);
                                 view.shape(window, cx);
                             })
                             .ok();
+                        window.insert_hitbox(bounds, HitboxBehavior::Normal)
                     },
-                    move |bounds, (), window, cx| {
+                    move |bounds, hitbox, window, cx| {
                         grid.borrow().paint(bounds, cursor, window, cx);
+                        window.set_cursor_style(pointer, &hitbox);
+                        pointer::listen(&listening, &hitbox, window);
                     },
                 )
                 .size_full(),
             )
             .children((!is_at_end).then(|| self.end_button(cx)))
+            .children(self.shown_copy_notice(is_at_end, cx))
+            .children(self.link_box(cx))
     }
 }
 
@@ -347,9 +413,13 @@ impl TerminalView {
         let Some(live) = &self.live else {
             return;
         };
+        let link = self
+            .link_with_its_address()
+            .map_or(vec![], |link| link.cells.clone());
         let is_blank = live.read_screen(|screen| {
             let source = Source {
                 screen,
+                link: &link,
                 channel: self.channel,
                 is_muted: self.is_muted,
             };

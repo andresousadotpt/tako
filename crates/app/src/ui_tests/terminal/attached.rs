@@ -29,12 +29,11 @@ fn output_of_a_program_writes_nothing_back(cx: &mut TestAppContext) {
     cx.write_to_clipboard(ClipboardItem::new_string("mine".to_string()));
     print(
         &harness,
-        "\u{1b}[6n\u{1b}[c\u{1b}]52;c;c3RvbGVu\u{7}\u{1b}]52;c;?\u{7}\u{1b}]10;?\u{7}done",
+        "\u{1b}[6n\u{1b}[c\u{1b}]52;c;?\u{7}\u{1b}]10;?\u{7}done",
     );
     wait_for_text(&harness, "done", cx);
     assert!(got_nothing(&harness));
-    let copied = cx.read_from_clipboard().and_then(|item| item.text());
-    assert_eq!(copied.as_deref(), Some("mine"));
+    assert_eq!(copied(cx).as_deref(), Some("mine"));
 }
 
 #[gpui::test]

@@ -15,6 +15,7 @@ use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::terminal::TerminalExit;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
+use tako_terminal::Link;
 
 use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
@@ -179,6 +180,36 @@ pub fn paste_lines(lines: usize) -> String {
         1 => "Paste 1 line?".to_string(),
         lines => format!("Paste {lines} lines?"),
     }
+}
+
+pub fn what_a_link_does(link: &Link) -> &'static str {
+    if !link.opens {
+        "tako only opens web and mail links"
+    } else if link.address.starts_with("mailto:") {
+        "⌘ click opens it in your mail app"
+    } else {
+        "⌘ click opens it in your browser"
+    }
+}
+
+pub fn more_characters(left_out: usize) -> String {
+    let characters = thousands(u32::try_from(left_out).unwrap_or(u32::MAX));
+    match left_out {
+        1 => "and 1 more character".to_string(),
+        _ => format!("and {characters} more characters"),
+    }
+}
+
+pub fn program_copied(program: Option<&str>, lines: usize) -> String {
+    let program = program.unwrap_or("A program");
+    let lines = match lines {
+        0 | 1 => "1 line".to_string(),
+        lines => format!(
+            "{} lines",
+            thousands(u32::try_from(lines).unwrap_or(u32::MAX))
+        ),
+    };
+    format!("{program} copied {lines} to your clipboard")
 }
 
 pub fn added_lines(lines: u32) -> String {
@@ -721,6 +752,19 @@ mod tests {
 
     const CLAUDE_CODE: &str = "Claude Code";
     const WORKTREE: &str = "/Users/example/.tako/worktrees/api/claude-code-1";
+
+    #[test]
+    fn a_copy_names_the_program_and_counts_the_lines() {
+        assert_eq!(
+            program_copied(Some("vim"), 1),
+            "vim copied 1 line to your clipboard"
+        );
+        assert_eq!(
+            program_copied(None, 1_200),
+            "A program copied 1,200 lines to your clipboard"
+        );
+        assert_eq!(more_characters(1_200), "and 1,200 more characters");
+    }
 
     fn arm(state: ArmState, in_turn: bool) -> SessionArm {
         SessionArm {

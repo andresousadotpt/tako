@@ -7,7 +7,10 @@ use std::thread;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use tako_protocol::terminal::{GridSize, TerminalChannel, TerminalColors};
-use tako_terminal::{GhosttyCore, KeyPress, Screen, Scroll, TerminalCore};
+use tako_terminal::{
+    Cell, GhosttyCore, KeyPress, Link, Modifiers, MouseEvent, Screen, Scroll, SelectStep,
+    TerminalCore,
+};
 
 use super::inbox::Inbox;
 use super::worker::Worker;
@@ -48,15 +51,42 @@ pub enum Command {
     Paste { text: String, confirmed: bool },
     Focus(bool),
     Scroll(Scroll),
-    Wheel(isize),
+    Mouse(MouseEvent),
+    Wheel(Wheel),
+    Select(SelectStep),
+    FindLink(LinkQuestion),
     Resize(GridSize),
     SetColors(TerminalColors),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wheel {
+    pub lines: isize,
+    pub x: f32,
+    pub y: f32,
+    pub modifiers: Modifiers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkQuestion {
+    pub cell: Cell,
+    pub asked_by: AskedBy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskedBy {
+    ThePointer,
+    NewOutput,
+    AClick,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Changed,
     PasteNeedsAnswer(String),
+    SelectedText(String),
+    LinkFound(LinkQuestion, Option<Link>),
+    ProgramCopied,
     OutputEnded,
     CantRestore,
 }
@@ -64,10 +94,22 @@ pub enum Event {
 pub(super) struct Shared {
     screen: Mutex<Screen>,
     is_unread: AtomicBool,
+    copied: Mutex<Option<String>>,
     events: UnboundedSender<Event>,
 }
 
 impl Shared {
+    pub(super) fn keep_copied(&self, text: String) {
+        let before = self.copied().replace(text);
+        if before.is_none() {
+            self.tell(Event::ProgramCopied);
+        }
+    }
+
+    fn copied(&self) -> MutexGuard<'_, Option<String>> {
+        self.copied.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(super) fn change_screen<R>(&self, change: impl FnOnce(&mut Screen) -> R) -> R {
         let changed = change(&mut self.screen());
         if !self.is_unread.swap(true, Ordering::SeqCst) {
@@ -110,6 +152,7 @@ impl LiveTerminal {
         let shared = Arc::new(Shared {
             screen: Mutex::default(),
             is_unread: AtomicBool::new(false),
+            copied: Mutex::default(),
             events,
         });
         let socket = channel.socket.try_clone()?;
@@ -132,6 +175,10 @@ impl LiveTerminal {
 
     pub fn read_screen<R>(&self, read: impl FnOnce(&Screen) -> R) -> R {
         self.shared.read_screen(read)
+    }
+
+    pub fn take_copied(&self) -> Option<String> {
+        self.shared.copied().take()
     }
 }
 

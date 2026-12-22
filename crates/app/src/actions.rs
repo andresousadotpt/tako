@@ -20,6 +20,7 @@ actions!(
         ToggleCommandPalette,
         StopAllAndQuit,
         InstallCli,
+        CopyFromTerminal,
         PasteIntoTerminal,
         ClearTerminal,
         UseSameAppearanceAsMacOs,
@@ -40,6 +41,7 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
         KeyBinding::new("cmd-s", SaveFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("cmd-c", CopyFromTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new("cmd-v", PasteIntoTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new(
             "shift-cmd-k",

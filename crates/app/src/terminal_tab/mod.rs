@@ -1,13 +1,14 @@
+mod attachment;
 mod bands;
 mod fit;
 mod keys;
-mod link;
 mod menu;
 mod places;
 mod question;
 mod row;
 pub mod speed;
 mod view;
+mod who_copied;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -26,11 +27,11 @@ use tako_protocol::terminal::{CantStartShellData, GridSize, TerminalOpenParams, 
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
-use self::link::Attachment;
+use self::attachment::Attachment;
 use self::menu::{ButtonPlaces, MenuKind, OpenMenu};
 use self::question::{Asking, Question};
-pub use self::view::KEY_CONTEXT;
-use self::view::TerminalView;
+pub use self::view::{KEY_CONTEXT, TerminalView};
+use self::who_copied::NamingWhoCopied;
 use crate::actions::ClearTerminal;
 use crate::connection::Connection;
 use crate::labels;
@@ -90,6 +91,7 @@ pub struct TerminalTab {
     hovered: Option<ItemKey>,
     ask_error: Option<String>,
     is_opening: bool,
+    naming_who_copied: Option<NamingWhoCopied>,
     next_number: u32,
     wants_focus: Option<FocusHandle>,
     _subscription: Subscription,
@@ -115,6 +117,7 @@ impl TerminalTab {
             hovered: None,
             ask_error: None,
             is_opening: false,
+            naming_who_copied: None,
             next_number: 0,
             wants_focus: None,
             _subscription: subscription,

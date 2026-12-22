@@ -4,4 +4,4 @@ mod live;
 mod worker;
 
 pub use lists::{ListedTerminal, TerminalKey, TerminalLists};
-pub use live::{Channel, Command, Event, LiveTerminal};
+pub use live::{AskedBy, Channel, Command, Event, LinkQuestion, LiveTerminal, Wheel};

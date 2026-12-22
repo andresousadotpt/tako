@@ -1,8 +1,6 @@
-use gpui::{
-    App, BoxShadow, Div, Hsla, InteractiveElement, ParentElement, SharedString, Stateful, Styled,
-    div, point, px,
-};
+use gpui::{App, Div, InteractiveElement, ParentElement, SharedString, Stateful, Styled, div, px};
 
+use crate::parts::raised::raised;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -14,26 +12,13 @@ pub struct MenuRow {
 }
 
 pub fn menu_box(id: &'static str, width: f32, cx: &App) -> Stateful<Div> {
-    let palette = cx.palette();
-    div()
+    raised(10., cx)
         .id(id)
         .debug_selector(move || id.to_string())
         .occlude()
-        .flex()
         .flex_col()
         .w(px(width))
         .p(px(6.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(hsla(palette.border))
-        .bg(hsla(palette.raised))
-        .shadow(vec![BoxShadow {
-            color: Hsla::black().opacity(palette.shadow_alpha),
-            offset: point(px(0.), px(8.)),
-            blur_radius: px(24.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
 }
 
 pub fn menu_row(row: MenuRow, cx: &App) -> Stateful<Div> {

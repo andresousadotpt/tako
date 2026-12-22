@@ -14,6 +14,7 @@ use super::*;
 use crate::appearance::{self, Appearance};
 use crate::side_pane::Tab;
 
+mod links_and_clipboard;
 mod outputs;
 
 const LONGEST_WAIT: Duration = Duration::from_secs(5);

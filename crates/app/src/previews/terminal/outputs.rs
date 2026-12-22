@@ -113,3 +113,33 @@ pub const DEV_SERVER: &str = "\
 \r\n\
 \u{1b}[90m12:05:02\u{1b}[0m \u{1b}[1;36m[vite]\u{1b}[0m \u{1b}[32mhmr update\u{1b}[0m /src/SyncBanner.tsx\r\n\
 ";
+
+pub const PULL_REQUEST: &str = "\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % gh pr create\r\n\
+\r\n\
+\u{1b}[90mCreating pull request for \u{1b}[36mtako/retry\u{1b}[90m into \u{1b}[36mmain\u{1b}[0m\r\n\
+\r\n\
+Opened \u{1b}]8;;https://github.com/example/sync-service/pull/218\u{1b}\\pull request 218\u{1b}]8;;\u{1b}\\\r\n\
+\r\n\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % ";
+
+pub const FILE_LINK: &str = "\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % cat report.txt\r\n\
+See \u{1b}]8;;file:///Applications/Example.app\u{1b}\\the full report\u{1b}]8;;\u{1b}\\\r\n\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % ";
+
+pub const MAIL_LINK: &str = "\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % cat report.txt\r\n\
+Ask \u{1b}]8;;mailto:reports@example.com\u{1b}\\the report team\u{1b}]8;;\u{1b}\\\r\n\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % ";
+
+pub const FIVE_LINES_COPIED: &str = "\u{1b}]52;c;YQpiCmMKZAplCg==\u{7}";
+
+pub const VIM: &str = "\
+\u{1b}[?1049h\u{1b}[90m  1 \u{1b}[34mexport async function\u{1b}[0m withRetry<T>(\r\n\
+\u{1b}[90m  2 \u{1b}[0m  fn: () => Promise<T>,\r\n\
+\u{1b}[90m  3 \u{1b}[0m  tries = 3,\r\n\
+\u{1b}[90m  4 \u{1b}[0m): Promise<T> {\r\n\
+\u{1b}[90m  5 \u{1b}[34m  for\u{1b}[0m (let i = 0; i < tries; i++) {\r\n\
+\u{1b}[34m~\r\n~\r\n~\u{1b}[0m\r\n\
+5 lines yanked\u{1b}[1;5H";

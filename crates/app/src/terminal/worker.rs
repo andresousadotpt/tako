@@ -3,11 +3,11 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use tako_terminal::{
-    Input, Modes, Modifiers, MouseAction, MouseButton, MouseEvent, Scroll, TerminalCore,
+    Input, Modes, MouseAction, MouseButton, MouseEvent, Request, Scroll, SelectStep, TerminalCore,
 };
 
 use super::inbox::{Inbox, Work};
-use super::live::{Command, Event, Shared};
+use super::live::{Command, Event, Shared, Wheel};
 
 const PAUSE_WHILE_UNREAD: Duration = Duration::from_millis(4);
 const LONGEST_DRAWING: Duration = Duration::from_secs(1);
@@ -21,6 +21,7 @@ pub(super) struct Worker<Core> {
     modes: Modes,
     is_at_end: bool,
     wheel_lines: isize,
+    has_selection: bool,
     is_unpublished: bool,
     published_at: Instant,
     drawing_since: Option<Instant>,
@@ -41,6 +42,7 @@ impl<Core: TerminalCore> Worker<Core> {
             modes: Modes::default(),
             is_at_end: true,
             wheel_lines: 0,
+            has_selection: false,
             is_unpublished: false,
             published_at: Instant::now(),
             drawing_since: None,
@@ -71,7 +73,11 @@ impl<Core: TerminalCore> Worker<Core> {
     }
 
     fn feed(&mut self, output: &[u8]) {
-        drop(self.core.feed(output));
+        for request in self.core.feed(output) {
+            if let Request::CopyToClipboard(text) = request {
+                self.shared.keep_copied(text);
+            }
+        }
         self.is_unpublished = true;
         self.drawing_since = self
             .core
@@ -112,7 +118,13 @@ impl<Core: TerminalCore> Worker<Core> {
             Command::Paste { text, confirmed } => self.paste(text, confirmed),
             Command::Focus(focused) => self.send(Input::Focus(focused)),
             Command::Scroll(by) => self.scroll(by),
-            Command::Wheel(lines) => self.turn_wheel(lines),
+            Command::Mouse(event) => self.send(Input::Mouse(event)),
+            Command::Wheel(wheel) => self.turn_wheel(wheel),
+            Command::Select(step) => self.select(step),
+            Command::FindLink(question) => {
+                let link = self.core.link_at(question.cell);
+                self.shared.tell(Event::LinkFound(question, link));
+            }
             Command::Resize(size) => {
                 drop(self.core.resize(size));
                 self.is_unpublished = true;
@@ -128,6 +140,7 @@ impl<Core: TerminalCore> Worker<Core> {
         if self.keys.is_none() {
             return;
         }
+        self.forget_the_selection();
         if !self.is_at_end {
             self.scroll(Scroll::Bottom);
         }
@@ -141,6 +154,7 @@ impl<Core: TerminalCore> Worker<Core> {
         let asked = text.clone();
         match self.core.encode(Input::Paste { text, confirmed }) {
             Ok(bytes) => {
+                self.forget_the_selection();
                 self.scroll(Scroll::Bottom);
                 self.write(bytes);
             }
@@ -167,14 +181,11 @@ impl<Core: TerminalCore> Worker<Core> {
         self.is_unpublished = true;
     }
 
-    fn turn_wheel(&mut self, lines: isize) {
-        if self.modes.takes_mouse {
-            return;
+    fn turn_wheel(&mut self, wheel: Wheel) {
+        if !self.modes.full_screen && !self.modes.takes_mouse {
+            return self.scroll(Scroll::Lines(wheel.lines));
         }
-        if !self.modes.full_screen {
-            return self.scroll(Scroll::Lines(lines));
-        }
-        self.wheel_lines += lines;
+        self.wheel_lines += wheel.lines;
         let steps = self.wheel_lines / LINES_PER_WHEEL_STEP;
         self.wheel_lines -= steps * LINES_PER_WHEEL_STEP;
         let button = if steps < 0 {
@@ -185,10 +196,28 @@ impl<Core: TerminalCore> Worker<Core> {
         for _ in 0..steps.unsigned_abs() {
             self.send(Input::Mouse(MouseEvent {
                 action: MouseAction::Press(button),
-                x: 0.,
-                y: 0.,
-                modifiers: Modifiers::default(),
+                x: wheel.x,
+                y: wheel.y,
+                modifiers: wheel.modifiers,
             }));
+        }
+    }
+
+    fn select(&mut self, step: SelectStep) {
+        self.has_selection = match step {
+            SelectStep::Start { .. } | SelectStep::Extend { .. } => true,
+            SelectStep::Copy => self.has_selection,
+            SelectStep::Clear => false,
+        };
+        self.is_unpublished |= step != SelectStep::Copy;
+        if let Some(text) = self.core.select(step) {
+            self.shared.tell(Event::SelectedText(text));
+        }
+    }
+
+    fn forget_the_selection(&mut self) {
+        if self.has_selection {
+            self.select(SelectStep::Clear);
         }
     }
 }

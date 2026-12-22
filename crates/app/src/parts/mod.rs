@@ -11,6 +11,7 @@ pub mod key_cap;
 pub mod menu;
 pub mod model_cell;
 pub mod question;
+pub mod raised;
 pub mod repo_badge;
 pub mod sheet;
 pub mod status_line;

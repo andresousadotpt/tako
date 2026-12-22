@@ -128,7 +128,7 @@ Both sides run a **terminal core**, or core for short: libghostty-vt's parser an
 | Channel         | `takod::terminals::channel`               | `terminal.attach`: the snapshot, live output, and the keys                                                                       |
 | Client          | `tako_protocol::client`                   | A connection that hands over its socket and the bytes it already read                                                            |
 | Terminal thread | `crates/app/src/terminal/`                | Reads the channel, feeds the app's core, encodes keys, and hands changed rows to the view                                        |
-| Terminal view   | `crates/app/src/parts/terminal.rs`        | Draws the rows, the cursor, and the selection                                                                                    |
+| Terminal view   | `crates/app/src/parts/terminal.rs`        | Draws the rows, the cursor, the selection, and the link you point at                                                             |
 
 ### The shell
 
@@ -408,9 +408,13 @@ tako uses **its own small binding** to the official prebuilt library.
 
 **Mouse:**
 
-- **Select** with a drag, a double-click for a word, a triple-click for a line. A copy joins lines that only wrapped, and leaves out spaces at the end.
-- **A program that asks for the mouse gets it.** Hold ⇧ to select anyway.
+- **Select** with a drag, a double-click for a word, a triple-click for a line. A copy joins lines that only wrapped, and leaves out spaces at the end. A drag past the top or the bottom scrolls. Typing or a paste clears the selection.
+- **A program that asks for the mouse gets it.** Hold ⇧ to select anyway. With ⌘ held, the program gets nothing.
 - **Links:** web and mail addresses in the text, and links a program sets (OSC 8). Hold ⌘ over one to see its address. ⌘+click opens it. If tako doesn't open that kind of address, it says why: "tako only opens web and mail links" ([screen 74](../../design/previews/terminal/74-links-and-clipboard.png)).
+    - A mail link says "⌘ click opens it in your mail app".
+    - A long address goes over more lines. If it still doesn't fit, the box shows the start, with the whole site name, and then "and 1,200 more characters". If the pane is too small for the site name, no box shows and the link doesn't open.
+    - Near an edge, the box moves left, or above the link. It stays inside the pane.
+- **When a program sets your clipboard,** a notice shows for 4 seconds: "vim copied 5 lines to your clipboard". For one line, it says "1 line". With no program in front, it says "A program". A new copy replaces the old notice. When you're scrolled up, it sits above **Go to the end**. Your own copies show no notice.
 
 **Accessibility:** the view has the terminal role. VoiceOver reads the rows on screen, and the cursor's line when it changes. Color is never the only sign in tako's own parts.
 
@@ -553,6 +557,7 @@ A link's text can say anything, so the box shows where it goes. What opens is ex
 - **A site name with letters outside ASCII** shows in its `xn--` form, so a look-alike letter can't pass for another.
 - **Any other character outside visible ASCII** shows as a code, like `%E2%80%AE`. So no character can hide, or change the direction of the text.
 - **A user name before the site** is left out: `https://example.com@evil.example/` shows and opens `https://evil.example/`.
+- **A click checks again.** If the output changed the link since you pressed the button, nothing opens.
 
 ### Tests
 
@@ -560,7 +565,7 @@ A link's text can say anything, so the box shows where it goes. What opens is ex
 - **Binding:** the size and layout of each C struct against the library's own type list (`ghostty_type_json`). A wrong sha256 stops the build.
 - **Random bytes** into the core: half a second in `cargo test`, and 60 seconds per release with `cargo test -p tako-terminal random -- --ignored`. No crash.
 - **PTY,** with real processes: the environment and folder, exit codes and signals, a resize, the program in front, and what ends after SIGHUP, SIGTERM, and SIGKILL.
-- **Unit:** the environment list, title cleaning, real addresses, which links open, key encoding with ⌥, and the paste question.
+- **Unit:** the environment list, title cleaning, real addresses, which links open, where the link box goes, key encoding with ⌥, and the paste question.
 - **Socket,** with a small script as the shell:
     - Open, type, resize, exit with a code, and close.
     - Bytes read with the attach result reach the terminal.
@@ -570,7 +575,7 @@ A link's text can say anything, so the box shows where it goes. What opens is ex
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell and with a change that isn't committed too, and 51 terminals.
     - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. `make test-e2e` does it with the real `takod` in a private copy. A program with a copy of the channel can't type.
-- **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, and composed text.
+- **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, selecting and copying, the mouse for programs, each rule for links and the clipboard, and composed text.
 
 ## Plan
 
@@ -603,6 +608,7 @@ None. The user answered each question on 2026-12-22:
 - **"Close this terminal?" names the program in front,** not the title ([Closing and ending](#closing-and-ending)).
 - **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
 - **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.
+- **Six states of links and the clipboard need no new drawing:** a mail link, a long address, a box near an edge, one copied line, no program in front, and how long the notice stays ([Drawing](#drawing)).
 
 ## Sources
 
