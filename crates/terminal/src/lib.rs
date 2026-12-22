@@ -10,7 +10,7 @@ pub use crate::core::{
     BadSnapshot, Cell, CoreFailed, Link, LinkCells, Request, Scroll, SelectBy, SelectStep,
     SnapshotError, TerminalCore, UnsafePaste,
 };
-pub use ghostty::{GhosttyCore, library_version};
+pub use ghostty::{GhosttyCore, columns_of, library_version};
 pub use input::{Input, Key, KeyPress, Modifiers, MouseAction, MouseButton, MouseEvent};
 pub use screen::{Cursor, CursorShape, Look, Modes, Row, Screen, ScrollPosition, Span};
 pub use tako_protocol::terminal::{GridSize, Rgb, TerminalColors};

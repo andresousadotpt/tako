@@ -63,6 +63,15 @@ fn are_close(one: Pixels, other: Pixels) -> bool {
     f32::from(one - other).abs() < 0.01
 }
 
+fn go_to_the_last_column(harness: &Harness, cx: &mut TestAppContext) -> Bounds<Pixels> {
+    let before = list_place(harness, 0..0, cx).unwrap();
+    print(harness, "\u{1b}[1;999H");
+    wait_until("the cursor in the last column", cx, |cx| {
+        list_place(harness, 0..0, cx).is_some_and(|now| now.left() > before.left())
+    });
+    list_place(harness, 0..0, cx).unwrap()
+}
+
 fn press_that_types(harness: &Harness, key: &'static str, typed: &str, cx: &mut TestAppContext) {
     let mut keystroke = Keystroke::parse(key).unwrap();
     keystroke.key_char = Some(typed.to_string());
@@ -130,6 +139,34 @@ fn the_list_of_macos_is_at_the_text_you_compose(cx: &mut TestAppContext) {
     assert!(are_close(all.left(), start.x));
     assert!(last.left() > all.left());
     assert!(are_close(last.right(), all.right()));
+}
+
+#[gpui::test]
+fn text_with_no_room_moves_left_and_takes_the_list_along(cx: &mut TestAppContext) {
+    let harness = open_and_focus(PROMPT, cx);
+    let last_cell = go_to_the_last_column(&harness, cx);
+    let cells = |count: f32| last_cell.size.width * count;
+    compose(&harness, "さいし", cx);
+    let all = list_place(&harness, 0..3, cx).unwrap();
+    assert!(are_close(all.right(), last_cell.right()));
+    assert!(are_close(all.size.width, cells(6.)));
+    let middle = list_place(&harness, 1..2, cx).unwrap();
+    assert!(are_close(middle.left(), all.left() + cells(2.)));
+    assert!(are_close(middle.size.width, cells(2.)));
+}
+
+#[gpui::test]
+fn the_list_stays_in_the_row_when_the_text_is_longer(cx: &mut TestAppContext) {
+    let harness = open_and_focus(PROMPT, cx);
+    let row_start = place(&harness, 0, 0, 0., cx);
+    let last_cell = go_to_the_last_column(&harness, cx);
+    compose(&harness, &"さ".repeat(500), cx);
+    let hidden = list_place(&harness, 0..1, cx).unwrap();
+    assert!(are_close(hidden.left(), row_start.x));
+    assert!(are_close(hidden.size.width, px(0.)));
+    let end = list_place(&harness, 499..500, cx).unwrap();
+    assert!(are_close(end.right(), last_cell.right()));
+    assert!(are_close(end.size.width, last_cell.size.width * 2.));
 }
 
 #[gpui::test]

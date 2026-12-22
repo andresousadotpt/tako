@@ -458,6 +458,7 @@ pub(super) const FOCUS_LOST: c_int = 1;
 
 unsafe extern "C" {
     pub(super) fn ghostty_version() -> *const c_char;
+    pub(super) fn ghostty_unicode_codepoint_width(codepoint: u32) -> u8;
     #[cfg(test)]
     pub(super) fn ghostty_type_json() -> *const c_char;
 

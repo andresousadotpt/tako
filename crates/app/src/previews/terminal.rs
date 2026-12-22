@@ -14,6 +14,7 @@ use super::*;
 use crate::appearance::{self, Appearance};
 use crate::side_pane::Tab;
 
+mod composed_text;
 mod links_and_clipboard;
 mod outputs;
 
@@ -33,15 +34,13 @@ const PANEL_WITH_TABS: Frame = Frame {
     window: size_of(PANEL_WINDOW_WIDTH, TOP_BAR + PANEL.height),
     crop: Some(area(PANEL_LEFT, TOP_BAR, PANEL.width, PANEL.height)),
 };
-const PANEL_WITHOUT_TABS: Frame = Frame {
-    window: size_of(PANEL_WINDOW_WIDTH, TOP_BAR + TAB_BAR + PANEL.height),
-    crop: Some(area(
-        PANEL_LEFT,
-        TOP_BAR + TAB_BAR,
-        PANEL.width,
-        PANEL.height,
-    )),
-};
+const fn shell_of_height(height: f32) -> Frame {
+    Frame {
+        window: size_of(PANEL_WINDOW_WIDTH, TOP_BAR + TAB_BAR + height),
+        crop: Some(area(PANEL_LEFT, TOP_BAR + TAB_BAR, PANEL.width, height)),
+    }
+}
+const PANEL_WITHOUT_TABS: Frame = shell_of_height(PANEL.height);
 const WHOLE_WINDOW: Frame = Frame {
     window: size_of(SCREEN_WIDTH, SCREEN_HEIGHT),
     crop: None,

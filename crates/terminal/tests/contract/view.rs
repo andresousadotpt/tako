@@ -1,4 +1,6 @@
-use tako_terminal::{Cell, CursorShape, GhosttyCore, GridSize, Rgb, Screen, Scroll, TerminalCore};
+use tako_terminal::{
+    Cell, CursorShape, GhosttyCore, GridSize, Rgb, Screen, Scroll, TerminalCore, columns_of,
+};
 
 use crate::support::{
     SIZE, colors, core_with, lines, numbered_lines, screen_of, without_revisions,
@@ -18,6 +20,26 @@ fn text_has_its_look_and_place() {
         blue: 3,
     };
     assert_eq!(bold.look.text, Some(color));
+}
+
+#[test]
+fn a_character_takes_the_columns_it_gets_on_screen() {
+    for (character, columns) in [
+        ('a', 1),
+        ('´', 1),
+        ('é', 1),
+        ('さ', 2),
+        ('。', 2),
+        ('ｱ', 1),
+        ('한', 2),
+        ('😀', 2),
+        ('\u{301}', 0),
+    ] {
+        assert_eq!(columns_of(character), columns, "{character:?}");
+        let mut core = core_with(format!("a{character}").as_bytes());
+        let cursor = screen_of(&mut core).cursor.unwrap();
+        assert_eq!(cursor.column, 1 + columns, "{character:?}");
+    }
 }
 
 #[test]

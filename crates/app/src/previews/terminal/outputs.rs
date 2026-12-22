@@ -136,6 +136,10 @@ Ask \u{1b}]8;;mailto:reports@example.com\u{1b}\\the report team\u{1b}]8;;\u{1b}\
 pub const COMMIT_MESSAGE: &str = "\
 \u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % git commit -m \"";
 
+pub const LONG_COMMIT_MESSAGE: &str = "\
+\u{1b}[1;36msync-service\u{1b}[0m \u{1b}[35mtako/retry\u{1b}[0m % \
+git commit -m \"Add retry with backoff to sync, ";
+
 pub const FIVE_LINES_COPIED: &str = "\u{1b}]52;c;YQpiCmMKZAplCg==\u{7}";
 
 pub const VIM: &str = "\

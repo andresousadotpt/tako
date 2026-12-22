@@ -35,6 +35,10 @@ pub fn library_version() -> &'static str {
     version.to_str().unwrap_or("unknown")
 }
 
+pub fn columns_of(character: char) -> u16 {
+    u16::from(unsafe { sys::ghostty_unicode_codepoint_width(u32::from(character)) })
+}
+
 pub struct GhosttyCore {
     selecting: Option<Selecting>,
     view: Option<View>,

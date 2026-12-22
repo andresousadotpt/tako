@@ -569,7 +569,7 @@ Stack trace:
 | `screen.rs`           | The screen: rows of spans with one look each, the cursor, the modes, and the scroll position |
 | `address.rs`          | The real address of a link, and which kinds open. The app uses it for links in messages too  |
 | `text.rs`             | Clean a title or a program's name                                                            |
-| `ghostty.rs`          | `GhosttyCore`: set up the library's terminal, feed it, and collect what programs ask for     |
+| `ghostty.rs`          | `GhosttyCore`: set up the library, feed it, collect what programs ask for, and measure text  |
 | `ghostty/sys.rs`      | The C functions, structs, and numbers of the library that tako uses                          |
 | `ghostty/owned.rs`    | Free each library object once                                                                |
 | `ghostty/effects.rs`  | The callbacks: answers, titles, sizes, and clipboard writes                                  |

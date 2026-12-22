@@ -5,10 +5,10 @@ use gpui::{
     UTF16Selection, Window, point, px, size,
 };
 use tako_app::terminal::Command;
-use tako_terminal::{KeyPress, Scroll};
+use tako_terminal::{Cell, KeyPress, Scroll};
 
 use super::TerminalView;
-use crate::parts::composed_text::ComposedText;
+use crate::parts::composed_text::{ComposedCells, ComposedText};
 use crate::parts::terminal::{row_height, row_top};
 
 #[derive(Default)]
@@ -25,7 +25,7 @@ struct Composing {
 
 pub struct PlacedText {
     text: ComposedText,
-    place: Point<Pixels>,
+    row: Point<Pixels>,
     cursor: usize,
 }
 
@@ -100,13 +100,17 @@ impl Composing {
     }
 
     fn cursor(&self) -> usize {
-        self.bytes_before(self.selected.end)
+        if self.selected.is_empty() {
+            self.bytes_before(self.selected.end)
+        } else {
+            self.text.len()
+        }
     }
 }
 
 impl PlacedText {
     pub fn paint(&self, window: &mut Window, cx: &mut App) {
-        self.text.paint(self.place, self.cursor, window, cx);
+        self.text.paint(self.row, self.cursor, window, cx);
     }
 }
 
@@ -132,17 +136,24 @@ impl TerminalView {
 
     pub(super) fn placed_text(&self, window: &Window, cx: &App) -> Option<PlacedText> {
         let composing = self.typing.composing.as_ref()?;
+        let (cell, columns) = self.typing_cell()?;
+        let cells = ComposedCells::lay_out(&composing.text, cell.column, columns);
+        let cell_width = self.grid.borrow().cell_width()?;
         Some(PlacedText {
-            text: ComposedText::shape(composing.text.clone(), window, cx),
-            place: self.typing_place(self.area?)?,
+            text: ComposedText::shape(&composing.text, cells, cell_width, window, cx),
+            row: self.place_of(self.area?, 0, cell.row),
             cursor: composing.cursor(),
         })
     }
 
-    fn typing_place(&self, area: Bounds<Pixels>) -> Option<Point<Pixels>> {
-        let cell = self.live.as_ref()?.read_screen(|screen| screen.types_at)?;
-        let left = self.grid.borrow().column_left(cell.column);
-        Some(area.origin + point(px(left), px(row_top(cell.row))))
+    fn typing_cell(&self) -> Option<(Cell, u16)> {
+        let live = self.live.as_ref()?;
+        live.read_screen(|screen| Some((screen.types_at?, screen.columns)))
+    }
+
+    fn place_of(&self, area: Bounds<Pixels>, column: u16, row: u16) -> Point<Pixels> {
+        let left = self.grid.borrow().column_left(column);
+        area.origin + point(px(left), px(row_top(row)))
     }
 
     fn show_the_cursor_now(&mut self, cx: &mut Context<TerminalView>) {
@@ -228,22 +239,22 @@ impl EntityInputHandler for TerminalView {
         &mut self,
         range: Range<usize>,
         area: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<TerminalView>,
+        _: &mut Window,
+        _: &mut Context<TerminalView>,
     ) -> Option<Bounds<Pixels>> {
-        let place = self.typing_place(area)?;
-        let (left, right) = self.typing.composing.as_ref().map_or_else(
-            || (px(0.), self.grid.borrow().cell_width().unwrap_or_default()),
-            |composing| {
-                let shaped = ComposedText::shape(composing.text.clone(), window, cx);
-                let left_of = |utf16| shaped.left_of(composing.bytes_before(utf16));
-                (left_of(range.start), left_of(range.end))
-            },
-        );
-        Some(Bounds::new(
-            place + point(left, px(0.)),
-            size((right - left).max(px(0.)), row_height()),
-        ))
+        let (cell, columns) = self.typing_cell()?;
+        let (start, end) =
+            self.typing
+                .composing
+                .as_ref()
+                .map_or((cell.column, cell.column + 1), |composing| {
+                    let cells = ComposedCells::lay_out(&composing.text, cell.column, columns);
+                    let column_of = |utf16| cells.column_in_row(composing.bytes_before(utf16));
+                    (column_of(range.start), column_of(range.end))
+                });
+        let left = self.place_of(area, start, cell.row);
+        let right = self.place_of(area, end.max(start), cell.row);
+        Some(Bounds::new(left, size(right.x - left.x, row_height())))
     }
 
     fn character_index_for_point(
@@ -307,12 +318,18 @@ mod tests {
 
     #[test]
     fn places_in_the_text_count_as_macos_counts() {
-        let composing = Composing::new("a😀さ\n", Some(1..3)).unwrap();
+        let composing = Composing::new("a😀さ\n", Some(3..3)).unwrap();
         assert_eq!(composing.text, "a😀さ ");
         assert_eq!(composing.length(), 5);
         assert_eq!(composing.cursor(), "a😀".len());
         assert_eq!(composing.bytes_before(2), 1);
         assert_eq!(composing.bytes_before(99), composing.text.len());
+    }
+
+    #[test]
+    fn the_cursor_is_at_the_end_while_a_part_is_selected() {
+        let composing = Composing::new("さいし", Some(0..1)).unwrap();
+        assert_eq!(composing.cursor(), "さいし".len());
     }
 
     #[test]

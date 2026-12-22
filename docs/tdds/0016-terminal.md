@@ -34,15 +34,16 @@ A PTY (pseudo-terminal) is the pair of files between a terminal and its shell.
 
 **The [Terminal](../../design/previews/terminal/README.md) screens show the rest:**
 
-| Screen                                                                                | What it shows                                                                                                                                  |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| [68 Terminal](../../design/previews/terminal/68-terminal.png)                         | The tab with a shell, the row of terminals, and the cursor with focus                                                                          |
-| [69 Terminal colors](../../design/previews/terminal/69-colors.png)                    | In light and dark: the 16 colors, bold, selected text, scrolled up, and the cursor with and without focus                                      |
-| [70 Open and switch terminals](../../design/previews/terminal/70-open-and-switch.png) | No terminal yet, picking the folder or worktree, several terminals with the list and **×**, and the limit of 50                                |
-| [71 When a shell ends](../../design/previews/terminal/71-shell-ends.png)              | An ended shell with its exit code, a shell that can't start, a lost terminal, and a `takod` crash                                              |
-| [72 An agent's CLI](../../design/previews/terminal/72-agent-cli.png)                  | An arm open in its agent's CLI, and an arm whose agent has no ACP ("Terminal only")                                                            |
-| [73 Questions](../../design/previews/terminal/73-questions.png)                       | Closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod`, in tako's own dialog |
-| [74 Links and clipboard](../../design/previews/terminal/74-links-and-clipboard.png)   | A link with its address, a link tako doesn't open, text you compose with an input method, and the notice when a program sets your clipboard    |
+| Screen                                                                                                  | What it shows                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| [68 Terminal](../../design/previews/terminal/68-terminal.png)                                           | The tab with a shell, the row of terminals, and the cursor with focus                                                                          |
+| [69 Terminal colors](../../design/previews/terminal/69-colors.png)                                      | In light and dark: the 16 colors, bold, selected text, scrolled up, and the cursor with and without focus                                      |
+| [70 Open and switch terminals](../../design/previews/terminal/70-open-and-switch.png)                   | No terminal yet, picking the folder or worktree, several terminals with the list and **×**, and the limit of 50                                |
+| [71 When a shell ends](../../design/previews/terminal/71-shell-ends.png)                                | An ended shell with its exit code, a shell that can't start, a lost terminal, and a `takod` crash                                              |
+| [72 An agent's CLI](../../design/previews/terminal/72-agent-cli.png)                                    | An arm open in its agent's CLI, and an arm whose agent has no ACP ("Terminal only")                                                            |
+| [73 Questions](../../design/previews/terminal/73-questions.png)                                         | Closing with a program running, deleting a session with shells running, a paste with line breaks, and restarting `takod`, in tako's own dialog |
+| [74 Links and clipboard](../../design/previews/terminal/74-links-and-clipboard.png)                     | A link with its address, a link tako doesn't open, text you compose with an input method, and the notice when a program sets your clipboard    |
+| [129 Composed text at the right edge](../../design/previews/terminal/129-composed-text-at-the-edge.png) | Text you compose that fits, moves left, has a part you convert, or is longer than the row                                                      |
 
 ### What exists today
 
@@ -406,7 +407,10 @@ tako uses **its own small binding** to the official prebuilt library.
 - **⌥ types characters,** like `@` or `[` on many keyboards. ⌥ with an arrow or ⌫ moves or deletes by word.
 - **Input methods:** the text you compose shows at the cursor, underlined, in place of the program's cursor. Only the finished text goes to the program. Dead keys work the same way: `´` and then `e` gives `é`.
     - macOS gets each key that types text first, because GPUI doesn't say which keys are dead. The view keeps the key, so a program that asks for key codes still gets them.
-    - macOS puts its list at the text, also when the program hides its cursor.
+    - The text takes the terminal's cells, so a Japanese character is two cells wide. libghostty-vt gives the width of each character.
+    - With no room left in the row, the text moves left until its end and the cursor show. If it's longer than the row, only its end shows ([screen 129](../../design/previews/terminal/129-composed-text-at-the-edge.png)).
+    - macOS puts its list at the text, also after the text moved left, and also when the program hides its cursor. For a part you can't see, the list is at the start of the row.
+    - The part you convert has the same line as the rest, not the thicker one on screen 129. macOS marks that part with its own underline, but GPUI passes on only the text and the selected range.
     - Composing scrolls to the end, like typing. A click or a move to another part of tako drops the text you haven't finished.
     - Finished text with a line break, like dictated text, counts as a paste, so it can ask first.
 - **Paste** goes in as one block when the program supports it (bracketed paste). See [Security](#security-and-privacy) for line breaks.
@@ -525,7 +529,7 @@ The app and `takod` for this step run from [the private copy](#the-private-copy)
 - `--measure-terminal` on a 60 Hz and a 120 Hz display.
 - Type, scroll, and resize in `zsh`, `vim`, and `less`, while an arm works and a log runs in another terminal.
 - Leave a dev server and `vim` open, press Cmd+Q, and open tako again.
-- Type with an input method, like Japanese, with dead keys, and with Caps Lock. Hold a key down: it repeats.
+- Type with an input method, like Japanese, also at the right edge of the row, with dead keys, and with Caps Lock. Hold a key down: it repeats.
 - VoiceOver, light and dark, and a contrast check by eye.
 
 ### Security and privacy
@@ -582,7 +586,7 @@ A link's text can say anything, so the box shows where it goes. What opens is ex
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell and with a change that isn't committed too, and 51 terminals.
     - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. `make test-e2e` does it with the real `takod` in a private copy. A program with a copy of the channel can't type.
-- **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, selecting and copying, the mouse for programs, each rule for links and the clipboard, and composed text.
+- **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, selecting and copying, the mouse for programs, each rule for links and the clipboard, and composed text, also at the right edge with macOS's list.
 
 ## Plan
 
@@ -608,7 +612,9 @@ After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
 
 ## Open
 
-None. The user answered each question on 2026-12-22:
+- **The thicker line under the part you convert** ([screen 129](../../design/previews/terminal/129-composed-text-at-the-edge.png)) needs the underlines macOS sends, and GPUI drops them ([Drawing](#drawing)).
+
+The user answered the other questions on 2026-12-22:
 
 - **The right pane shows in every session,** with the empty tabs of [screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png) ([Where terminals live](#where-terminals-live)).
 - **No terminals with System Integrity Protection off.** The other choices were a warning with a way to turn terminals on, or only a line in the docs ([Other code in the app](#other-code-in-the-app)).
