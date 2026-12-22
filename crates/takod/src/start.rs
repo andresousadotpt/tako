@@ -74,7 +74,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::net::UnixStream;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{self, Receiver, TryRecvError};
     use std::thread;
     use std::time::Duration;
 
@@ -126,9 +126,9 @@ mod tests {
             .unwrap()
     }
 
-    fn modes_seen_until(path: &Path, done: &AtomicBool) -> BTreeSet<u32> {
+    fn modes_seen_during(path: &Path, starts: &Receiver<()>) -> BTreeSet<u32> {
         let mut seen = BTreeSet::new();
-        while !done.load(Ordering::Relaxed) {
+        while starts.try_recv() != Err(TryRecvError::Disconnected) {
             seen.extend(fs::metadata(path).map(|socket| socket.mode() & 0o777));
         }
         seen
@@ -141,16 +141,17 @@ mod tests {
         let path = home::socket_path(home.path());
         let runtime = io_runtime();
         let _guard = runtime.enter();
-        let done = AtomicBool::new(false);
         let seen = thread::scope(|scope| {
-            let watcher = scope.spawn(|| modes_seen_until(&path, &done));
+            let (still_starting, starts) = mpsc::channel::<()>();
+            let path = &path;
+            let watcher = scope.spawn(move || modes_seen_during(path, &starts));
             for _ in 0..STARTS {
                 drop(bind_socket(home.path()).unwrap());
                 remove_socket(home.path());
             }
             let _listener = bind_socket(home.path()).unwrap();
             thread::sleep(Duration::from_millis(50));
-            done.store(true, Ordering::Relaxed);
+            drop(still_starting);
             watcher.join().unwrap()
         });
         assert_eq!(seen, BTreeSet::from([FILE_MODE]));
