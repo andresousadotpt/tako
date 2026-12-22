@@ -85,8 +85,9 @@ fn typing_clears_the_selection(cx: &mut TestAppContext) {
 fn an_ended_terminal_still_copies(cx: &mut TestAppContext) {
     let harness = open_with(SHELL, &[terminal("1")], cx);
     wait_for_text(&harness, "a.ts", cx);
-    let exit = json!({"kind": "code", "code": 0});
-    notify(&harness, &[ended("1", &exit)], cx);
+    notify(&harness, &[ended("1", &json!({"code": 1}))], cx);
+    harness.connector.close_shells();
+    wait_for(&harness, "terminal-ended", cx);
     drag(&harness, (0, 0), (2, 0), cx);
     copy(&harness, "api", cx);
 }
