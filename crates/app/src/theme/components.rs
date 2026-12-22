@@ -5,6 +5,7 @@ use gpui_component::{ThemeConfig, ThemeConfigColors, ThemeMode};
 
 use crate::theme::fonts::Fonts;
 use crate::theme::palette::{Color, DARK, LIGHT, Palette};
+use crate::theme::syntax;
 
 const FONT_SIZE: f32 = 16.0;
 const MONO_FONT_SIZE: f32 = 12.0;
@@ -29,6 +30,7 @@ pub fn config(mode: ThemeMode, fonts: &Fonts) -> Rc<ThemeConfig> {
     config.radius_lg = Some(RADIUS_LG);
     config.shadow = Some(false);
     config.colors = colors(palette);
+    config.highlight = syntax::style(mode);
     Rc::new(config)
 }
 

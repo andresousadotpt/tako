@@ -46,6 +46,7 @@ struct State {
     repo_trust: HashMap<PathBuf, RepoTrust>,
     trust_writes: Vec<RepoTrustSetParams>,
     trust_error: Option<RpcError>,
+    diffs: HashMap<(PathBuf, String), DiffReply>,
     replies: HashMap<&'static str, Result<Value, RpcError>>,
     sent: Vec<(&'static str, Value)>,
 }
@@ -73,6 +74,13 @@ impl State {
         self.sessions.insert(0, opened);
         session
     }
+}
+
+#[derive(Clone)]
+enum DiffReply {
+    Diff(FileDiff),
+    Failed(RpcError),
+    Closed,
 }
 
 #[derive(Default)]
@@ -113,6 +121,24 @@ impl FakeTakod {
 
     pub fn fail_next_trust_with(&self, error: RpcError) {
         self.state().trust_error = Some(error);
+    }
+
+    pub fn set_diff(&self, worktree: &Path, path: &str, diff: FileDiff) {
+        self.reply_to_diff(worktree, path, DiffReply::Diff(diff));
+    }
+
+    pub fn fail_diff(&self, worktree: &Path, path: &str, error: RpcError) {
+        self.reply_to_diff(worktree, path, DiffReply::Failed(error));
+    }
+
+    pub fn close_on_diff(&self, worktree: &Path, path: &str) {
+        self.reply_to_diff(worktree, path, DiffReply::Closed);
+    }
+
+    fn reply_to_diff(&self, worktree: &Path, path: &str, reply: DiffReply) {
+        self.state()
+            .diffs
+            .insert((worktree.to_path_buf(), path.to_string()), reply);
     }
 
     pub fn fail_hello_with(&self, error: RpcError) {
@@ -391,7 +417,14 @@ impl Takod for FakeTakod {
 
     fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
         let params = json!({"worktree": worktree, "path": path});
-        self.answer(method::DIFF_GET, params, || Ok(FileDiff::default()))
+        let key = (worktree.to_path_buf(), path.to_string());
+        let reply = self.state().diffs.get(&key).cloned();
+        self.answer(method::DIFF_GET, params, || match reply {
+            Some(DiffReply::Diff(diff)) => Ok(diff),
+            Some(DiffReply::Failed(error)) => Err(CallError::Rpc(error)),
+            Some(DiffReply::Closed) => Err(CallError::Closed),
+            None => Ok(FileDiff::default()),
+        })
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

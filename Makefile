@@ -9,7 +9,7 @@ MEASURE_START ?= --measure-start
 START_LIMIT_MS ?= 300
 ARGS ?=
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-rust check-linux check-speed check-scroll check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -67,3 +67,6 @@ run-takod:
 run-app:
 	cargo build --locked -p tako-app
 	@copy=$$(scripts/copy-build.sh $(DEVELOPMENT_FOLDER) tako-app) && exec "$$copy/tako-app" $(ARGS)
+
+check-scroll:
+	cargo test --release --locked -p tako-app --bin tako-app scroll_speed -- --ignored --nocapture

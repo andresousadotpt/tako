@@ -131,11 +131,14 @@ impl Workspace {
     }
 
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Workspace>) {
-        if let Selection::Session(session) = &selection {
-            let session = session.clone();
-            self.session_view
-                .update(cx, |view, cx| view.show(session, cx));
-        }
+        let shown = match &selection {
+            Selection::Session(session) => Some(session.clone()),
+            Selection::Home | Selection::Page(_) => None,
+        };
+        self.session_view.update(cx, |view, cx| match shown {
+            Some(session) => view.show(session, cx),
+            None => view.leave(cx),
+        });
         self.selection = selection;
         cx.notify();
     }

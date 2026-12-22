@@ -15,14 +15,17 @@ use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId}
 use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
 use tako_protocol::task::TaskChanged;
 use tako_protocol::types::{NotFoundData, SessionId};
+use tako_protocol::worktree::Worktree;
 use tako_protocol::{CallError, method};
 
 use crate::transcript::{Entry, Transcript};
+use crate::worktrees::LiveWorktrees;
 
 #[derive(Debug, Default)]
 pub struct LiveSessions {
     sessions: BTreeMap<SessionId, LiveSession>,
     prompts: BTreeMap<SessionId, BTreeMap<PermissionId, PermissionAsked>>,
+    worktrees: LiveWorktrees,
 }
 
 #[derive(Debug)]
@@ -83,6 +86,19 @@ impl LiveSessions {
     pub fn clear(&mut self) {
         self.sessions.clear();
         self.prompts.clear();
+        self.worktrees.clear();
+    }
+
+    pub fn worktrees(&self, session: &SessionId) -> impl Iterator<Item = &Worktree> {
+        self.worktrees.of(session)
+    }
+
+    pub fn worktrees_are_listed(&self, session: &SessionId) -> bool {
+        self.worktrees.are_listed(session)
+    }
+
+    pub fn list_worktrees(&mut self, session: &SessionId, listed: Vec<Worktree>) {
+        self.worktrees.list(session, listed);
     }
 
     pub fn forget(&mut self, session: &SessionId) {
@@ -234,6 +250,9 @@ impl LiveSessions {
             method::ARM_STOPPED => read(params).is_some_and(|stopped| self.arm_stopped(stopped)),
             method::ARM_MODE => read(params).is_some_and(|mode| self.arm_mode(mode)),
             method::ARM_MODEL => read(params).is_some_and(|model| self.arm_model(model)),
+            method::WORKTREE_CHANGED => read(params)
+                .map(|worktree| self.worktrees.change(worktree))
+                .is_some(),
             method::PERMISSION_ASKED => read(params).map(|asked| self.ask(asked)).is_some(),
             method::PERMISSION_CLOSED => read::<PermissionClosed>(params)
                 .is_some_and(|closed| self.close(&closed.permission)),

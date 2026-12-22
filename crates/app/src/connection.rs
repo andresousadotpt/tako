@@ -11,6 +11,7 @@ use tako_app::live_sessions::{LiveSession, LiveSessions};
 use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
+use tako_protocol::diff::FileDiff;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
@@ -71,6 +72,7 @@ pub struct Connection {
     your_model: Option<ModelSetting>,
     trust: TrustPrompts,
     live: LiveSessions,
+    watching: Task<()>,
     connecting: Option<Task<()>>,
     incoming: Option<Task<()>>,
 }
@@ -95,6 +97,7 @@ impl Connection {
             your_model: None,
             trust: TrustPrompts::default(),
             live: LiveSessions::default(),
+            watching: Task::ready(()),
             connecting: None,
             incoming: None,
         };
@@ -198,6 +201,39 @@ impl Connection {
             })
             .unwrap_or(Err(CallError::Closed))
         })
+    }
+
+    pub fn watch_worktrees(&mut self, session: Option<SessionId>, cx: &mut Context<Connection>) {
+        let before = std::mem::replace(&mut self.watching, Task::ready(()));
+        let generation = self.generation;
+        self.watching = cx.spawn(async move |this, cx| {
+            before.await;
+            let watching = session.clone();
+            let Ok(watching) = this.update(cx, |connection, cx| {
+                connection.call(cx, move |takod| takod.watch_worktrees(watching.as_ref()))
+            }) else {
+                return;
+            };
+            let (Some(session), Ok(watched)) = (session, watching.await) else {
+                return;
+            };
+            this.update(cx, |connection, cx| {
+                if connection.generation == generation {
+                    connection.live.list_worktrees(&session, watched.worktrees);
+                    cx.notify();
+                }
+            })
+            .ok();
+        });
+    }
+
+    pub fn file_diff(
+        &mut self,
+        worktree: PathBuf,
+        path: String,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<FileDiff, CallError>> {
+        self.call(cx, move |takod| takod.file_diff(&worktree, &path))
     }
 
     pub fn list_agents(

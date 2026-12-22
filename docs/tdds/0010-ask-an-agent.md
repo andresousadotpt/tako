@@ -52,6 +52,8 @@ Read in the code at commit `9e1ee88`:
 | The link to `takod`: "takod stopped", "tako can't run in the background"  | The banner                                                  | No: it needs `takod`  |
 | `file.failed`: a file in `~/.tako` that doesn't parse                     | Nowhere: the app doesn't handle it yet                      | No: no screen yet     |
 
+The [right pane](0011-git.md#errors) has the button on two more errors: a diff that didn't load, and a worktree that is gone.
+
 Errors that get the button later, each with the screen that shows it:
 
 | Error                          | Issue                                                          |

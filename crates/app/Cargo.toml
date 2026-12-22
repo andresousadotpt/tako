@@ -26,7 +26,20 @@ tako-trace.workspace = true
 agent-client-protocol-schema.workspace = true
 futures.workspace = true
 gpui.workspace = true
-gpui-component.workspace = true
+gpui-component = { workspace = true, features = [
+    "tree-sitter-bash",
+    "tree-sitter-css",
+    "tree-sitter-go",
+    "tree-sitter-html",
+    "tree-sitter-javascript",
+    "tree-sitter-markdown",
+    "tree-sitter-python",
+    "tree-sitter-rust",
+    "tree-sitter-toml",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+    "tree-sitter-yaml",
+] }
 gpui-kit-assets.workspace = true
 gpui_platform.workspace = true
 jiff.workspace = true

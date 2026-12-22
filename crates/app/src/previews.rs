@@ -26,6 +26,7 @@ use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
 mod delete_session;
+pub mod right_pane;
 mod start_again;
 
 const MOCKUPS: &str = "../../design/previews";
@@ -182,10 +183,10 @@ fn preview<V: Render + 'static>(
     );
 }
 
-const SCREEN_WIDTH: f32 = 1440.0;
-const SCREEN_HEIGHT: f32 = 900.0;
+pub const SCREEN_WIDTH: f32 = 1440.0;
+pub const SCREEN_HEIGHT: f32 = 900.0;
 const SAMPLE_HOME: &str = "/Users/example/work";
-const SAMPLE_SESSION: &str = "retry";
+pub const SAMPLE_SESSION: &str = "retry";
 
 fn sample_folder(name: &str) -> PathBuf {
     Path::new(SAMPLE_HOME).join(name)
@@ -239,7 +240,7 @@ fn sample_agent(name: &str, shown_name: &str) -> Value {
     })
 }
 
-fn sample_takod() -> Arc<FakeTakod> {
+pub fn sample_takod() -> Arc<FakeTakod> {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![
         sample_summary(

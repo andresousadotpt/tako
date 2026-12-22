@@ -3,6 +3,7 @@ pub mod components;
 mod contrast;
 pub mod fonts;
 pub mod palette;
+mod syntax;
 pub mod type_scale;
 
 use gpui::{App, Hsla, rgb};

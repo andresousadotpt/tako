@@ -1,0 +1,36 @@
+{
+    "name": "tako",
+    "author": "tako",
+    "themes": [
+        {
+            "name": "tako",
+            "appearance": "light",
+            "style": {
+                "syntax": {
+                    "keyword": { "color": "#7E22CE" },
+                    "string": { "color": "#166534" },
+                    "number": { "color": "#9A3412" },
+                    "comment": { "color": "#5F5F67" },
+                    "function": { "color": "#1C4D8D" },
+                    "tag": { "color": "#0D6B64" },
+                    "type": { "color": "#0D6B64" }
+                }
+            }
+        },
+        {
+            "name": "tako",
+            "appearance": "dark",
+            "style": {
+                "syntax": {
+                    "keyword": { "color": "#C4B5FD" },
+                    "string": { "color": "#86EFAC" },
+                    "number": { "color": "#FBBF24" },
+                    "comment": { "color": "#A1A1AA" },
+                    "function": { "color": "#8DB8EE" },
+                    "tag": { "color": "#5EEAD4" },
+                    "type": { "color": "#5EEAD4" }
+                }
+            }
+        }
+    ]
+}

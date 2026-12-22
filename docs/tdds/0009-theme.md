@@ -79,18 +79,19 @@ One palette in Rust code holds every color role, with a light and a dark value. 
 
 ### Parts
 
-| Part         | File in `crates/app/src`   | Job                                                                                                    |
-| ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Palette      | `theme/palette.rs`         | The color roles, as `const LIGHT` and `const DARK`. No GPUI                                            |
-| Contrast     | `theme/contrast.rs`        | WCAG contrast ratio of two colors, and the list of text pairs the parts use. No GPUI                   |
-| Type scale   | `theme/type_scale.rs`      | The text roles: font, weight, size, line height                                                        |
-| Fonts        | `theme/fonts.rs`           | The bundled font files, loaded once at start                                                           |
-| Components   | `theme/components.rs`      | Build gpui-component's light and dark `ThemeConfig` from the palette                                   |
-| Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                    |
-| Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, and calls `theme::apply`                                                  |
-| Shared parts | `parts/*.rs`               | The reusable views in [Shared parts](#shared-parts)                                                    |
-| Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check. `tako-app --parts-sheet` opens it  |
-| Previews     | `previews.rs` (tests only) | Renders the parts sheet and screens 1 and 8 to PNGs, with no window. See [Visual check](#visual-check) |
+| Part         | File in `crates/app/src`   | Job                                                                                                                        |
+| ------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Palette      | `theme/palette.rs`         | The color roles, as `const LIGHT` and `const DARK`. No GPUI                                                                |
+| Contrast     | `theme/contrast.rs`        | WCAG contrast ratio of two colors, and the list of text pairs the parts use. No GPUI                                       |
+| Type scale   | `theme/type_scale.rs`      | The text roles: font, weight, size, line height                                                                            |
+| Fonts        | `theme/fonts.rs`           | The bundled font files, loaded once at start                                                                               |
+| Components   | `theme/components.rs`      | Build gpui-component's light and dark `ThemeConfig` from the palette                                                       |
+| Syntax theme | `theme/syntax/`            | tako's colors for code, in Zed's format, for gpui-component's `highlight_theme` ([TDD 0012](0012-editor.md#syntax-themes)) |
+| Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                                        |
+| Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, and calls `theme::apply`                                                                      |
+| Shared parts | `parts/*.rs`               | The reusable views in [Shared parts](#shared-parts)                                                                        |
+| Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check. `tako-app --parts-sheet` opens it                      |
+| Previews     | `previews.rs` (tests only) | Renders the parts sheet and screens 1 and 8 to PNGs, with no window. See [Visual check](#visual-check)                     |
 
 ### Color roles
 
@@ -139,11 +140,13 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 | -------------------- | ------------------------------------------------- | --------- | --------- |
 | `error`              | Error text, "1 failed"                            | `#B91C1C` | `#F87171` |
 | `error_box`          | The error box                                     | `#FEF2F2` | `#2A1416` |
+| `removed_word`       | Behind a changed word on a removed line           | `#FBD3D3` | `#472123` |
 | `error_border`       | The error box's border                            | `#FECACA` | `#5F2124` |
 | `soon`               | "Soon", "1 stuck", the ring near the limit        | `#B45309` | `#FBBF24` |
 | `soon_badge`         | The "Soon" badge, the ring's track near the limit | `#FEF3C7` | `#3A2A0C` |
 | `success`            | "PR ready", a step that's done                    | `#15803D` | `#4ADE80` |
 | `success_box`        | The success box                                   | `#F0FDF4` | `#0F2A1A` |
+| `added_word`         | Behind a changed word on an added line            | `#CFF3DA` | `#153C24` |
 | `log_box`            | The box behind a log                              | `#18181B` | `#111113` |
 | `log_text`           | Text on `log_box`                                 | `#E4E4E7` | `#E4E4E7` |
 | `log_muted`          | "34 earlier lines", the log's scroll bar          | `#A1A1AA` | `#A1A1AA` |
@@ -208,6 +211,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `text_soft`        | `background`    | 10.44 Pass    | 11.99 Pass    |
 | `text_soft`        | `sidebar`       | 9.75 Pass     | 12.76 Pass    |
 | `text_soft`        | `fill`          | 9.50 Pass     | 10.08 Pass    |
+| `text_soft`        | `subtle`        | 10.01 Pass    | 11.24 Pass    |
 | `label`            | `background`    | 7.73 Pass     | 8.59 Pass     |
 | `label`            | `fill`          | 7.03 Pass     | 7.23 Pass     |
 | `label`            | `nav_highlight` | 6.38 Pass     | 6.74 Pass     |
@@ -215,6 +219,8 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `muted`            | `sidebar`       | 4.51 Pass     | 7.36 Pass     |
 | `muted`            | `subtle`        | 4.63 Pass     | 6.48 Pass     |
 | `muted`            | `ice`           | 4.55 Pass     | 6.43 Pass     |
+| `muted`            | `success_box`   | 4.62 Pass     | 6.00 Pass     |
+| `muted`            | `error_box`     | **4.42 Fail** | 6.77 Pass     |
 | `muted`            | `fill`          | **4.40 Fail** | 5.81 Pass     |
 | `muted`            | `nav_highlight` | **3.99 Fail** | 5.42 Pass     |
 | `faint`            | `background`    | **2.56 Fail** | **3.67 Fail** |
@@ -225,17 +231,23 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `tako_blue_text`   | `background`    | 8.42 Pass     | 8.62 Pass     |
 | `tako_blue_text`   | `sidebar`       | 7.86 Pass     | 9.18 Pass     |
 | `tako_blue_text`   | `nav_highlight` | 6.94 Pass     | 6.76 Pass     |
+| `tako_blue_text`   | `subtle`        | 8.06 Pass     | 8.09 Pass     |
+| `tako_blue_text`   | `fill`          | 7.66 Pass     | 7.25 Pass     |
 | `tako_blue_text`   | `ice`           | 7.92 Pass     | 8.03 Pass     |
 | `tako_blue_text`   | `ice_strong`    | 6.42 Pass     | 5.49 Pass     |
 | `error`            | `background`    | 6.47 Pass     | 6.40 Pass     |
 | `error`            | `sidebar`       | 6.04 Pass     | 6.82 Pass     |
 | `error`            | `raised`        | 6.47 Pass     | 5.94 Pass     |
+| `error`            | `subtle`        | 6.20 Pass     | 6.01 Pass     |
+| `error`            | `fill`          | 5.89 Pass     | 5.38 Pass     |
 | `error`            | `error_box`     | 5.91 Pass     | 6.27 Pass     |
 | `soon`             | `background`    | 5.02 Pass     | 10.61 Pass    |
 | `soon`             | `sidebar`       | 4.69 Pass     | 11.30 Pass    |
 | `soon`             | `soon_badge`    | 4.51 Pass     | 8.30 Pass     |
 | `success`          | `background`    | 5.02 Pass     | 10.17 Pass    |
 | `success`          | `sidebar`       | 4.68 Pass     | 10.82 Pass    |
+| `success`          | `subtle`        | 4.81 Pass     | 9.53 Pass     |
+| `success`          | `fill`          | 4.56 Pass     | 8.55 Pass     |
 | `success`          | `success_box`   | 4.79 Pass     | 8.82 Pass     |
 | `log_text`         | `log_box`       | 13.96 Pass    | 14.86 Pass    |
 | `log_muted`        | `log_box`       | 6.91 Pass     | 7.36 Pass     |
@@ -254,6 +266,8 @@ What the fails mean, and the rules that fix them:
 
 - **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. The user agreed on 2026-12-21.
 - **On `fill` and `nav_highlight`, use `label`, not `muted`.** In light, `muted` there fails (4.40 and 3.99).
+- **Line numbers on a removed line miss AA in light.** The mockups draw them in `label`, which gives 7.07. The `Diff` view always uses `muted`, which gives 4.42, and has no option for it. The user agreed to that for now, on 2026-12-22 ([TDD 0011](0011-git.md#the-story-tab)).
+- **Code** has its own colors and its own test: [Syntax themes](0012-editor.md#syntax-themes). They pass on every background code sits on, also behind a changed word: `added_word` and `removed_word`.
 - **`soon` on `soon_badge` and the orange badge just pass** (4.51 and 4.52). Don't make either fill darker.
 - **The terminal colors pass on `background`,** except black in dark (2.29). The lowest others are 4.71 in light and 6.40 in dark. Programs use black mostly as a background, so it stays dark `[AI INFERRED]`.
 - **Shapes (3:1).** The ring's used part, the toggle when on, and `active` pass on `background` in both modes (lowest: `tako_blue` in dark, 3.01). The toggle when off and input borders don't (`border_strong`: 1.48 light, 1.70 dark). Like macOS's own controls, they rely on the knob, the label, and the placeholder `[AI INFERRED]`.
@@ -402,21 +416,25 @@ What others do, read on 2026-12-21:
 
 Each part is a function or a small view in `crates/app/src/parts/`. It reads only `cx.palette()` and the text roles. Each has a debug selector, so UI tests can find it.
 
-| Part                        | File                   | What it draws                                                                                                                                                                                                       | Built in       |
-| --------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| Buttons                     | `button.rs`            | **Primary** (`primary`, `button` text), **Secondary** (`background`, `border`, `detail` text in `text_soft`), **Disabled** (`border` fill, `faint` text), **Ghost** (no fill). A shortcut hint, like ⌘T, in `small` | #130           |
-| Toggle                      | `toggle.rs`            | `Switch` with `tako_blue` when on, `border_strong` when off                                                                                                                                                         | #130           |
-| Dropdown                    | `dropdown.rs`          | `Select` with tako's border, radius, and text roles. "Auto ⌄"                                                                                                                                                       | #130           |
-| Repo badge                  | `repo_badge.rs`        | The two-letter code in a colored square: 14, 16, or 18 px. See [the rule](#repo-badge-rule)                                                                                                                         | #130           |
-| Folder chip                 | `repo_badge.rs`        | A repo badge, the folder name, and, in the top bar, its branch in `mono_small`                                                                                                                                      | #130           |
-| Model cell                  | `model_cell.rs`        | Two lines: "Sonnet 5.5 · low" in `detail` `text_soft`, "from the arm" in `small` `muted`                                                                                                                            | #130           |
-| Context ring                | `context_ring.rs`      | A 14 px ring, 55% inner radius, filling clockwise from the top. `tako_blue` on `border`; at 80% and up, `soon` on `soon_badge`. Drawn with `PathBuilder`                                                            | #130, data #50 |
-| Context card                | `context_card.rs`      | The arm, its model cell on one line, "Context 84k / 200k", a 4 px bar, "Used in this task", and a note. Near the limit, the numbers and note turn `soon`                                                            | #130, data #50 |
-| Arm chip                    | `arm_chip.rs` (exists) | A pill: state dot or ✓, name, repo badge, file in `mono_small`, context ring. Selected: `active` border and dot                                                                                                     | #130           |
-| Error with **Ask an agent** | `error_line.rs`        | `error_box` with `error_border`, the message in `detail` `error`, and a Primary **Ask an agent** button that calls a callback                                                                                       | #130           |
-| Key cap                     | `key_cap.rs`           | The name of a key in a box, like `esc`: `small` `muted`, `border`, radius 4                                                                                                                                         | #40            |
-| Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                        | #53            |
-| Tour card, checklist        | Later                  | From parts.png                                                                                                                                                                                                      | #16            |
+| Part                        | File                   | What it draws                                                                                                                                                                                                                   | Built in       |
+| --------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| Buttons                     | `button.rs`            | **Primary** (`primary`, `button` text), **Secondary** (`background`, `border`, `detail` text in `text_soft`), **Disabled** (`border` fill, `faint` text), **Ghost** (no fill). A shortcut hint, like ⌘T, in `small`             | #130           |
+| Toggle                      | `toggle.rs`            | `Switch` with `tako_blue` when on, `border_strong` when off                                                                                                                                                                     | #130           |
+| Dropdown                    | `dropdown.rs`          | `Select` with tako's border, radius, and text roles. "Auto ⌄"                                                                                                                                                                   | #130           |
+| Repo badge                  | `repo_badge.rs`        | The two-letter code in a colored square: 14, 16, or 18 px. See [the rule](#repo-badge-rule)                                                                                                                                     | #130           |
+| Folder chip                 | `repo_badge.rs`        | A repo badge, the folder name, and, in the top bar, its branch in `mono_small`                                                                                                                                                  | #130           |
+| Model cell                  | `model_cell.rs`        | Two lines: "Sonnet 5.5 · low" in `detail` `text_soft`, "from the arm" in `small` `muted`                                                                                                                                        | #130           |
+| Context ring                | `context_ring.rs`      | A 14 px ring, 55% inner radius, filling clockwise from the top. `tako_blue` on `border`; at 80% and up, `soon` on `soon_badge`. Drawn with `PathBuilder`                                                                        | #130, data #50 |
+| Context card                | `context_card.rs`      | The arm, its model cell on one line, "Context 84k / 200k", a 4 px bar, "Used in this task", and a note. Near the limit, the numbers and note turn `soon`                                                                        | #130, data #50 |
+| Arm chip                    | `arm_chip.rs` (exists) | A pill: state dot or ✓, name, repo badge, file in `mono_small`, context ring. Selected: `active` border and dot                                                                                                                 | #130           |
+| Error with **Ask an agent** | `error_line.rs`        | `error_box` with `error_border`, the message in `detail` `error`, and a Primary **Ask an agent** button that calls a callback                                                                                                   | #130           |
+| Error band                  | `error_band.rs`        | An error in the place of a diff: the full width on `error_box`, at least 58 px high, in line with the path above it. A title in `button`, the reason under it, and buttons like **Try again** and **Ask an agent** at the right | #37            |
+| Key cap                     | `key_cap.rs`           | The name of a key in a box, like `esc`: `small` `muted`, `border`, radius 4                                                                                                                                                     | #40            |
+| Tabs                        | `tabs.rs`              | A 40 px bar with a `border` line under it. The picked tab has a `fill` box and `button` text. The others are `detail` in `muted`. A count next to the name is in `mono_small` `label`                                           | #37            |
+| File header                 | `file_header.rs`       | A 36 px row on `subtle`: a repo badge, the path in `mono`, then the counts in `success` and `error`, or "Writer is on it" in `tako_blue_text`. With a note in `detail` in place of the path, it says something about a repo     | #37            |
+| File row                    | `file_header.rs`       | The same content in a 32 px row on `background`. On hover, a `fill` box with radius 6, and the path in `text`                                                                                                                   | #37            |
+| Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                                    | #53            |
+| Tour card, checklist        | Later                  | From parts.png                                                                                                                                                                                                                  | #16            |
 
 The parts take plain values, like a fraction for the ring or a callback for **Ask an agent**. They don't call `takod`. #50 feeds the ring and the card. The flow behind **Ask an agent** (a new session with its first message, see [Workspace](../product/workspace.md#ask-an-agent)) is #135, planned in [TDD 0010](0010-ask-an-agent.md).
 

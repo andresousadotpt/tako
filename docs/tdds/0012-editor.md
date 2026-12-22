@@ -82,7 +82,7 @@ Read in the source of gpui-component 1.0.0 and gpui-base 1.0.0, the versions tak
 
 **What it lacks:** reading and saving files, noticing a change on disk, a large-file mode, a language server client, and a ghost prediction. tako builds these.
 
-Each language's grammar is a cargo feature. tako turns none on today.
+Each language's grammar is a cargo feature. The app turns on the 12 it needs. The JSON grammar is always in.
 
 **Syntax colors come from a highlight theme.** Its source says the format is "compatible with the Zed theme format". It has 41 color names, like `keyword`, `string`, and `comment.doc`, each with a color, a style, and a weight. `string.escape` falls back to `string`. The same theme colors the editor, the `Diff` view, and code in Markdown (`src/highlighter/registry.rs`).
 
@@ -414,16 +414,18 @@ syntax_theme:
 | Light+ and Dark+ | Light and dark | MIT, Microsoft (from VS Code) | Number and type in light (4.17), and comment in dark (4.47), miss AA, so tako changes these three. Then the lowest is 4.67 |
 | Catppuccin Mocha | Dark           | MIT, Catppuccin               | All pass. The lowest is 5.28. Its light theme, Latte, misses on 11 of 13 colors, so it stays out                           |
 
-**tako's own theme** has six colors. The rest of the code is `text`, and comments aren't italic ([screen 78](../../design/previews/editor/78-tako-syntax-theme.png)):
+**tako's own theme** has six colors. The rest of the code is `text`, and comments aren't italic ([screen 78](../../design/previews/editor/78-tako-syntax-theme.png)). In light, comments and types are slightly darker than in the drawings. That gives them enough contrast on the red behind a removed word:
 
-| Name     | Light     | Dark      |
-| -------- | --------- | --------- |
-| Keyword  | `#7E22CE` | `#C4B5FD` |
-| String   | `#166534` | `#86EFAC` |
-| Number   | `#9A3412` | `#FBBF24` |
-| Comment  | `#63636B` | `#A1A1AA` |
-| Function | `#1C4D8D` | `#8DB8EE` |
-| Type     | `#0F766E` | `#5EEAD4` |
+| Name      | Light     | Dark      |
+| --------- | --------- | --------- |
+| Keyword   | `#7E22CE` | `#C4B5FD` |
+| String    | `#166534` | `#86EFAC` |
+| Number    | `#9A3412` | `#FBBF24` |
+| Comment   | `#5F5F67` | `#A1A1AA` |
+| Function  | `#1C4D8D` | `#8DB8EE` |
+| Type, tag | `#0D6B64` | `#5EEAD4` |
+
+**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark.
 
 **The three colors tako changes** ([screen 79](../../design/previews/editor/79-built-in-syntax-themes.png)):
 
@@ -462,7 +464,7 @@ tako writes these files itself from the published colors, and credits each one i
 - **A file tako can't read** keeps the last good colors. Settings shows the error with its line, and **Ask an agent**. `tako check` reports it too.
 - **Low contrast is allowed in your own file.** Settings warns: "3 colors are hard to read on tako's background".
 
-**How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on every background that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, and `error_box`. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
+**How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on every background that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, `error_box`, `added_word`, and `removed_word`. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
 
 **VS Code themes don't load, for now.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. tako would have to map them, and the result is never exact. Zed's converter is GPL, so tako can't copy it. Zed's format covers the popular themes, and an agent can convert a file for you.
 
@@ -588,7 +590,7 @@ The target is under 16 ms from a key press to the screen. Two measures cover it:
 - **What it can't see:** GPUI's count ends when the frame goes to macOS. The display adds up to one refresh.
 - **If a CI Mac is too slow or uneven,** CI uses the median, and the 99th percentile stays a release check.
 
-Also measured, with no target yet: open to first frame, and the size the grammars add to the app.
+Also measured, with no target yet: open to first frame, and the size the grammars add to the app. In a debug build, the libraries of the grammars and tree-sitter take 9.3 MB, 3.1 MB of it for TypeScript. The release size isn't measured yet.
 
 ### Security and privacy
 

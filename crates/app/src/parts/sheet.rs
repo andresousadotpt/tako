@@ -10,16 +10,20 @@ use crate::parts::button::{ButtonKind, button, shortcut_hint};
 use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dropdown::dropdown;
-use crate::parts::error_line::error_line;
+use crate::parts::error_band::{ErrorBand, error_band};
+use crate::parts::error_line::{ask_button, error_line};
+use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
 use crate::parts::key_cap::key_cap;
 use crate::parts::model_cell::model_cell;
 use crate::parts::repo_badge::{BadgeSize, folder_chip, repo_badge};
+use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::toggle::toggle;
+use crate::story_list::LineCounts;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 900.0;
+pub const HEIGHT: f32 = 1204.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -58,6 +62,7 @@ impl Render for PartsSheet {
                 .w(px(760.)),
                 cx,
             ))
+            .child(tabs_and_file_headers(cx))
     }
 }
 
@@ -195,6 +200,62 @@ fn cards(cx: &App) -> Div {
             )),
         cx,
     )
+}
+
+fn tabs_and_file_headers(cx: &App) -> Div {
+    let counts = FileNote::Counts(LineCounts {
+        added: 9,
+        removed: 2,
+    });
+    section(
+        "Tabs and file headers",
+        div()
+            .w(px(580.))
+            .child(
+                tab_bar(cx)
+                    .child(tab("sheet-tab-on", "Diff", Some("+9 −2".into()), true, cx))
+                    .child(tab("sheet-tab-off", "Files", None, false, cx)),
+            )
+            .child(file_header(
+                "sync-service",
+                "src/sync/client.ts".into(),
+                Some(counts.clone()),
+                cx,
+            ))
+            .child(diff_failed(cx))
+            .child(file_header(
+                "web",
+                "src/components/SyncBanner.tsx".into(),
+                Some(FileNote::WorkingOnIt("Writer is on it".into())),
+                cx,
+            ))
+            .child(repo_note(
+                "api",
+                "8,211 files changed. tako lists the first 5,000.".into(),
+                cx,
+            ))
+            .child(div().p_2().child(file_row(
+                "api",
+                "dist/chunks/0001.js".into(),
+                Some(counts),
+                cx,
+            ))),
+        cx,
+    )
+}
+
+fn diff_failed(cx: &App) -> Div {
+    let band = ErrorBand {
+        title: "tako couldn't load this diff",
+        text: "fatal: unable to read tree 8f3c1a2e".into(),
+        text_role: TextRole::MonoSmall,
+        ask_error: None,
+    };
+    let buttons = vec![
+        button("sheet-try-again", "Try again", ButtonKind::Secondary, cx),
+        ask_button("sheet-ask-about", Rc::new(|_, _, _| {}), cx),
+    ];
+    error_band(band, buttons, cx)
 }
 
 pub fn open(cx: &mut App) {

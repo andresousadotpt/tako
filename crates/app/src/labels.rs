@@ -8,6 +8,7 @@ use serde_json::Value;
 use tako_app::transcript::ToolContent;
 use tako_protocol::agent::{Agent, PermissionMode, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::diff::NoText;
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::rule::RuleScope;
@@ -15,6 +16,16 @@ use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
+use crate::story_files::Modes;
+
+pub const DIFF: &str = "Diff";
+pub const FILES: &str = "Files";
+pub const LOADING_DIFF: &str = "Loading…";
+pub const DIFF_FAILED: &str = "tako couldn't load this diff";
+pub const TRY_AGAIN: &str = "Try again";
+pub const WORKTREE_GONE: &str = "The worktree is gone.";
+pub const WORKTREE_GONE_MEANS: &str =
+    "tako can't show its changes. The arm in it can't start again.";
 pub const NEW_ARM: &str = "+ Arm";
 pub const LOADING_SESSION: &str = "Loading the session…";
 pub const LOADING_TRANSCRIPT: &str = "Loading the transcript…";
@@ -93,6 +104,57 @@ pub const ADD_FOLDER_PROMPT: &str = "Add to the session";
 pub const ATTACH: &str = "Attach";
 pub const ATTACH_COPIED: &str = "Copied. Run it in a terminal, then pick the arm.";
 pub const CANT_ATTACH: &str = "This agent can't open in a terminal";
+
+pub fn added_lines(lines: u32) -> String {
+    format!("+{}", thousands(lines))
+}
+
+pub fn removed_lines(lines: u32) -> String {
+    format!("−{}", thousands(lines))
+}
+
+pub fn arm_is_on_it(arm: &ArmId) -> String {
+    format!("{arm} is on it")
+}
+
+pub fn no_text(reason: NoText) -> &'static str {
+    match reason {
+        NoText::Binary => "Binary file",
+        NoText::TooBig => "Too big to show. Open it in the editor.",
+        NoText::Submodule => "Submodule. Its files are in a repo of their own.",
+        NoText::Filtered => "Not shown. A git filter, like Git LFS, changes this file.",
+    }
+}
+
+pub fn no_lines_changed(old_path: Option<&str>, modes: Option<&Modes>) -> String {
+    let renamed = old_path.map(|path| format!("Renamed from {path}."));
+    let mode = modes.map(|modes| format!("Mode changed from {} to {}.", modes.old, modes.new));
+    [renamed, mode, Some("No lines changed.".to_string())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn too_many_files(changed: u32, listed: u32) -> String {
+    format!(
+        "{} files changed. tako lists the first {}.",
+        thousands(changed),
+        thousands(listed)
+    )
+}
+
+pub fn thousands(number: u32) -> String {
+    let digits = number.to_string();
+    let mut grouped = String::new();
+    for (place, digit) in digits.chars().enumerate() {
+        if place > 0 && (digits.len() - place).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
 
 pub fn chip_state(arm: &SessionArm, stopping: bool, agent: &str, zone: &TimeZone) -> String {
     if stopping && arm.state == ArmState::Running {
@@ -835,6 +897,36 @@ mod tests {
         assert_eq!(
             tool_locations(&locations, &worktree),
             "src/net.ts:12, /etc/hosts"
+        );
+    }
+
+    #[test]
+    fn a_number_has_a_comma_every_three_digits() {
+        let numbers = [0, 58, 999, 1_000, 12_503, 1_234_567];
+        assert_eq!(
+            numbers.map(thousands),
+            ["0", "58", "999", "1,000", "12,503", "1,234,567"]
+        );
+        assert_eq!(added_lines(12_480), "+12,480");
+    }
+
+    #[test]
+    fn a_file_with_no_changed_lines_says_what_changed() {
+        let modes = Modes {
+            old: "644".to_string(),
+            new: "755".to_string(),
+        };
+        assert_eq!(
+            no_lines_changed(Some("src/sync/wait.ts"), None),
+            "Renamed from src/sync/wait.ts. No lines changed."
+        );
+        assert_eq!(
+            no_lines_changed(None, Some(&modes)),
+            "Mode changed from 644 to 755. No lines changed."
+        );
+        assert_eq!(
+            no_lines_changed(Some("a.sh"), Some(&modes)),
+            "Renamed from a.sh. Mode changed from 644 to 755. No lines changed."
         );
     }
 

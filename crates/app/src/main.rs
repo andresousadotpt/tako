@@ -31,7 +31,12 @@ mod session_status;
 mod session_view;
 mod sessions;
 mod shell;
+mod side_pane;
 mod sidebar;
+mod story_body;
+mod story_files;
+mod story_list;
+mod story_view;
 mod theme;
 mod transcript_view;
 mod tray;
@@ -42,6 +47,8 @@ mod workspace;
 mod fake_connector;
 #[cfg(all(test, target_os = "macos"))]
 mod previews;
+#[cfg(all(test, target_os = "macos"))]
+mod scroll_speed;
 #[cfg(test)]
 mod ui_tests;
 

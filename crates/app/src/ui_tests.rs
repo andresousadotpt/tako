@@ -38,6 +38,7 @@ mod delete_session;
 mod failed_arm;
 mod long_log;
 mod palette;
+mod side_pane;
 mod start_again;
 mod stop_and_folders;
 mod unsent_text;

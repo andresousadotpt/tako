@@ -40,12 +40,15 @@ use crate::pages::NO_SESSION;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::session_header::{self, StopAll};
+use crate::side_pane::SidePane;
 use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::Rows;
 
 const NEW_ARM_WIDTH: f32 = 640.;
+const THREAD_WIDTH: f32 = 600.;
+const SIDE_PANE_WIDTH: f32 = 580.;
 const COMPOSER_SHADOW_ALPHA: f32 = 0.05;
 const BELOW_THE_COMPOSER: Pixels = px(32.);
 
@@ -79,6 +82,7 @@ struct RowsNow {
     tail: Tail,
 }
 
+#[derive(Clone)]
 pub struct AskAnAgent {
     pub source: ErrorSource,
     pub shown: ShownError,
@@ -88,6 +92,7 @@ impl EventEmitter<AskAnAgent> for SessionView {}
 
 pub struct SessionView {
     connection: Entity<Connection>,
+    side_pane: Entity<SidePane>,
     session: Option<SessionId>,
     loaded: Option<(SessionId, u64)>,
     load_error: Option<String>,
@@ -142,8 +147,12 @@ impl SessionView {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         let mode_options = mode_picker::header_modes(&[], None);
         let mode_select = cx.new(|cx| SelectState::new(mode_options.clone(), None, window, cx));
+        let side_pane = cx.new(|cx| SidePane::new(connection.clone(), cx));
+        let story = side_pane.read(cx).story().clone();
         let subscriptions = vec![
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
+            cx.observe(&side_pane, |_, _, cx| cx.notify()),
+            cx.subscribe(&story, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
                     view.send(window, cx);
@@ -158,6 +167,7 @@ impl SessionView {
         ];
         SessionView {
             connection,
+            side_pane,
             session: None,
             loaded: None,
             load_error: None,
@@ -196,7 +206,13 @@ impl SessionView {
         }
     }
 
+    pub fn leave(&mut self, cx: &mut Context<SessionView>) {
+        self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
+    }
+
     pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
+        self.side_pane
+            .update(cx, |pane, cx| pane.show(Some(session.clone()), cx));
         if self.session.as_ref() == Some(&session) {
             return;
         }
@@ -313,6 +329,11 @@ impl SessionView {
             }
         })
         .detach();
+    }
+
+    #[cfg(test)]
+    pub fn side_pane(&self) -> &Entity<SidePane> {
+        &self.side_pane
     }
 
     #[cfg(test)]
@@ -507,6 +528,8 @@ impl SessionView {
         error: Option<(ErrorSource, String)>,
         cx: &mut Context<SessionView>,
     ) {
+        let story = self.side_pane.read(cx).story().clone();
+        story.update(cx, |story, cx| story.set_ask_error(error.as_ref(), cx));
         self.ask_error = error;
         self.sync_scroller(cx);
         cx.notify();
@@ -1748,6 +1771,33 @@ impl SessionView {
             .into_any_element()
     }
 
+    fn next_to_the_side_pane(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
+        if !self.side_pane.read(cx).has_something_to_show(cx) {
+            return thread;
+        }
+        let column = |width: f32| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_grow(1.)
+                .flex_shrink(1.)
+                .flex_basis(px(width))
+                .min_w_0()
+        };
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(column(THREAD_WIDTH).child(thread))
+            .child(
+                column(SIDE_PANE_WIDTH)
+                    .border_l_1()
+                    .border_color(hsla(cx.palette().border))
+                    .child(self.side_pane.clone()),
+            )
+            .into_any_element()
+    }
+
     fn new_arm_layout(
         &mut self,
         info: &SessionInfo,
@@ -1876,7 +1926,8 @@ impl Render for SessionView {
             (Some(info), Target::Arm(arm)) => {
                 let thread = self.thread(arm, info, cx);
                 let arms_in_thread = self.scrolls(arm);
-                self.thread_layout(thread, arms_in_thread, &target, window, cx)
+                let thread = self.thread_layout(thread, arms_in_thread, &target, window, cx);
+                self.next_to_the_side_pane(thread, cx)
             }
             (None, _) => {
                 let loading = self.loading(cx);
