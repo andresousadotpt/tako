@@ -216,7 +216,9 @@ impl TerminalView {
 
     fn laid_out(&mut self, area: Bounds<Pixels>, window: &Window, cx: &mut Context<TerminalView>) {
         self.window = Some(window.window_handle());
-        self.area = Some(area);
+        if self.area.replace(area) != Some(area) && self.links.shown.is_some() {
+            draw_again(cx);
+        }
         let size = grid_size(area.size, window, cx);
         if self.size.replace(size) != Some(size) {
             self.send(Command::Resize(size));
@@ -350,6 +352,11 @@ fn follow(mut events: UnboundedReceiver<Event>, cx: &mut Context<TerminalView>) 
             }
         }
     })
+}
+
+fn draw_again(cx: &mut Context<TerminalView>) {
+    let view = cx.entity();
+    cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
 }
 
 impl Render for TerminalView {
