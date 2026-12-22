@@ -107,12 +107,15 @@ fn with_changes_and_submodule_commits() -> Arc<FakeTakod> {
     )
 }
 
-fn with_ignored_files() -> Arc<FakeTakod> {
-    let ignored = |name: &str, first: &str, more_ignored| UncommittedWorktree {
+fn ignored(name: &str, first: &str, more_ignored: u32) -> UncommittedWorktree {
+    UncommittedWorktree {
         ignored: vec![first.to_string()],
         more_ignored,
         ..work(name, &[], 0, (0, 0))
-    };
+    }
+}
+
+fn with_ignored_files() -> Arc<FakeTakod> {
     would_lose(
         vec![
             ignored("sync-service", ".env", 0),
@@ -139,6 +142,16 @@ fn with_a_gone_folder_and_changes() -> Arc<FakeTakod> {
         vec![
             work("api", &["routes/sync.ts"], 0, (6, 1)),
             work("sync-service", &["src/sync/client.ts"], 4, (74, 5)),
+        ],
+        vec![gone_web()],
+    )
+}
+
+fn with_a_gone_folder_and_ignored_files() -> Arc<FakeTakod> {
+    would_lose(
+        vec![
+            ignored("api", ".env.local", 1),
+            ignored("sync-service", ".env", 0),
         ],
         vec![gone_web()],
     )
@@ -262,10 +275,15 @@ fn delete_question_screens() {
 
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
-fn delete_question_screen_with_a_gone_folder_and_changes() {
+fn delete_question_screens_with_a_gone_folder_and_more() {
     preview_deleting(
         "85-delete-gone-and-changes",
         with_a_gone_folder_and_changes,
+        Shown::AfterDelete,
+    );
+    preview_deleting(
+        "100-delete-gone-and-ignored-files",
+        with_a_gone_folder_and_ignored_files,
         Shown::AfterDelete,
     );
 }

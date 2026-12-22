@@ -18,6 +18,8 @@ const LOSE_COMMITS: &str = "Delete and lose commits";
 const LOSE_BOTH: &str = "Delete and lose both";
 const DELETE_ANYWAY: &str = "Delete anyway";
 const ONLY_IGNORED: &str = "Every change is committed. Only files git ignores would be lost.";
+const ONLY_IGNORED_IN_THE_OTHER_REPOS: &str =
+    "In the other repos, every change is committed. Only files git ignores would be lost.";
 const IN_THE_OTHER_REPOS: &str = " in the other repos";
 const BRANCHES_IN_THE_OTHER_REPOS: &str =
     "In the other repos, tako keeps a branch with commits that aren't merged, and tells you which.";
@@ -109,12 +111,12 @@ pub fn questions(
         return gone.iter().map(|gone| about_gone(gone, home)).collect();
     }
     let work = Work::new(lost.worktrees, folders);
-    let gone_beside_changes = if work.not_committed > 0 && work.submodules.is_empty() {
+    let gone_beside_work = if work.submodules.is_empty() {
         gone.pop()
     } else {
         None
     };
-    let last = match gone_beside_changes {
+    let last = match gone_beside_work {
         Some(last_gone) => about_both(&last_gone, &work, home),
         None => about_work(&work),
     };
@@ -127,11 +129,7 @@ pub fn questions(
 fn about_gone(gone: &GoneRepo, home: Option<&Path>) -> Question {
     let name = gone_name(gone);
     Question {
-        parts: vec![gone_part(
-            gone,
-            format!("{name}'s folder is gone, so tako can't check for unsaved work."),
-            home,
-        )],
+        parts: vec![gone_part(gone, &name, home)],
         detail: own_copy(&name),
         confirm: DELETE_ANYWAY,
         confirms: Confirms {
@@ -144,14 +142,7 @@ fn about_gone(gone: &GoneRepo, home: Option<&Path>) -> Question {
 fn about_both(gone: &GoneRepo, work: &Work, home: Option<&Path>) -> Question {
     let name = gone_name(gone);
     Question {
-        parts: vec![
-            gone_part(
-                gone,
-                format!("{name}'s folder is gone, so tako can't check its files or its branches."),
-                home,
-            ),
-            work.part(not_committed_line(work.not_committed, IN_THE_OTHER_REPOS)),
-        ],
+        parts: vec![gone_part(gone, &name, home), work.part_in_the_other_repos()],
         detail: format!("{} {BRANCHES_IN_THE_OTHER_REPOS}", own_copy(&name)),
         confirm: DELETE_ANYWAY,
         confirms: Confirms {
@@ -162,7 +153,7 @@ fn about_both(gone: &GoneRepo, work: &Work, home: Option<&Path>) -> Question {
 }
 
 fn about_work(work: &Work) -> Question {
-    let has_changes = work.not_committed > 0;
+    let has_changes = work.has_changes();
     let has_commits = !work.submodules.is_empty();
     let confirm = match (has_changes, has_commits) {
         (true, true) => LOSE_BOTH,
@@ -170,7 +161,7 @@ fn about_work(work: &Work) -> Question {
         (false, true) => LOSE_COMMITS,
         (false, false) => LOSE_FILES,
     };
-    let files = (has_changes || !has_commits).then(|| work.part(work.why()));
+    let files = (has_changes || !has_commits).then(|| work.part());
     let commits = has_commits.then(|| work.commits_part());
     Question {
         parts: files.into_iter().chain(commits).collect(),
@@ -197,9 +188,9 @@ fn own_copy(name: &str) -> String {
     )
 }
 
-fn gone_part(gone: &GoneRepo, why: String, home: Option<&Path>) -> Part {
+fn gone_part(gone: &GoneRepo, name: &str, home: Option<&Path>) -> Part {
     Part {
-        why,
+        why: format!("{name}'s folder is gone, so tako can't check its files or its branches."),
         rows: vec![Row {
             badge: shown(&gone.folder),
             path: with_tilde(&gone.folder, home),
@@ -251,23 +242,35 @@ impl Work {
         }
     }
 
-    fn why(&self) -> String {
-        if self.not_committed > 0 {
-            not_committed_line(self.not_committed, "")
+    fn has_changes(&self) -> bool {
+        self.not_committed > 0
+    }
+
+    fn part(&self) -> Part {
+        if self.has_changes() {
+            self.part_with(
+                not_committed_line(self.not_committed, ""),
+                Some(IGNORED_TOO),
+            )
         } else {
-            ONLY_IGNORED.to_string()
+            self.part_with(ONLY_IGNORED.to_string(), Some(YOUR_FOLDERS_STAY))
         }
     }
 
-    fn part(&self, why: String) -> Part {
+    fn part_in_the_other_repos(&self) -> Part {
+        if self.has_changes() {
+            let why = not_committed_line(self.not_committed, IN_THE_OTHER_REPOS);
+            self.part_with(why, Some(IGNORED_TOO))
+        } else {
+            self.part_with(ONLY_IGNORED_IN_THE_OTHER_REPOS.to_string(), None)
+        }
+    }
+
+    fn part_with(&self, why: String, also: Option<&'static str>) -> Part {
         Part {
             why,
             rows: self.rows.clone(),
-            also: vec![if self.not_committed > 0 {
-                IGNORED_TOO
-            } else {
-                YOUR_FOLDERS_STAY
-            }],
+            also: also.into_iter().collect(),
         }
     }
 
@@ -280,7 +283,7 @@ impl Work {
             let why = format!("{commits} commits in submodules aren't pushed. You lose them.");
             (why, PUSH_THEM)
         };
-        let ignored_too = (self.not_committed == 0).then_some(IGNORED_TOO);
+        let ignored_too = (!self.has_changes()).then_some(IGNORED_TOO);
         Part {
             why,
             rows: self.submodules.clone(),
@@ -588,16 +591,30 @@ mod tests {
     }
 
     #[test]
-    fn a_gone_repo_and_only_ignored_files_get_a_question_each() {
+    fn a_gone_repo_and_only_ignored_files_share_one_question() {
         let ignored = vec![work(repo("api"), &[], &[".env", ".env.local"])];
-        let [first, second] = asked(ignored, vec![gone("web")]).try_into().unwrap();
-        assert!(first.parts[0].why.starts_with("web's folder is gone"));
-        assert_eq!(first.confirms.discard, []);
-        assert_eq!(first.confirms.delete_anyway, [gone("web").folder]);
-        assert_eq!(second.parts[0].why, ONLY_IGNORED);
-        assert_eq!(second.parts[0].rows[0].path, ".env");
-        assert_eq!(second.confirms.discard.len(), 1);
-        assert!(second.confirms.delete_anyway.is_empty());
+        let [question] = asked(ignored, vec![gone("web")]).try_into().unwrap();
+        let [first, second] = &question.parts[..] else {
+            panic!("not two parts: {question:?}");
+        };
+        assert!(first.why.starts_with("web's folder is gone"));
+        assert_eq!(first.also, [PUT_IT_BACK]);
+        assert_eq!(second.why, ONLY_IGNORED_IN_THE_OTHER_REPOS);
+        assert_eq!(second.rows[0].path, ".env");
+        assert!(second.also.is_empty());
+        assert!(question.detail.ends_with(BRANCHES_IN_THE_OTHER_REPOS));
+        assert_eq!(question.confirm, DELETE_ANYWAY);
+        assert_eq!(question.confirms.discard.len(), 1);
+        assert_eq!(question.confirms.delete_anyway, [gone("web").folder]);
+    }
+
+    #[test]
+    fn a_gone_repo_alone_says_what_tako_cant_check() {
+        let [question] = asked(Vec::new(), vec![gone("web")]).try_into().unwrap();
+        assert_eq!(
+            question.parts[0].why,
+            "web's folder is gone, so tako can't check its files or its branches."
+        );
     }
 
     #[test]

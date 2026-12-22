@@ -357,6 +357,25 @@ fn one_confirm_answers_a_gone_repo_and_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn one_confirm_answers_a_gone_repo_and_ignored_files(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    would_lose(
+        &harness.takod,
+        vec![changes(7, &[], &[".env"])],
+        vec![gone("web", WEB_FOLDER)],
+    );
+    harness.delete_from_the_menu(cx);
+    let question = harness.question(cx).expect("the app didn't ask");
+    assert_eq!(question.parts.len(), 2);
+    deletes(&harness, json!([]));
+    harness.click("delete-session-confirm", cx);
+    assert_eq!(
+        harness.deletes_sent()[1..],
+        [sent(seen(7), json!([WEB_FOLDER]))]
+    );
+}
+
+#[gpui::test]
 fn keeping_the_session_answers_neither(cx: &mut TestAppContext) {
     let harness = ask_about_both(cx);
     harness.click("delete-session-keep", cx);
