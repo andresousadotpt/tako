@@ -411,11 +411,15 @@ impl OpenFile {
             });
             let carets = carets.collect();
             let scrolled = state.scroll_y_f64();
-            let top_line = (-scrolled / f64::from(ROW_HEIGHT)) as usize;
-            let moved_down = edits.moved_line(top_line) as f64 - top_line as f64;
+            let top_row = (-scrolled / f64::from(ROW_HEIGHT)) as usize;
+            let top_line = state.display_map().display_row_to_buffer_line(top_row);
+            let old_row = state.display_map().buffer_line_to_display_row(top_line);
             state.set_selected_range(old, cx);
             state.replace(theirs.text[new].to_string(), window, cx);
             state.set_selections(carets, cx);
+            let new_line = edits.moved_line(top_line);
+            let new_row = state.display_map().buffer_line_to_display_row(new_line);
+            let moved_down = new_row as f64 - old_row as f64;
             state.set_scroll_y_f64(scrolled - moved_down * f64::from(ROW_HEIGHT), cx);
         });
     }

@@ -15,6 +15,7 @@ use crate::editor::view::EditorView;
 use crate::workspace::Selection;
 
 mod leaving;
+mod markdown;
 mod menu;
 mod narrow;
 mod on_disk;

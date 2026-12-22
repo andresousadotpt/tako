@@ -312,7 +312,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 - **A new file with the same name** shows the banner about a change. Neither text replaces the other until you choose.
 - **A read-only file** has only **Close**.
 
-**How new text goes in:** `disk_edits` finds the changed lines. The app replaces the text from the first changed line to the last in one edit, so one undo takes it back, and then puts your carets and scroll where they were. The library has no public call for several edits in one undo step, and its own ways to replace the whole text lose undo or your place.
+**How new text goes in:** `disk_edits` finds the changed lines. The app replaces the text from the first changed line to the last in one edit, so one undo takes it back, and then puts your carets and scroll where they were. A Markdown file wraps its lines, so one line can fill many rows: the scroll counts rows, not lines. The library has no public call for several edits in one undo step, and its own ways to replace the whole text lose undo or your place.
 
 **While an arm works in this worktree,** the head says "Writer is on it", as in TDD 0011. You can still type and save.
 
@@ -696,7 +696,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 - **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A changed `rust-toolchain.toml` stops a running server. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
 - **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
-- **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text.
+- **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text. Wrapped lines in a Markdown file stay on the screen when the file changes.
 - **On a real Mac,** in `make test-mac`, with the real servers: Cmd+click in a small Rust and a small TypeScript project. With the repo's own code off, a `build.rs` and a content mapper that each write a file must not run. With it on, they must. Each new server version runs this again.
 
 ## Plan
