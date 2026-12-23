@@ -17,7 +17,6 @@ use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 use crate::git::Git;
 use crate::trust_methods;
-use crate::worktrees::WORKTREES;
 
 pub type Watching = Option<Arc<FolderWatch>>;
 
@@ -77,12 +76,10 @@ impl Check {
         if !self.finds_the_program {
             return Ok(Outcome::Verdict(verdict));
         }
-        let mut never_from = self.place.session_folders.clone();
-        never_from.push(self.daemon.config().home.join(WORKTREES));
         let plan = installed::find(
             self.language,
             your_path,
-            &never_from,
+            &self.repo_folders(),
             &self.place.real_folder,
             self.daemon.config().language_servers.version,
         );
@@ -111,10 +108,14 @@ impl Check {
         self.watching = Some(Arc::clone(&watching));
         if self.language == Language::Rust {
             let found = watching.scan()?;
-            facts.has_rust_analyzer_toml = found.has_rust_analyzer_toml();
+            facts.needs_repo_code = found.needs_repo_code(&self.repo_folders());
             facts.not_accepted = accepted.first_not_accepted(&found);
         }
         Ok(choices::verdict(&facts))
+    }
+
+    fn repo_folders(&self) -> Vec<PathBuf> {
+        self.place.repo_folders(&self.daemon.config().home)
     }
 
     fn watch(&self) -> notify::Result<Arc<FolderWatch>> {
@@ -140,7 +141,7 @@ impl Check {
             is_trusted: self.daemon.trust().is_trusted(&self.place.trusted_as),
             choice,
             folder: self.place.kind,
-            has_rust_analyzer_toml: false,
+            needs_repo_code: None,
             not_accepted: None,
         }
     }

@@ -73,8 +73,9 @@ fn may_name_a_program_file(name: &OsStr) -> bool {
     !name.is_ascii()
         || PROGRAM_FILES
             .iter()
+            .map(|(file, _)| *file)
             .filter(|file| !file.contains('/'))
-            .chain([&CARGO_FOLDER])
+            .chain([CARGO_FOLDER])
             .any(|file| name.eq_ignore_ascii_case(file))
 }
 
@@ -88,6 +89,7 @@ mod tests {
             "rust-toolchain",
             "native/rust-toolchain.toml",
             "Rust-Analyzer.toml",
+            ".rust-project.json",
             ".cargo/config.toml",
             ".CARGO/registry",
             "ru\u{17f}t-toolchain",

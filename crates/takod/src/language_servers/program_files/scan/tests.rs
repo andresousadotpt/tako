@@ -1,4 +1,4 @@
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 use super::*;
 
@@ -38,6 +38,10 @@ impl Repo {
         scan(&self.root, &self.root).unwrap()
     }
 
+    fn needs_repo_code(&self) -> Option<OffReason> {
+        self.scan().needs_repo_code(&[]).map(|need| need.reason)
+    }
+
     fn paths(&self) -> Vec<String> {
         self.scan().files.into_keys().collect()
     }
@@ -57,6 +61,8 @@ fn finds_each_program_file_in_any_folder() {
         ("a/.cargo/config", ""),
         ("a/b/rust-toolchain.toml", ""),
         ("c/rust-toolchain", "stable"),
+        ("d/.rust-project.json", "{}"),
+        ("d/rust-project.json", "{}"),
         ("target/rust-analyzer.toml", ""),
         ("src/main.rs", ""),
         ("config.toml", ""),
@@ -66,10 +72,12 @@ fn finds_each_program_file_in_any_folder() {
         "a/.cargo/config",
         "a/b/rust-toolchain.toml",
         "c/rust-toolchain",
+        "d/.rust-project.json",
+        "d/rust-project.json",
         "target/rust-analyzer.toml",
     ];
     assert_eq!(repo.paths(), expected);
-    assert!(repo.scan().has_rust_analyzer_toml());
+    assert_eq!(repo.needs_repo_code(), Some(OffReason::RustAnalyzerToml));
 }
 
 #[test]
@@ -203,7 +211,7 @@ fn a_file_tako_cant_show_is_a_problem() {
         ),
     ]);
     fs::write(repo.root.join("rust-toolchain"), [0xff, 0xfe]).unwrap();
-    assert_eq!(repo.problem(".cargo/config.toml"), NOT_TOML);
+    assert_eq!(repo.problem(".cargo/config.toml"), NOT_A_CARGO_CONFIG);
     assert_eq!(repo.problem("rust-toolchain.toml"), TOO_BIG);
     assert_eq!(repo.problem("rust-toolchain"), NOT_TEXT);
 }
@@ -214,7 +222,7 @@ fn a_problem_stays_when_the_same_file_is_reached_twice() {
         (".cargo/config.toml", "include = ['../rust-toolchain']"),
         ("rust-toolchain", "stable"),
     ]);
-    assert_eq!(repo.problem("rust-toolchain"), NOT_TOML);
+    assert_eq!(repo.problem("rust-toolchain"), NOT_A_CARGO_CONFIG);
 }
 
 #[test]
@@ -283,4 +291,115 @@ fn a_folder_inside_a_repo_also_counts_the_folders_above_it() {
         "crates/rust-toolchain",
     ];
     assert_eq!(paths, expected);
+}
+
+#[test]
+fn a_program_from_the_repo_needs_the_repos_own_code() {
+    let wrapper = "[build]\nrustc-wrapper = 'tools/run'";
+    let project = r#"{ "sysroot": "../tools" }"#;
+    let toolchain = "[toolchain]\npath = 'tools'";
+    for (path, text) in [
+        (".cargo/config.toml", wrapper),
+        ("a/.cargo/config", wrapper),
+        ("a/rust-toolchain.toml", toolchain),
+        ("a/rust-toolchain", toolchain),
+        ("a/rust-project.json", project),
+    ] {
+        let found = repo(&[(path, text)]);
+        let expected = Some(OffReason::RepoProgram);
+        assert_eq!(found.needs_repo_code(), expected, "{path}");
+    }
+}
+
+#[test]
+fn a_program_outside_the_repo_is_yours() {
+    let repo = repo(&[
+        (
+            ".cargo/config.toml",
+            "[build]\nrustc-wrapper = '../bin/run'\nrustc = 'my-rustc'",
+        ),
+        ("rust-toolchain.toml", "[toolchain]\npath = '/opt/rust'"),
+    ]);
+    assert_eq!(repo.needs_repo_code(), None);
+    let other_folder = repo.outside.join("bin");
+    assert_eq!(
+        repo.scan().needs_repo_code(&[other_folder]),
+        Some(NeedsRepoCode {
+            reason: OffReason::RepoProgram,
+            file: ".cargo/config.toml".to_string(),
+        })
+    );
+}
+
+#[test]
+fn an_included_config_names_programs_from_two_folders_up() {
+    let repo = repo(&[
+        (".cargo/config.toml", "include = '../../bin/a/b.toml'"),
+        ("a/.cargo/config.toml", "include = '../shared/one.toml'"),
+        (
+            "a/shared/one.toml",
+            "[build]\nrustc-wrapper = '../../bin/run'",
+        ),
+    ]);
+    assert_eq!(repo.needs_repo_code(), None);
+    repo.write("a/shared/one.toml", "[build]\nrustc-wrapper = '../bin/run'");
+    assert_eq!(repo.needs_repo_code(), Some(OffReason::RepoProgram));
+}
+
+#[test]
+fn an_include_from_a_linked_cargo_folder_is_found_like_cargo_does() {
+    let repo = repo(&[
+        ("a/b/settings/config.toml", "include = '../one.toml'"),
+        ("one.toml", ""),
+    ]);
+    repo.link(".cargo", "a/b/settings");
+    assert_eq!(repo.paths(), [".cargo/config.toml", "one.toml"]);
+}
+
+#[test]
+fn a_path_in_a_new_setting_counts_once_its_a_program() {
+    let repo = repo(&[(".cargo/config.toml", "[env]\nNEW = 'tools/run'")]);
+    let found = repo.scan();
+    assert_eq!(found.needs_repo_code(&[]), None);
+    assert!(found.is_touched_by(&repo.root.join("tools/run")));
+    repo.write("tools/run", "");
+    assert_eq!(repo.needs_repo_code(), None);
+    let may_run = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(repo.root.join("tools/run"), may_run).unwrap();
+    assert_eq!(repo.needs_repo_code(), Some(OffReason::RepoProgram));
+}
+
+#[test]
+fn each_file_lists_the_programs_from_the_repo_it_names() {
+    let config = "[build]\nrustc = '/opt/rustc'\nrustc-wrapper = 'tools/../tools/run'\nrustflags = '-Clinker=tools/ld'";
+    let repo = repo(&[
+        ("native/.cargo/config.toml", config),
+        (
+            "native/rust-toolchain.toml",
+            "[toolchain]\nchannel = '1.92.0'",
+        ),
+    ]);
+    let found = repo.scan();
+    let program = |name: &str, is_known| RepoProgram {
+        name: name.to_string(),
+        is_known,
+    };
+    assert_eq!(
+        found.repo_programs("native/.cargo/config.toml", &[]),
+        [
+            program("native/tools/run", true),
+            program("tools/ld", false)
+        ]
+    );
+    assert_eq!(found.repo_programs("native/rust-toolchain.toml", &[]), []);
+}
+
+#[test]
+fn a_toolchain_or_project_file_tako_cant_read_is_a_problem() {
+    let repo = repo(&[
+        ("rust-toolchain.toml", "[toolchain\nchannel = 1"),
+        ("rust-project.json", "{"),
+    ]);
+    assert_eq!(repo.problem("rust-toolchain.toml"), NOT_TOML);
+    assert_eq!(repo.problem("rust-project.json"), NOT_JSON);
 }

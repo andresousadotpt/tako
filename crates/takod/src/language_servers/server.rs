@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::answers;
 use super::check::{Check, Checked, Outcome, Watching};
-use super::choices::Verdict;
+use super::choices::{NeedsRepoCode, Verdict};
 use super::client::{Client, Event, Start};
 use super::list;
 use super::place::Place;
@@ -120,6 +120,7 @@ pub fn not_asked_yet(place: &Place, language: Language) -> LanguageServer {
         program: list::program(language).to_string(),
         state: ServerState::Ask,
         reason: None,
+        file: None,
         install: None,
         repo_code: false,
     }
@@ -338,8 +339,8 @@ impl Server {
             Outcome::Verdict(verdict) => {
                 self.take_down(daemon);
                 self.shown.repo_code = false;
-                let (state, reason) = shown_verdict(verdict);
-                self.show(daemon, state, reason);
+                let (state, reason, file) = shown_verdict(verdict);
+                self.show_with_file(daemon, state, reason, file);
             }
             Outcome::NotInstalled => {
                 self.take_down(daemon);
@@ -553,9 +554,20 @@ impl Server {
     }
 
     fn show(&mut self, daemon: &Arc<Daemon>, state: ServerState, reason: Option<String>) {
+        self.show_with_file(daemon, state, reason, None);
+    }
+
+    fn show_with_file(
+        &mut self,
+        daemon: &Arc<Daemon>,
+        state: ServerState,
+        reason: Option<String>,
+        file: Option<String>,
+    ) {
         self.shown.worktree.clone_from(&self.place.folder);
         self.shown.state = state;
         self.shown.reason = reason;
+        self.shown.file = file.map(PathBuf::from);
         self.shown.install = (state == ServerState::NotInstalled)
             .then(|| list::install(self.key.language).to_string());
         if daemon.language_servers().show(&self.key, &self.shown) {
@@ -622,12 +634,15 @@ impl Server {
     }
 }
 
-fn shown_verdict(verdict: Verdict) -> (ServerState, Option<String>) {
+fn shown_verdict(verdict: Verdict) -> (ServerState, Option<String>, Option<String>) {
     match verdict {
-        Verdict::Ask => (ServerState::Ask, None),
-        Verdict::Off(reason) => (ServerState::Off, Some(off(reason))),
-        Verdict::Changed { path } => (ServerState::Changed, Some(path)),
-        Verdict::MayRun { .. } => (ServerState::Stopped, None),
+        Verdict::Ask => (ServerState::Ask, None, None),
+        Verdict::Off(reason) => (ServerState::Off, Some(off(reason)), None),
+        Verdict::NeedsRepoCode(NeedsRepoCode { reason, file }) => {
+            (ServerState::Off, Some(off(reason)), Some(file))
+        }
+        Verdict::Changed { path } => (ServerState::Changed, None, Some(path)),
+        Verdict::MayRun { .. } => (ServerState::Stopped, None, None),
     }
 }
 

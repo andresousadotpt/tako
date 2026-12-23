@@ -1,17 +1,30 @@
 pub mod accepted;
 mod cargo_config;
 mod folders;
+mod named;
+mod paths;
+mod repo_code;
 mod scan;
+
+use tako_protocol::language_server::RUST_ANALYZER_TOML;
 
 pub use scan::{Content, Found, folders_above, scan};
 
-const RUST_ANALYZER_TOML: &str = "rust-analyzer.toml";
 pub const CARGO_FOLDER: &str = ".cargo";
-const CARGO_CONFIGS: [&str; 2] = [".cargo/config.toml", ".cargo/config"];
-const PROGRAM_FILES: [&str; 5] = [
-    CARGO_CONFIGS[0],
-    CARGO_CONFIGS[1],
-    "rust-toolchain.toml",
-    "rust-toolchain",
-    RUST_ANALYZER_TOML,
+const PROGRAM_FILES: [(&str, Kind); 7] = [
+    (".cargo/config.toml", Kind::CargoConfig),
+    (".cargo/config", Kind::CargoConfig),
+    ("rust-toolchain.toml", Kind::Toolchain),
+    ("rust-toolchain", Kind::Toolchain),
+    ("rust-project.json", Kind::RustProject),
+    (".rust-project.json", Kind::RustProject),
+    (RUST_ANALYZER_TOML, Kind::RustAnalyzer),
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    CargoConfig,
+    Toolchain,
+    RustProject,
+    RustAnalyzer,
+}

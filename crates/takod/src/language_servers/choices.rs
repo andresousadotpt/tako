@@ -32,8 +32,14 @@ pub struct Facts {
     pub is_trusted: bool,
     pub choice: Option<Choice>,
     pub folder: FolderKind,
-    pub has_rust_analyzer_toml: bool,
+    pub needs_repo_code: Option<NeedsRepoCode>,
     pub not_accepted: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NeedsRepoCode {
+    pub reason: OffReason,
+    pub file: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +47,7 @@ pub enum Verdict {
     MayRun { repo_code: bool },
     Ask,
     Off(OffReason),
+    NeedsRepoCode(NeedsRepoCode),
     Changed { path: String },
 }
 
@@ -61,8 +68,10 @@ pub fn verdict(facts: &Facts) -> Verdict {
         return Verdict::Off(OffReason::ArmsWorktree);
     }
     let repo_code = covers(choice.repo_code, facts.folder);
-    if !repo_code && facts.has_rust_analyzer_toml {
-        return Verdict::Off(OffReason::RustAnalyzerToml);
+    if let Some(needs_repo_code) = &facts.needs_repo_code
+        && !repo_code
+    {
+        return Verdict::NeedsRepoCode(needs_repo_code.clone());
     }
     match &facts.not_accepted {
         Some(path) => Verdict::Changed { path: path.clone() },

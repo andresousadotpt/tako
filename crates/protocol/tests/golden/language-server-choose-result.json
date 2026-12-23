@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"install":null,"language":"rust","program":"rust-analyzer","reason":null,"repo_code":true,"state":"starting","worktree":"/Users/example/repos/api"}}
+{"id":1,"jsonrpc":"2.0","result":{"file":null,"install":null,"language":"rust","program":"rust-analyzer","reason":null,"repo_code":true,"state":"starting","worktree":"/Users/example/repos/api"}}

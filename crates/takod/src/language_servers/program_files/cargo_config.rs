@@ -1,19 +1,29 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
+
+use super::named::{self, Named, Unreadable};
 
 const INCLUDE: &str = "include";
 const PATH: &str = "path";
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct Unreadable;
+pub struct CargoConfig(Table);
 
-pub fn includes(text: &str) -> Result<Vec<PathBuf>, Unreadable> {
-    let config: Table = text.parse().map_err(|_| Unreadable)?;
-    match config.get(INCLUDE) {
-        None => Ok(Vec::new()),
-        Some(Value::Array(entries)) => entries.iter().map(included_path).collect(),
-        Some(entry) => included_path(entry).map(|path| vec![path]),
+impl CargoConfig {
+    pub fn of(text: &str) -> Result<CargoConfig, Unreadable> {
+        text.parse().map(CargoConfig).map_err(|_| Unreadable)
+    }
+
+    pub fn includes(&self) -> Result<Vec<PathBuf>, Unreadable> {
+        match self.0.get(INCLUDE) {
+            None => Ok(Vec::new()),
+            Some(Value::Array(entries)) => entries.iter().map(included_path).collect(),
+            Some(entry) => included_path(entry).map(|path| vec![path]),
+        }
+    }
+
+    pub fn named(&self, base: &Path) -> Vec<Named> {
+        named::cargo::read(&self.0, base)
     }
 }
 
@@ -28,6 +38,10 @@ fn included_path(entry: &Value) -> Result<PathBuf, Unreadable> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn includes(text: &str) -> Result<Vec<PathBuf>, Unreadable> {
+        CargoConfig::of(text)?.includes()
+    }
 
     fn paths(names: &[&str]) -> Result<Vec<PathBuf>, Unreadable> {
         Ok(names.iter().map(PathBuf::from).collect())

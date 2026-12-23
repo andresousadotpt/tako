@@ -627,25 +627,27 @@ Stack trace:
 
 `takod` starts and stops the programs that know your code ([TDD 0012](../docs/tdds/0012-editor.md#language-servers)). Each worktree and language has one server at most. All of it is in `takod/src/language_servers/`, except the first file.
 
-| File                  | Job                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------ |
-| `language_servers.rs` | Every server and open text, behind one lock. The methods and the server tasks use it       |
-| `list.rs`             | The program of each language, its arguments, and its install command                       |
-| `place.rs`            | Which folder of the session a file is in: yours or an arm's worktree                       |
-| `choices.rs`          | Your choice in the repo's `settings.yaml`, and the rules that say whether a server may run |
-| `program_files.rs`    | Find the program files of a folder, and keep the versions you accepted                     |
-| `check.rs`            | Read the facts for the rules, then find the program                                        |
-| `installed.rs`        | Find the program on your `PATH`, and check its version                                     |
-| `pool.rs`             | The limits and the crash rule, as pure code                                                |
-| `server.rs`           | The task of one server: its state, and each step from the check to the stop                |
-| `running.rs`          | A program that runs: the texts it has, and the requests it answers                         |
-| `client.rs`           | The connection over `async-lsp`, and its process group                                     |
-| `start_options.rs`    | What tako tells each server at the start                                                   |
-| `texts.rs`            | The open texts, by file                                                                    |
-| `documents.rs`        | One text: its edits, and byte columns to UTF-16 and back                                   |
-| `answers.rs`          | Turn a server's answers into tako's messages                                               |
-| `watch.rs`            | Watch a server's folder for program files and other changes                                |
-| `watched_files.rs`    | Match a changed file with the patterns `tsc` asked for                                     |
+| File                         | Job                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
+| `language_servers.rs`        | Every server and open text, behind one lock. The methods and the server tasks use it       |
+| `list.rs`                    | The program of each language, its arguments, and its install command                       |
+| `place.rs`                   | Which folder of the session a file is in: yours or an arm's worktree                       |
+| `choices.rs`                 | Your choice in the repo's `settings.yaml`, and the rules that say whether a server may run |
+| `program_files.rs`           | Find the program files of a folder, and keep the versions you accepted                     |
+| `program_files/named.rs`     | Read which programs a program file names. `named/` has one file per kind of text           |
+| `program_files/repo_code.rs` | Whether such a program is from the repo                                                    |
+| `check.rs`                   | Read the facts for the rules, then find the program                                        |
+| `installed.rs`               | Find the program on your `PATH`, and check its version                                     |
+| `pool.rs`                    | The limits and the crash rule, as pure code                                                |
+| `server.rs`                  | The task of one server: its state, and each step from the check to the stop                |
+| `running.rs`                 | A program that runs: the texts it has, and the requests it answers                         |
+| `client.rs`                  | The connection over `async-lsp`, and its process group                                     |
+| `start_options.rs`           | What tako tells each server at the start                                                   |
+| `texts.rs`                   | The open texts, by file                                                                    |
+| `documents.rs`               | One text: its edits, and byte columns to UTF-16 and back                                   |
+| `answers.rs`                 | Turn a server's answers into tako's messages                                               |
+| `watch.rs`                   | Watch a server's folder for program files and other changes                                |
+| `watched_files.rs`           | Match a changed file with the patterns `tsc` asked for                                     |
 
 - **One lock, one task each.** A method changes the texts under the lock and sends the server a command, so edits and requests keep their order. The task never waits while it holds the lock.
 - **No text in a log.** Log paths, states, and errors.

@@ -143,6 +143,7 @@ pub async fn choices(
         let choice = choices::read(home, &repo, language).map_err(RpcError::settings_broken)?;
         let found = find_program_files(&daemon, &place, language)?;
         let accepted = Accepted::of(home, &repo);
+        let repo_folders = place.repo_folders(home);
         Ok(LanguageServerChoices {
             language,
             run_in: choice.map(|choice| choice.run_in),
@@ -151,7 +152,10 @@ pub async fn choices(
             program_files: found
                 .files
                 .iter()
-                .map(|(path, content)| shown_file(&accepted, path, content))
+                .map(|(path, content)| ProgramFile {
+                    repo_programs: found.repo_programs(path, &repo_folders),
+                    ..shown_file(&accepted, path, content)
+                })
                 .collect(),
         })
     })
@@ -167,6 +171,7 @@ fn shown_file(accepted: &Accepted, path: &str, content: &Content) -> ProgramFile
         path: PathBuf::from(path),
         diff,
         problem,
+        repo_programs: Vec::new(),
     }
 }
 

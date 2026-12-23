@@ -5,6 +5,7 @@ use tako_protocol::storage::RepoId;
 
 use super::choices::FolderKind;
 use crate::sessions::file::SessionFile;
+use crate::worktrees::WORKTREES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
@@ -26,6 +27,12 @@ impl Place {
         let is_another_arms_worktree =
             place.kind == FolderKind::YourFolder && path.starts_with(real_or_same(worktrees));
         (!is_another_arms_worktree).then_some((place, path))
+    }
+
+    pub fn repo_folders(&self, home: &Path) -> Vec<PathBuf> {
+        let mut folders = self.session_folders.clone();
+        folders.push(home.join(WORKTREES));
+        folders
     }
 
     pub fn shown_path(&self, real: &Path) -> PathBuf {

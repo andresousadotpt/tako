@@ -10,6 +10,7 @@ use crate::types::{Empty, SessionId};
 use crate::{code, method};
 
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
+pub const RUST_ANALYZER_TOML: &str = "rust-analyzer.toml";
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 pub const MAX_PROBLEMS: usize = 1_000;
 
@@ -64,9 +65,18 @@ pub enum OffReason {
     YourChoice,
     ArmsWorktree,
     RustAnalyzerToml,
+    RepoProgram,
 }
 
 impl OffReason {
+    pub fn without_repo_code(program_file: &Path, has_repo_programs: bool) -> Option<OffReason> {
+        if program_file.ends_with(RUST_ANALYZER_TOML) {
+            Some(OffReason::RustAnalyzerToml)
+        } else {
+            has_repo_programs.then_some(OffReason::RepoProgram)
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             OffReason::NoRepo => "no_repo",
@@ -74,6 +84,7 @@ impl OffReason {
             OffReason::YourChoice => "your_choice",
             OffReason::ArmsWorktree => "arms_worktree",
             OffReason::RustAnalyzerToml => "rust_analyzer_toml",
+            OffReason::RepoProgram => "repo_program",
         }
     }
 }
@@ -85,6 +96,7 @@ pub struct LanguageServer {
     pub program: String,
     pub state: ServerState,
     pub reason: Option<String>,
+    pub file: Option<PathBuf>,
     pub install: Option<String>,
     pub repo_code: bool,
 }
@@ -181,6 +193,27 @@ pub struct ProgramFile {
     pub path: PathBuf,
     pub diff: Vec<DiffLine>,
     pub problem: Option<String>,
+    pub repo_programs: Vec<RepoProgram>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoProgram {
+    pub name: String,
+    pub is_known: bool,
+}
+
+impl ProgramFile {
+    pub fn off_without_repo_code(&self) -> Option<OffReason> {
+        OffReason::without_repo_code(&self.path, !self.repo_programs.is_empty())
+    }
+}
+
+impl LanguageServerChoices {
+    pub fn first_that_needs_repo_code(&self) -> Option<&ProgramFile> {
+        self.program_files
+            .iter()
+            .find(|file| file.off_without_repo_code().is_some())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,9 +353,47 @@ mod tests {
             OffReason::YourChoice,
             OffReason::ArmsWorktree,
             OffReason::RustAnalyzerToml,
+            OffReason::RepoProgram,
         ] {
             assert_eq!(serde_json::to_value(reason).unwrap(), reason.name());
         }
+    }
+
+    #[test]
+    fn the_choices_say_which_file_needs_the_repos_own_code() {
+        let file = |path: &str, programs: &[&str]| ProgramFile {
+            path: PathBuf::from(path),
+            diff: Vec::new(),
+            problem: None,
+            repo_programs: programs
+                .iter()
+                .map(|name| RepoProgram {
+                    name: name.to_string(),
+                    is_known: true,
+                })
+                .collect(),
+        };
+        let choices = |program_files| LanguageServerChoices {
+            language: Language::Rust,
+            run_in: None,
+            repo_code: None,
+            digest: String::new(),
+            program_files,
+        };
+        let plain = file("rust-toolchain.toml", &[]);
+        let config = file(".cargo/config.toml", &["tools/rustc.sh"]);
+        let settings = file("native/rust-analyzer.toml", &[]);
+        assert_eq!(config.off_without_repo_code(), Some(OffReason::RepoProgram));
+        assert_eq!(
+            settings.off_without_repo_code(),
+            Some(OffReason::RustAnalyzerToml)
+        );
+        assert_eq!(
+            choices(vec![plain.clone()]).first_that_needs_repo_code(),
+            None
+        );
+        let both = choices(vec![plain, config.clone(), settings]);
+        assert_eq!(both.first_that_needs_repo_code(), Some(&config));
     }
 
     #[test]

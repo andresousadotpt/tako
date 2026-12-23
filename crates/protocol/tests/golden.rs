@@ -28,8 +28,8 @@ use tako_protocol::language_server::{
     LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
     LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPathParams,
     LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerProblems,
-    LanguageServerStartParams, OffReason, PlaceKind, Problem, ProgramFile, RunIn, ServerState,
-    Severity, TextEdit, TextPlace,
+    LanguageServerStartParams, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RunIn,
+    ServerState, Severity, TextEdit, TextPlace,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -396,6 +396,7 @@ fn language_server(state: ServerState) -> LanguageServer {
         program: "rust-analyzer".to_string(),
         state,
         reason: None,
+        file: None,
         install: None,
         repo_code: false,
     }
@@ -512,11 +513,28 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                             diff_line(LineChange::Added, "channel = \"nightly-2026-12-01\""),
                         ],
                         problem: None,
+                        repo_programs: Vec::new(),
                     },
                     ProgramFile {
                         path: PathBuf::from(".cargo/config.toml"),
+                        diff: vec![diff_line(LineChange::Added, "rustc = \"tools/rustc.sh\"")],
+                        problem: None,
+                        repo_programs: vec![
+                            RepoProgram {
+                                name: "tools/rustc.sh".to_string(),
+                                is_known: true,
+                            },
+                            RepoProgram {
+                                name: "PATH=tools".to_string(),
+                                is_known: false,
+                            },
+                        ],
+                    },
+                    ProgramFile {
+                        path: PathBuf::from("native/rust-toolchain"),
                         diff: Vec::new(),
                         problem: Some("Permission denied".to_string()),
+                        repo_programs: Vec::new(),
                     },
                 ],
             }),
@@ -565,8 +583,9 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
             notification(
                 method::LANGUAGE_SERVER_CHANGED,
                 LanguageServer {
-                    reason: Some("rust-toolchain.toml".to_string()),
-                    ..language_server(ServerState::Changed)
+                    reason: Some(OffReason::RepoProgram.name().to_string()),
+                    file: Some(PathBuf::from(".cargo/config.toml")),
+                    ..language_server(ServerState::Off)
                 },
             ),
         ),

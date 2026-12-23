@@ -3,12 +3,20 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
+use tako_protocol::language_server::{OffReason, RepoProgram};
+
+use super::cargo_config::CargoConfig;
 use super::folders::{FoldersToCheck, names_a_program_file};
-use super::{CARGO_CONFIGS, CARGO_FOLDER, PROGRAM_FILES, RUST_ANALYZER_TOML, cargo_config};
+use super::named::{self, Named, Unreadable};
+use super::paths::{real_path, real_place, without_dots};
+use super::repo_code::is_repo_code;
+use super::{CARGO_FOLDER, Kind, PROGRAM_FILES};
+use crate::language_servers::choices::NeedsRepoCode;
 use crate::trust::digest::{self, Hashes, bytes_hash};
 
 const MOST_BYTES: u64 = 64 * 1024;
 const MOST_FILES: usize = 200;
+const MOST_REPO_PROGRAMS: usize = 20;
 const MOST_JSON_BYTES: usize = 3 * 1024 * 1024;
 const JSON_BYTES_PER_BYTE: usize = 6;
 const JSON_BYTES_PER_LINE: usize = 40;
@@ -17,7 +25,9 @@ const OUTSIDE: &str = "This file is outside the repo.";
 const NOT_A_FILE: &str = "This isn't a regular file.";
 const TOO_BIG: &str = "This file is over 64 KiB.";
 const NOT_TEXT: &str = "This file isn't UTF-8 text.";
-const NOT_TOML: &str = "tako can't read this file as a Cargo config.";
+const NOT_A_CARGO_CONFIG: &str = "tako can't read this file as a Cargo config.";
+const NOT_JSON: &str = "tako can't read this file as JSON.";
+const NOT_TOML: &str = "tako can't read this file as TOML.";
 const BROKEN_LINK: &str = "This link points to a file that isn't there.";
 const TOO_MANY: &str = "The repo has too many program files, or they hold too much text.";
 
@@ -44,6 +54,7 @@ impl Content {
 pub struct Found {
     root: PathBuf,
     pub files: BTreeMap<String, Content>,
+    named: BTreeMap<String, BTreeSet<Named>>,
     watched: BTreeSet<PathBuf>,
 }
 
@@ -57,10 +68,54 @@ impl Found {
         digest::digest(&hashes)
     }
 
-    pub fn has_rust_analyzer_toml(&self) -> bool {
-        self.files
-            .keys()
-            .any(|path| Path::new(path).ends_with(RUST_ANALYZER_TOML))
+    pub fn needs_repo_code(&self, repo_folders: &[PathBuf]) -> Option<NeedsRepoCode> {
+        self.files.keys().find_map(|file| {
+            let has_repo_programs = !self.repo_programs(file, repo_folders).is_empty();
+            let reason = OffReason::without_repo_code(Path::new(file), has_repo_programs)?;
+            Some(NeedsRepoCode {
+                reason,
+                file: file.clone(),
+            })
+        })
+    }
+
+    pub fn repo_programs(&self, file: &str, repo_folders: &[PathBuf]) -> Vec<RepoProgram> {
+        let Some(named) = self.named.get(file) else {
+            return Vec::new();
+        };
+        let real_folders: Vec<PathBuf> = repo_folders
+            .iter()
+            .chain([&self.root])
+            .map(|folder| real_path(folder))
+            .collect();
+        named
+            .iter()
+            .filter(|named| is_repo_code(named, &real_folders))
+            .take(MOST_REPO_PROGRAMS)
+            .map(|named| self.shown_program(named))
+            .collect()
+    }
+
+    fn shown_program(&self, named: &Named) -> RepoProgram {
+        match named {
+            Named::Program(path) | Named::MaybeProgram(path) => RepoProgram {
+                name: self.shown_path(path),
+                is_known: true,
+            },
+            Named::Unclear(value) => RepoProgram {
+                name: value.clone(),
+                is_known: false,
+            },
+        }
+    }
+
+    fn shown_path(&self, path: &Path) -> String {
+        let plain = without_dots(path);
+        plain
+            .strip_prefix(&self.root)
+            .unwrap_or(&plain)
+            .to_string_lossy()
+            .into_owned()
     }
 
     pub fn is_touched_by(&self, path: &Path) -> bool {
@@ -117,13 +172,12 @@ impl Scanner {
             return;
         }
         let has_linked_cargo_folder = folder.join(CARGO_FOLDER).is_symlink();
-        for name in PROGRAM_FILES {
+        for (name, kind) in PROGRAM_FILES {
             let path = folder.join(name);
-            let is_cargo_config = CARGO_CONFIGS.contains(&name);
-            let may_appear = is_cargo_config && has_linked_cargo_folder;
+            let may_appear = kind == Kind::CargoConfig && has_linked_cargo_folder;
             if path.is_symlink() || path.exists() || may_appear {
-                let shown = self.shown_path(&path);
-                self.check_file(&path, shown, is_cargo_config);
+                let shown = self.found.shown_path(&path);
+                self.check_file(&path, shown, kind);
             }
         }
     }
@@ -136,7 +190,7 @@ impl Scanner {
             })
     }
 
-    fn check_file(&mut self, path: &Path, shown: String, is_cargo_config: bool) {
+    fn check_file(&mut self, path: &Path, shown: String, kind: Kind) {
         if path.is_dir() {
             return;
         }
@@ -154,14 +208,47 @@ impl Scanner {
         };
         let content = self.within_the_limits(&shown, content);
         let (content, includes) = match content {
-            Content::Text(text) if is_cargo_config => match cargo_config::includes(&text) {
+            Content::Text(text) => match self.read_config(path, &shown, kind, &text) {
                 Ok(includes) => (Content::Text(text), includes),
-                Err(cargo_config::Unreadable) => (Content::problem(NOT_TOML), Vec::new()),
+                Err(Unreadable) => (Content::problem(cant_read(kind)), Vec::new()),
             },
-            content => (content, Vec::new()),
+            problem => (problem, Vec::new()),
         };
         self.keep(shown, content);
         self.check_includes(path, includes);
+    }
+
+    fn read_config(
+        &mut self,
+        path: &Path,
+        shown: &str,
+        kind: Kind,
+        text: &str,
+    ) -> Result<Vec<PathBuf>, Unreadable> {
+        let path = without_dots(path);
+        let folder = path.parent().unwrap_or(&path);
+        let (named, includes) = match kind {
+            Kind::CargoConfig => {
+                let config = CargoConfig::of(text)?;
+                let base = folder.parent().unwrap_or(folder);
+                (config.named(base), config.includes()?)
+            }
+            Kind::Toolchain => (named::toolchain::read(text)?, Vec::new()),
+            Kind::RustProject => (named::project::read(text, folder)?, Vec::new()),
+            Kind::RustAnalyzer => (Vec::new(), Vec::new()),
+        };
+        self.keep_named(shown, named);
+        Ok(includes)
+    }
+
+    fn keep_named(&mut self, shown: &str, named: Vec<Named>) {
+        let may_become_programs = named.iter().filter_map(|named| match named {
+            Named::MaybeProgram(path) => Some(without_dots(path)),
+            _ => None,
+        });
+        self.found.watched.extend(may_become_programs);
+        let known = self.found.named.entry(shown.to_string()).or_default();
+        known.extend(named);
     }
 
     fn keep(&mut self, shown: String, content: Content) {
@@ -182,37 +269,18 @@ impl Scanner {
             return;
         }
         for include in includes {
-            let path = folder.join(include);
-            let shown = self.shown_path(&real_path(&path));
-            self.check_file(&path, shown, true);
+            let path = without_dots(&folder.join(include));
+            let shown = self.found.shown_path(&real_path(&path));
+            self.check_file(&path, shown, Kind::CargoConfig);
         }
     }
 
     fn locate(&self, path: &Path) -> Located {
-        match fs::canonicalize(path) {
-            Ok(real) if real.starts_with(&self.found.root) => Located::Inside(real),
-            Ok(_) => Located::Problem(OUTSIDE),
-            Err(_) => self.locate_missing(path),
-        }
-    }
-
-    fn locate_missing(&self, path: &Path) -> Located {
-        let mut missing = path;
-        while let Some(parent) = missing.parent() {
-            if missing.exists() {
-                break;
-            }
-            if missing.is_symlink() {
-                return Located::Problem(BROKEN_LINK);
-            }
-            missing = parent;
-        }
-        let rest = path.strip_prefix(missing).unwrap_or(Path::new(""));
-        let real = without_dots(&real_path(missing).join(rest));
-        if real.starts_with(&self.found.root) {
-            Located::Missing(real)
-        } else {
-            Located::Problem(OUTSIDE)
+        match real_place(path) {
+            None => Located::Problem(BROKEN_LINK),
+            Some(real) if !real.starts_with(&self.found.root) => Located::Problem(OUTSIDE),
+            Some(real) if real.exists() => Located::Inside(real),
+            Some(real) => Located::Missing(real),
         }
     }
 
@@ -231,37 +299,18 @@ impl Scanner {
             content
         }
     }
-
-    fn shown_path(&self, path: &Path) -> String {
-        let plain = without_dots(path);
-        plain
-            .strip_prefix(&self.found.root)
-            .unwrap_or(&plain)
-            .to_string_lossy()
-            .into_owned()
-    }
 }
 
 fn is_git(part: Component<'_>) -> bool {
     part.as_os_str() == ".git"
 }
 
-fn real_path(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
-fn without_dots(path: &Path) -> PathBuf {
-    let mut plain = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::ParentDir => {
-                plain.pop();
-            }
-            Component::CurDir => {}
-            part => plain.push(part),
-        }
+fn cant_read(kind: Kind) -> &'static str {
+    match kind {
+        Kind::CargoConfig => NOT_A_CARGO_CONFIG,
+        Kind::RustProject => NOT_JSON,
+        Kind::Toolchain | Kind::RustAnalyzer => NOT_TOML,
     }
-    plain
 }
 
 fn read(path: &Path) -> Content {

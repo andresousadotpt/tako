@@ -15,7 +15,7 @@ fn chosen(run_in: RunIn, repo_code: RunIn, folder: FolderKind) -> Facts {
         is_trusted: true,
         choice: Some(Choice { run_in, repo_code }),
         folder,
-        has_rust_analyzer_toml: false,
+        needs_repo_code: None,
         not_accepted: None,
     }
 }
@@ -85,19 +85,25 @@ fn a_program_file_you_havent_accepted_names_itself() {
 }
 
 #[test]
-fn a_rust_analyzer_toml_runs_only_with_the_repos_own_code() {
-    let with_the_file = |repo_code| Facts {
-        has_rust_analyzer_toml: true,
-        ..chosen(RunIn::Everywhere, repo_code, FolderKind::YourFolder)
-    };
-    assert_eq!(
-        verdict(&with_the_file(RunIn::Off)),
-        Verdict::Off(OffReason::RustAnalyzerToml)
-    );
-    assert_eq!(
-        verdict(&with_the_file(RunIn::YourFolder)),
-        Verdict::MayRun { repo_code: true }
-    );
+fn a_folder_that_needs_the_repos_own_code_stays_off_without_it() {
+    for reason in [OffReason::RustAnalyzerToml, OffReason::RepoProgram] {
+        let need = NeedsRepoCode {
+            reason,
+            file: "native/.cargo/config.toml".to_string(),
+        };
+        let needs_it = |repo_code| Facts {
+            needs_repo_code: Some(need.clone()),
+            ..chosen(RunIn::Everywhere, repo_code, FolderKind::YourFolder)
+        };
+        assert_eq!(
+            verdict(&needs_it(RunIn::Off)),
+            Verdict::NeedsRepoCode(need.clone())
+        );
+        assert_eq!(
+            verdict(&needs_it(RunIn::YourFolder)),
+            Verdict::MayRun { repo_code: true }
+        );
+    }
 }
 
 fn home_with(text: &str) -> tempfile::TempDir {

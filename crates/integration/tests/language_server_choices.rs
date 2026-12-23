@@ -196,7 +196,8 @@ fn a_changed_program_file_stops_the_server_until_you_accept_it() {
         "[toolchain]\nchannel = \"nightly\"\n",
     );
     let changed = setup.editor.next_state(ServerState::Changed);
-    assert_eq!(changed.reason.as_deref(), Some(TOOLCHAIN));
+    assert_eq!(changed.file.as_deref(), Some(Path::new(TOOLCHAIN)));
+    assert_eq!(changed.reason, None);
     let old = setup.editor.choose_with(
         &setup.code,
         RunIn::YourFolder,
@@ -235,8 +236,8 @@ fn a_new_program_file_in_an_ignored_folder_stops_the_server() {
     write(setup.repo.path(), "target/x/.cargo/config.toml", "");
     let changed = setup.editor.next_state(ServerState::Changed);
     assert_eq!(
-        changed.reason.as_deref(),
-        Some("target/x/.cargo/config.toml")
+        changed.file.as_deref(),
+        Some(Path::new("target/x/.cargo/config.toml"))
     );
 }
 
@@ -259,8 +260,37 @@ fn a_rust_analyzer_toml_needs_the_repos_own_code() {
     let shown = setup.choose(RunIn::YourFolder, RunIn::Off);
     assert_eq!(shown.state, ServerState::Off);
     assert_eq!(shown.reason.as_deref(), Some("rust_analyzer_toml"));
+    assert_eq!(shown.file, Some(PathBuf::from("rust-analyzer.toml")));
     let shown = setup.choose(RunIn::YourFolder, RunIn::YourFolder);
     assert_eq!(shown.state, ServerState::Starting);
+}
+
+#[test]
+fn a_program_from_the_repo_needs_the_repos_own_code() {
+    let setup = setup(&[]);
+    setup.run(RunIn::Off);
+    write(
+        setup.repo.path(),
+        ".cargo/config.toml",
+        "[build]\nrustc-wrapper = \"tools/wrapper\"\n",
+    );
+    let off = setup.editor.next_state(ServerState::Off);
+    assert_eq!(off.reason.as_deref(), Some("repo_program"));
+    assert_eq!(off.file, Some(PathBuf::from(".cargo/config.toml")));
+    let choices = setup.editor.choices(&setup.code);
+    let file = choices.first_that_needs_repo_code().unwrap();
+    assert_eq!(Some(&file.path), off.file.as_ref());
+    assert_eq!(file.diff.len(), 2);
+    assert_eq!(file.repo_programs[0].name, "tools/wrapper");
+    assert!(file.repo_programs[0].is_known);
+    assert_eq!(
+        setup.choose(RunIn::YourFolder, RunIn::Off).state,
+        ServerState::Off
+    );
+    assert_eq!(setup.starts(), 1);
+    let shown = setup.choose(RunIn::YourFolder, RunIn::YourFolder);
+    assert_eq!(shown.state, ServerState::Starting);
+    setup.editor.next_state(ServerState::Running);
 }
 
 #[test]

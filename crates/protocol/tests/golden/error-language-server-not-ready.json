@@ -1,1 +1,1 @@
-{"error":{"code":-32028,"data":{"install":null,"language":"rust","program":"rust-analyzer","reason":"arms_worktree","repo_code":false,"state":"off","worktree":"/Users/example/repos/api"},"message":"rust-analyzer isn't ready."},"id":1,"jsonrpc":"2.0"}
+{"error":{"code":-32028,"data":{"file":null,"install":null,"language":"rust","program":"rust-analyzer","reason":"arms_worktree","repo_code":false,"state":"off","worktree":"/Users/example/repos/api"},"message":"rust-analyzer isn't ready."},"id":1,"jsonrpc":"2.0"}

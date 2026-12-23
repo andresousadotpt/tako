@@ -59,6 +59,7 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)                   | The two questions, what each answer lets the repo do, and the [program files](#program-files)                                                                                                                                                |
 | [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                                 | The change, **Accept and start**, and **Not now**                                                                                                                                                                                            |
 | [91 The language server's states](../../design/previews/editor/91-language-server-states.png)                         | The status line for a server that's off, missing, starting, running, or stopped                                                                                                                                                              |
+| [183 A program from the repo](../../design/previews/editor/183-language-server-repo-program.png)                      | The status line, and the choice with the program that a program file names                                                                                                                                                                   |
 | [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)                  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                                                                                                                                                  |
 | [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                                         | The × at the end of the head                                                                                                                                                                                                                 |
 | [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)                              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder                                                                                                                                               |
@@ -354,11 +355,11 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 | **In your folder**                  | The server reads the repo's code and config. For Rust, the repo's [program files](#program-files) also pick which `rustc` and `cargo` run |
 | **In your folder and in worktrees** | The same, also on code an arm just wrote                                                                                                  |
 
-| Run the repo's own code             | What it lets the repo do                                                                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Never**                           | No build scripts, proc macros, `cargo check`, or content mappers. Names that a macro makes have no definition or type                                                   |
-| **In your folder**                  | Rust: `build.rs`, proc macros, and `cargo check` on save. TypeScript: content mappers. They run with your rights, on each load, like a `cargo build` does               |
-| **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words |
+| Run the repo's own code             | What it lets the repo do                                                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Never**                           | No build scripts, proc macros, `cargo check`, content mappers, or [programs from the repo](#programs-from-the-repo). Names that a macro makes have no definition or type          |
+| **In your folder**                  | Rust: `build.rs`, proc macros, programs from the repo, and `cargo check` on save. TypeScript: content mappers. They run with your rights, on each load, like a `cargo build` does |
+| **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words           |
 
 - **A repo starts with no choice,** so nothing runs. When tako asks, **In your folder and in worktrees** and **Never** are picked, and you confirm or change them.
 - **tako never picks arms' worktrees for the repo's own code.** It offers the choice, and says the risk next to it.
@@ -371,19 +372,37 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 2. Its trust state isn't `untrusted` or `changed`. An arm's worktree has the state of your folder.
 3. Your choice covers this language and this folder.
 4. You accepted every program file in this folder.
-5. When the repo's own code is off, the folder has no `rust-analyzer.toml`.
+5. When the repo's own code is off, the folder has no `rust-analyzer.toml`, and no program file names [a program from the repo](#programs-from-the-repo).
 
 `takod` checks rules 2 to 5 before each start, and again when a file changes. If one stops holding, it stops the server.
 
 #### Program files
 
-Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, and `rust-analyzer.toml`, in any folder of the repo. A file that a Cargo config includes is a program file too, and so is one that it includes in turn. TypeScript has none.
+Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, `rust-project.json`, `.rust-project.json`, and `rust-analyzer.toml`, in any folder of the repo. A file that a Cargo config includes is a program file too, and so is one that it includes in turn. TypeScript has none.
 
 - **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
 - **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)).
 - **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ. It always reads them in the folder where the server runs.
 - **Git-ignored files count too,** and so does the file that a link points to.
-- **A program file that tako can't show you keeps the server off.** You can't accept it, and the choice says why: it's outside the repo, a broken link, over 64 KiB, not text, or a Cargo config that tako can't read. The same goes for a repo with more than 200 program files, or with too much text in them.
+- **A program file that tako can't show you keeps the server off.** You can't accept it, and the choice says why: it's outside the repo, a broken link, over 64 KiB, not text, or not in the format its name stands for, like a Cargo config that isn't TOML. The same goes for a repo with more than 200 program files, or with too much text in them.
+
+#### Programs from the repo
+
+**A program from the repo is the repo's own code.** It's a program or script in the repo that a program file names. The server stays off in a folder where you didn't allow the repo's own code. Where you did, nothing changes. A program outside the repo is yours, so it doesn't count.
+
+| File                           | Settings `takod` reads                                                                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A Cargo config                 | `rustc`, `rustc-wrapper`, `rustc-workspace-wrapper`, `rustdoc`, `linker`, `runner`, `browser`, credential providers and their aliases, and a build target that's a JSON file |
+| Compiler flags in it           | `linker`, `link-arg`, `codegen-backend`, `--sysroot`, and other flags with a path                                                                                            |
+| `[env]` in it                  | Each variable that picks a program, a folder of programs, or compiler flags, like `RUSTC_WRAPPER`, `PATH`, and `RUSTFLAGS`                                                   |
+| Any other setting in it        | A path to a file that can run                                                                                                                                                |
+| The two `rust-toolchain` files | `path`                                                                                                                                                                       |
+| The two `rust-project` files   | `sysroot`, `sysroot_src`, `proc_macro_dylib_path`, `env`, and `runnables`                                                                                                    |
+
+- **Paths work like in Cargo** ([config-relative paths][cargo-paths]). A path with a slash starts at the folder above the one that holds the config, for an included config too. In a `rust-project` file, it starts at the file's folder. A name without a slash comes from the `PATH` the server gets.
+- **"From the repo" means** a file in the repo's folder, the session's other folders, and the arms' worktrees. A path that goes through one of them counts, before and after `takod` follows its links. The file doesn't have to be there yet.
+- **The choice names them** under each program file, at most 20: "Runs tools/rustc.sh, a program from this repo". It also says what your answer does: with **Never**, the server stays off here. With **In your folder**, it starts there and stays off in worktrees ([screen 183](../../design/previews/editor/183-language-server-repo-program.png)).
+- **When `takod` can't tell where a value points, it counts.** Examples: a program after `sh`, or a relative path in a compiler flag or a variable.
 
 #### What tako sends
 
@@ -605,36 +624,38 @@ language_servers:
 
 `PROTOCOL` goes up in each plan step that adds a message. A place in the text is a line and a byte column, both from 0. `takod` changes them to UTF-16 for the server.
 
-| Method                    | Params                                                                  | Result                                                                                                       |
-| ------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `language_server.open`    | `session`, `path`, `version`, `text`                                    | A `LanguageServer`                                                                                           |
-| `language_server.edit`    | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`  | Nothing                                                                                                      |
-| `language_server.save`    | `path`                                                                  | Nothing                                                                                                      |
-| `language_server.close`   | `path`                                                                  | Nothing                                                                                                      |
-| `language_server.places`  | `path`, `version`, `at`, `kind`: `definition`. TDD 0015 adds more kinds | `version`, and `places`: each a `path` and an `at`                                                           |
-| `language_server.hover`   | `path`, `version`, `at`                                                 | `version`, and `text` in Markdown, or `null`                                                                 |
-| `language_server.choices` | `session`, `path`                                                       | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, and a `problem` |
-| `language_server.choose`  | `session`, `path`, `run_in`, `repo_code`, `digest`                      | A `LanguageServer`                                                                                           |
-| `language_server.start`   | `worktree`, `language`: for **Try again**                               | A `LanguageServer`                                                                                           |
-| `ghost_prediction.ask`    | `session`, `path`, `line`, `before`, `after`                            | `text` and `from` (the arm or agent), or `null`                                                              |
+| Method                    | Params                                                                  | Result                                                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `language_server.open`    | `session`, `path`, `version`, `text`                                    | A `LanguageServer`                                                                                                                |
+| `language_server.edit`    | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`  | Nothing                                                                                                                           |
+| `language_server.save`    | `path`                                                                  | Nothing                                                                                                                           |
+| `language_server.close`   | `path`                                                                  | Nothing                                                                                                                           |
+| `language_server.places`  | `path`, `version`, `at`, `kind`: `definition`. TDD 0015 adds more kinds | `version`, and `places`: each a `path` and an `at`                                                                                |
+| `language_server.hover`   | `path`, `version`, `at`                                                 | `version`, and `text` in Markdown, or `null`                                                                                      |
+| `language_server.choices` | `session`, `path`                                                       | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, a `problem`, and its `repo_programs` |
+| `language_server.choose`  | `session`, `path`, `run_in`, `repo_code`, `digest`                      | A `LanguageServer`                                                                                                                |
+| `language_server.start`   | `worktree`, `language`: for **Try again**                               | A `LanguageServer`                                                                                                                |
+| `ghost_prediction.ask`    | `session`, `path`, `line`, `before`, `after`                            | `text` and `from` (the arm or agent), or `null`                                                                                   |
 
-| Notification               | What it carries                                                                                      |
-| -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `language_server.changed`  | A `LanguageServer`: `worktree`, `language`, `program`, `state`, `reason`, `install`, and `repo_code` |
-| `language_server.problems` | `path`, `version`, and at most 1,000 `problems`: `start`, `end`, `severity`, and `message`           |
+| Notification               | What it carries                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `language_server.changed`  | A `LanguageServer`: `worktree`, `language`, `program`, `state`, `reason`, `file`, `install`, and `repo_code` |
+| `language_server.problems` | `path`, `version`, and at most 1,000 `problems`: `start`, `end`, `severity`, and `message`                   |
 
 `state` is one of these:
 
-| `state`                                    | Meaning                                                                                                        |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `ask`                                      | You haven't chosen for this repo and language                                                                  |
-| `off`                                      | A rule keeps it off. `reason`: `your_choice`, `arms_worktree`, `untrusted`, `rust_analyzer_toml`, or `no_repo` |
-| `changed`                                  | A program file has a version you didn't accept. `reason` names the file                                        |
-| `not_installed`                            | The program isn't there, or it's too old                                                                       |
-| `starting`, `running`, `stopped`, `failed` | See the diagram above                                                                                          |
+| `state`                                    | Meaning                                                                                                                                                                           |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ask`                                      | You haven't chosen for this repo and language                                                                                                                                     |
+| `off`                                      | A rule keeps it off. `reason`: `your_choice`, `arms_worktree`, `untrusted`, `rust_analyzer_toml`, `repo_program`, or `no_repo`. For the two about a program file, `file` names it |
+| `changed`                                  | A program file has a version you didn't accept. `file` names it                                                                                                                   |
+| `not_installed`                            | The program isn't there, or it's too old                                                                                                                                          |
+| `starting`, `running`, `stopped`, `failed` | See the diagram above                                                                                                                                                             |
 
 - **`repo_code`** in a `LanguageServer` says whether this server may run the repo's own code here. The status line needs it for "cargo check is off".
 - **`diff`** compares a program file with the version you accepted last. It's all new lines when you accepted none, and empty when you accepted this one. `problem` says why tako can't read the file.
+- **`repo_programs`** lists the programs from the repo that the file names, each with a `name` and `is_known`. When `is_known` is `false`, `takod` can't tell where the value points, and `name` is that value, like `PATH=tools`.
+- **The app needs no other request** to say what an answer does. The first program file that is a `rust-analyzer.toml` or has `repo_programs` keeps the server off where the repo's own code is off. An arm's worktree can have other files, and `takod` checks them there.
 - **`edits`** apply in order, each to the text the one before left. An edit that doesn't fit, or a `version` that isn't newer, gives `-32602`. Then the app opens the file again.
 - **`choose` answers** once `takod` knows the new state, often `starting`. `language_server.changed` brings the next ones.
 - **A `version` in a request** must be the last one the app sent. If not, it gives `-32602`.
@@ -662,6 +683,7 @@ language_servers:
 | The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                                         |
 | A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                               |
 | The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                                  |
+| A program file names a program from the repo         | "rust-analyzer is off. This repo's .cargo/config.toml can run its code", with **Change**                                                                                  |
 | A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                                                             |
 | No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                                                   |
 | The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction" and why. After 3 in a row, tako stops asking until you open the next file                                 |
@@ -741,8 +763,9 @@ Also measured, with no target yet: open to first frame, and the size the grammar
     - Byte to UTF-16 columns, with an emoji and an accent.
     - Pool rules, with a fake clock: 10 minutes, the fifth server, the third rust-analyzer, one restart, and a stop by tako that isn't a crash.
     - Choices: every mix of `run_in`, `repo_code`, your folder, a worktree, and each program file.
+    - Programs from the repo: each setting that names one, a path outside the repo, a name from your `PATH`, a link in both directions, an included config, and a value that `takod` can't follow.
     - Syntax themes: the contrast of each built-in color, a file with two themes, an unknown name, a missing name, and a broken file. Markdown's bold, italic, blue, and gray text, and that no other language uses its names.
-- **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A deleted session, and a delete that asks first. A changed `rust-toolchain.toml` stops a running server. `choose` with an old `digest` fails.
+- **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A deleted session, and a delete that asks first. A changed `rust-toolchain.toml` stops a running server, and so does a Cargo config that now names a program from the repo. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
 - **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
 - **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text. Wrapped lines in a Markdown file stay on the screen when the file changes. A click on a link in it opens nothing.
@@ -800,6 +823,7 @@ Read or run on 2026-12-21.
 - LSP 3.18, positions and watched files: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/
 
 [ra-security]: https://rust-analyzer.github.io/book/security.html
+[cargo-paths]: https://doc.rust-lang.org/cargo/reference/config.html#config-relative-paths
 [ra-config]: https://github.com/rust-lang/rust-analyzer/blob/master/crates/rust-analyzer/src/config.rs
 [ra-diagnostics]: https://rust-analyzer.github.io/book/diagnostics.html
 [vscode-trust]: https://code.visualstudio.com/docs/editing/workspaces/workspace-trust
