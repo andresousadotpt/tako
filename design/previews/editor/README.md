@@ -26,3 +26,5 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 22. [167-language-server-no-repo-dark.png](167-language-server-no-repo-dark.png): the same in dark
 23. [183-language-server-repo-program.png](183-language-server-repo-program.png): a Cargo setting that runs a program from the repo, so the server is off until you allow the repo's own code
 24. [183-language-server-repo-program-dark.png](183-language-server-repo-program-dark.png): the same in dark
+25. [190-language-server-choice-states.png](190-language-server-choice-states.png): answers you can't pick, and a choice tako can't save
+26. [190-language-server-choice-states-dark.png](190-language-server-choice-states-dark.png): the same in dark

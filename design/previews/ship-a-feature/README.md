@@ -109,3 +109,7 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 105. [186-loop-tab-dark.png](186-loop-tab-dark.png): edge case: the same in dark
 106. [187-top-bar-no-room.png](187-top-bar-no-room.png): edge case: what the top bar shows when it runs out of room
 107. [187-top-bar-no-room-dark.png](187-top-bar-no-room-dark.png): edge case: the same in dark
+108. [188-push-changes.png](188-push-changes.png): edge case: new work on a branch with an open PR, and the card that asks before tako pushes it
+109. [188-push-changes-dark.png](188-push-changes-dark.png): edge case: the same in dark
+110. [189-no-host-to-use.png](189-no-host-to-use.png): edge case: a host tako doesn't know, a repo with no remote, and `gh` or `git` failing
+111. [189-no-host-to-use-dark.png](189-no-host-to-use-dark.png): edge case: the same in dark
