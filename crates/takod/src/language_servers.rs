@@ -1,3 +1,10 @@
 pub mod choices;
+pub mod client;
 pub mod documents;
+pub mod installed;
+pub mod list;
+pub mod place;
+pub mod pool;
 pub mod program_files;
+pub mod start_options;
+pub mod watched_files;

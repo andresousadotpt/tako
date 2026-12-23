@@ -1,0 +1,310 @@
+use std::io;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use async_lsp::router::Router;
+use async_lsp::{AnyNotification, AnyRequest, ErrorCode, MainLoop, ResponseError, ServerSocket};
+use lsp_types::notification::{
+    DidChangeTextDocument, DidChangeWatchedFiles, DidCloseTextDocument, DidOpenTextDocument,
+    DidSaveTextDocument, Exit, Initialized, Notification, PublishDiagnostics,
+};
+use lsp_types::request::{RegisterCapability, Request, Shutdown, UnregisterCapability};
+use lsp_types::{
+    DidChangeTextDocumentParams, DidChangeWatchedFilesParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, DidSaveTextDocumentParams, FileChangeType, InitializedParams,
+    PublishDiagnosticsParams, TextDocumentContentChangeEvent, TextDocumentIdentifier,
+    TextDocumentItem, Url, VersionedTextDocumentIdentifier,
+};
+use serde_json::Value;
+use tako_protocol::language_server::Language;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+use super::documents::Document;
+use super::start_options;
+use super::watched_files::WatchedFiles;
+use crate::acp::process::{self, AgentProcess};
+use crate::agents::start::StartPlan;
+
+pub const INITIALIZE_LIMIT: Duration = Duration::from_secs(60);
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(2);
+const SERVER_STATUS: &str = "experimental/serverStatus";
+const CONFIGURATION: &str = "workspace/configuration";
+const NEW_PROGRESS: &str = "window/workDoneProgress/create";
+
+enum Initialize {}
+
+impl Request for Initialize {
+    type Params = Value;
+    type Result = Value;
+    const METHOD: &'static str = "initialize";
+}
+
+#[derive(Debug)]
+pub enum Event {
+    Initialized,
+    HasReadTheRepo,
+    Problems(PublishDiagnosticsParams),
+    Ended,
+}
+
+pub struct Start<'a> {
+    pub language: Language,
+    pub folder: &'a Path,
+    pub repo_code: bool,
+    pub plan: &'a StartPlan,
+}
+
+#[derive(Clone)]
+pub struct Client {
+    socket: ServerSocket,
+    process: AgentProcess,
+    watched_files: Arc<Mutex<WatchedFiles>>,
+    language: Language,
+    takes_saves: bool,
+}
+
+struct FromServer {
+    folder: PathBuf,
+    events: mpsc::UnboundedSender<Event>,
+    watched_files: Arc<Mutex<WatchedFiles>>,
+}
+
+impl Client {
+    pub fn start(start: &Start<'_>, events: mpsc::UnboundedSender<Event>) -> io::Result<Client> {
+        let params =
+            start_options::initialize_params(start.language, start.folder, start.repo_code)
+                .ok_or_else(|| io::Error::other("the folder's path isn't absolute"))?;
+        let piped = process::spawn_piped(start.plan, start.folder)?;
+        let watched_files = Arc::new(Mutex::new(WatchedFiles::default()));
+        let from_server = FromServer {
+            folder: start.folder.to_path_buf(),
+            events: events.clone(),
+            watched_files: Arc::clone(&watched_files),
+        };
+        let (main_loop, socket) = MainLoop::new_client(|_| router(from_server));
+        let client = Client {
+            socket,
+            process: piped.process,
+            watched_files,
+            language: start.language,
+            takes_saves: start_options::takes_saves(start.language, start.repo_code),
+        };
+        let messages = tokio::spawn(main_loop.run_buffered(piped.stdout, piped.stdin));
+        let (process, ended) = (client.process.clone(), events.clone());
+        tokio::spawn(async move {
+            tokio::select! {
+                result = messages => tracing::info!(?result, "a language server's messages ended"),
+                () = process.exited() => {}
+            }
+            let _ = ended.send(Event::Ended);
+        });
+        tokio::spawn(client.clone().initialize(params, events));
+        Ok(client)
+    }
+
+    async fn initialize(self, params: Value, events: mpsc::UnboundedSender<Event>) {
+        let answer = timeout(INITIALIZE_LIMIT, self.socket.request::<Initialize>(params)).await;
+        let event = match answer {
+            Ok(Ok(_)) => {
+                self.notify::<Initialized>(InitializedParams {});
+                Event::Initialized
+            }
+            failed => {
+                tracing::warn!(?failed, "a language server didn't start");
+                Event::Ended
+            }
+        };
+        let _ = events.send(event);
+    }
+
+    pub fn open(&self, path: &Path, document: &Document) {
+        let Some(uri) = url(path) else {
+            return;
+        };
+        self.notify::<DidOpenTextDocument>(DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri,
+                language_id: language_id(self.language, path).to_string(),
+                version: document.version,
+                text: document.text.to_string(),
+            },
+        });
+    }
+
+    pub fn change(&self, path: &Path, version: i32, changes: Vec<TextDocumentContentChangeEvent>) {
+        let Some(uri) = url(path) else {
+            return;
+        };
+        self.notify::<DidChangeTextDocument>(DidChangeTextDocumentParams {
+            text_document: VersionedTextDocumentIdentifier { uri, version },
+            content_changes: changes,
+        });
+    }
+
+    pub fn save(&self, path: &Path) {
+        let Some(uri) = url(path).filter(|_| self.takes_saves) else {
+            return;
+        };
+        self.notify::<DidSaveTextDocument>(DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: None,
+        });
+    }
+
+    pub fn close(&self, path: &Path) {
+        let Some(uri) = url(path) else {
+            return;
+        };
+        self.notify::<DidCloseTextDocument>(DidCloseTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+        });
+    }
+
+    pub fn files_changed(&self, changes: &[(PathBuf, FileChangeType)]) {
+        let changes = locked(&self.watched_files).events(changes);
+        if !changes.is_empty() {
+            self.notify::<DidChangeWatchedFiles>(DidChangeWatchedFilesParams { changes });
+        }
+    }
+
+    pub async fn request<R: Request>(&self, params: R::Params) -> async_lsp::Result<R::Result> {
+        self.socket.request::<R>(params).await
+    }
+
+    fn notify<N: Notification>(&self, params: N::Params) {
+        if let Err(error) = self.socket.notify::<N>(params) {
+            tracing::debug!(%error, "a language server is gone");
+        }
+    }
+
+    pub async fn stop(&self) {
+        let asked = timeout(SHUTDOWN_LIMIT, self.socket.request::<Shutdown>(())).await;
+        if asked.is_ok() {
+            self.notify::<Exit>(());
+        }
+        self.process.stop().await;
+    }
+
+    pub fn last_error_line(&self, known_values: &[String]) -> Option<String> {
+        self.process
+            .last_stderr_lines(known_values)
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_string)
+    }
+}
+
+pub fn url(path: &Path) -> Option<Url> {
+    Url::from_file_path(path).ok()
+}
+
+fn language_id(language: Language, path: &Path) -> &'static str {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    match (language, extension) {
+        (Language::Rust, _) => "rust",
+        (Language::Typescript, Some("tsx")) => "typescriptreact",
+        (Language::Typescript, Some("jsx")) => "javascriptreact",
+        (Language::Typescript, Some("js" | "mjs" | "cjs")) => "javascript",
+        (Language::Typescript, _) => "typescript",
+    }
+}
+
+fn router(from_server: FromServer) -> Router<FromServer> {
+    let mut router = Router::new(from_server);
+    router
+        .unhandled_notification(|from_server, notification| {
+            from_server.note(notification);
+            ControlFlow::Continue(())
+        })
+        .unhandled_request(|from_server, request| std::future::ready(from_server.answer(request)));
+    router
+}
+
+impl FromServer {
+    fn note(&self, notification: AnyNotification) {
+        let event = match notification.method.as_str() {
+            PublishDiagnostics::METHOD => serde_json::from_value(notification.params)
+                .inspect_err(|error| tracing::warn!(%error, "can't read a server's problems"))
+                .map(Event::Problems)
+                .ok(),
+            SERVER_STATUS if notification.params["quiescent"] == true => {
+                Some(Event::HasReadTheRepo)
+            }
+            _ => None,
+        };
+        if let Some(event) = event {
+            let _ = self.events.send(event);
+        }
+    }
+
+    fn answer(&self, request: AnyRequest) -> Result<Value, ResponseError> {
+        match request.method.as_str() {
+            CONFIGURATION => Ok(configurations(&request.params)),
+            RegisterCapability::METHOD => {
+                let params = params(request.params)?;
+                locked(&self.watched_files).register(&self.folder, params);
+                Ok(Value::Null)
+            }
+            UnregisterCapability::METHOD => {
+                locked(&self.watched_files).unregister(&params(request.params)?);
+                Ok(Value::Null)
+            }
+            NEW_PROGRESS => Ok(Value::Null),
+            method => Err(ResponseError::new(
+                ErrorCode::METHOD_NOT_FOUND,
+                format!("tako has no {method}"),
+            )),
+        }
+    }
+}
+
+fn configurations(params: &Value) -> Value {
+    let items = params["items"].as_array().cloned().unwrap_or_default();
+    items
+        .iter()
+        .map(|item| start_options::configuration(item["section"].as_str()))
+        .collect()
+}
+
+fn params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params)
+        .map_err(|error| ResponseError::new(ErrorCode::INVALID_PARAMS, error))
+}
+
+fn locked(files: &Mutex<WatchedFiles>) -> MutexGuard<'_, WatchedFiles> {
+    files.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_of_file_has_its_language_id() {
+        let id = |language, name: &str| language_id(language, Path::new(name));
+        assert_eq!(id(Language::Rust, "a.rs"), "rust");
+        for (name, expected) in [
+            ("a.ts", "typescript"),
+            ("a.mts", "typescript"),
+            ("a.tsx", "typescriptreact"),
+            ("a.jsx", "javascriptreact"),
+            ("a.cjs", "javascript"),
+        ] {
+            assert_eq!(id(Language::Typescript, name), expected);
+        }
+    }
+
+    #[test]
+    fn every_asked_setting_gets_an_answer_in_order() {
+        let asked =
+            serde_json::json!({ "items": [{ "section": "editor" }, { "section": "js/ts" }] });
+        let answer = configurations(&asked);
+        assert_eq!(answer[0], Value::Null);
+        assert!(answer[1].is_object());
+    }
+}

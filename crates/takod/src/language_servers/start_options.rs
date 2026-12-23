@@ -1,0 +1,122 @@
+use std::path::Path;
+
+use lsp_types::Url;
+use serde_json::{Value, json};
+use tako_protocol::language_server::Language;
+
+pub fn initialize_params(language: Language, folder: &Path, repo_code: bool) -> Option<Value> {
+    let folder_url = Url::from_directory_path(folder).ok()?;
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    Some(json!({
+        "processId": std::process::id(),
+        "clientInfo": { "name": "tako", "version": tako_protocol::VERSION },
+        "rootUri": folder_url,
+        "workspaceFolders": [{ "uri": folder_url, "name": name }],
+        "initializationOptions": settings(language, repo_code),
+        "capabilities": capabilities(language, repo_code),
+    }))
+}
+
+fn settings(language: Language, repo_code: bool) -> Value {
+    match language {
+        Language::Rust => json!({
+            "cargo": {
+                "buildScripts": { "enable": repo_code },
+                "targetDir": repo_code,
+            },
+            "procMacro": { "enable": repo_code },
+            "checkOnSave": repo_code,
+            "cachePriming": { "enable": false },
+        }),
+        Language::Typescript => json!({ "runExternalCode": repo_code }),
+    }
+}
+
+pub fn takes_saves(language: Language, repo_code: bool) -> bool {
+    language == Language::Rust && repo_code
+}
+
+fn capabilities(language: Language, repo_code: bool) -> Value {
+    let is_typescript = language == Language::Typescript;
+    json!({
+        "general": { "positionEncodings": ["utf-16"] },
+        "workspace": {
+            "configuration": is_typescript,
+            "workspaceFolders": true,
+            "didChangeWatchedFiles": {
+                "dynamicRegistration": is_typescript,
+                "relativePatternSupport": is_typescript,
+            },
+        },
+        "textDocument": {
+            "synchronization": { "didSave": takes_saves(language, repo_code) },
+            "definition": { "linkSupport": false },
+            "hover": { "contentFormat": ["markdown", "plaintext"] },
+            "publishDiagnostics": { "versionSupport": true },
+        },
+        "experimental": { "serverStatusNotification": !is_typescript },
+    })
+}
+
+pub fn configuration(section: Option<&str>) -> Value {
+    match section {
+        Some("js/ts") => json!({
+            "tsserver": { "automaticTypeAcquisition": { "enabled": false } },
+        }),
+        _ => Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(language: Language, repo_code: bool) -> Value {
+        let params = initialize_params(language, Path::new("/repos/api"), repo_code).unwrap();
+        params["initializationOptions"].clone()
+    }
+
+    #[test]
+    fn rust_analyzer_runs_the_repos_code_only_when_you_allowed_it() {
+        for repo_code in [false, true] {
+            let options = options(Language::Rust, repo_code);
+            assert_eq!(options["cargo"]["buildScripts"]["enable"], repo_code);
+            assert_eq!(options["cargo"]["targetDir"], repo_code);
+            assert_eq!(options["procMacro"]["enable"], repo_code);
+            assert_eq!(options["checkOnSave"], repo_code);
+            assert_eq!(options["cachePriming"]["enable"], false);
+            assert_eq!(takes_saves(Language::Rust, repo_code), repo_code);
+        }
+    }
+
+    #[test]
+    fn tsc_runs_the_repos_code_only_when_you_allowed_it() {
+        for repo_code in [false, true] {
+            let options = options(Language::Typescript, repo_code);
+            assert_eq!(options["runExternalCode"], repo_code);
+            assert!(!takes_saves(Language::Typescript, repo_code));
+        }
+    }
+
+    #[test]
+    fn tsc_never_fetches_types() {
+        let settings = configuration(Some("js/ts"));
+        assert_eq!(
+            settings["tsserver"]["automaticTypeAcquisition"]["enabled"],
+            false
+        );
+        assert_eq!(configuration(Some("editor")), Value::Null);
+        assert_eq!(configuration(None), Value::Null);
+    }
+
+    #[test]
+    fn only_tsc_gets_file_changes_from_tako() {
+        let offers = |language| {
+            let params = initialize_params(language, Path::new("/repos/api"), true).unwrap();
+            params["capabilities"]["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"]
+                .clone()
+        };
+        assert_eq!(offers(Language::Typescript), true);
+        assert_eq!(offers(Language::Rust), false);
+    }
+}

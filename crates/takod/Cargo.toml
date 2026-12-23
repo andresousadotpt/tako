@@ -25,8 +25,10 @@ tako-redact.workspace = true
 tako-terminal.workspace = true
 tako-trace.workspace = true
 agent-client-protocol.workspace = true
+async-lsp.workspace = true
 futures.workspace = true
 libc.workspace = true
+lsp-types.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 time = { workspace = true, features = ["parsing"] }
@@ -58,4 +60,5 @@ toml.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tako-testkit.workspace = true

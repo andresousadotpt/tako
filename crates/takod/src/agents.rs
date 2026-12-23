@@ -7,7 +7,7 @@ pub mod load;
 pub mod manifest;
 pub mod profile;
 pub mod requests;
-mod run;
+pub mod run;
 pub mod shipped;
 pub mod start;
 pub mod status;

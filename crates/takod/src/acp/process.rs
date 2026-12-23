@@ -60,13 +60,27 @@ pub struct Spawned {
     pub streams: AgentStreams,
 }
 
+pub struct Piped {
+    pub process: AgentProcess,
+    pub stdin: Pipe<ChildStdin>,
+    pub stdout: Pipe<ChildStdout>,
+}
+
 pub fn spawn(plan: &StartPlan, folder: &Path) -> io::Result<Spawned> {
+    let piped = spawn_piped(plan, folder)?;
+    Ok(Spawned {
+        process: piped.process,
+        streams: ByteStreams::new(piped.stdin, piped.stdout),
+    })
+}
+
+pub fn spawn_piped(plan: &StartPlan, folder: &Path) -> io::Result<Piped> {
     let watch = LeaderWatch::new()?;
     let mut child = command(plan, folder).spawn()?;
     let leader = child
         .id()
         .and_then(|id| libc::pid_t::try_from(id).ok())
-        .ok_or_else(|| io::Error::other("the agent exited at once"))?;
+        .ok_or_else(|| io::Error::other("the program exited at once"))?;
     let stdin = child.stdin.take().ok_or_else(|| missing("stdin"))?;
     let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
     let stderr = child.stderr.take().ok_or_else(|| missing("stderr"))?;
@@ -76,13 +90,14 @@ pub fn spawn(plan: &StartPlan, folder: &Path) -> io::Result<Spawned> {
     let (reached, phase) = watch::channel(Phase::Runs);
     let ended = watch.end_of(leader);
     tokio::spawn(end_whole_group(child, ended, group.clone(), reached));
-    Ok(Spawned {
+    Ok(Piped {
         process: AgentProcess {
             group,
             phase,
             stderr: tail,
         },
-        streams: ByteStreams::new(Pipe(stdin), Pipe(stdout)),
+        stdin: Pipe(stdin),
+        stdout: Pipe(stdout),
     })
 }
 
@@ -102,7 +117,7 @@ fn command(plan: &StartPlan, folder: &Path) -> Command {
 }
 
 fn missing(stream: &str) -> io::Error {
-    io::Error::other(format!("the agent has no {stream}"))
+    io::Error::other(format!("the program has no {stream}"))
 }
 
 async fn keep_stderr(mut stderr: impl AsyncRead + Unpin, tail: Arc<Mutex<StderrTail>>) {
