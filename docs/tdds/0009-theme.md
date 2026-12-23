@@ -6,13 +6,13 @@
 
 The app draws with gpui-component's default theme. It follows the mockups' layout, but not their colors, type, or sizes. This TDD plans tako's own theme, in light and dark, and the shared parts every screen uses. It covers issue #130, and plans how #131 restyles the app shell and the session view with it.
 
-What the user decided on 2026-12-20:
+What @andresousadotpt decided on 2026-12-20:
 
 - tako ships **light and dark**. The mockups are light only, so this TDD makes the dark values from the same [color roles](#color-roles).
 - You pick the appearance in the first-run notice (#15), and in Settings › General: `appearance` in `settings.yaml` is `light`, `dark`, or `system` (same as macOS). See [Onboarding](../product/onboarding.md#first-run) and [Settings](../product/settings.md#general).
 - The app must look like the mockups, not only follow their layout.
 
-What the user decided on 2026-12-21, in #132:
+What @andresousadotpt decided on 2026-12-21, in #132:
 
 - **Faint text uses `muted`.** It passes AA, so it looks a little darker than the mockups. See [Contrast](#contrast).
 - **Fonts:** tako bundles Inter and JetBrains Mono as the defaults, and you can pick any font on your Mac instead. [ADR 0015](../adrs/0015-license.md) gets a line for OFL-1.1. See [Fonts](#fonts).
@@ -268,9 +268,9 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 
 What the fails mean, and the rules that fix them:
 
-- **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. The user agreed on 2026-12-21.
+- **`faint` is for disabled text only.** The mockups draw placeholders, hints like ⌘N, section headings, and counts in `#A1A1AA`. That fails in both modes, and no grey that passes looks different from `muted`. So those use `muted`. @andresousadotpt agreed on 2026-12-21.
 - **On `fill` and `nav_highlight`, use `label`, not `muted`.** In light, `muted` there fails (4.40 and 3.99).
-- **Line numbers on a removed line miss AA in light.** The mockups draw them in `label`, which gives 7.07. The `Diff` view always uses `muted`, which gives 4.42, and has no option for it. The user agreed to that for now, on 2026-12-22 ([TDD 0011](0011-git.md#the-diff-tab)).
+- **Line numbers on a removed line miss AA in light.** The mockups draw them in `label`, which gives 7.07. The `Diff` view always uses `muted`, which gives 4.42, and has no option for it. @andresousadotpt agreed to that for now, on 2026-12-22 ([TDD 0011](0011-git.md#the-diff-tab)).
 - **Code** has its own colors and its own test: [Syntax themes](0012-editor.md#syntax-themes). They pass on every background code sits on. Behind a changed word, on `added_word` and `removed_word`, only tako's own syntax theme passes.
 - **`soon` on `soon_badge` and the orange badge just pass** (4.51 and 4.52). Don't make either fill darker.
 - **The terminal colors pass on `background`,** except black in dark (2.29). The lowest others are 4.71 in light and 6.40 in dark. Programs use black mostly as a background, so it stays dark `[AI INFERRED]`.
@@ -519,9 +519,9 @@ GPUI renders offscreen, so tako can check a screen with no window on screen.
 | **Bundle Inter and JetBrains Mono, static weights**   | **Chosen.** The mockups use them. Static files are how GPUI's own examples load fonts                                                 |
 | Inter's variable font (880 KB)                        | No: about 400 KB smaller, but GPUI's weight matching with a variable font isn't proven `[AI INFERRED]`. Try it later                  |
 | The macOS system font                                 | No: it has other widths, so no screen would match the mockups                                                                         |
-| **Bundled defaults, any installed font as an option** | **Chosen.** The user asked for it. Zed and Ghostty do the same                                                                        |
+| **Bundled defaults, any installed font as an option** | **Chosen.** @andresousadotpt asked for it. Zed and Ghostty do the same                                                                |
 | Bundled fonts only                                    | No: you can't use the font you like                                                                                                   |
-| **Dark from the same roles, values chosen by tako**   | **Chosen.** The user asked for it. Each value passes AA                                                                               |
+| **Dark from the same roles, values chosen by tako**   | **Chosen.** @andresousadotpt asked for it. Each value passes AA                                                                       |
 | gpui-component's default dark theme                   | No: it doesn't know tako's roles, and light and dark would look like two apps                                                         |
 | **Render offscreen to PNGs, a person compares**       | **Chosen.** No window, no screen capture, both modes in one run                                                                       |
 | Pixel diff in CI                                      | No: fonts render differently from FigCraft, so it would fail on every run                                                             |
@@ -558,7 +558,7 @@ Each step ships on its own and leaves tako working.
 
 ## Open
 
-None. The user answered each question on 2026-12-21. See [Context](#context).
+None. @andresousadotpt answered each question on 2026-12-21. See [Context](#context).
 
 ## Sources
 

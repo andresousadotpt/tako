@@ -4,7 +4,7 @@
 
 ## Context
 
-You asked for everything an IDE gives to read and change code: find uses, declarations, and the rest. This TDD plans it on top of the editor and the language servers of [TDD 0012](0012-editor.md). **Code intelligence** is the name for these features together.
+@andresousadotpt asked for everything an IDE gives to read and change code: find uses, declarations, and the rest. This TDD plans it on top of the editor and the language servers of [TDD 0012](0012-editor.md). **Code intelligence** is the name for these features together.
 
 None of it uses AI or costs tokens. The answers come from a language server, or from tako's own code.
 
@@ -26,7 +26,7 @@ It follows these docs:
 
 One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-feature/12-editor.png). Its hover card says "used in 4 places", "F12 Go to definition", and "⇧F12 Find uses". Its status line says "No problems". [Screen 6, Palette](../../design/previews/scale/6-palette.png) shows the palette, but no symbols or text matches.
 
-You approved these on 2026-12-23. Each one is in light and dark.
+@andresousadotpt approved these on 2026-12-23. Each one is in light and dark.
 
 | Screen                                                                                                             | What it decides                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
@@ -232,7 +232,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 
 ### Go to definition, or find uses
 
-**Cmd+click and F12 do what fits the place you're at.** You decided this on 2026-12-23.
+**Cmd+click and F12 do what fits the place you're at.** @andresousadotpt decided this on 2026-12-23.
 
 | You're on             | What happens                   |
 | --------------------- | ------------------------------ |
@@ -476,7 +476,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 
 | Step | What ships                                                                                                                                                                                                                                                                                                                              |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | **Mockups.** Drawn, and approved on 2026-12-23: [Mockup screens](#mockup-screens)                                                                                                                                                                                                                                                       |
+| 1    | **Mockups.** Drawn, and approved by @andresousadotpt on 2026-12-23: [Mockup screens](#mockup-screens)                                                                                                                                                                                                                                   |
 | 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions. [Cmd+click and F12 on a definition](#go-to-definition-or-find-uses). The editor's menu gets its first new rows, so screens 88 and 121 go, and the preview of the menu compares with screen 142 |
 | 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                                                                                                                                          |
 | 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                                                                                                                                          |
@@ -489,7 +489,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                                                                                                                                              |
 | 12   | **Calls**                                                                                                                                                                                                                                                                                                                               |
 | 13   | **Inlay hints,** off at first                                                                                                                                                                                                                                                                                                           |
-| 14   | **Semantic colors,** off at first. If the shifting colors bother you when you try it, it doesn't ship                                                                                                                                                                                                                                   |
+| 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                                             |
 | 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                                                |
 
 **New shared parts:** the list of places, the tree, and the small card above the caret. They go on the parts sheet and in TDD 0009's table.

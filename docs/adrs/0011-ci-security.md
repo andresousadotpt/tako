@@ -113,7 +113,7 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 
 ## Changes
 
-- **2026-12-22:** You decided that the checks also run on each push to `main`. Work lands there without a PR, so CI never saw it. The run has no secrets and a read-only token, as on a PR, and only the owner can push to `main` (rule 5). PRs still need the `run-ci` label.
+- **2026-12-22:** @andresousadotpt decided that the checks also run on each push to `main`. Work lands there without a PR, so CI never saw it. The run has no secrets and a read-only token, as on a PR, and only the owner can push to `main` (rule 5). PRs still need the `run-ci` label.
 
 ## Sources
 

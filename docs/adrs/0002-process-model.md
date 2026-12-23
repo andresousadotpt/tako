@@ -94,7 +94,7 @@ tako ~/repos/api   # CLI sends session.open to takod; takod tells the app to sho
 
 ## Changes
 
-- **2026-12-21:** You decided that `takod` keeps each terminal's state and sends it as a snapshot, not as raw output: raw output shows the wrong screen in a full-screen program and after a resize. Only the app may use a terminal. See [Terminal shells](#terminal-shells) and [TDD 0016](../tdds/0016-terminal.md#two-ways-to-replay).
+- **2026-12-21:** @andresousadotpt decided that `takod` keeps each terminal's state and sends it as a snapshot, not as raw output: raw output shows the wrong screen in a full-screen program and after a resize. Only the app may use a terminal. See [Terminal shells](#terminal-shells) and [TDD 0016](../tdds/0016-terminal.md#two-ways-to-replay).
 
 ## Sources
 

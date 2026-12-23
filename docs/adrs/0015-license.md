@@ -33,7 +33,7 @@ allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC", "Zl
 
 | Option      | Verdict                                                                               |
 | ----------- | ------------------------------------------------------------------------------------- |
-| **MIT**     | **Chosen.** Short, well known, and lets anyone reuse tako. The user picked it         |
+| **MIT**     | **Chosen.** Short, well known, and lets anyone reuse tako. @andresousadotpt picked it |
 | Apache-2.0  | No: adds a patent grant and notice rules. More than tako needs                        |
 | GPL or AGPL | No: anyone who ships a changed tako must share their changes. Some teams can't use it |
 

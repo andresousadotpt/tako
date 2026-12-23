@@ -283,7 +283,7 @@ Some things only a signed build, a real agent, or a real login shows. They never
 - **`make test-agents` and both `make test-hosts` targets are also release checks** 7 and 8, so the owner runs them before each release.
 - **Real agents** run the same scripts as the fake agent where they can: one arm, a permission prompt, stop, `tako attach` and its session ID ([ADR 0003](../adrs/0003-agents.md#consequences)), and the cache check from [TDD 0001](0001-token-use.md#checks). Every step runs on two agents from different vendors ([ADR 0003 › Build first](../adrs/0003-agents.md#build-first)).
 - **Real `gh`** runs the GitHub driver on tako's own repo. `make test-hosts` only reads: the sign-in, pull requests, checks, comments, and issues. `make test-hosts-write` makes a branch, opens a pull request, changes its text, and adds comments. Then it closes the pull request and deletes the branch, also when the test fails. GitHub keeps the closed pull request. Its commit has `[skip ci]`, so CI doesn't run.
-- **Not tested with a real CLI:** a pull request from a fork, and all of GitLab. The user decided on 2026-12-21 to build the `glab` driver without a real test for now.
+- **Not tested with a real CLI:** a pull request from a fork, and all of GitLab. @andresousadotpt decided on 2026-12-21 to build the `glab` driver without a real test for now.
 
 ### CI
 

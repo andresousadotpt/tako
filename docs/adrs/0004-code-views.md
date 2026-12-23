@@ -192,8 +192,8 @@ From the [terminal spike](#terminal-spike-results):
 ## Changes
 
 - **2026-12-21:** A side effect in `story.yaml` can have a line of text for its files, as screen 11 shows. Files with only paths stay valid ([TDD 0011](../tdds/0011-git.md#the-diff-story)).
-- **2026-12-21:** You decided that at most 2 of the 4 language servers are rust-analyzer, and that a server starts only where you chose to run one. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
-- **2026-12-21:** You decided that tako uses its own binding to libghostty-vt, and doesn't build the `alacritty_terminal` fallback until it needs it. See [Notes for the terminal TDD](#notes-for-the-terminal-tdd) and [TDD 0016](../tdds/0016-terminal.md#the-binding).
+- **2026-12-21:** @andresousadotpt decided that at most 2 of the 4 language servers are rust-analyzer, and that a server starts only where you chose to run one. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
+- **2026-12-21:** @andresousadotpt decided that tako uses its own binding to libghostty-vt, and doesn't build the `alacritty_terminal` fallback until it needs it. See [Notes for the terminal TDD](#notes-for-the-terminal-tdd) and [TDD 0016](../tdds/0016-terminal.md#the-binding).
 
 ## Sources
 

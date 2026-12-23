@@ -466,7 +466,7 @@ Each step ships on its own and leaves tako working. All of it is #41.
 
 ## Open
 
-None. What the user decided on 2026-12-21:
+None. What @andresousadotpt decided on 2026-12-21:
 
 - **Go holds only the arms that write.** The arms that only read, like the Reader and the Splitter, start at once. #83 writes it into the loop files. The shape works either way: a plan can wait, be approved, and wait again.
 - **Changes to arms and models also go through `task.change_plan`,** so there's one way to change a plan.

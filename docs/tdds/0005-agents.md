@@ -823,14 +823,14 @@ Each step also updates the text it changes: [When the agent exits](#acp-client),
 
 ### Decided
 
-The user decided on 2026-12-21:
+@andresousadotpt decided on 2026-12-21:
 
 1. **Start again goes on by itself.** It sends the turn that failed again.
 2. **When the old agent session is gone, it starts a new one at once,** with a line that says so.
 3. **A failed arm puts its session in Needs you,** until you press **Start again** or **Stop**. Screen 42 shows it, with "Reader failed". `waits_for` gets a new value, `failed`, last in the order. `arm.stop` takes a failed arm. Step 1 builds this and updates [Session state](#session-state).
 4. **A failed turn gets no Try again button.** The arm still runs, so you can write to it.
 
-The user decided on 2026-12-22:
+@andresousadotpt decided on 2026-12-22:
 
 1. **An arm that failed between turns** gets screen 80's gray box with only "Same worktree, same model.", since it has no turn to go on with.
 2. **Screen 83 keeps its text,** also when "Start again loads it from the agent" can't come true. If the agent lost its old agent session, the line of screen 82 says so. If the arm never had one, the agent did no work, so only your prompts show again.

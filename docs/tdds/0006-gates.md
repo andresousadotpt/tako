@@ -390,7 +390,7 @@ files:
 
 #### Links out of the repo
 
-You decided this on 2026-12-23. It holds in a session folder and in an arm's worktree:
+@andresousadotpt decided this on 2026-12-23. It holds in a session folder and in an arm's worktree:
 
 - **The hash** covers the target as the link holds it, and the real path it leads to. So a new target asks again, and so does a change in a link on the way. A broken link has its own marker, with its target.
 - **The prompt** shows the real path, with your home as `~`. A broken link shows the target it holds. Characters with no look of their own show as symbols, like in a file's text.
@@ -426,7 +426,7 @@ An agent loads its own config from the repo, like Claude Code's `.claude/setting
 
 #### The arm's worktree
 
-When an agent starts, or its CLI opens, tako also checks the agent's config in the arm's worktree. If it isn't what you trusted, tako asks you first. You decided the rule, this plan, and its screens on 2026-12-22.
+When an agent starts, or its CLI opens, tako also checks the agent's config in the arm's worktree. If it isn't what you trusted, tako asks you first. @andresousadotpt decided the rule, this plan, and its screens on 2026-12-22.
 
 **Built:** the check when an arm starts or comes back, the prompt for an arm, and the check in `arm.attach`, with its line in `tako attach` and its state in **Open in terminal**. **Not built yet:** bot runs.
 
@@ -477,7 +477,7 @@ A file that's gone passes when this worktree never had it, or when `trust.yaml` 
 
 A process that tako starts in its own home, like an MCP server's sign-in, reads no worktree and needs no check. The check runs at each start: config that changes while an agent runs counts at the next one.
 
-**Until you answer.** You decided both on 2026-12-22:
+**Until you answer.** @andresousadotpt decided both on 2026-12-22:
 
 - **The arm starts with the profile's `untrusted`,** as in a session folder you haven't trusted.
 - **An agent with no `untrusted` doesn't start** until you trust the config, since it can't skip it. The arm gets `arm.failed` with `-32015`. The same goes for a session folder you haven't trusted. Both shipped profiles have the field.
@@ -521,7 +521,7 @@ It runs on a blocking thread. Attach reads twice.
 | [135](../../design/previews/repo-trust/135-trust-arm-config.png)       | The prompt for an arm's worktree: which arm, and a file that's new, changed, or gone. Several arms that wait: you answer one at a time. "config off" on an arm that runs without its config |
 | [136](../../design/previews/repo-trust/136-arm-config-not-trusted.png) | An arm that can't start, with **Review**. **Open in terminal** and `tako attach` for an arm whose config isn't trusted                                                                      |
 
-**Four states with no drawing are approved as built,** on 2026-12-23:
+**@andresousadotpt approved four states with no drawing as built,** on 2026-12-23:
 
 - The red box for an arm that can't start because its repo isn't trusted. The banner's **Review** stays too.
 - The lines about links.

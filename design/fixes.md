@@ -1,6 +1,6 @@
 # Fixes after the ADRs
 
-What the mockups must change to match the [ADRs](../docs/adrs/README.md). The user accepted the ADRs on 2026-12-18. Checked against the previews on 2026-12-18; some screens changed since, so check each item first.
+What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andresousadotpt accepted the ADRs on 2026-12-18. Checked against the previews on 2026-12-18; some screens changed since, so check each item first.
 
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).

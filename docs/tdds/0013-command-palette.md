@@ -389,9 +389,9 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-None. The user answered each question on 2026-12-21 and 2026-12-22.
+None. @andresousadotpt answered each question on 2026-12-21 and 2026-12-22.
 
-What the user decided on 2026-12-22, with screens 93 and 94:
+What @andresousadotpt decided on 2026-12-22, with screens 93 and 94:
 
 - **With no session yet, picking a folder only fills the chip.** Enter then starts the session ([Start a session from the palette](#start-a-session-from-the-palette)).
 - **The folder list leaves out folders tako doesn't know yet,** for now ([Start a session from the palette](#start-a-session-from-the-palette)).
@@ -401,7 +401,7 @@ What the user decided on 2026-12-22, with screens 93 and 94:
 - **An action that can't run now shows in gray with the reason,** as [screen 111](../../design/previews/scale/111-palette-gray-actions.png) draws it, when it has every word you typed. It goes under the actions that can run ([What the palette lists](#what-the-palette-lists)). **Add a folder** also works on the New session page.
 - **The overlay's color stays as built** ([Overlay and panel](#overlay-and-panel)). So do the icons for Stop all, Close window, Install, and Quit ([What the palette lists](#what-the-palette-lists)).
 
-What the user decided on 2026-12-21:
+What @andresousadotpt decided on 2026-12-21:
 
 - **The fuzzy library is `frizbee` 0.13.0,** pinned, inside `tako-search` only ([ADR 0021](../adrs/0021-fuzzy-search.md)).
 - **Both `make check-speed` measures join the [speed budget](../adrs/README.md#speed-budget)** in step 2.

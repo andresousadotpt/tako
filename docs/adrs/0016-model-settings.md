@@ -70,25 +70,25 @@ For each arm, tako uses the first level that sets `model`:
 
 ## Options
 
-| Option                                                         | Verdict                                                                                                                 |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **One default, overrides per arm, loop, and session**          | **Chosen.** One place to start, and every override is visible. Matches how Claude Code subagents pick a model           |
-| Tiers like "small", "medium", "large", mapped per agent        | No: the user decided against tiers. A tier hides which model runs, and the map goes out of date with each release       |
-| One model for everything                                       | No: every arm pays for the strongest model, even the ones that only read or sort                                        |
-| A model per repo                                               | Not now. Nobody has asked for it. Add it as a new level if someone does                                                 |
-| Mix fields across levels (model from one, effort from another) | No: effort levels depend on the model. A mixed setting can name an effort the model doesn't have                        |
-| Session wins over the arm                                      | No: the arm's author knows what the arm needs. You still change any arm before it starts                                |
-| A model per bot                                                | No: the user decided against it. A bot's arms and loops already set what they need                                      |
-| A loop sets a model for one arm                                | No: an arm set one way stays that way. A loop that needs another model uses another arm                                 |
-| Warn when an arm that needs care gets a small model            | No: dropped on 2026-12-19. tako has no tiers, so it can't tell which model is small                                     |
-| Map a missing model to the closest one                         | No: you'd pay for, or get, a model you didn't pick. Same rule as for [permission modes](0013-permission-modes.md#modes) |
+| Option                                                         | Verdict                                                                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **One default, overrides per arm, loop, and session**          | **Chosen.** One place to start, and every override is visible. Matches how Claude Code subagents pick a model             |
+| Tiers like "small", "medium", "large", mapped per agent        | No: @andresousadotpt decided against tiers. A tier hides which model runs, and the map goes out of date with each release |
+| One model for everything                                       | No: every arm pays for the strongest model, even the ones that only read or sort                                          |
+| A model per repo                                               | Not now. Nobody has asked for it. Add it as a new level if someone does                                                   |
+| Mix fields across levels (model from one, effort from another) | No: effort levels depend on the model. A mixed setting can name an effort the model doesn't have                          |
+| Session wins over the arm                                      | No: the arm's author knows what the arm needs. You still change any arm before it starts                                  |
+| A model per bot                                                | No: @andresousadotpt decided against it. A bot's arms and loops already set what they need                                |
+| A loop sets a model for one arm                                | No: an arm set one way stays that way. A loop that needs another model uses another arm                                   |
+| Warn when an arm that needs care gets a small model            | No: @andresousadotpt dropped it on 2026-12-19. tako has no tiers, so it can't tell which model is small                   |
+| Map a missing model to the closest one                         | No: you'd pay for, or get, a model you didn't pick. Same rule as for [permission modes](0013-permission-modes.md#modes)   |
 
 ## Consequences
 
 - **Good:** cheap arms on cheap models, with one line in a file.
 - **Good:** an arm or loop you share runs on the same model for your team, as long as they use the same agent.
 - **Cost:** model names live in your files. When an agent renames or drops a model, those files need an edit. tako grays out the old name and says why.
-- **Risk:** a cheap model makes mistakes, like a Reviewer that misses a bug. Each arm shows its model before it starts, so you see the choice. tako doesn't warn about small models: with no tiers, it can't tell which model is small. The user decided this on 2026-12-19.
+- **Risk:** a cheap model makes mistakes, like a Reviewer that misses a bug. Each arm shows its model before it starts, so you see the choice. tako doesn't warn about small models: with no tiers, it can't tell which model is small. @andresousadotpt decided this on 2026-12-19.
 - **Risk:** an agent may not list `model` or `thought_level` options. Then the arm runs on the agent's defaults, and its chip says "Model set by the agent".
 
 ## Sources

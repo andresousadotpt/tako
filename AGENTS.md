@@ -36,6 +36,19 @@ Always keep the docs up to date. They're the source of truth for what tako does.
 - **One answer.** No two docs may say different things. Fix or remove what's out of date.
 - **Open points.** When a question is decided, remove it from the page's "Open" list and write the decision in.
 
+### Who decided
+
+When a doc, an ADR, an RFC, a TDD, or a design note records a decision, name the person who made it.
+
+- **GitHub username and date.** Never "You decided", "the user decided", or "we decided".
+- **The person who decided.** Not the agent, and not the person who writes it down.
+- **Ask, never guess.** If you don't know the username, ask the user.
+- **"You" is the person who uses tako.** Keep it for them.
+
+```markdown
+- **2026-12-23:** @andresousadotpt decided to join the Apple Developer Program before the first release.
+```
+
 ### Before you plan or build
 
 Research first, write it down, then build. Never plan or build from a guess.

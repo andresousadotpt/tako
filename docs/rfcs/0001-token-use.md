@@ -127,7 +127,7 @@ Tool definitions are part of every prompt. Five MCP servers with 58 tools took a
 
 ## Decisions so far
 
-From the user's review on 2026-12-18:
+From @andresousadotpt's review on 2026-12-18:
 
 - **Models.** No tiers. One default (agent, model, effort), and overrides per arm, loop, and session.
 - **Loops.** A loop can set a model for all its arms, or per stage.
@@ -135,11 +135,11 @@ From the user's review on 2026-12-18:
 - **Limits.** No token limits and no limit on how many arms run. When an agent hits a rate limit, tako pauses and queues its arms.
 - **Warm the cache.** Yes, only when you won't notice the delay.
 - **Model per repo.** Not now. Nobody has asked for it. Add it if someone does.
-- **Small-model warning.** None. Decided on 2026-12-19: with no tiers, tako can't tell which model is small.
+- **Small-model warning.** None. @andresousadotpt decided this on 2026-12-19: with no tiers, tako can't tell which model is small.
 
 ## Outcome
 
-Accepted on 2026-12-18. The decisions are in these docs:
+Accepted by @andresousadotpt on 2026-12-18. The decisions are in these docs:
 
 - [ADR 0003](../adrs/0003-agents.md): the `models` list in agent profiles, rate-limit pauses, and tokens per agent.
 - [ADR 0010](../adrs/0010-agent-context.md): the system prompt text stays the same for a whole agent session.

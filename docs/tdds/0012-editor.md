@@ -267,7 +267,7 @@ No error has **Try again**: click the path again to open the file again.
 
 **A Markdown file** opens in the same editor as code, with line numbers and the code font. Only soft wrap is added. The text gets its own colors, like [screen 124](../../design/previews/editor/124-markdown-file.png): see [Colors for Markdown](#colors-for-markdown). Links, images, and HTML stay text: a click only moves the caret, and nothing loads.
 
-**No Markdown mode for now.** It would hide the line numbers and use the interface font. The library can't change the size of a heading or hide the marks, so the mode would hardly differ from this. You decided that on 2026-12-22. It can come back with the Notes page.
+**No Markdown mode for now.** It would hide the line numbers and use the interface font. The library can't change the size of a heading or hide the marks, so the mode would hardly differ from this. @andresousadotpt decided that on 2026-12-22. It can come back with the Notes page.
 
 ### Save
 
@@ -391,7 +391,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 - **Without it,** the editor misses most Rust errors, like borrow errors `[AI INFERRED]`. So the status line never says "No problems" for Rust. It says "No problems · cargo check is off".
 - **What it costs:** CPU on each save, and disk space. With `cargo.targetDir`, the check gets its own build folder in each worktree, so it doesn't make an arm's build wait.
 
-**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. You decided to test tako's sandbox after the servers work ([Plan](#plan), step 9).
+**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. @andresousadotpt decided to test tako's sandbox after the servers work ([Plan](#plan), step 9).
 
 **The pool** follows [ADR 0004](../adrs/0004-code-views.md#language-servers):
 
@@ -486,13 +486,13 @@ syntax_theme:
 | Function  | `#1C4D8D` | `#8DB8EE` |
 | Type, tag | `#0D6B64` | `#5EEAD4` |
 
-**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark. The user agreed to that on 2026-12-22. We asked gpui-component's authors for the type color in [gpui-kit #5010](https://github.com/longbridge/gpui-kit/issues/5010), and they [fixed it](https://github.com/longbridge/gpui-kit/pull/5011) the same day. 1.1.0 is older than the fix, so tako gets it with the release after that (#172).
+**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark. @andresousadotpt agreed to that on 2026-12-22. We asked gpui-component's authors for the type color in [gpui-kit #5010](https://github.com/longbridge/gpui-kit/issues/5010), and they [fixed it](https://github.com/longbridge/gpui-kit/pull/5011) the same day. 1.1.0 is older than the fix, so tako gets it with the release after that (#172).
 
-**A changed word is harder to read in the other themes.** On `added_word` and `removed_word`, tako's own colors stay at 4.63 or more. The other themes keep their published colors, and go down to 3.92 in GitHub, 3.76 in Light+, 3.97 in Dark+, and 4.37 in Catppuccin Mocha. You agreed to that on 2026-12-22.
+**A changed word is harder to read in the other themes.** On `added_word` and `removed_word`, tako's own colors stay at 4.63 or more. The other themes keep their published colors, and go down to 3.92 in GitHub, 3.76 in Light+, 3.97 in Dark+, and 4.37 in Catppuccin Mocha. @andresousadotpt agreed to that on 2026-12-22.
 
-**What the built-in files leave out.** A name whose published color misses 4.5:1 on the other backgrounds gets `text`: attributes and escapes in Light+, regular expressions in Dark+, headings in GitHub, and `hint` and `predictive` in Catppuccin Mocha. VS Code uses two colors for keywords, and gpui-component has one name for them. Light+ and Dark+ use the color of `import` and `return` for all of them, so `const` and `function` aren't blue as screen 79 draws them. You agreed to that on 2026-12-22.
+**What the built-in files leave out.** A name whose published color misses 4.5:1 on the other backgrounds gets `text`: attributes and escapes in Light+, regular expressions in Dark+, headings in GitHub, and `hint` and `predictive` in Catppuccin Mocha. VS Code uses two colors for keywords, and gpui-component has one name for them. Light+ and Dark+ use the color of `import` and `return` for all of them, so `const` and `function` aren't blue as screen 79 draws them. @andresousadotpt agreed to that on 2026-12-22.
 
-**The library decides what a word is.** Screen 79 draws `MAX_DELAY` as a constant, `Math` and `Error` as types, and the parameter `fn` as a function. gpui-component marks the first three as variables and the parameter as nothing, so they get those colors. You agreed to that on 2026-12-22. Comments in Catppuccin Mocha are italic once tako ships JetBrains Mono Italic ([TDD 0016](0016-terminal.md)).
+**The library decides what a word is.** Screen 79 draws `MAX_DELAY` as a constant, `Math` and `Error` as types, and the parameter `fn` as a function. gpui-component marks the first three as variables and the parameter as nothing, so they get those colors. @andresousadotpt agreed to that on 2026-12-22. Comments in Catppuccin Mocha are italic once tako ships JetBrains Mono Italic ([TDD 0016](0016-terminal.md)).
 
 **The three colors tako changes** ([screen 79](../../design/previews/editor/79-built-in-syntax-themes.png)):
 
@@ -566,7 +566,7 @@ The editor's menu has **Cut**, **Copy**, **Paste**, and **New terminal here** (t
 - **Then you see the terminal,** and your keys go to it. If it can't open, you see why. In a narrow window, it's the same.
 - **For a file outside the session's folders,** the row is gray.
 
-You agreed to closing the file and to the gray row on 2026-12-22. The other choices were to keep the file in front of the terminal, or to keep it open behind the terminal.
+@andresousadotpt agreed to closing the file and to the gray row on 2026-12-22. The other choices were to keep the file in front of the terminal, or to keep it open behind the terminal.
 
 ### Data
 
@@ -652,31 +652,31 @@ language_servers:
 
 ## Options
 
-| Option                                                  | Verdict                                                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| **The app holds the text and saves it**                 | **Chosen.** No socket in the path of a key                                                        |
-| `takod` holds the text                                  | No: each save and open sends the file over the socket, and a restart of `takod` stops your work   |
-| **Language servers in `takod`**                         | **Chosen.** Trust, `PATH`, and stopping a process are already there                               |
-| Language servers in the app                             | No: a second copy of that code. The app has no tokio, and the two `lsp-types` versions would meet |
-| **A choice per repo and language**                      | **Chosen.** You decide how much each repo may do                                                  |
-| One switch per repo                                     | No: you said it depends on the repo. A TypeScript part can be fine where a `build.rs` isn't       |
-| A default for every repo                                | No: a repo you cloned a minute ago would start its code                                           |
-| Let repo trust cover it                                 | No: tako doesn't ask about a repo with no config, and that repo can still have a `build.rs`       |
-| **Program files need your yes**                         | **Chosen.** One of them can replace `rustc` with any program                                      |
-| **Syntax themes in Zed's format**                       | **Chosen.** The library reads it, and many themes exist                                           |
-| tako's own theme format                                 | No: one more format to learn, for the same list of names                                          |
-| **A `stat` every second**                               | **Chosen.** One file, any folder, one mechanism                                                   |
-| `notify` in the app, or `worktree.changed` from `takod` | No: both miss some files, so the `stat` before a save stays anyway                                |
-| **Ask when both sides changed**                         | **Chosen.** VS Code does the same                                                                 |
-| Merge with `git merge-file`                             | Not now: a clean merge of two half-finished edits can still be wrong code                         |
-| **⌘S to save**                                          | **Chosen.** An arm, a test, and a watcher see your code only when it's ready                      |
-| Save on its own after a second                          | No: arms and tests would read half a line                                                         |
-| **`tsc --lsp`**                                         | **Chosen.** One program from the TypeScript team, fast to start                                   |
-| `typescript-language-server` for TypeScript 6 and older | Not now: it runs the repo's own `tsserver` by default `[AI INFERRED]`. Add it if people ask       |
-| **A separate agent session for the ghost prediction**   | **Chosen.** The arm can be busy, and its context stays clean                                      |
-| Ask in the arm's own conversation                       | No: it waits for the turn to end, and fills the arm's context with single lines                   |
-| **A spacer row for the ghost prediction**               | **Chosen.** It matches screen 12                                                                  |
-| The library's inline completion                         | No: it shows before you finish, at the caret                                                      |
+| Option                                                  | Verdict                                                                                                  |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **The app holds the text and saves it**                 | **Chosen.** No socket in the path of a key                                                               |
+| `takod` holds the text                                  | No: each save and open sends the file over the socket, and a restart of `takod` stops your work          |
+| **Language servers in `takod`**                         | **Chosen.** Trust, `PATH`, and stopping a process are already there                                      |
+| Language servers in the app                             | No: a second copy of that code. The app has no tokio, and the two `lsp-types` versions would meet        |
+| **A choice per repo and language**                      | **Chosen.** You decide how much each repo may do                                                         |
+| One switch per repo                                     | No: @andresousadotpt said it depends on the repo. A TypeScript part can be fine where a `build.rs` isn't |
+| A default for every repo                                | No: a repo you cloned a minute ago would start its code                                                  |
+| Let repo trust cover it                                 | No: tako doesn't ask about a repo with no config, and that repo can still have a `build.rs`              |
+| **Program files need your yes**                         | **Chosen.** One of them can replace `rustc` with any program                                             |
+| **Syntax themes in Zed's format**                       | **Chosen.** The library reads it, and many themes exist                                                  |
+| tako's own theme format                                 | No: one more format to learn, for the same list of names                                                 |
+| **A `stat` every second**                               | **Chosen.** One file, any folder, one mechanism                                                          |
+| `notify` in the app, or `worktree.changed` from `takod` | No: both miss some files, so the `stat` before a save stays anyway                                       |
+| **Ask when both sides changed**                         | **Chosen.** VS Code does the same                                                                        |
+| Merge with `git merge-file`                             | Not now: a clean merge of two half-finished edits can still be wrong code                                |
+| **⌘S to save**                                          | **Chosen.** An arm, a test, and a watcher see your code only when it's ready                             |
+| Save on its own after a second                          | No: arms and tests would read half a line                                                                |
+| **`tsc --lsp`**                                         | **Chosen.** One program from the TypeScript team, fast to start                                          |
+| `typescript-language-server` for TypeScript 6 and older | Not now: it runs the repo's own `tsserver` by default `[AI INFERRED]`. Add it if people ask              |
+| **A separate agent session for the ghost prediction**   | **Chosen.** The arm can be busy, and its context stays clean                                             |
+| Ask in the arm's own conversation                       | No: it waits for the turn to end, and fills the arm's context with single lines                          |
+| **A spacer row for the ghost prediction**               | **Chosen.** It matches screen 12                                                                         |
+| The library's inline completion                         | No: it shows before you finish, at the caret                                                             |
 
 ## Checks
 
@@ -684,7 +684,7 @@ language_servers:
 
 The target is under 16 ms from a key press to the screen. Two measures cover it:
 
-1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 30 ms or more. It prints the 99th percentile too. You decided on the median and on 30 ms on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac: it took 17.4 to 19.5 ms.
+1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 30 ms or more. It prints the 99th percentile too. @andresousadotpt decided on the median and on 30 ms on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac: it took 17.4 to 19.5 ms.
 2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Here the median and the 99th percentile must both be under 16 ms. Also by hand: type and scroll in a real session with an arm at work.
 
 **The measure in a real window hasn't passed yet.** Both tries on 2026-12-22 stopped with an error, because macOS didn't draw a frame for each key. In the second, 118 of 500 keys got one. The numbers below are all without a window, so they don't prove the target.
@@ -737,7 +737,7 @@ Each step ships on its own and leaves tako working.
 
 | Step | What ships                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Issue         |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 1    | **Mockups.** The screens from [Mockup screens](#mockup-screens), and tako's own syntax theme in light and dark. You approve each drawing before a step builds it                                                                                                                                                                                                                                                                                                                                        | #33, #34      |
+| 1    | **Mockups.** The screens from [Mockup screens](#mockup-screens), and tako's own syntax theme in light and dark. The user approves each drawing before a step builds it                                                                                                                                                                                                                                                                                                                                  | #33, #34      |
 | 2    | **Open, edit, save.** The editor in the right pane, the file store, highlighting in tako's theme, plain mode, the menu with Cut, Copy, and Paste, and the question on close and quit. A click on a path in the thread opens it. Needs the right pane of TDD 0011. If that isn't there, this step builds the empty pane                                                                                                                                                                                  | #33           |
 | 3    | **`--measure-typing`** in `make check-speed`. #33's speed target holds from here                                                                                                                                                                                                                                                                                                                                                                                                                        | #33           |
 | 4    | **Syntax themes.** The other built-in ones, your own files, and the setting. The Settings row comes with #12                                                                                                                                                                                                                                                                                                                                                                                            | #33           |
@@ -745,7 +745,7 @@ Each step ships on its own and leaves tako working.
 | 6    | **Colors for Markdown files,** and **New terminal here** when #32 is there                                                                                                                                                                                                                                                                                                                                                                                                                              | #33           |
 | 7    | **Servers in `takod`.** The list, the choices, program files, the pool, text sync, and the methods, tested with the fake server                                                                                                                                                                                                                                                                                                                                                                         | #34           |
 | 8    | **Servers on screen.** The choice, the review of a program file, Cmd+click, hover, problems, and the status line. The choices on the Repos page come with that page                                                                                                                                                                                                                                                                                                                                     | #34           |
-| 9    | **Sandbox spike.** Run both servers in tako's sandbox, and write down what breaks. Then you decide                                                                                                                                                                                                                                                                                                                                                                                                      | A new issue   |
+| 9    | **Sandbox spike.** Run both servers in tako's sandbox, and write down what breaks. Then the user decides                                                                                                                                                                                                                                                                                                                                                                                                | A new issue   |
 | 10   | **Ghost prediction in `takod`.** The agent session, the prompt, the checks, and the usage log. Its tokens need the usage meter (#50)                                                                                                                                                                                                                                                                                                                                                                    | #35           |
 | 11   | **Ghost prediction on screen.** Finished lines, the row, the chip, and Tab                                                                                                                                                                                                                                                                                                                                                                                                                              | #35           |
 | 12   | **Side-by-side check.** `make previews` gets the editor in the right pane, expanded, with a Markdown file, with each banner, with each language server state, and in each built-in syntax theme. Compare them with [screen 12](../../design/previews/ship-a-feature/12-editor.png), [screen 124](../../design/previews/editor/124-markdown-file.png), and the new mockups, in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays | #33, #34, #35 |

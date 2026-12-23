@@ -334,7 +334,7 @@ The empty state and the composer change while the session has a first message, l
 | **The source's repo folder, then the folder picker**           | **Chosen.** An arm needs a repo, and you choose when tako can't                                                                          |
 | `~/.tako` for an error with no folder                          | No for now: it has no repo, so `arm.start` fails. Good once an arm can run with no repo                                                  |
 | Your last session's folder                                     | No: a guess. The agent would debug in the wrong repo                                                                                     |
-| **A read-only card on top of the composer, like screen 23**    | **Chosen** by the user. The message reads like the mockup, and your notes stay apart from tako's text                                    |
+| **A read-only card on top of the composer, like screen 23**    | **Chosen** by @andresousadotpt. The message reads like the mockup, and your notes stay apart from tako's text                            |
 | The message as plain text in the composer, with `set_value`    | No: no bold headline, no log box. Simpler, and you could edit tako's text                                                                |
 | **`[REDACTED]`, as everywhere else**                           | **Chosen.** One redaction function, one marker. The agent sees the same text as in `arm.update`                                          |
 | "[removed by tako]"                                            | No: a second marker for the same thing                                                                                                   |
@@ -377,7 +377,7 @@ Each step ships on its own and leaves tako working.
 
 - **A long message.** The card scrolls past 16 lines, but nothing shows that it does. A mockup with a scroll hint comes first, and the user approves it before the card changes.
 
-What the user decided on 2026-12-21:
+What @andresousadotpt decided on 2026-12-21:
 
 - **Call errors** don't get the button. It goes on failures of work that ran: an arm, a file, a schedule, a bot, a push, an index. A call error already says what to do.
 - **Session titles** come later, in their own issue, for every session. `error.ask` sets one then.
@@ -392,7 +392,7 @@ What the user decided on 2026-12-21:
 - **The composer hides** "Starts a new Claude Code arm" while it shows the message card.
 - **A failed arm** uses the shared error line, with the output under the message. When **Ask an agent** itself fails, its error is red text under that line.
 
-What the user decided on 2026-12-23:
+What @andresousadotpt decided on 2026-12-23:
 
 - **When `takod` can't find the agent's own version,** the line says "Claude Code adapter 0.118.1".
 

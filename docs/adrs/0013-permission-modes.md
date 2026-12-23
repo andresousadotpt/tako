@@ -129,7 +129,7 @@ permissions:
 
 ## Changes
 
-- **2026-12-20:** You decided that arms follow your own agent settings for a command in the agent's sandbox. A real run showed a Claude Code arm and a Codex arm in Ask mode run `python3 -c 'print(6*7)'` with no prompt, so tako's rules never saw it. Codex runs a sandboxed command without asking. Claude Code asks by default, but the Claude Code settings in that run set `autoAllowBashIfSandboxed: true`. tako's profiles send nothing for it ([#113](https://github.com/andresousadotpt/tako/issues/113)).
+- **2026-12-20:** @andresousadotpt decided that arms follow your own agent settings for a command in the agent's sandbox. A real run showed a Claude Code arm and a Codex arm in Ask mode run `python3 -c 'print(6*7)'` with no prompt, so tako's rules never saw it. Codex runs a sandboxed command without asking. Claude Code asks by default, but the Claude Code settings in that run set `autoAllowBashIfSandboxed: true`. tako's profiles send nothing for it ([#113](https://github.com/andresousadotpt/tako/issues/113)).
 
 ## Sources
 

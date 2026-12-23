@@ -515,11 +515,11 @@ Each step ships on its own and leaves tako working. The last column says which i
 - **Three parts of [screen 126](../../design/previews/ship-a-feature/126-link-in-a-message.png) wait for `gpui-component`.** Version 1.0.0 has no style for a single link, so a link tako won't open is blue with a solid line, not in the text color with a dotted one. `link_tooltip` doesn't say where the link is, so the box is next to the mouse, not 6 px under the link. It also doesn't cover a link around an image, so that link has no box. #172 tracks the update of the library.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 
-What the user decided on 2026-12-21:
+What @andresousadotpt decided on 2026-12-21:
 
 - **An agent has a shown name,** in its [profile](../adrs/0003-agents.md#shown-name). The session view says "Claude Code", not `claude-code`. A profile without one shows its ID.
 
-What the user decided on 2026-12-22:
+What @andresousadotpt decided on 2026-12-22:
 
 - **Screens [109](../../design/previews/ship-a-feature/109-new-session-no-folder.png) and [110](../../design/previews/ship-a-feature/110-folder-menu.png) are approved.**
 - **With no folder, you can type first.** The send button is gray until you pick a folder. Enter opens macOS's folder picker, and a second Enter sends.
@@ -532,7 +532,7 @@ What the user decided on 2026-12-22:
 - **"Starts a new Claude Code arm" stays** next to the chips, though screen 8 doesn't draw it.
 - **Starting again between turns, and an empty transcript after a restart:** the texts are in [TDD 0005](0005-agents.md#decided).
 
-What the user decided on 2026-12-23:
+What @andresousadotpt decided on 2026-12-23:
 
 - **You can select text in the log** of a first message. Its highlight is always the dark theme's, in light too, because `ice_strong` in light hides `log_text`: the contrast is 1.03:1. [Screen 163](../../design/previews/fix-an-error/163-selected-text-in-a-log.png) is approved.
 - **You can't select the log's title.**

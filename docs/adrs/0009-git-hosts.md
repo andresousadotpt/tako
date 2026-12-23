@@ -72,7 +72,7 @@ Heartbeats and bots that wait on a PR poll it:
 
 - **Good:** adding a host is one driver. Nothing else in tako changes.
 - **Cost:** you need `gh` or `glab` installed and signed in. tako checks on first use and tells you how.
-- **Cost:** two CLIs to test against on every release. For now, only `gh` is tested for real. The user decided on 2026-12-21 to build GitLab without that test.
+- **Cost:** two CLIs to test against on every release. For now, only `gh` is tested for real. @andresousadotpt decided on 2026-12-21 to build GitLab without that test.
 - **Cost:** polling uses your rate limit. GitHub gives 5,000 REST requests an hour per user, shared with every other tool that uses your login.
 - **Limit:** a PR comment starts a bot within a minute, not at once, unless you run a tunnel.
 

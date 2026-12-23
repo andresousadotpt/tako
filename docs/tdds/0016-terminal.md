@@ -669,7 +669,7 @@ After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
 
 - **The thicker line under the part you convert** ([screen 129](../../design/previews/terminal/129-composed-text-at-the-edge.png)) needs the underlines macOS sends, and GPUI drops them ([Drawing](#drawing)).
 
-The user answered the other questions on 2026-12-22:
+@andresousadotpt answered the other questions on 2026-12-22:
 
 - **The right pane shows in every session,** with the empty tabs of [screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png) ([Where terminals live](#where-terminals-live)).
 - **No terminals with System Integrity Protection off.** The other choices were a warning with a way to turn terminals on, or only a line in the docs ([Other code in the app](#other-code-in-the-app)).

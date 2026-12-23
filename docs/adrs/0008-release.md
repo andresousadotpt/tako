@@ -136,7 +136,7 @@ If any check but 5 fails, the release waits. Check 5 records how often dictation
 
 ## Changes
 
-- **2026-12-23:** You decided to join the Apple Developer Program before the first release. So every release is signed with the Developer ID and notarized, as this ADR says. A plan from 2026-12-19 to ship self-signed builds first is dropped: `takod` keeps terminals off in a build with no team ID ([TDD 0016](../tdds/0016-terminal.md#the-app-check)).
+- **2026-12-23:** @andresousadotpt decided to join the Apple Developer Program before the first release. So every release is signed with the Developer ID and notarized, as this ADR says. A plan from 2026-12-19 to ship self-signed builds first is dropped: `takod` keeps terminals off in a build with no team ID ([TDD 0016](../tdds/0016-terminal.md#the-app-check)).
 
 ## Sources
 
