@@ -54,6 +54,7 @@ pub struct Facts {
 struct Known {
     base: Option<String>,
     pushed: Option<String>,
+    merged: Option<String>,
     has_a_pull_request: bool,
 }
 
@@ -108,6 +109,7 @@ async fn read_repo(
         .map_or_else(Known::default, |repo| Known {
             base: repo.base.clone(),
             pushed: repo.pushed.clone(),
+            merged: repo.merged.clone(),
             has_a_pull_request: repo.pull_request.is_some(),
         });
     let has_nothing_to_show = worktree.files.is_empty() && !known.has_a_pull_request;
@@ -181,15 +183,25 @@ fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<F
         }
         None => LfsServer::None,
     };
-    let new_commits = match known.pushed.filter(|_| !unpushed.is_empty()) {
-        Some(pushed) => unpushed::commits_after(git, worktree, &head, &pushed).map_err(failed)?,
-        None => unpushed,
+    let branch = commit::branch(git, worktree).map_err(failed)?;
+    let after_the_merge = match (&known.merged, &branch) {
+        (Some(merged), Some(branch)) => {
+            unpushed::commits_after_a_merge(git, worktree, &head, merged, branch).map_err(failed)?
+        }
+        _ => None,
+    };
+    let new_commits = match (after_the_merge, known.pushed) {
+        (Some(commits), _) => commits,
+        (None, Some(pushed)) if !unpushed.is_empty() => {
+            unpushed::commits_after(git, worktree, &head, &pushed).map_err(failed)?
+        }
+        (None, _) => unpushed,
     };
     Ok(Facts {
         head,
         new_commits: u32::try_from(new_commits.len()).unwrap_or(u32::MAX),
         has_remote: !remotes.names.is_empty(),
-        branch: commit::branch(git, worktree).map_err(failed)?,
+        branch,
         push_to,
         lfs_server,
         hooks,
@@ -277,11 +289,12 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         on_other_branch: facts.branch.as_ref() != Some(&worktree.branch),
         is_as_tako_left_it: is_clean_on(&known.committed),
         is_pushed: is_clean_on(&known.pushed),
+        is_merged: known.is_merged(),
         failed: known.failed.clone(),
     }
 }
 
-fn first_line(summary: &str) -> String {
+pub fn first_line(summary: &str) -> String {
     let line = summary.trim().lines().next().unwrap_or_default();
     line.chars()
         .take(MAX_TITLE)

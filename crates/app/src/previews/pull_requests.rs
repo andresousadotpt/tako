@@ -336,6 +336,21 @@ fn push_changes_screens() {
 
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn after_a_merge_screens() {
+    const MERGED: &str = "192-after-a-merge";
+    preview(&[
+        shot("192-every-one-merged", MERGED, every_one_is_merged, review),
+        shot(
+            "192-one-merged-one-open",
+            MERGED,
+            one_merged_and_one_open,
+            review,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn push_stopped_screens() {
     const STOPPED: &str = "166-push-stopped";
     preview(&[

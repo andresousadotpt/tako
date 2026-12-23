@@ -43,6 +43,8 @@ pub const PUSH_CHANGES: &str = "Push changes";
 pub const CHANGES_TO_PUSH: &str = "Changes to push";
 pub const PUSHING_CHANGES: &str = "Pushing changes…";
 pub const THE_BOX_IS_THE_MESSAGE: &str = "The box is the commit message.";
+pub const THE_BOX_IS_THE_MESSAGE_AND_THE_TITLE: &str =
+    "The box is the commit message, and the title of the new PR.";
 pub const EACH_PR_KEEPS_ITS_TEXT: &str = "Each PR keeps its own title and text.";
 pub const EACH_PR_GETS_THE_WORK: &str = "Each PR gets the new work when its branch is pushed.";
 pub const SOMETHING_ELSE: &str = "Something else";
@@ -73,6 +75,14 @@ pub fn push_changes_question(count: usize) -> String {
     format!("{PUSH_CHANGES} to {}?", prs(count))
 }
 
+pub fn push_changes_and_open_question(open_prs: usize, new_prs: usize) -> String {
+    let new_prs = match new_prs {
+        1 => "1 new PR".to_string(),
+        count => format!("{count} new PRs"),
+    };
+    format!("{PUSH_CHANGES} to {} and open {new_prs}?", prs(open_prs))
+}
+
 pub fn pushing_changes(count: usize) -> String {
     format!("Pushing changes to {}…", prs(count))
 }
@@ -86,6 +96,10 @@ pub fn new_commits(count: u32) -> String {
 
 pub fn goes_into(number: u64) -> String {
     format!("Goes into #{number}")
+}
+
+pub fn is_merged_so_a_new_one_opens(number: u64) -> String {
+    format!("#{number} is merged, so this opens a new PR")
 }
 
 pub fn have_nothing_new(repos: &[String]) -> String {
@@ -430,6 +444,13 @@ mod tests {
         assert_eq!(push_and_open_question(3), "Push and open 3 PRs?");
         assert_eq!(push_and_open_question(1), "Push and open 1 PR?");
         assert_eq!(push_and_open_question(0), "Push and open PRs?");
+    }
+
+    #[test]
+    fn new_work_after_a_merge_counts_the_open_and_the_new_prs() {
+        let question = push_changes_and_open_question;
+        assert_eq!(question(1, 1), "Push changes to 1 PR and open 1 new PR?");
+        assert_eq!(question(2, 2), "Push changes to 2 PRs and open 2 new PRs?");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use futures::future::OptionFuture;
 use gpui::{Context, Task};
 use tako_protocol::git_host::{GitHostSetParams, HostType};
 use tako_protocol::pull_request::{
@@ -236,19 +237,28 @@ impl Connection {
             return;
         }
         let worktrees = flow.one_worktree_per_host();
+        let (can_be_merged, heard) = (flow.a_pr_can_be_merged(), flow.heard());
         let checks: Vec<_> = worktrees
             .into_iter()
             .map(|worktree| self.call(cx, move |takod| takod.check_git_host(&worktree)))
             .collect();
+        let merged = can_be_merged.then(|| {
+            let session = session.clone();
+            self.call(cx, move |takod| takod.check_merged(&session))
+        });
         let generation = self.generation;
         cx.spawn(async move |this, cx| {
-            let checked = futures::future::join_all(checks).await;
+            let checks = futures::future::join_all(checks);
+            let (checked, merged) = futures::join!(checks, OptionFuture::from(merged));
             this.update(cx, |connection, cx| {
                 if connection.generation != generation {
                     return;
                 }
                 let mut errors = checked.iter().filter_map(|check| check.as_ref().err());
                 let flow = connection.flow_mut(&session);
+                if let Some(Ok(state)) = merged {
+                    flow.take_answer(state, heard);
+                }
                 match errors.find_map(Refusal::of_a_cli) {
                     Some(refusal) => flow.refuse_before_the_card(refusal),
                     None => flow.review(),

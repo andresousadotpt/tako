@@ -8,18 +8,17 @@ use tako_protocol::storage::RepoId;
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
 use crate::pull_requests::card::{Block, RepoMark, RepoRow, RepoState, Told, ToldTone};
-use crate::pull_requests::push_kind::PushKind;
+use crate::pull_requests::push_kind::{PushKind, new_prs_in_the_run};
 
 pub fn running(latest: &PullRequests, name_of: NameOfRepo) -> Told {
     let count = latest.progress.len();
     let step = step_now(latest);
     let pushes_come_first = matches!(step, SendStep::Commit | SendStep::Push);
+    let no_pr_opens_yet = || pushes_come_first.then(|| push::no_pr_opens_until(count));
+    let new_prs = new_prs_in_the_run(latest);
     let (title, step, note) = match PushKind::of_the_run(latest) {
-        PushKind::OpensPrs => (
-            push::opening(count),
-            step,
-            pushes_come_first.then(|| push::no_pr_opens_until(count)),
-        ),
+        PushKind::OpensPrs => (push::opening(count), step, no_pr_opens_yet()),
+        PushKind::SendsChanges if new_prs > 0 => (push::opening(new_prs), step, no_pr_opens_yet()),
         PushKind::SendsChanges => (
             push::pushing_changes(count),
             if pushes_come_first {
@@ -104,7 +103,7 @@ fn running_rows(latest: &PullRequests, step: SendStep, name_of: NameOfRepo) -> V
 fn what_is_done(repo: &RepoProgress, latest: &PullRequests) -> RepoState {
     match latest.pull_request_of(&repo.worktree) {
         Some(opened)
-            if !repo.had_a_pull_request && place(repo.done) >= place(Some(SendStep::Open)) =>
+            if repo.opens_a_pull_request() && place(repo.done) >= place(Some(SendStep::Open)) =>
         {
             is_open(opened)
         }

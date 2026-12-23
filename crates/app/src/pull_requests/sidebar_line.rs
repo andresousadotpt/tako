@@ -7,16 +7,17 @@ use tako_protocol::worktree::Worktree;
 use crate::labels::{changed_lines, push};
 use crate::pull_requests::card::Stage;
 use crate::pull_requests::flow::{PushFlow, Refusal};
-use crate::pull_requests::push_kind::PushKind;
+use crate::pull_requests::push_kind::{PushKind, new_prs_in_the_run};
 use crate::pull_requests::{is_at_rest, what_you_can_push};
 use crate::session_status::{StatusLine, Tone};
 
 pub fn of_the_card(flow: &PushFlow) -> Option<StatusLine> {
     let (tone, text) = match Stage::of(flow)? {
         Stage::Running(latest) => {
-            let text = match PushKind::of_the_run(latest) {
-                PushKind::OpensPrs => push::opening(latest.progress.len()),
-                PushKind::SendsChanges => push::PUSHING_CHANGES.to_string(),
+            let text = match (PushKind::of_the_run(latest), new_prs_in_the_run(latest)) {
+                (PushKind::OpensPrs, _) => push::opening(latest.progress.len()),
+                (PushKind::SendsChanges, 0) => push::PUSHING_CHANGES.to_string(),
+                (PushKind::SendsChanges, new_prs) => push::opening(new_prs),
             };
             (Tone::Quiet, text)
         }
@@ -97,12 +98,14 @@ fn what_failed(flow: &PushFlow, failed: &FailedStep) -> Option<(Tone, String)> {
             (Tone::Failed, push::PUSH_FAILED.to_string())
         }
         (FailedStepReason::Command, SendStep::Open) => {
-            let has_failed = |opened: &OpenedPullRequest| {
+            let has_no_open_pr = |opened: &OpenedPullRequest| {
                 let mut repos = latest.draft.repos.iter();
-                repos.any(|repo| repo.worktree == opened.worktree && repo.failed.is_some())
+                repos.any(|repo| {
+                    repo.worktree == opened.worktree && (repo.failed.is_some() || repo.is_merged)
+                })
             };
             let opened = latest.pull_requests.iter();
-            let open = opened.filter(|opened| !has_failed(opened)).count();
+            let open = opened.filter(|opened| !has_no_open_pr(opened)).count();
             let count = included(&latest.draft);
             (Tone::Failed, push::some_are_open(open, count))
         }

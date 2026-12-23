@@ -8,14 +8,15 @@ use tako_protocol::{RpcError, method};
 use super::Harness;
 use crate::previews::pull_requests::states::*;
 use crate::previews::right_pane::sample_worktree_folder;
-use crate::pull_requests::card::{Act, Card, Told};
-use crate::session_status::{self, StatusLine};
+use crate::pull_requests::card::{Act, Block, Card, RepoMark, RepoState, Review, Told};
+use crate::session_status::{self, StatusLine, Tone};
 use crate::shell;
 
 mod approval;
 mod cards;
 mod changes;
 mod hosts;
+mod merged;
 mod real_push;
 mod summary;
 
@@ -88,6 +89,40 @@ fn type_text(harness: &Harness, text: &str, cx: &mut TestAppContext) {
     let window = harness.window(cx);
     cx.simulate_input(window.into(), text);
     cx.run_until_parked();
+}
+
+fn review_changes(state: PullRequests, cx: &mut TestAppContext) -> Harness {
+    let harness = open(state, cx);
+    harness.click("push-changes", cx);
+    harness
+}
+
+fn reviewed(harness: &Harness, cx: &mut TestAppContext) -> Review {
+    match card(harness, cx) {
+        Some(Card::Review(review)) => review,
+        other => panic!("{other:?} shows"),
+    }
+}
+
+fn assert_in_the_sidebar(tone: Tone, text: &str, cx: &mut TestAppContext) {
+    let expected = StatusLine {
+        tone,
+        text: text.to_string(),
+    };
+    assert_eq!(in_the_sidebar(cx), Some(expected));
+}
+
+fn rows_of(told: &Told) -> Vec<(RepoMark, RepoState)> {
+    let rows = told.blocks.iter().find_map(|block| match block {
+        Block::Repos(rows) => Some(rows),
+        _ => None,
+    });
+    let rows = rows.expect("the card shows repos").iter();
+    rows.map(|row| (row.mark, row.state.clone())).collect()
+}
+
+fn said(text: &str) -> RepoState {
+    RepoState::Said(text.to_string())
 }
 
 fn labels(told: &Told) -> Vec<String> {

@@ -115,15 +115,11 @@ impl RepoFolder {
         if host_type == HostType::Github && repo.path.split('/').count() != GITHUB_PATH_PARTS {
             return Err(problem);
         }
-        let Some((cli, program)) = self.cli(host_type) else {
+        let Some(cli) = host_type.cli() else {
             problem.reason = NotReadyReason::OtherHost;
             return Err(problem);
         };
-        let driver = self
-            .env
-            .find(program)
-            .and_then(|program| git_hosts::driver(host_type, self.cli_setup(program)));
-        let Some(driver) = driver else {
+        let Some(driver) = self.driver(host_type) else {
             problem.reason = NotReadyReason::CliMissing;
             return Err(problem);
         };
@@ -153,14 +149,15 @@ impl RepoFolder {
         }
     }
 
-    fn cli(&self, host_type: HostType) -> Option<(&'static str, &Path)> {
+    pub fn driver(&self, host_type: HostType) -> Option<Box<dyn GitHost + Send + Sync>> {
         let config = self.daemon.config();
         let program = match host_type {
             HostType::Github => &config.gh,
             HostType::Gitlab => &config.glab,
             HostType::Other => return None,
         };
-        Some((host_type.cli()?, program))
+        let program = self.env.find(program)?;
+        git_hosts::driver(host_type, self.cli_setup(program))
     }
 
     fn cli_setup(&self, program: PathBuf) -> CliSetup {

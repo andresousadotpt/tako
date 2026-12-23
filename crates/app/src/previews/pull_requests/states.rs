@@ -303,6 +303,7 @@ fn done(repo: &DraftRepo, done: SendStep) -> RepoProgress {
     RepoProgress {
         worktree: repo.worktree.clone(),
         had_a_pull_request: false,
+        was_merged: false,
         doing: None,
         done: Some(done),
     }
@@ -470,5 +471,19 @@ pub fn pushing_changes() -> PullRequests {
 pub fn changes_that_dont_push() -> PullRequests {
     let mut state = half_of_the_changes_pushed();
     state.draft.repos[SYNC_SERVICE].failed = push_fails().draft.repos[SYNC_SERVICE].failed.clone();
+    state
+}
+
+pub fn one_merged_and_one_open() -> PullRequests {
+    let mut state = changes_to_push();
+    state.draft.repos[API].is_merged = true;
+    state
+}
+
+pub fn every_one_is_merged() -> PullRequests {
+    let mut state = one_merged_and_one_open();
+    let sync = &mut state.draft.repos[SYNC_SERVICE];
+    sync.new_commits = 0;
+    sync.is_pushed = true;
     state
 }

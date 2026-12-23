@@ -9,7 +9,8 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use super::draft::{self, RepoRead};
-use super::file::Saved;
+use super::file::{Saved, SavedRepo};
+use super::merged;
 use super::scan::{Scan, keep_the_first};
 use super::send::{self, RepoToSend};
 use crate::daemon::Daemon;
@@ -45,6 +46,8 @@ pub async fn open(
     .await?;
     store.pass_secrets(&session, params.passed_secrets);
     refuse_secrets(&daemon, &session, &ready).await?;
+    let worktrees = ready.iter().map(|repo| repo.target.worktree.clone());
+    merged::look(&daemon, &session, worktrees).await;
     let read_again = draft::read(&daemon, &session).await?;
     if read_again.state.draft.revision != revision {
         return Err(refused(CantOpenReason::Revision, None));
@@ -64,9 +67,9 @@ fn refused(reason: CantOpenReason, repo: Option<RepoId>) -> RpcError {
     })
 }
 
-fn to_send(repos: Vec<RepoRead>, saved: &Saved) -> Vec<RepoRead> {
+pub fn to_send(repos: Vec<RepoRead>, saved: &Saved) -> Vec<RepoRead> {
     let mut included = repos;
-    included.retain(|repo| repo.row.included);
+    included.retain(|repo| repo.row.included && !repo.row.is_merged_with_nothing_new());
     let opens_one = |repo: &RepoRead| !saved.has_a_pull_request(&repo.target.worktree);
     if included.iter().any(opens_one) {
         return included;
@@ -128,10 +131,19 @@ async fn ready_to_send(
     read: RepoRead,
 ) -> Result<Arc<RepoToSend>, RpcError> {
     let RepoRead { target, row, facts } = read;
+    let goes_into = saved
+        .repo(&target.worktree)
+        .and_then(SavedRepo::open_pull_request)
+        .cloned();
+    let title = if row.is_merged && !row.files_to_commit.is_empty() {
+        draft::first_line(&row.commit_message)
+    } else {
+        row.title
+    };
     let commit_message = if saved.has_a_pull_request(&target.worktree) {
         row.commit_message
     } else {
-        row.title.clone()
+        title.clone()
     };
     let folder =
         RepoFolder::of_worktree(daemon, target.repo.clone(), target.worktree.clone()).await;
@@ -150,8 +162,10 @@ async fn ready_to_send(
         };
         Ok(Arc::new(RepoToSend {
             git: folder.git,
-            title: row.title,
+            title,
             commit_message,
+            goes_into,
+            is_merged: row.is_merged,
             worktree_revision: row.worktree_revision,
             hooks: facts.hooks,
             head_before: facts.head,

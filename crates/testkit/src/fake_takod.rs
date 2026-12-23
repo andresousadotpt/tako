@@ -178,6 +178,10 @@ impl FakeTakod {
             .insert((worktree.to_path_buf(), path.to_string()), reply);
     }
 
+    pub fn merge_on_the_host(&self, worktree: PathBuf) {
+        self.state().pull_requests.merge_on_the_host(worktree);
+    }
+
     pub fn set_pull_requests(&self, state: PullRequests) {
         self.state().pull_requests.set(state);
     }
@@ -478,6 +482,13 @@ impl Takod for FakeTakod {
         let params = json!({"session": session});
         self.answer(method::PULL_REQUEST_GET, params, || {
             Ok(self.state().pull_requests.get(session))
+        })
+    }
+
+    fn check_merged(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::PULL_REQUEST_CHECK_MERGED, params, || {
+            Ok(self.state().pull_requests.check_merged(session))
         })
     }
 

@@ -12,7 +12,7 @@ use tako_protocol::pull_request::{
 use tako_protocol::storage::RepoId;
 use tako_protocol::{CallError, RpcError, code};
 
-use crate::pull_requests::push_kind::repos_to_push;
+use crate::pull_requests::push_kind::{can_be_merged, repos_to_push};
 
 #[derive(Default)]
 pub struct PushFlow {
@@ -291,6 +291,14 @@ impl PushFlow {
         on_each.into_values().map(Path::to_path_buf).collect()
     }
 
+    pub fn a_pr_can_be_merged(&self) -> bool {
+        let draft = self.draft();
+        let latest = self.latest.as_ref();
+        latest
+            .zip(draft)
+            .is_some_and(|(latest, draft)| can_be_merged(latest, &draft))
+    }
+
     pub fn has_a_remote(&self, worktree: &Path) -> bool {
         let latest = self.latest.as_ref();
         latest.is_some_and(|latest| {
@@ -357,7 +365,7 @@ impl PushFlow {
         let included = || latest.draft.repos.iter().filter(|repo| repo.included);
         match &self.approved {
             Some(approved) => included().all(|repo| is_what_you_approved(repo, approved)),
-            None => included().all(|repo| repo.is_pushed),
+            None => included().all(|repo| repo.is_pushed && !opens_after_a_merge(repo)),
         }
     }
 
@@ -474,6 +482,15 @@ fn goes_to_the_same(before: &DraftRepo, now: &DraftRepo) -> bool {
         && before.host == now.host
         && before.project == now.project
         && before.base == now.base
+        && !was_merged_since(before, now)
+}
+
+fn was_merged_since(before: &DraftRepo, now: &DraftRepo) -> bool {
+    now.is_merged && !before.is_merged
+}
+
+fn opens_after_a_merge(repo: &DraftRepo) -> bool {
+    repo.is_merged && repo.has_new_work()
 }
 
 fn shows_in_the_review_card(refused: &RpcError) -> bool {

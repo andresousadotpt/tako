@@ -10,12 +10,21 @@ use tako_protocol::types::SessionId;
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::pull_requests::file::Saved;
-use crate::pull_requests::{draft, open};
+use crate::pull_requests::{draft, merged, open};
 use crate::worktrees::live;
 
 pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequests, RpcError> {
     let session: SessionId = field(params.as_ref(), "session")?;
     draft::read(&daemon, &session).await.map(|read| read.state)
+}
+
+pub async fn check_merged(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PullRequests, RpcError> {
+    let session: SessionId = field(params.as_ref(), "session")?;
+    merged::check(&daemon, &session).await?;
+    tell_apps(&daemon, &session).await
 }
 
 pub async fn edit(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequests, RpcError> {

@@ -230,20 +230,21 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 
 The `pull_requests` module pushes and opens what you approve ([TDD 0011](../docs/tdds/0011-git.md#push-and-pull-requests)).
 
-| File       | Job                                                                                                        |
-| ---------- | ---------------------------------------------------------------------------------------------------------- |
-| `store.rs` | Each session's saved state, the revision of its draft, the secrets you passed, and the lock of a run       |
-| `file.rs`  | Read and write `pull-requests.yaml`                                                                        |
-| `draft.rs` | Read every worktree and its remotes, and build the draft                                                   |
-| `order.rs` | The merge order: yours, then the story's repo order                                                        |
-| `lfs.rs`   | Which server gets the large files of this push: the branch's place, another one, or one `takod` can't tell |
-| `scan.rs`  | Find possible secrets in the added lines. An ID per secret, with a random key, so it says nothing about it |
-| `open.rs`  | The checks before the first step: the revision, the summary, the arms, the hosts, and the secrets          |
-| `send.rs`  | The steps: commit, push, open, and link, each for every repo before the next                               |
-| `body.rs`  | A pull request's text: your summary, then the repo's part of the story                                     |
-| `links.rs` | The block that links the pull requests, and how it replaces itself                                         |
+| File        | Job                                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------- |
+| `store.rs`  | Each session's saved state, the revision of its draft, the secrets you passed, and the lock of a run       |
+| `file.rs`   | Read and write `pull-requests.yaml`                                                                        |
+| `draft.rs`  | Read every worktree and its remotes, and build the draft                                                   |
+| `order.rs`  | The merge order: yours, then the story's repo order                                                        |
+| `lfs.rs`    | Which server gets the large files of this push: the branch's place, another one, or one `takod` can't tell |
+| `scan.rs`   | Find possible secrets in the added lines. An ID per secret, with a random key, so it says nothing about it |
+| `open.rs`   | The checks before the first step: the revision, the summary, the arms, the hosts, and the secrets          |
+| `merged.rs` | Ask the host if a pull request is merged                                                                   |
+| `send.rs`   | The steps: commit, push, open, and link, each for every repo before the next                               |
+| `body.rs`   | A pull request's text: your summary, then the repo's part of the story                                     |
+| `links.rs`  | The block that links the pull requests, and how it replaces itself                                         |
 
-- **Tests.** [integration/tests/pull_requests.rs](integration/tests/pull_requests.rs) runs two repos with bare repos on disk as remotes, and the fake `gh` and `glab`: linked pull requests, a rejected push, a second pull request that fails, a possible secret, one that a hook adds to the commit, the progress of each repo, a remote with two push URLs, a Git LFS server of its own, and a CLI that's missing or signed out. Nothing leaves your Mac.
+- **Tests.** [integration/tests/pull_requests.rs](integration/tests/pull_requests.rs) runs two repos with bare repos on disk as remotes, and the fake `gh` and `glab`: linked pull requests, a rejected push, a second pull request that fails, a possible secret, one that a hook adds to the commit, the progress of each repo, new work after a merge, a remote with two push URLs, a Git LFS server of its own, and a CLI that's missing or signed out. Nothing leaves your Mac.
 
 ## Worktrees
 
@@ -803,7 +804,7 @@ make check
 - **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
 - **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. It also runs [integration/tests/mac_language_servers.rs](integration/tests/mac_language_servers.rs), which needs `rust-analyzer` and TypeScript 7 on your `PATH`: definitions, uses, types, implementations, and whether the project's own code runs. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
-- **`make previews`** renders the parts sheet and screens 1, 2, 6, 8, 10 to 12, 23, 37 to 40, 42 to 47, 50 to 52, 54, 56 to 62, 68 to 71, 73 to 77, 89 to 91, 101 to 107, 112 to 117, 122 to 126, 133 to 142, 146, 164 to 190, and 193 offscreen, in light and dark, and next to their mockups, as PNGs in `target/previews/`. A person compares them. It needs Metal, so run it outside a sandbox that hides the GPU ([TDD 0009](../docs/tdds/0009-theme.md#visual-check)).
+- **`make previews`** renders the parts sheet and screens 1, 2, 6, 8, 10 to 12, 23, 37 to 40, 42 to 47, 50 to 52, 54, 56 to 62, 68 to 71, 73 to 77, 89 to 91, 101 to 107, 112 to 117, 122 to 126, 133 to 142, 146, 164 to 190, 192, and 193 offscreen, in light and dark, and next to their mockups, as PNGs in `target/previews/`. A person compares them. It needs Metal, so run it outside a sandbox that hides the GPU ([TDD 0009](../docs/tdds/0009-theme.md#visual-check)).
 - **`make run-takod`** and **`make run-app`** build, then start `takod` or the app from a private copy, with the flags in `ARGS`. [scripts/copy-build.sh](../scripts/copy-build.sh) makes and signs the copy. Only the copy has terminals ([TDD 0016](../docs/tdds/0016-terminal.md#the-private-copy)).
 - **`make check-speed`** builds release and checks the [speed budget](../docs/adrs/README.md#speed-budget) with `scripts/check-speed.sh`: redaction, start, typing, the terminal, the CLI to a session, and memory. It starts its own `takod` on a temp home. It opens the app's window once for the CLI and memory, once for each of the four files it types in, and once for the terminal. `tako-app --measure-start` and `--measure-start-window` print the start time and quit. `tako-app --measure-typing <file>` types 500 keys in a file of the newest session, prints how long they took, and quits without saving. It needs `--features measure`, which turns on GPUI's frame journal ([TDD 0012](../docs/tdds/0012-editor.md#speed)). `--measure-terminal` types 1,000 characters into a terminal, prints how long they took to show, and quits ([TDD 0016](../docs/tdds/0016-terminal.md#speed)).
 - **`make check-scroll`** builds release and draws a 10,000-line diff while it scrolls, with no window. It fails when a frame takes over 8.3 ms ([TDD 0011](../docs/tdds/0011-git.md#checks)). It isn't in CI. Run it when the Mac is quiet.

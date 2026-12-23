@@ -6,13 +6,6 @@ use super::*;
 use crate::pull_requests::card::{PushState, Review, ReviewLine, RowHead};
 use crate::session_status::Tone;
 
-fn reviewed(harness: &Harness, cx: &mut TestAppContext) -> Review {
-    match card(harness, cx) {
-        Some(Card::Review(review)) => review,
-        other => panic!("{other:?} shows"),
-    }
-}
-
 fn why_web_cant_be_in(review: &Review) -> (String, String) {
     let web = &review.rows[WEB_APP];
     assert!(!web.included);

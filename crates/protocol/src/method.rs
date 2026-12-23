@@ -104,6 +104,7 @@ pub const LANGUAGE_SERVER_PROBLEMS: &str = "language_server.problems";
 pub const GIT_HOST_CHECK: &str = "git_host.check";
 pub const GIT_HOST_SET: &str = "git_host.set";
 pub const PULL_REQUEST_GET: &str = "pull_request.get";
+pub const PULL_REQUEST_CHECK_MERGED: &str = "pull_request.check_merged";
 pub const PULL_REQUEST_EDIT: &str = "pull_request.edit";
 pub const PULL_REQUEST_OPEN: &str = "pull_request.open";
 pub const PULL_REQUEST_CHANGED: &str = "pull_request.changed";
@@ -161,6 +162,7 @@ mod tests {
         assert!(is_only_for_the_app(PULL_REQUEST_EDIT));
         assert!(is_only_for_the_app(PULL_REQUEST_OPEN));
         assert!(!is_only_for_the_app(PULL_REQUEST_GET));
+        assert!(!is_only_for_the_app(PULL_REQUEST_CHECK_MERGED));
     }
 
     #[test]

@@ -31,15 +31,32 @@ pub fn commits_after(
     head: &str,
     pushed: &str,
 ) -> Result<Vec<String>, GitError> {
-    let object = format!("{pushed}^{{commit}}");
-    let is_known = git
-        .read_lines(worktree, &["cat-file", "-e", &object])?
-        .is_some();
-    if is_known {
+    if is_known(git, worktree, pushed)? {
         not_on(git, worktree, head, &["--remotes", pushed])
     } else {
         commits(git, worktree, head)
     }
+}
+
+pub fn commits_after_a_merge(
+    git: &Git,
+    worktree: &Path,
+    head: &str,
+    merged: &str,
+    branch: &str,
+) -> Result<Option<Vec<String>>, GitError> {
+    if !is_known(git, worktree, merged)? {
+        return Ok(None);
+    }
+    let its_own_branch = format!("--exclude=*/{branch}");
+    let on = [its_own_branch.as_str(), "--remotes", merged];
+    not_on(git, worktree, head, &on).map(Some)
+}
+
+fn is_known(git: &Git, worktree: &Path, commit: &str) -> Result<bool, GitError> {
+    let object = format!("{commit}^{{commit}}");
+    let found = git.read_lines(worktree, &["cat-file", "-e", &object])?;
+    Ok(found.is_some())
 }
 
 fn not_on(git: &Git, worktree: &Path, head: &str, on: &[&str]) -> Result<Vec<String>, GitError> {
@@ -164,6 +181,25 @@ mod tests {
         assert_eq!(after(&first), std::slice::from_ref(&second));
         let gone = "0123456789012345678901234567890123456789";
         assert_eq!(after(gone), [second, first]);
+    }
+
+    #[test]
+    fn work_after_a_merge_counts_even_when_its_own_branch_has_it() {
+        let repo = pushed_repo();
+        let git = test_repo::git();
+        let after = |merged: &str| {
+            commits_after_a_merge(&git, repo.path(), "HEAD", merged, "tako/retry").unwrap()
+        };
+        repo.write("one.txt", "one\n");
+        let merged = repo.commit("One");
+        assert_eq!(after(&merged), Some(Vec::new()));
+        repo.write("two.txt", "two\n");
+        let later = repo.commit("Two");
+        repo.git(&["update-ref", "refs/remotes/origin/tako/retry", "HEAD"]);
+        assert_eq!(after(&merged), Some(vec![later]));
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(after(&merged), Some(Vec::new()));
+        assert_eq!(after("0123456789012345678901234567890123456789"), None);
     }
 
     #[test]

@@ -77,6 +77,7 @@ fn sample_draft_repo(name: &str, worktree: PathBuf, title: &str, files: &[&str])
         on_other_branch: false,
         is_as_tako_left_it: false,
         is_pushed: false,
+        is_merged: false,
         failed: None,
     }
 }

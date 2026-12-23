@@ -11,23 +11,27 @@ use tako_protocol::pull_request::{
 use tako_protocol::types::SessionId;
 use tokio::sync::OwnedMutexGuard;
 
-use super::file::Saved;
+use super::file::{Saved, SavedRepo};
 use super::lfs::Pushed;
 use super::scan::{Scan, keep_the_first};
-use super::{body, draft, lfs, links};
+use super::{body, draft, lfs, links, merged};
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::push::{self, Push, PushError};
 use crate::git::{Git, GitError, commit, lfs as git_lfs, unpushed};
+use crate::git_host_methods::in_background;
 use crate::git_hosts::repo_host::{self, PushTarget, PushTo, PushUrls, SSH};
 use crate::git_hosts::{
-    GitHost, HeadBranch, HostError, HostRepo, NewPullRequest, Polled, PullRequest, PullRequestId,
+    GitHost, HeadBranch, HostError, HostRepo, NewPullRequest, PullRequest, PullRequestId,
+    PullRequestState,
 };
+use crate::repo_folder::RepoFolder;
 use crate::worktree_methods::{git_failed_in, git_failure_in};
 use crate::worktrees::live::Target;
 use crate::worktrees::stories;
 
 const CHANGED: &str = "The worktree changed after you looked at it.";
+const MERGED: &str = "The pull request was merged after you looked at it.";
 const PUSH_URL_CHANGED: &str = "The push URL changed after you looked at it.";
 const LFS_SERVER_CHANGED: &str = "The Git LFS server changed after you looked at it.";
 const NEW_SECRET: &str = "The commit has a possible secret you haven't seen.";
@@ -37,6 +41,8 @@ pub struct RepoToSend {
     pub git: Git,
     pub title: String,
     pub commit_message: String,
+    pub goes_into: Option<OpenedPullRequest>,
+    pub is_merged: bool,
     pub worktree_revision: u64,
     pub hooks: Hooks,
     pub head_before: String,
@@ -151,6 +157,15 @@ async fn every_step<'a>(sending: &Sending, repos: &'a [Arc<RepoToSend>]) -> Resu
             sending.show(SendStep::Link, repo, link).await?;
         }
     }
+    let is_in_the_run = |opened: &OpenedPullRequest| {
+        let mut repos = repos.iter();
+        repos.any(|repo| repo.target.worktree == opened.worktree)
+    };
+    for (place, opened) in opened.iter().enumerate() {
+        if !is_in_the_run(opened) {
+            sending.link_another(opened, &urls, place).await;
+        }
+    }
     Ok(())
 }
 
@@ -188,7 +203,11 @@ impl Sending {
                 .map_err(failed)?;
             let store = daemon.pull_requests();
             store.change(&session, |saved| {
-                saved.repo_mut(worktree).commit_message.clear();
+                let saved = saved.repo_mut(worktree);
+                saved.commit_message.clear();
+                if repo.is_merged {
+                    saved.title = Some(repo.title.clone());
+                }
             });
             let commits = unpushed::commits(git, worktree, &head).map_err(failed)?;
             let scan = Scan {
@@ -221,7 +240,7 @@ impl Sending {
             .saved(&self.session)
             .repo(worktree)
             .and_then(|saved| saved.pushed.clone());
-        if pushed.as_ref() == Some(&committed.head) {
+        if pushed.as_ref() == Some(&committed.head) && !repo.is_merged {
             return Ok(());
         }
         let daemon = Arc::clone(&self.daemon);
@@ -252,33 +271,39 @@ impl Sending {
         };
         let store = self.daemon.pull_requests();
         let worktree = repo.target.worktree.as_path();
-        let known = store
-            .saved(&self.session)
-            .repo(worktree)
-            .and_then(|saved| saved.pull_request.clone());
-        let is_known = known.is_some();
-        let opened = self
-            .in_step(SendStep::Open, repo, move |repo| {
-                match find_or_open(repo.driver.as_ref(), &request) {
-                    Err(OpenError::CantLook(error)) if is_known => {
-                        tracing::warn!(%error, "can't look for a pull request tako knows");
-                        Ok(None)
-                    }
-                    Err(OpenError::CantLook(error) | OpenError::CantOpen(error)) => {
-                        Err(host_failed(SendStep::Open, &error))
-                    }
-                    Ok(opened) => Ok(Some(opened)),
-                }
+        let place = self
+            .in_step(SendStep::Open, repo, move |repo| match &repo.goes_into {
+                Some(known) => find_the_known_one(repo.driver.as_ref(), &request, known),
+                None => find_or_open(repo.driver.as_ref(), &request)
+                    .map(Place::opened)
+                    .map_err(|error| host_failed(SendStep::Open, &error)),
             })
             .await?;
-        let Some(opened) = opened else {
-            store.change(&self.session, |saved| {
-                let known = saved.repo_mut(worktree).pull_request.as_mut();
-                if let Some(known) = known {
-                    known.commit.clone_from(&committed.head);
+        let opened = match place {
+            Place::Opened(opened) => opened,
+            Place::StaysInTheKnownOne => {
+                store.change(&self.session, |saved| {
+                    let known = saved.repo_mut(worktree).pull_request.as_mut();
+                    if let Some(known) = known {
+                        known.commit.clone_from(&committed.head);
+                    }
+                });
+                return Ok(());
+            }
+            Place::WasMerged { commit } => {
+                let has_the_work = commit == committed.head;
+                store.change(&self.session, |saved| {
+                    let saved = saved.repo_mut(worktree);
+                    saved.merged = Some(commit);
+                    if !repo.commit_message.is_empty() {
+                        saved.title = Some(draft::first_line(&repo.commit_message));
+                    }
+                });
+                if has_the_work {
+                    return Ok(());
                 }
-            });
-            return Ok(());
+                return Err(changed(SendStep::Open, MERGED));
+            }
         };
         let opened = OpenedPullRequest {
             worktree: repo.target.worktree.clone(),
@@ -293,7 +318,9 @@ impl Sending {
             commit: committed.head.clone(),
         };
         store.change(&self.session, |saved| {
-            saved.repo_mut(worktree).pull_request = Some(opened);
+            let saved = saved.repo_mut(worktree);
+            saved.pull_request = Some(opened);
+            saved.merged = None;
         });
         Ok(())
     }
@@ -316,10 +343,7 @@ impl Sending {
         }
         let (url, to_link) = (opened.url.clone(), urls.to_vec());
         self.in_step(SendStep::Link, repo, move |repo| {
-            let Some(id) = PullRequestId::from_url(&url) else {
-                let output = format!("tako can't read the pull request's URL: {url}");
-                return Err(could_not(SendStep::Link, output));
-            };
+            let id = id_of(&url, SendStep::Link)?;
             link(repo.driver.as_ref(), &id, &to_link, place)
                 .map_err(|error| host_failed(SendStep::Link, &error))
         })
@@ -328,6 +352,34 @@ impl Sending {
             saved.repo_mut(worktree).linked = urls.to_vec();
         });
         Ok(())
+    }
+
+    async fn link_another(&self, opened: &OpenedPullRequest, urls: &[String], place: usize) {
+        let store = self.daemon.pull_requests();
+        let worktree = opened.worktree.as_path();
+        let saved = store.saved(&self.session);
+        let has_old_links = |repo: &SavedRepo| !repo.left_out && repo.linked != urls;
+        if !saved.repo(worktree).is_some_and(has_old_links) {
+            return;
+        }
+        let daemon = Arc::clone(&self.daemon);
+        let folder =
+            RepoFolder::of_worktree(daemon, opened.repo.clone(), worktree.to_path_buf()).await;
+        let (host_type, id) = (opened.host_type, PullRequestId::from_url(&opened.url));
+        let to_link = urls.to_vec();
+        let linked = in_background(move || {
+            let linked = folder.driver(host_type).zip(id);
+            Ok(linked.map(|(driver, id)| link(driver.as_ref(), &id, &to_link, place)))
+        });
+        match linked.await {
+            Ok(Some(Ok(()))) => store.change(&self.session, |saved| {
+                saved.repo_mut(worktree).linked = urls.to_vec();
+            }),
+            Ok(Some(Err(error))) => {
+                tracing::warn!(%error, "can't change the links of a pull request with nothing new");
+            }
+            _ => tracing::warn!("can't reach the host of a pull request with nothing new"),
+        }
     }
 
     async fn in_step<T: Send + 'static>(
@@ -440,19 +492,55 @@ impl RepoToSend {
     }
 }
 
-enum OpenError {
-    CantLook(HostError),
-    CantOpen(HostError),
+enum Place {
+    Opened(Box<PullRequest>),
+    StaysInTheKnownOne,
+    WasMerged { commit: String },
 }
 
-fn find_or_open(driver: &dyn GitHost, request: &NewPullRequest) -> Result<PullRequest, OpenError> {
-    let found = driver
-        .find(&request.repo, &request.head)
-        .map_err(OpenError::CantLook)?;
-    match found {
-        Some(open) => Ok(open),
-        None => driver.open(request).map_err(OpenError::CantOpen),
+impl Place {
+    fn opened(pull_request: PullRequest) -> Self {
+        Place::Opened(Box::new(pull_request))
     }
+}
+
+fn find_or_open(driver: &dyn GitHost, request: &NewPullRequest) -> Result<PullRequest, HostError> {
+    match driver.find(&request.repo, &request.head)? {
+        Some(open) => Ok(open),
+        None => driver.open(request),
+    }
+}
+
+fn find_the_known_one(
+    driver: &dyn GitHost,
+    request: &NewPullRequest,
+    known: &OpenedPullRequest,
+) -> Result<Place, FailedStep> {
+    match driver.find(&request.repo, &request.head) {
+        Ok(Some(open)) => return Ok(Place::opened(open)),
+        Ok(None) => {}
+        Err(error) => {
+            tracing::warn!(%error, "can't look for a pull request tako knows");
+            return Ok(Place::StaysInTheKnownOne);
+        }
+    }
+    let failed = |error: HostError| host_failed(SendStep::Open, &error);
+    let id = id_of(&known.url, SendStep::Open)?;
+    let Some(now) = merged::read(driver, &id).map_err(failed)? else {
+        return Ok(Place::StaysInTheKnownOne);
+    };
+    match now.state {
+        PullRequestState::Open => Ok(Place::StaysInTheKnownOne),
+        PullRequestState::Merged => Ok(Place::WasMerged { commit: now.commit }),
+        PullRequestState::Closed => driver.open(request).map(Place::opened).map_err(failed),
+    }
+}
+
+fn id_of(url: &str, step: SendStep) -> Result<PullRequestId, FailedStep> {
+    PullRequestId::from_url(url).ok_or_else(|| {
+        let output = format!("tako can't read the pull request's URL: {url}");
+        could_not(step, output)
+    })
 }
 
 fn link(
@@ -461,7 +549,8 @@ fn link(
     urls: &[String],
     place: usize,
 ) -> Result<(), HostError> {
-    let Polled::Read { pull_request, .. } = driver.read(id, None)? else {
+    let not_merged = |found: &PullRequest| found.state != PullRequestState::Merged;
+    let Some(pull_request) = merged::read(driver, id)?.filter(not_merged) else {
         return Ok(());
     };
     let text = pull_request.body.exact_to_send_back();

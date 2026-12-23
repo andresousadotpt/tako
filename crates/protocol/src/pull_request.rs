@@ -11,12 +11,18 @@ use crate::types::SessionId;
 use crate::{code, method};
 
 pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
+pub const CHECK_MERGED_TIMEOUT: Duration = Duration::from_secs(90);
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(300);
 pub const MAX_FILES_TO_COMMIT: usize = 100;
 pub const MAX_SECRETS: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestGetParams {
+    pub session: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestCheckMergedParams {
     pub session: SessionId,
 }
 
@@ -97,6 +103,7 @@ pub struct DraftRepo {
     pub on_other_branch: bool,
     pub is_as_tako_left_it: bool,
     pub is_pushed: bool,
+    pub is_merged: bool,
     pub failed: Option<FailedStep>,
 }
 
@@ -111,6 +118,10 @@ impl DraftRepo {
 
     pub fn has_new_work(&self) -> bool {
         !self.files_to_commit.is_empty() || self.new_commits > 0
+    }
+
+    pub fn is_merged_with_nothing_new(&self) -> bool {
+        self.is_merged && !self.has_new_work()
     }
 
     pub fn needs_a_commit_message(&self) -> bool {
@@ -166,8 +177,16 @@ pub struct RepoProgress {
     pub worktree: PathBuf,
     #[serde(default)]
     pub had_a_pull_request: bool,
+    #[serde(default)]
+    pub was_merged: bool,
     pub doing: Option<SendStep>,
     pub done: Option<SendStep>,
+}
+
+impl RepoProgress {
+    pub fn opens_a_pull_request(&self) -> bool {
+        !self.had_a_pull_request || self.was_merged
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +287,17 @@ impl Client {
             session: session.clone(),
         };
         self.call_with_within(READ_TIMEOUT, method::PULL_REQUEST_GET, &params)
+    }
+
+    pub fn check_merged(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        let params = PullRequestCheckMergedParams {
+            session: session.clone(),
+        };
+        self.call_with_within(
+            CHECK_MERGED_TIMEOUT,
+            method::PULL_REQUEST_CHECK_MERGED,
+            &params,
+        )
     }
 
     pub fn edit_pull_requests(

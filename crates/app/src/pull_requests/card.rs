@@ -63,6 +63,7 @@ pub enum ReviewLine {
     Files(String),
     NewCommits(String),
     GoesInto(String),
+    OpensANewPr(String),
     Warning(String),
     Elsewhere { goes_to: String, not: String },
     LargeFiles(String),
@@ -238,6 +239,7 @@ impl Facts<'_> {
         let shown = kind.repos_in(latest, &draft);
         let to_push: Vec<&DraftRepo> = shown.iter().copied().filter(|repo| repo.included).collect();
         let count = to_push.len();
+        let new_prs = to_push.iter().filter(|repo| repo.is_merged).count();
         let rows: Vec<ReviewRow> = shown
             .iter()
             .map(|repo| review_row(repo, latest.pull_request_of(&repo.worktree)))
@@ -253,12 +255,15 @@ impl Facts<'_> {
         let reason = reason.or_else(|| Some(push::look_again(&self.name(&changed?.repo))));
         let changed = changed.map(|repo| repo.worktree.clone());
         Some(Review {
-            title: match kind {
-                PushKind::OpensPrs => push::push_and_open_question(count),
-                PushKind::SendsChanges => push::push_changes_question(count),
+            title: match (kind, count - new_prs, new_prs) {
+                (PushKind::SendsChanges, open_prs, 0) => push::push_changes_question(open_prs),
+                (PushKind::OpensPrs, ..) | (_, 0, _) => push::push_and_open_question(count),
+                (_, open_prs, new_prs) => push::push_changes_and_open_question(open_prs, new_prs),
             },
             notes: match kind {
                 PushKind::OpensPrs => Vec::new(),
+                PushKind::SendsChanges if new_prs == count && count > 0 => Vec::new(),
+                PushKind::SendsChanges if new_prs > 0 => about_a_new_pr(&to_push),
                 PushKind::SendsChanges => self.about_the_changes(latest, &draft, &rows),
             },
             rows,
@@ -267,6 +272,7 @@ impl Facts<'_> {
             reason,
             push: match kind {
                 PushKind::OpensPrs => push::push_and_open(count),
+                PushKind::SendsChanges if new_prs > 0 => push::push_and_open(new_prs),
                 PushKind::SendsChanges => push::PUSH_CHANGES.to_string(),
             },
             push_state,
@@ -343,17 +349,24 @@ impl Facts<'_> {
     }
 }
 
+fn about_a_new_pr(to_push: &[&DraftRepo]) -> Vec<String> {
+    let mut merged = to_push.iter().filter(|repo| repo.is_merged);
+    let is_the_message = merged.any(|repo| !repo.files_to_commit.is_empty());
+    let note = is_the_message.then(|| push::THE_BOX_IS_THE_MESSAGE_AND_THE_TITLE.to_string());
+    note.into_iter().collect()
+}
+
 fn review_row(repo: &DraftRepo, opened: Option<&OpenedPullRequest>) -> ReviewRow {
     let (head, lines) = match (why_it_cant_be_in(repo), opened) {
         (Some(why), _) => (RowHead::CantBeIn, vec![why]),
         (None, None) => (RowHead::Title, lines_of_a_new_pr(repo)),
         (None, Some(opened)) => {
-            let head = if repo.files_to_commit.is_empty() {
-                RowHead::Name
-            } else {
-                RowHead::CommitMessage
+            let head = match (repo.files_to_commit.is_empty(), repo.is_merged) {
+                (false, _) => RowHead::CommitMessage,
+                (true, true) => RowHead::Title,
+                (true, false) => RowHead::Name,
             };
-            (head, lines_of_an_open_pr(repo, opened))
+            (head, lines_of_a_known_pr(repo, opened))
         }
     };
     ReviewRow {
@@ -404,17 +417,25 @@ fn files_to_commit(repo: &DraftRepo) -> Option<String> {
     Some(push::files_to_commit(first, count))
 }
 
-fn lines_of_an_open_pr(repo: &DraftRepo, opened: &OpenedPullRequest) -> Vec<ReviewLine> {
+fn lines_of_a_known_pr(repo: &DraftRepo, opened: &OpenedPullRequest) -> Vec<ReviewLine> {
     let new_commits = (repo.new_commits > 0).then(|| push::new_commits(repo.new_commits));
     let nothing_new = (!repo.has_new_work()).then(|| push::PUSHED.to_string());
     let work = [
         files_to_commit(repo).or(nothing_new).map(ReviewLine::Files),
         new_commits.map(ReviewLine::NewCommits),
-        Some(ReviewLine::GoesInto(push::goes_into(opened.number))),
+        Some(where_the_work_goes(repo, opened.number)),
     ];
     where_it_goes(repo)
         .chain(work.into_iter().flatten())
         .collect()
+}
+
+fn where_the_work_goes(repo: &DraftRepo, number: u64) -> ReviewLine {
+    if repo.is_merged {
+        ReviewLine::OpensANewPr(push::is_merged_so_a_new_one_opens(number))
+    } else {
+        ReviewLine::GoesInto(push::goes_into(number))
+    }
 }
 
 fn lines_of_a_new_pr(repo: &DraftRepo) -> Vec<ReviewLine> {

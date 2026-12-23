@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use tako_protocol::git_host::{GitHostSetParams, HostType};
 use tako_protocol::pull_request::{Draft, DraftChange, DraftRepo, PullRequests, RepoProgress};
@@ -7,6 +8,7 @@ use tako_protocol::types::SessionId;
 #[derive(Default)]
 pub struct FakePullRequests {
     sessions: HashMap<SessionId, PullRequests>,
+    merged_on_the_host: HashSet<PathBuf>,
 }
 
 impl FakePullRequests {
@@ -16,6 +18,23 @@ impl FakePullRequests {
 
     pub fn get(&mut self, session: &SessionId) -> PullRequests {
         self.of(session).clone()
+    }
+
+    pub fn merge_on_the_host(&mut self, worktree: PathBuf) {
+        self.merged_on_the_host.insert(worktree);
+    }
+
+    pub fn check_merged(&mut self, session: &SessionId) -> PullRequests {
+        let merged = self.merged_on_the_host.clone();
+        let state = self.of(session);
+        let before = state.draft.clone();
+        for repo in &mut state.draft.repos {
+            repo.is_merged |= merged.contains(&repo.worktree);
+        }
+        if state.draft != before {
+            state.draft.revision += 1;
+        }
+        state.clone()
     }
 
     pub fn edit(&mut self, session: &SessionId, change: &DraftChange) -> PullRequests {
@@ -28,7 +47,10 @@ impl FakePullRequests {
     pub fn open(&mut self, session: &SessionId) -> PullRequests {
         let state = self.of(session);
         let has_one = |repo: &DraftRepo| state.pull_request_of(&repo.worktree).is_some();
-        let included = || state.draft.repos.iter().filter(|repo| repo.included);
+        let included = || {
+            let repos = state.draft.repos.iter().filter(|repo| repo.included);
+            repos.filter(|repo| !repo.is_merged_with_nothing_new())
+        };
         let only_pushes = included().all(has_one);
         state.progress = included()
             .filter(|repo| !only_pushes || repo.has_new_work() || repo.failed.is_some())
@@ -66,6 +88,7 @@ fn not_started(repo: &DraftRepo, had_a_pull_request: bool) -> RepoProgress {
     RepoProgress {
         worktree: repo.worktree.clone(),
         had_a_pull_request,
+        was_merged: repo.is_merged,
         doing: None,
         done: None,
     }
@@ -99,8 +122,6 @@ fn change_the_draft(draft: &mut Draft, change: &DraftChange) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
     use crate::sample_pull_requests;
 

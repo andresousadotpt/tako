@@ -1,46 +1,10 @@
 use tako_protocol::pull_request::SendStep;
 
 use super::*;
-use crate::pull_requests::card::{
-    Block, PushState, RepoMark, RepoState, Review, ReviewLine, RowHead, ToldTone,
-};
+use crate::pull_requests::card::{PushState, ReviewLine, RowHead, ToldTone};
 use crate::session_status::Tone;
 
 const MESSAGE: &str = "Return 409 when the key was used before";
-
-fn review_changes(state: PullRequests, cx: &mut TestAppContext) -> Harness {
-    let harness = open(state, cx);
-    harness.click("push-changes", cx);
-    harness
-}
-
-fn reviewed(harness: &Harness, cx: &mut TestAppContext) -> Review {
-    match card(harness, cx) {
-        Some(Card::Review(review)) => review,
-        other => panic!("{other:?} shows"),
-    }
-}
-
-fn assert_in_the_sidebar(tone: Tone, text: &str, cx: &mut TestAppContext) {
-    let expected = StatusLine {
-        tone,
-        text: text.to_string(),
-    };
-    assert_eq!(in_the_sidebar(cx), Some(expected));
-}
-
-fn rows_of(told: &Told) -> Vec<(RepoMark, RepoState)> {
-    let rows = told.blocks.iter().find_map(|block| match block {
-        Block::Repos(rows) => Some(rows),
-        _ => None,
-    });
-    let rows = rows.expect("the card shows repos").iter();
-    rows.map(|row| (row.mark, row.state.clone())).collect()
-}
-
-fn said(text: &str) -> RepoState {
-    RepoState::Said(text.to_string())
-}
 
 #[gpui::test]
 fn new_work_shows_push_changes_and_no_summary(cx: &mut TestAppContext) {

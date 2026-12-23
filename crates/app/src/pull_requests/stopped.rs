@@ -359,6 +359,7 @@ impl Stopped<'_> {
             .included()
             .map(|repo| {
                 let opened = self.so_far.latest.pull_request_of(&repo.worktree);
+                let opened = opened.filter(|_| !repo.is_merged);
                 let (mark, state) = match opened {
                     _ if repo.worktree == self.repo.worktree => {
                         let last = last_line(&self.failed.output);

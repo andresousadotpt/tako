@@ -44,8 +44,27 @@ pub struct SavedRepo {
     pub failed: Option<FailedStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<OpenedPullRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linked: Vec<String>,
+}
+
+impl SavedRepo {
+    pub fn is_merged(&self) -> bool {
+        self.merged.is_some()
+    }
+
+    pub fn open_pull_request(&self) -> Option<&OpenedPullRequest> {
+        self.pull_request.as_ref().filter(|_| !self.is_merged())
+    }
+
+    pub fn remember_the_merge(&mut self, url: &str, commit: String) {
+        let is_the_same = |known: &OpenedPullRequest| known.url == url;
+        if self.pull_request.as_ref().is_some_and(is_the_same) {
+            self.merged = Some(commit);
+        }
+    }
 }
 
 impl Saved {
@@ -54,6 +73,7 @@ impl Saved {
             .map(|worktree| RepoProgress {
                 worktree: worktree.to_path_buf(),
                 had_a_pull_request: self.has_a_pull_request(worktree),
+                was_merged: self.repo(worktree).is_some_and(SavedRepo::is_merged),
                 doing: None,
                 done: None,
             })
@@ -139,7 +159,9 @@ fn path(sessions: &Path, session: &SessionId) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::git_host::HostType;
     use tako_protocol::pull_request::FailedStepReason;
+    use tako_protocol::storage::RepoId;
 
     use super::*;
 
@@ -180,6 +202,7 @@ mod tests {
             vec![RepoProgress {
                 worktree: "/w/api".into(),
                 had_a_pull_request: false,
+                was_merged: false,
                 doing,
                 done: Some(SendStep::Commit),
             }]
@@ -201,6 +224,30 @@ mod tests {
         fs::write(path(sessions.path(), &retry()), older).unwrap();
         let saved = read(sessions.path(), &retry());
         assert_eq!((saved.summary.as_str(), saved.progress.len()), ("Retry", 1));
+    }
+
+    #[test]
+    fn a_late_answer_about_the_last_pull_request_doesnt_merge_the_new_one() {
+        let url = |number: u64| format!("https://github.com/acme/api/pull/{number}");
+        let mut repo = SavedRepo {
+            pull_request: Some(OpenedPullRequest {
+                worktree: "/w/api".into(),
+                repo: RepoId("github.com/acme/api".to_string()),
+                project: "acme/api".to_string(),
+                host_type: HostType::Github,
+                number: 15,
+                url: url(15),
+                title: "Answer a retry once".to_string(),
+                base: "main".to_string(),
+                branch: "tako/retry".to_string(),
+                commit: "c0".to_string(),
+            }),
+            ..SavedRepo::default()
+        };
+        repo.remember_the_merge(&url(12), "c0".to_string());
+        assert!(!repo.is_merged());
+        repo.remember_the_merge(&url(15), "c0".to_string());
+        assert!(repo.is_merged() && repo.open_pull_request().is_none());
     }
 
     #[test]

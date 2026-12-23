@@ -142,9 +142,10 @@ pub fn review_line(worktree: &Path, line: &ReviewLine, included: bool, cx: &App)
     let palette = cx.palette();
     let (text, role, color) = match line {
         ReviewLine::Branch(text) => (text, TextRole::MonoSmall, palette.muted),
-        ReviewLine::Files(text) | ReviewLine::NewCommits(text) | ReviewLine::GoesInto(text) => {
-            (text, TextRole::Detail, palette.muted)
-        }
+        ReviewLine::Files(text)
+        | ReviewLine::NewCommits(text)
+        | ReviewLine::GoesInto(text)
+        | ReviewLine::OpensANewPr(text) => (text, TextRole::Detail, palette.muted),
         ReviewLine::Warning(text) | ReviewLine::LargeFiles(text) => {
             (text, TextRole::Detail, palette.soon)
         }

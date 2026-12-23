@@ -38,7 +38,12 @@ pub fn with_new_work<'a>(latest: &PullRequests, draft: &'a Draft) -> Vec<&'a Dra
 impl PushKind {
     pub fn repos_in<'a>(self, latest: &PullRequests, draft: &'a Draft) -> Vec<&'a DraftRepo> {
         match self {
-            PushKind::OpensPrs => draft.repos.iter().collect(),
+            PushKind::OpensPrs => {
+                let repos = draft.repos.iter();
+                repos
+                    .filter(|repo| !repo.is_merged_with_nothing_new())
+                    .collect()
+            }
             PushKind::SendsChanges => with_new_work(latest, draft),
         }
     }
@@ -48,4 +53,16 @@ pub fn repos_to_push<'a>(latest: &PullRequests, draft: &'a Draft) -> Vec<&'a Dra
     let mut repos = PushKind::of_the_next(latest, draft).repos_in(latest, draft);
     repos.retain(|repo| repo.included);
     repos
+}
+
+pub fn new_prs_in_the_run(latest: &PullRequests) -> usize {
+    let progress = latest.progress.iter();
+    progress.filter(|repo| repo.opens_a_pull_request()).count()
+}
+
+pub fn can_be_merged(latest: &PullRequests, draft: &Draft) -> bool {
+    let to_push = repos_to_push(latest, draft);
+    to_push
+        .iter()
+        .any(|repo| !repo.is_merged && latest.pull_request_of(&repo.worktree).is_some())
 }
