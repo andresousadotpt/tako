@@ -27,7 +27,7 @@ fn warnings(review: &Review, repo: usize) -> Vec<String> {
         .filter_map(|line| match line {
             ReviewLine::Warning(text) | ReviewLine::LargeFiles(text) => Some(text.clone()),
             ReviewLine::Elsewhere { goes_to, not } => Some(format!("{goes_to} {not}")),
-            ReviewLine::Branch(_) | ReviewLine::Files(_) => None,
+            ReviewLine::Branch(_) | ReviewLine::Files(_) | ReviewLine::CantBeIn { .. } => None,
         })
         .collect()
 }
@@ -49,7 +49,7 @@ struct Expected {
 fn assert_shows(harness: &Harness, expected: Expected, cx: &mut TestAppContext) {
     let told = told(harness, cx);
     assert_eq!(told.title, expected.title);
-    assert_eq!(told.note.as_deref(), expected.note);
+    assert_eq!(told.notes.join("\n"), expected.note.unwrap_or_default());
     assert_eq!(labels(&told), expected.buttons);
     let sidebar = expected.sidebar.and_then(|(tone, text)| line(tone, text));
     assert_eq!(in_the_sidebar(cx), sidebar);

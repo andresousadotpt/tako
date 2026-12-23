@@ -14,6 +14,7 @@ use crate::shell;
 
 mod approval;
 mod cards;
+mod hosts;
 mod real_push;
 mod summary;
 
@@ -88,7 +89,7 @@ fn type_text(harness: &Harness, text: &str, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-fn labels(told: &Told) -> Vec<&'static str> {
+fn labels(told: &Told) -> Vec<String> {
     told.buttons.iter().map(Act::label).collect()
 }
 

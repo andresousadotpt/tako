@@ -10,7 +10,7 @@ use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
 use tako_integration::git::git;
 use tako_protocol::arm::{ArmStarted, ArmTurnEnded};
 use tako_protocol::ask::{ErrorAskParams, ErrorSource, ShownError};
-use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
+use tako_protocol::git_host::{GitHostSetParams, HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, DraftChange, DraftRepo, FailedStep, FailedStepReason, LfsServer,
     PullRequestEditParams, PullRequestOpenParams, PullRequests, PushChange, PushPlace,
@@ -750,6 +750,56 @@ fn a_remote_on_no_git_host_opens_nothing() {
     let error = rpc_error(setup.try_open(&[]));
     let data: HostNotReadyData = error.data_as().unwrap();
     assert_eq!(data.reason, NotReadyReason::NoRemote);
+}
+
+#[test]
+fn a_host_you_call_something_else_leaves_its_repo_out() {
+    let setup = Setup::with_a_summary();
+    let new_url = [
+        "remote",
+        "set-url",
+        "origin",
+        "git@git.example.com:acme/api.git",
+    ];
+    git(&setup.api.path(), &new_url);
+    let row = setup.row(&setup.api);
+    assert_eq!(row.host.as_deref(), Some("git.example.com"));
+    assert!(row.has_remote && row.included && row.host_type.is_none());
+    let error = rpc_error(setup.try_open(&[]));
+    let data: HostNotReadyData = error.data_as().unwrap();
+    assert_eq!(data.reason, NotReadyReason::UnknownHost);
+    let runs = |host_type: HostType| {
+        let params = GitHostSetParams {
+            folder: setup.api.worktree.clone(),
+            host_type: Some(host_type),
+            base_remote: None,
+        };
+        setup.viewer.set_git_host(&params).unwrap();
+        let row = setup.row(&setup.api);
+        assert_eq!(row.host_type, Some(host_type));
+        row.included
+    };
+    assert!(runs(HostType::Gitlab));
+    assert!(!runs(HostType::Other));
+    assert_eq!(setup.open().pull_requests.len(), 1);
+    assert!(setup.web.is_pushed() && !setup.api.is_pushed());
+    assert_eq!(setup.row(&setup.api).files_to_commit, ["client.rs"]);
+}
+
+#[test]
+fn a_repo_with_no_remote_opens_nothing_until_you_leave_it_out() {
+    let setup = Setup::with_a_summary();
+    git(&setup.api.path(), &["remote", "remove", "origin"]);
+    let row = setup.row(&setup.api);
+    assert!(!row.has_remote && row.host.is_none());
+    let error = rpc_error(setup.try_open(&[]));
+    let data: HostNotReadyData = error.data_as().unwrap();
+    assert_eq!(data.reason, NotReadyReason::NoRemote);
+    assert_eq!((data.repo, data.remotes), (Some(row.repo), Vec::new()));
+    assert!(!setup.web.is_pushed());
+    setup.leave_out(&setup.api);
+    assert_eq!(setup.open().pull_requests.len(), 1);
+    assert!(setup.web.is_pushed() && !setup.api.is_pushed());
 }
 
 #[test]

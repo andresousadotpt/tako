@@ -2,14 +2,16 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{Context, Task};
+use tako_protocol::git_host::{GitHostSetParams, HostType};
 use tako_protocol::pull_request::{
     Draft, DraftChange, PullRequestEditParams, PullRequestOpenParams, PullRequests,
 };
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, RpcError};
 
 use super::Connection;
-use crate::pull_requests::flow::PushFlow;
+use crate::pull_requests::flow::{PushFlow, Refusal};
 
 const YOU_STOPPED_TYPING: Duration = Duration::from_millis(600);
 
@@ -205,9 +207,106 @@ impl Connection {
     }
 
     pub fn review_the_push(&mut self, session: SessionId, cx: &mut Context<Connection>) {
+        self.read_then(session, Connection::check_then_review, cx);
+    }
+
+    fn check_then_review(&mut self, session: SessionId, cx: &mut Context<Connection>) {
+        let no_push_works = self.refuses_every_push();
+        let flow = self.flow_mut(&session);
+        flow.forget_the_approval();
+        if no_push_works {
+            flow.review();
+            return;
+        }
+        if let Some(problem) = flow.host_problem() {
+            flow.refuse_before_the_card(problem);
+            return;
+        }
+        let worktrees = flow.one_worktree_per_host();
+        let checks: Vec<_> = worktrees
+            .into_iter()
+            .map(|worktree| self.call(cx, move |takod| takod.check_git_host(&worktree)))
+            .collect();
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let checked = futures::future::join_all(checks).await;
+            this.update(cx, |connection, cx| {
+                if connection.generation != generation {
+                    return;
+                }
+                let mut errors = checked.iter().filter_map(|check| check.as_ref().err());
+                let flow = connection.flow_mut(&session);
+                match errors.find_map(Refusal::of_a_cli) {
+                    Some(refusal) => flow.refuse_before_the_card(refusal),
+                    None => flow.review(),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn pick_the_host(
+        &mut self,
+        session: SessionId,
+        worktree: PathBuf,
+        host_type: HostType,
+        cx: &mut Context<Connection>,
+    ) {
+        if !self.flow_mut(&session).start() {
+            return;
+        }
+        cx.notify();
+        let params = GitHostSetParams {
+            folder: worktree,
+            host_type: Some(host_type),
+            base_remote: None,
+        };
+        let setting = self.call(cx, move |takod| takod.set_git_host(&params));
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let set = setting.await;
+            this.update(cx, |connection, cx| {
+                if connection.generation != generation {
+                    return;
+                }
+                let flow = connection.flow_mut(&session);
+                match set {
+                    Ok(_) => {
+                        flow.stop();
+                        connection.review_the_push(session, cx);
+                    }
+                    Err(error) => flow.fail(error.to_string()),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn leave_out(&mut self, session: SessionId, repo: &RepoId, cx: &mut Context<Connection>) {
+        self.flow_mut(&session).leave_out(repo);
+        self.review_the_push(session, cx);
+    }
+
+    pub fn look_for_a_remote(
+        &mut self,
+        session: SessionId,
+        worktree: PathBuf,
+        cx: &mut Context<Connection>,
+    ) {
         self.read_then(
             session,
-            |connection, session, _| connection.flow_mut(&session).review(),
+            move |connection, session, cx| {
+                if connection.flow_mut(&session).has_a_remote(&worktree) {
+                    connection.include_in_the_push(session.clone(), worktree, true, cx);
+                    connection.check_then_review(session, cx);
+                } else {
+                    connection.flow_mut(&session).stop();
+                }
+            },
             cx,
         );
     }
@@ -226,7 +325,7 @@ impl Connection {
                     Some(shown) => {
                         connection.open_what_you_saw(session, shown, passed_secrets, cx);
                     }
-                    None => flow.review(),
+                    None => connection.check_then_review(session, cx),
                 }
             },
             cx,

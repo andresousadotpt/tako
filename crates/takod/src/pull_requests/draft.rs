@@ -36,6 +36,7 @@ pub struct RepoRead {
 #[derive(Debug, Clone)]
 pub struct Facts {
     pub head: String,
+    pub has_remote: bool,
     pub branch: Option<String>,
     pub push_to: PushTo,
     pub lfs_server: LfsServer,
@@ -173,6 +174,7 @@ fn read_facts(
     };
     Ok(Facts {
         head,
+        has_remote: !remotes.names.is_empty(),
         branch: commit::branch(git, worktree).map_err(failed)?,
         push_to,
         lfs_server,
@@ -237,12 +239,13 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
     DraftRepo {
         worktree: worktree.worktree.clone(),
         repo: worktree.repo.clone(),
-        included: !known.left_out,
+        included: !known.left_out && facts.host_type != Some(HostType::Other),
         title: known
             .title
             .clone()
             .unwrap_or_else(|| first_line(&saved.summary)),
         branch: worktree.branch.clone(),
+        has_remote: facts.has_remote,
         push_to: facts.push_to.target().map(|target| target.repo.to_string()),
         several_push_urls: facts.push_to == PushTo::SeveralUrls,
         lfs_server: facts.lfs_server.clone(),

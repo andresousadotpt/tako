@@ -260,6 +260,7 @@ fn pull_request_parts(cx: &App) -> Div {
         CheckBoxState::Off,
         CheckBoxState::Locked { is_checked: true },
         CheckBoxState::Locked { is_checked: false },
+        CheckBoxState::CantBeOn,
     ];
     let boxes = boxes
         .into_iter()

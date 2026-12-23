@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::{Draft, DraftRepo, FailedStep, PullRequests};
 use tako_protocol::session::SessionInfo;
 use tako_protocol::storage::RepoId;
@@ -7,7 +8,7 @@ use tako_protocol::storage::RepoId;
 use crate::labels;
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
-use crate::pull_requests::flow::{PushFlow, Refusal, first_changed, has_no_card};
+use crate::pull_requests::flow::{PushFlow, Refusal, first_changed};
 use crate::pull_requests::{HOW_TO_TURN_PROTECTION_ON, progress, stopped};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +43,14 @@ pub struct ReviewRow {
     pub worktree: PathBuf,
     pub repo: RepoId,
     pub included: bool,
+    pub head: RowHead,
     pub lines: Vec<ReviewLine>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowHead {
+    Title,
+    CantBeIn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +60,7 @@ pub enum ReviewLine {
     Warning(String),
     Elsewhere { goes_to: String, not: String },
     LargeFiles(String),
+    CantBeIn { why: String, act: Act },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +74,7 @@ pub struct Told {
     pub tone: ToldTone,
     pub title: String,
     pub blocks: Vec<Block>,
-    pub note: Option<String>,
+    pub notes: Vec<String>,
     pub buttons: Vec<Act>,
     pub link: Option<Link>,
 }
@@ -127,20 +136,40 @@ pub enum Act {
     PushAnyway(Vec<String>),
     ShowTheChanges(PathBuf),
     ReviewAgain,
-    AskAnAgent { worktree: PathBuf, output: String },
+    PickTheHost {
+        worktree: PathBuf,
+        host_type: HostType,
+    },
+    AskAboutTheHost {
+        repo: RepoId,
+        host: String,
+    },
+    LeaveOut {
+        repo: RepoId,
+        name: String,
+    },
+    LookForARemote(PathBuf),
+    AskAnAgent {
+        worktree: PathBuf,
+        output: String,
+    },
     Cancel,
 }
 
 impl Act {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Act::TryAgain => labels::TRY_AGAIN,
+    pub fn label(&self) -> String {
+        let label = match self {
+            Act::PickTheHost { host_type, .. } => push::runs_on(*host_type),
+            Act::AskAboutTheHost { .. } => push::CHANGE,
+            Act::LeaveOut { name, .. } => return push::leave_out(name),
+            Act::TryAgain | Act::LookForARemote(_) => labels::TRY_AGAIN,
             Act::PushAnyway(_) => push::PUSH_ANYWAY,
             Act::ShowTheChanges(_) => push::SHOW_THE_CHANGES,
             Act::ReviewAgain => push::REVIEW_AGAIN,
             Act::AskAnAgent { .. } => crate::parts::error_line::ASK_AN_AGENT,
             Act::Cancel => labels::CANCEL,
-        }
+        };
+        label.to_string()
     }
 }
 
@@ -171,7 +200,7 @@ impl<'a> Stage<'a> {
             return Some(Stage::Review(looked_at));
         }
         let (repo, failed) = flow.failure()?;
-        (!has_no_card(failed)).then_some(Stage::Failed(repo, failed))
+        Some(Stage::Failed(repo, failed))
     }
 }
 
@@ -260,6 +289,43 @@ impl Facts<'_> {
 }
 
 fn review_row(repo: &DraftRepo) -> ReviewRow {
+    let (head, lines) = match why_it_cant_be_in(repo) {
+        Some(why) => (RowHead::CantBeIn, vec![why]),
+        None => (RowHead::Title, lines_of(repo)),
+    };
+    ReviewRow {
+        worktree: repo.worktree.clone(),
+        repo: repo.repo.clone(),
+        included: repo.included,
+        head,
+        lines,
+    }
+}
+
+fn why_it_cant_be_in(repo: &DraftRepo) -> Option<ReviewLine> {
+    if repo.included {
+        return None;
+    }
+    if !repo.has_remote {
+        return Some(ReviewLine::CantBeIn {
+            why: push::IT_HAS_NO_REMOTE.to_string(),
+            act: Act::LookForARemote(repo.worktree.clone()),
+        });
+    }
+    let host = repo
+        .host
+        .clone()
+        .filter(|_| repo.is_on_another_kind_of_host())?;
+    Some(ReviewLine::CantBeIn {
+        why: push::opens_no_prs_on(&host),
+        act: Act::AskAboutTheHost {
+            repo: repo.repo.clone(),
+            host,
+        },
+    })
+}
+
+fn lines_of(repo: &DraftRepo) -> Vec<ReviewLine> {
     let branch = push::where_it_goes(&repo.branch, repo.project.as_deref(), repo.base.as_deref());
     let count = repo.files_to_commit.len() + repo.more_files as usize;
     let files = match repo.files_to_commit.first() {
@@ -279,12 +345,7 @@ fn review_row(repo: &DraftRepo) -> ReviewRow {
         Some(ReviewLine::Files(files)),
         own_commits,
     ];
-    ReviewRow {
-        worktree: repo.worktree.clone(),
-        repo: repo.repo.clone(),
-        included: repo.included,
-        lines: lines.into_iter().flatten().collect(),
-    }
+    lines.into_iter().flatten().collect()
 }
 
 fn elsewhere(repo: &DraftRepo) -> Option<ReviewLine> {

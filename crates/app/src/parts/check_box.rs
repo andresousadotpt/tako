@@ -12,6 +12,7 @@ pub enum CheckBoxState {
     On,
     Off,
     Locked { is_checked: bool },
+    CantBeOn,
 }
 
 impl CheckBoxState {
@@ -25,7 +26,10 @@ impl CheckBoxState {
 
 pub fn check_box(id: impl Into<ElementId>, state: CheckBoxState, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
-    let is_locked = matches!(state, CheckBoxState::Locked { .. });
+    let is_locked = matches!(
+        state,
+        CheckBoxState::Locked { .. } | CheckBoxState::CantBeOn
+    );
     let (fill, border, check) = match state {
         CheckBoxState::On => (palette.tako_blue, palette.tako_blue, palette.on_tako_blue),
         CheckBoxState::Off => (
@@ -34,6 +38,7 @@ pub fn check_box(id: impl Into<ElementId>, state: CheckBoxState, cx: &App) -> St
             palette.background,
         ),
         CheckBoxState::Locked { .. } => (palette.border, palette.border, palette.muted),
+        CheckBoxState::CantBeOn => (palette.subtle, palette.border, palette.subtle),
     };
     div()
         .id(id)

@@ -114,6 +114,47 @@ pub fn to_another_host() -> PullRequests {
     state
 }
 
+fn with_web(change: impl FnOnce(&mut DraftRepo)) -> PullRequests {
+    let mut state = sample();
+    state.draft.repos[SYNC_SERVICE].own_commits = Some(0);
+    change(&mut state.draft.repos[WEB_APP]);
+    state
+}
+
+pub fn on_an_unknown_host() -> PullRequests {
+    with_web(|web| {
+        web.host = Some("git.example.com".to_string());
+        web.push_to = Some("git.example.com/acme/web".to_string());
+        web.host_type = None;
+    })
+}
+
+pub fn on_another_kind_of_host() -> PullRequests {
+    let mut state = on_an_unknown_host();
+    let web = &mut state.draft.repos[WEB_APP];
+    web.host_type = Some(HostType::Other);
+    web.included = false;
+    state
+}
+
+pub fn with_no_remote() -> PullRequests {
+    with_web(|web| {
+        web.has_remote = false;
+        web.host = None;
+        web.project = None;
+        web.host_type = None;
+        web.push_to = None;
+        web.base = None;
+        web.own_commits = None;
+    })
+}
+
+pub fn left_out_with_no_remote() -> PullRequests {
+    let mut state = with_no_remote();
+    state.draft.repos[WEB_APP].included = false;
+    state
+}
+
 pub fn newer_changes() -> PullRequests {
     let mut state = sample();
     state.draft.revision += 1;
@@ -203,6 +244,19 @@ pub fn not_ready(reason: NotReadyReason) -> RpcError {
         base_remote: None,
         remotes: Vec::new(),
         output: None,
+    })
+}
+
+pub fn gh_fails() -> RpcError {
+    let output = "error connecting to api.github.com\ncheck your internet connection";
+    RpcError::host_not_ready(HostNotReadyData {
+        reason: NotReadyReason::CliFailed,
+        repo: None,
+        host: Some("github.com".to_string()),
+        host_type: Some(HostType::Github),
+        base_remote: Some("origin".to_string()),
+        remotes: vec!["origin".to_string()],
+        output: Some(output.to_string()),
     })
 }
 
@@ -303,6 +357,17 @@ pub fn secret_in_the_new_commit() -> PullRequests {
 pub fn push_rejected() -> PullRequests {
     let output = "! [rejected] tako/retry (non-fast-forward)";
     let step = sample_failed_step(SendStep::Push, FailedStepReason::Rejected, output);
+    let mut state = half_pushed();
+    state.draft.repos[SYNC_SERVICE].failed = Some(FailedStep {
+        command: Some("git push origin tako/retry".to_string()),
+        ..step
+    });
+    state
+}
+
+pub fn push_fails() -> PullRequests {
+    let output = "fatal: unable to access 'https://github.com/acme/sync-service/'\nCould not resolve host: github.com";
+    let step = sample_failed_step(SendStep::Push, FailedStepReason::Command, output);
     let mut state = half_pushed();
     state.draft.repos[SYNC_SERVICE].failed = Some(FailedStep {
         command: Some("git push origin tako/retry".to_string()),

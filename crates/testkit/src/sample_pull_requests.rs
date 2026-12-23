@@ -59,6 +59,7 @@ fn sample_draft_repo(name: &str, worktree: PathBuf, title: &str, files: &[&str])
         included: true,
         title: title.to_string(),
         branch: "tako/retry".to_string(),
+        has_remote: true,
         push_to: Some(format!("github.com/acme/{name}")),
         several_push_urls: false,
         lfs_server: LfsServer::None,

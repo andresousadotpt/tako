@@ -186,6 +186,11 @@ fn several_possible_secrets(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.refuse(three_possible_secrets(), cx);
 }
 
+fn gh_doesnt_work(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.takod.fail_with(method::GIT_HOST_CHECK, gh_fails());
+    stage.review(cx);
+}
+
 type Then = fn(&Stage, &mut HeadlessAppContext);
 
 fn shot(name: &'static str, mockup: &'static str, state: fn() -> PullRequests, then: Then) -> Shot {
@@ -283,6 +288,25 @@ fn push_place_and_protection_screens() {
             sample,
             turn_protection_off,
         ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn no_host_screens() {
+    const NO_HOST: &str = "189-no-host-to-use";
+    preview(&[
+        shot("189-unknown-host", NO_HOST, on_an_unknown_host, review),
+        shot("189-no-remote", NO_HOST, with_no_remote, review),
+        shot(
+            "189-something-else",
+            NO_HOST,
+            on_another_kind_of_host,
+            review,
+        ),
+        shot("189-left-out", NO_HOST, left_out_with_no_remote, review),
+        shot("189-gh-fails", NO_HOST, sample, gh_doesnt_work),
+        shot("189-push-fails", NO_HOST, push_fails, nothing_more),
     ]);
 }
 

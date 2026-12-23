@@ -724,6 +724,7 @@ fn draft_repo() -> DraftRepo {
         included: true,
         title: "Retry failed uploads".to_string(),
         branch: worktree.branch,
+        has_remote: true,
         push_to: Some("github.com/acme/api".to_string()),
         several_push_urls: false,
         lfs_server: LfsServer::None,

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use tako_protocol::git_host::{GitHostSetParams, HostType};
 use tako_protocol::pull_request::{Draft, DraftChange, DraftRepo, PullRequests, RepoProgress};
 use tako_protocol::types::SessionId;
 
@@ -30,6 +31,17 @@ impl FakePullRequests {
         state.progress = included.map(not_started).collect();
         state.sending = true;
         state.clone()
+    }
+
+    pub fn set_host(&mut self, params: &GitHostSetParams) {
+        for state in self.sessions.values_mut() {
+            let mut repos = state.draft.repos.iter_mut();
+            if let Some(repo) = repos.find(|repo| repo.worktree == params.folder) {
+                repo.host_type = params.host_type;
+                repo.included = params.host_type != Some(HostType::Other);
+                state.draft.revision += 1;
+            }
+        }
     }
 
     fn of(&mut self, session: &SessionId) -> &mut PullRequests {

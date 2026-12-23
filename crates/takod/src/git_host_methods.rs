@@ -12,6 +12,7 @@ use crate::params::field;
 use crate::repo_folder::RepoFolder;
 use crate::repo_settings::{self, GitSettings};
 use crate::storage::set_error;
+use crate::worktrees::live;
 
 pub async fn check(
     daemon: Arc<Daemon>,
@@ -44,7 +45,10 @@ async fn open(daemon: Arc<Daemon>, params: Option<&Value>) -> Result<RepoFolder,
     if !folder.is_absolute() || !folder.is_dir() {
         return Err(RpcError::bad_folder(&folder));
     }
-    Ok(RepoFolder::open(daemon, folder).await)
+    Ok(match live::target_of_worktree(&daemon, &folder) {
+        Some(target) => RepoFolder::of_worktree(daemon, target.repo, folder).await,
+        None => RepoFolder::open(daemon, folder).await,
+    })
 }
 
 fn check_folder(repo_folder: &RepoFolder) -> Result<GitHostCheckResult, RpcError> {

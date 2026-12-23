@@ -13,6 +13,7 @@ use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::file::{FileFindParams, FileFindResult};
+use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
     FilePlace, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
     LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
@@ -502,6 +503,30 @@ impl Takod for FakeTakod {
         });
         self.answer(method::PULL_REQUEST_OPEN, sent, || {
             Ok(self.state().pull_requests.open(&params.session))
+        })
+    }
+
+    fn check_git_host(&self, folder: &Path) -> Result<GitHostCheckResult, CallError> {
+        self.answer(method::GIT_HOST_CHECK, json!({"folder": folder}), || {
+            Ok(GitHostCheckResult {
+                host: "github.com".to_string(),
+                host_type: HostType::Github,
+                project: "acme/api".to_string(),
+                base_remote: "origin".to_string(),
+                remotes: vec!["origin".to_string()],
+                cli: "gh".to_string(),
+                account: Some("sam".to_string()),
+                token_in_plain_text: false,
+            })
+        })
+    }
+
+    fn set_git_host(&self, params: &GitHostSetParams) -> Result<Empty, CallError> {
+        let sent = json!({"folder": params.folder, "host_type": params.host_type});
+        self.answer(method::GIT_HOST_SET, sent, || {
+            let mut state = self.state();
+            state.pull_requests.set_host(params);
+            Ok(Empty {})
         })
     }
 

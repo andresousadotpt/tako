@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
+use tako_protocol::git_host::{HostNotReadyData, HostType};
 use tako_protocol::pull_request::{
     DraftRepo, FailedStep, FailedStepReason, PossibleSecret, PullRequests, PushChange, SendStep,
 };
@@ -21,7 +23,7 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
         tone: ToldTone::NeedsYou,
         title: String::new(),
         blocks: Vec::new(),
-        note: None,
+        notes: Vec::new(),
         buttons: vec![Act::TryAgain],
         link: None,
     };
@@ -36,7 +38,7 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
             };
             Some(Told {
                 title: push::needs_a_cli(host_type)?,
-                note: Some(push::INSTALL_IT.to_string()),
+                notes: vec![push::INSTALL_IT.to_string()],
                 link: Some(Link {
                     text: push::how_to_install(cli),
                     address,
@@ -47,9 +49,48 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
         Refusal::SignedOut(data) => Some(Told {
             title: push::isnt_signed_in(data.host_type?.cli()?, data.host.as_deref()?),
             blocks: vec![Block::Command(data.sign_in_command()?)],
-            note: Some(push::RUN_IT_IN_A_TERMINAL.to_string()),
+            notes: vec![push::RUN_IT_IN_A_TERMINAL.to_string()],
             ..needs_you
         }),
+        Refusal::CliFailed(data) => cli_failed(data, latest),
+        Refusal::UnknownHost { repo, host } => {
+            let name = name_of(repo);
+            let worktree = worktree_of(repo, latest)?;
+            let answers = [HostType::Github, HostType::Gitlab, HostType::Other];
+            Some(Told {
+                title: push::what_runs(host),
+                notes: vec![
+                    push::cant_tell_the_host(&name),
+                    push::with_something_else(&name),
+                ],
+                buttons: answers
+                    .map(|host_type| Act::PickTheHost {
+                        worktree: worktree.clone(),
+                        host_type,
+                    })
+                    .to_vec(),
+                ..needs_you
+            })
+        }
+        Refusal::NoRemote(repo) => {
+            let name = name_of(repo);
+            let so_far = SoFar { latest };
+            let others: BTreeSet<&RepoId> = so_far
+                .included()
+                .map(|other| &other.repo)
+                .filter(|other| *other != repo)
+                .collect();
+            let leave_out = (!others.is_empty()).then(|| Act::LeaveOut {
+                repo: repo.clone(),
+                name: name.clone(),
+            });
+            Some(Told {
+                title: push::has_no_remote(&name),
+                notes: vec![push::add_a_remote(others.len())],
+                buttons: [Act::TryAgain].into_iter().chain(leave_out).collect(),
+                ..needs_you
+            })
+        }
         Refusal::Secrets(secrets) => {
             let nothing_left = SoFar { latest }.nothing_is_pushed();
             Some(possible_secrets(
@@ -60,6 +101,44 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
             ))
         }
     }
+}
+
+fn worktree_of(repo: &RepoId, latest: &PullRequests) -> Option<PathBuf> {
+    let mut drafted = latest.draft.repos.iter();
+    let drafted = drafted.find(|drafted| drafted.repo == *repo)?;
+    Some(drafted.worktree.clone())
+}
+
+fn cli_failed(data: &HostNotReadyData, latest: &PullRequests) -> Option<Told> {
+    let so_far = SoFar { latest };
+    let command = data.check_command()?;
+    let output = data.output.clone().unwrap_or_default();
+    let worktree = data
+        .repo
+        .as_ref()
+        .and_then(|repo| worktree_of(repo, latest))
+        .or_else(|| Some(so_far.included().next()?.worktree.clone()))?;
+    Some(Told {
+        tone: ToldTone::Failed,
+        title: push::couldnt_check_your_login(data.host_type?)?,
+        blocks: vec![Block::Output {
+            first: Some(command.clone()),
+            rest: last_lines(&output),
+        }],
+        notes: so_far
+            .nothing_was_pushed()
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
+        buttons: vec![
+            Act::TryAgain,
+            Act::AskAnAgent {
+                worktree,
+                output: format!("{command}\n{}", output.trim()),
+            },
+        ],
+        link: None,
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,7 +170,7 @@ fn possible_secrets(
         blocks: vec![Block::Secrets(
             secrets.shown.iter().map(secret_row).collect(),
         )],
-        note: Some(sentences(what_happened.into_iter().chain([what_to_do]))),
+        notes: vec![sentences(what_happened.into_iter().chain([what_to_do]))],
         buttons: vec![Act::Cancel, Act::PushAnyway(secrets.ids())],
         link: None,
     }
@@ -142,7 +221,8 @@ impl Stopped<'_> {
             },
             (FailedStepReason::Secret, _) => self.new_secrets(),
             (FailedStepReason::Rejected, _) => self.rejected(),
-            (FailedStepReason::Command, SendStep::Commit | SendStep::Push) => self.couldnt_commit(),
+            (FailedStepReason::Command, SendStep::Commit) => self.couldnt_commit(),
+            (FailedStepReason::Command, SendStep::Push) => self.couldnt_push(),
             (FailedStepReason::Command, SendStep::Open) => self.didnt_open(),
             (FailedStepReason::Command, SendStep::Link) => self.links_are_missing(),
         }
@@ -153,7 +233,7 @@ impl Stopped<'_> {
             tone: ToldTone::Failed,
             title,
             blocks: Vec::new(),
-            note: None,
+            notes: Vec::new(),
             buttons: Vec::new(),
             link: None,
         }
@@ -176,21 +256,13 @@ impl Stopped<'_> {
         }
     }
 
-    fn nothing_was_pushed(&self) -> Option<&'static str> {
-        if self.so_far.nothing_is_pushed() {
-            Some("Nothing was pushed, and no PR opened.")
-        } else {
-            self.so_far.no_pr_opened().then_some("No PR opened.")
-        }
-    }
-
     fn changed(&self) -> Told {
         let look = "Look at the new changes, then approve them.";
         Told {
             blocks: vec![Block::Repos(self.rows(push::CHANGED))],
-            note: Some(sentences(
-                self.nothing_was_pushed().into_iter().chain([look]),
-            )),
+            notes: vec![sentences(
+                self.so_far.nothing_was_pushed().into_iter().chain([look]),
+            )],
             buttons: vec![
                 Act::ShowTheChanges(self.repo.worktree.clone()),
                 Act::ReviewAgain,
@@ -215,7 +287,7 @@ impl Stopped<'_> {
         let rows = self.rows(push::new_place(change.place));
         Told {
             blocks: vec![Block::Repos(rows), places],
-            note: Some(format!("{what_happened} An arm may have changed it.")),
+            notes: vec![format!("{what_happened} An arm may have changed it.")],
             buttons: vec![Act::ReviewAgain, self.ask_an_agent()],
             ..self.with_the_title(push::changed_after_you_looked(&place))
         }
@@ -248,7 +320,7 @@ impl Stopped<'_> {
             push::never_forces_a_push(&others(true), &others(false), self.so_far.no_pr_opened());
         Told {
             blocks: vec![self.output()],
-            note: Some(note),
+            notes: vec![note],
             buttons: vec![self.ask_an_agent(), Act::TryAgain],
             ..self.with_the_title(push::someone_else_pushed(&self.repo.branch, &self.name))
         }
@@ -257,9 +329,25 @@ impl Stopped<'_> {
     fn couldnt_commit(&self) -> Told {
         Told {
             blocks: vec![self.output()],
-            note: self.nothing_was_pushed().map(str::to_string),
+            notes: self
+                .so_far
+                .nothing_was_pushed()
+                .map(str::to_string)
+                .into_iter()
+                .collect(),
             buttons: vec![self.ask_an_agent(), Act::TryAgain],
             ..self.with_the_title(push::couldnt_commit(&self.name))
+        }
+    }
+
+    fn couldnt_push(&self) -> Told {
+        let goes_on = push::goes_on_from(&self.name);
+        let nothing = self.so_far.nothing_was_pushed();
+        Told {
+            blocks: vec![Block::Repos(self.rows(push::NOT_PUSHED)), self.output()],
+            notes: vec![sentences(nothing.into_iter().chain([goes_on.as_str()]))],
+            buttons: vec![Act::TryAgain, self.ask_an_agent()],
+            ..self.with_the_title(push::couldnt_push(&self.name))
         }
     }
 
@@ -284,7 +372,7 @@ impl Stopped<'_> {
         let note = [push::are_pushed(branches), push::goes_on_from(&self.name)];
         Told {
             blocks: vec![Block::Repos(rows)],
-            note: Some(sentences(note.iter().map(String::as_str))),
+            notes: vec![sentences(note.iter().map(String::as_str))],
             buttons: vec![Act::TryAgain, self.ask_an_agent()],
             ..self.with_the_title(push::didnt_open(&self.name))
         }
@@ -310,7 +398,7 @@ impl Stopped<'_> {
             };
             return Told {
                 blocks: vec![rows, address],
-                note: Some(push::cant_read_the_url(&self.name)),
+                notes: vec![push::cant_read_the_url(&self.name)],
                 buttons: vec![self.ask_an_agent()],
                 ..told
             };
@@ -321,7 +409,7 @@ impl Stopped<'_> {
         };
         Told {
             blocks: vec![rows, output],
-            note: Some(push::couldnt_add_the_links(&self.name)),
+            notes: vec![push::couldnt_add_the_links(&self.name)],
             buttons: vec![Act::TryAgain, self.ask_an_agent()],
             ..told
         }

@@ -20,6 +20,14 @@ pub enum HostType {
 }
 
 impl HostType {
+    pub fn shown_name(self) -> Option<&'static str> {
+        match self {
+            HostType::Github => Some("GitHub"),
+            HostType::Gitlab => Some("GitLab"),
+            HostType::Other => None,
+        }
+    }
+
     pub fn cli(self) -> Option<&'static str> {
         match self {
             HostType::Github => Some("gh"),
@@ -88,6 +96,10 @@ pub struct HostNotReadyData {
 }
 
 impl HostNotReadyData {
+    pub fn check_command(&self) -> Option<String> {
+        Some(format!("{} auth status", self.host_type?.cli()?))
+    }
+
     pub fn sign_in_command(&self) -> Option<String> {
         let cli = self.host_type?.cli()?;
         Some(sign_in(cli, self.host.as_deref()?))

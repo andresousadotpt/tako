@@ -71,6 +71,7 @@ pub struct DraftRepo {
     pub included: bool,
     pub title: String,
     pub branch: String,
+    pub has_remote: bool,
     pub push_to: Option<String>,
     pub several_push_urls: bool,
     pub lfs_server: LfsServer,
@@ -87,6 +88,16 @@ pub struct DraftRepo {
     pub is_as_tako_left_it: bool,
     pub is_pushed: bool,
     pub failed: Option<FailedStep>,
+}
+
+impl DraftRepo {
+    pub fn is_on_another_kind_of_host(&self) -> bool {
+        self.host_type == Some(HostType::Other)
+    }
+
+    pub fn can_open_a_pull_request(&self) -> bool {
+        self.has_remote && !self.is_on_another_kind_of_host()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

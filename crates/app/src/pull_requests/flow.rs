@@ -6,9 +6,10 @@ use futures::lock::Mutex;
 use gpui::Task;
 use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, FailedStepReason,
-    PossibleSecret, PullRequests, SendStep,
+    CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, PossibleSecret,
+    PullRequests,
 };
+use tako_protocol::storage::RepoId;
 use tako_protocol::{CallError, RpcError, code};
 
 #[derive(Default)]
@@ -19,6 +20,7 @@ pub struct PushFlow {
     looked_at: Option<Draft>,
     approved: Option<Draft>,
     refusal: Option<Refusal>,
+    was_refused_before_the_card: bool,
     is_failure_put_away: bool,
     is_busy: bool,
     error: Option<String>,
@@ -37,6 +39,9 @@ struct Typed {
 pub enum Refusal {
     CliMissing(HostNotReadyData),
     SignedOut(HostNotReadyData),
+    CliFailed(HostNotReadyData),
+    UnknownHost { repo: RepoId, host: String },
+    NoRemote(RepoId),
     Secrets(Secrets),
 }
 
@@ -145,10 +150,7 @@ impl PushFlow {
     }
 
     pub fn trouble(&self) -> Option<&str> {
-        self.error.as_deref().or_else(|| {
-            let (_, failed) = self.failure()?;
-            has_no_card(failed).then(|| failed.output.trim())
-        })
+        self.error.as_deref()
     }
 
     pub fn every_repo_has_its_pull_request(&self) -> bool {
@@ -248,7 +250,57 @@ impl PushFlow {
         self.is_busy = false;
         self.refusal = None;
         self.is_failure_put_away = false;
-        self.looked_at = self.latest.as_ref().map(|latest| latest.draft.clone());
+        let latest = self.latest.as_ref().map(|latest| latest.draft.clone());
+        self.looked_at = match (self.looked_at.take(), latest) {
+            (Some(looked_at), Some(latest)) => Some(with_new_hosts(looked_at, &latest)),
+            (_, latest) => latest,
+        };
+    }
+
+    pub fn host_problem(&self) -> Option<Refusal> {
+        let draft = self.draft()?;
+        included(&draft).find_map(|repo| {
+            if !repo.has_remote {
+                return Some(Refusal::NoRemote(repo.repo.clone()));
+            }
+            let host = repo.host.clone().filter(|_| repo.host_type.is_none())?;
+            Some(Refusal::UnknownHost {
+                repo: repo.repo.clone(),
+                host,
+            })
+        })
+    }
+
+    pub fn one_worktree_per_host(&self) -> Vec<PathBuf> {
+        let draft = self.draft().unwrap_or_default();
+        let mut on_each: BTreeMap<&str, &Path> = BTreeMap::new();
+        for repo in included(&draft) {
+            if let Some(host) = &repo.host {
+                on_each.entry(host).or_insert(&repo.worktree);
+            }
+        }
+        on_each.into_values().map(Path::to_path_buf).collect()
+    }
+
+    pub fn has_a_remote(&self, worktree: &Path) -> bool {
+        let latest = self.latest.as_ref();
+        latest.is_some_and(|latest| {
+            let mut repos = latest.draft.repos.iter();
+            repos.any(|repo| repo.worktree == worktree && repo.has_remote)
+        })
+    }
+
+    pub fn refuse_before_the_card(&mut self, refusal: Refusal) {
+        self.is_busy = false;
+        self.refusal = Some(refusal);
+        self.was_refused_before_the_card = true;
+    }
+
+    pub fn leave_out(&mut self, left_out: &RepoId) {
+        let draft = self.draft().unwrap_or_default();
+        for repo in draft.repos.iter().filter(|repo| repo.repo == *left_out) {
+            self.include(repo.worktree.clone(), false);
+        }
     }
 
     pub fn look_at_the_changes(&mut self) {
@@ -287,6 +339,9 @@ impl PushFlow {
     }
 
     pub fn can_go_on(&self) -> bool {
+        if self.refusal.is_some() && self.was_refused_before_the_card {
+            return false;
+        }
         let Some(latest) = &self.latest else {
             return false;
         };
@@ -324,6 +379,7 @@ impl PushFlow {
         match Refusal::of(refused) {
             Some(refusal) => {
                 self.looked_at = None;
+                self.was_refused_before_the_card = false;
                 self.refusal = Some(refusal);
             }
             None if shows_in_the_review_card(refused) => {
@@ -343,8 +399,15 @@ impl PushFlow {
     }
 }
 
-pub fn has_no_card(failed: &FailedStep) -> bool {
-    failed.step == SendStep::Push && failed.reason == FailedStepReason::Command
+fn with_new_hosts(mut looked_at: Draft, latest: &Draft) -> Draft {
+    for before in &mut looked_at.repos {
+        if !before.can_open_a_pull_request()
+            && let Some(now) = repo_in(latest, before)
+        {
+            *before = now.clone();
+        }
+    }
+    looked_at
 }
 
 pub fn first_changed<'a>(shown: &Draft, latest: &'a Draft) -> Option<&'a DraftRepo> {
@@ -402,10 +465,31 @@ fn goes_to_the_same(before: &DraftRepo, now: &DraftRepo) -> bool {
 }
 
 fn shows_in_the_review_card(refused: &RpcError) -> bool {
-    refused.code == code::CANT_OPEN || *refused == RpcError::system_protection_is_off_for_pushes()
+    refused.code == code::CANT_OPEN
+        || is_on_another_kind_of_host(refused)
+        || *refused == RpcError::system_protection_is_off_for_pushes()
+}
+
+fn is_on_another_kind_of_host(refused: &RpcError) -> bool {
+    let data = (refused.code == code::HOST_NOT_READY)
+        .then(|| refused.data_as::<HostNotReadyData>())
+        .flatten();
+    data.is_some_and(|data| data.reason == NotReadyReason::OtherHost)
 }
 
 impl Refusal {
+    pub fn of_a_cli(error: &CallError) -> Option<Refusal> {
+        let CallError::Rpc(refused) = error else {
+            return None;
+        };
+        Refusal::of(refused).filter(|refusal| {
+            matches!(
+                refusal,
+                Refusal::CliMissing(_) | Refusal::SignedOut(_) | Refusal::CliFailed(_)
+            )
+        })
+    }
+
     fn of(error: &RpcError) -> Option<Refusal> {
         match error.code {
             code::HOST_NOT_READY => {
@@ -415,6 +499,14 @@ impl Refusal {
                     NotReadyReason::CliMissing if has_a_cli => Some(Refusal::CliMissing(data)),
                     NotReadyReason::SignedOut if data.sign_in_command().is_some() => {
                         Some(Refusal::SignedOut(data))
+                    }
+                    NotReadyReason::CliFailed if has_a_cli => Some(Refusal::CliFailed(data)),
+                    NotReadyReason::UnknownHost => Some(Refusal::UnknownHost {
+                        repo: data.repo?,
+                        host: data.host?,
+                    }),
+                    NotReadyReason::NoRemote if data.remotes.is_empty() => {
+                        Some(Refusal::NoRemote(data.repo?))
                     }
                     _ => None,
                 }

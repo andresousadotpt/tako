@@ -7,6 +7,7 @@ use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
 use crate::diff::FileDiff;
 use crate::file::{FileFindParams, FileFindResult};
+use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
@@ -113,6 +114,8 @@ pub trait Takod: Send + Sync {
     -> Result<PullRequests, CallError>;
     fn open_pull_requests(&self, params: &PullRequestOpenParams)
     -> Result<PullRequests, CallError>;
+    fn check_git_host(&self, folder: &Path) -> Result<GitHostCheckResult, CallError>;
+    fn set_git_host(&self, params: &GitHostSetParams) -> Result<Empty, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
@@ -327,6 +330,14 @@ impl Takod for Client {
         params: &PullRequestOpenParams,
     ) -> Result<PullRequests, CallError> {
         Client::open_pull_requests(self, params)
+    }
+
+    fn check_git_host(&self, folder: &Path) -> Result<GitHostCheckResult, CallError> {
+        Client::check_git_host(self, folder.to_path_buf())
+    }
+
+    fn set_git_host(&self, params: &GitHostSetParams) -> Result<Empty, CallError> {
+        Client::set_git_host(self, params)
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

@@ -17,7 +17,10 @@ pub fn running(latest: &PullRequests, name_of: NameOfRepo) -> Told {
         tone: ToldTone::Working,
         title: push::opening(count),
         blocks: vec![Block::Repos(running_rows(latest, step, name_of))],
-        note: pushes_come_first.then(|| push::no_pr_opens_until(count)),
+        notes: pushes_come_first
+            .then(|| push::no_pr_opens_until(count))
+            .into_iter()
+            .collect(),
         buttons: Vec::new(),
         link: None,
     }
@@ -139,6 +142,14 @@ impl SoFar<'_> {
     pub fn nothing_is_pushed(&self) -> bool {
         let mut repos = self.latest.draft.repos.iter();
         !repos.any(|repo| self.is_pushed(repo)) && self.no_pr_opened()
+    }
+
+    pub fn nothing_was_pushed(&self) -> Option<&'static str> {
+        if self.nothing_is_pushed() {
+            Some("Nothing was pushed, and no PR opened.")
+        } else {
+            self.no_pr_opened().then_some("No PR opened.")
+        }
     }
 
     pub fn no_pr_opened(&self) -> bool {

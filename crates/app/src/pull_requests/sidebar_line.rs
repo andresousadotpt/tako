@@ -13,7 +13,7 @@ pub fn of_the_card(flow: &PushFlow) -> Option<StatusLine> {
         Stage::Refused(Refusal::Secrets(secrets)) => {
             (Tone::Working, push::possible_secrets(secrets.count()))
         }
-        Stage::Refused(Refusal::CliMissing(_) | Refusal::SignedOut(_)) => return None,
+        Stage::Refused(_) => return None,
         Stage::Review(_) => {
             let draft = flow.draft()?;
             (Tone::Working, push::to_approve(included(&draft)))
@@ -46,8 +46,11 @@ fn what_failed(flow: &PushFlow, failed: &FailedStep) -> Option<(Tone, String)> {
             (Tone::Failed, push::CHANGED_SINCE_YOU_LOOKED.to_string())
         }
         (FailedStepReason::Rejected, _) => (Tone::Failed, push::PUSH_REJECTED.to_string()),
-        (FailedStepReason::Command, SendStep::Commit | SendStep::Push) => {
+        (FailedStepReason::Command, SendStep::Commit) => {
             (Tone::Failed, push::COMMIT_FAILED.to_string())
+        }
+        (FailedStepReason::Command, SendStep::Push) => {
+            (Tone::Failed, push::PUSH_FAILED.to_string())
         }
         (FailedStepReason::Command, SendStep::Open) => {
             let open = latest.pull_requests.len();

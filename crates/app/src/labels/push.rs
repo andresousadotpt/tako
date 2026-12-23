@@ -35,6 +35,11 @@ pub const CHANGED_SINCE_YOU_LOOKED: &str = "Changed since you looked";
 pub const PUSH_REJECTED: &str = "Push rejected";
 pub const COMMIT_FAILED: &str = "Commit failed";
 pub const LINKS_MISSING: &str = "Links missing";
+pub const PUSH_FAILED: &str = "Push failed";
+pub const NOT_PUSHED: &str = "Not pushed";
+pub const IT_HAS_NO_REMOTE: &str = "It has no remote.";
+pub const CHANGE: &str = "Change";
+pub const SOMETHING_ELSE: &str = "Something else";
 
 const SHORT_COMMIT: usize = 7;
 
@@ -165,12 +170,54 @@ pub fn nothing_went_there(place: PushPlace) -> &'static str {
 
 pub fn needs_a_cli(host_type: HostType) -> Option<String> {
     let cli = host_type.cli()?;
-    let host = match host_type {
-        HostType::Github => "GitHub",
-        HostType::Gitlab => "GitLab",
-        HostType::Other => return None,
-    };
+    let host = host_type.shown_name()?;
     Some(format!("tako needs {cli} to open pull requests on {host}"))
+}
+
+pub fn couldnt_check_your_login(host_type: HostType) -> Option<String> {
+    let (cli, host) = (host_type.cli()?, host_type.shown_name()?);
+    Some(format!("{cli} couldn't check your {host} login"))
+}
+
+pub fn what_runs(host: &str) -> String {
+    format!("What runs {host}?")
+}
+
+pub fn cant_tell_the_host(repo: &str) -> String {
+    format!("{repo}'s remote is on this host. tako can't tell if it's GitHub or GitLab.")
+}
+
+pub fn with_something_else(repo: &str) -> String {
+    format!("With {SOMETHING_ELSE}, tako opens no PRs for {repo}.")
+}
+
+pub fn runs_on(host_type: HostType) -> &'static str {
+    match host_type {
+        HostType::Github => "GitHub Enterprise",
+        HostType::Gitlab => "GitLab",
+        HostType::Other => SOMETHING_ELSE,
+    }
+}
+
+pub fn opens_no_prs_on(host: &str) -> String {
+    format!("tako opens no PRs on {host}.")
+}
+
+pub fn has_no_remote(repo: &str) -> String {
+    format!("{repo} has no remote")
+}
+
+pub fn add_a_remote(other_repos: usize) -> String {
+    let add = "Add one in git, then try again.";
+    match other_repos {
+        0 => add.to_string(),
+        1 => format!("{add} Or open a PR only for the other repo."),
+        count => format!("{add} Or open PRs only for the other {count} repos."),
+    }
+}
+
+pub fn leave_out(repo: &str) -> String {
+    format!("Leave out {repo}")
 }
 
 pub fn how_to_install(cli: &str) -> String {
@@ -233,6 +280,10 @@ pub fn someone_else_pushed(branch: &str, repo: &str) -> String {
 
 pub fn couldnt_commit(repo: &str) -> String {
     format!("tako couldn't commit in {repo}")
+}
+
+pub fn couldnt_push(repo: &str) -> String {
+    format!("tako couldn't push {repo}")
 }
 
 pub fn didnt_open(repo: &str) -> String {

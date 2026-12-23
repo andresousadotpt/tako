@@ -69,6 +69,21 @@ pub fn note(text: impl Into<SharedString>, color: Color, cx: &App) -> Div {
         .child(text.into())
 }
 
+pub fn notes() -> Div {
+    div().flex().flex_col().gap(px(7.))
+}
+
+pub fn name_of_a_row(name: &str, cx: &App) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .h(px(26.))
+        .pl(px(9.))
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(cx.palette().faint))
+        .child(name.to_string())
+}
+
 pub fn main_button(id: &'static str, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     button(id, label, ButtonKind::Primary, cx).debug_selector(move || id.to_string())
 }
@@ -96,7 +111,11 @@ pub fn link(link: Link, cx: &App) -> impl IntoElement {
         .on_click(move |_, _, cx| cx.open_url(address))
 }
 
-fn blue_text(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+pub fn blue_text(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    cx: &App,
+) -> Stateful<Div> {
     let id = id.into();
     let selector = id.to_string();
     div()
@@ -108,6 +127,15 @@ fn blue_text(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) 
         .text_role(TextRole::Button, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
         .child(text.into())
+}
+
+pub fn why_it_cant_be_in(why: &str, link: Stateful<Div>, cx: &App) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .child(note(why.to_string(), cx.palette().muted, cx))
+        .child(link)
 }
 
 pub fn review_line(worktree: &Path, line: &ReviewLine, included: bool, cx: &App) -> AnyElement {
@@ -126,6 +154,7 @@ pub fn review_line(worktree: &Path, line: &ReviewLine, included: bool, cx: &App)
             };
             return goes_elsewhere(goes_to, not, color, cx).into_any_element();
         }
+        ReviewLine::CantBeIn { why, .. } => (why, TextRole::Detail, palette.muted),
     };
     let color = if included { color } else { palette.faint };
     let shown = div()

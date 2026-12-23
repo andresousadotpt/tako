@@ -11,6 +11,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::DraftRepo;
 use tako_protocol::types::SessionId;
 
@@ -18,8 +19,11 @@ use crate::connection::Connection;
 use crate::labels::{self, push};
 use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
-use crate::pull_requests::card::{Act, Card, Facts, PushState, Review, ReviewRow, Told, ToldTone};
+use crate::pull_requests::card::{
+    Act, Card, Facts, PushState, Review, ReviewLine, ReviewRow, RowHead, Told, ToldTone,
+};
 use crate::pull_requests::draw;
+use crate::pull_requests::flow::{PushFlow, Refusal};
 use crate::session_view::AskAnAgent;
 use crate::side_pane::SidePane;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -96,9 +100,11 @@ impl ReviewCard {
         window: &mut Window,
         cx: &mut Context<ReviewCard>,
     ) {
+        let has_a_title = |row: &&ReviewRow| row.head == RowHead::Title;
+        let titled: Vec<&ReviewRow> = rows.iter().filter(has_a_title).collect();
         self.titles
-            .retain(|worktree, _| rows.iter().any(|row| row.worktree == *worktree));
-        for row in rows {
+            .retain(|worktree, _| titled.iter().any(|row| row.worktree == *worktree));
+        for row in titled {
             let Some(repo) = self.drafted(&row.worktree, cx) else {
                 continue;
             };
@@ -168,6 +174,23 @@ impl ReviewCard {
             Act::Cancel => self.connection.update(cx, |connection, cx| {
                 connection.change_push_flow(&session, |flow| flow.cancel(), cx);
             }),
+            Act::PickTheHost {
+                worktree,
+                host_type,
+            } => self.connection.update(cx, |connection, cx| {
+                connection.pick_the_host(session, worktree, host_type, cx);
+            }),
+            Act::AskAboutTheHost { repo, host } => self.connection.update(cx, |connection, cx| {
+                let question = Refusal::UnknownHost { repo, host };
+                let ask = |flow: &mut PushFlow| flow.refuse_before_the_card(question);
+                connection.change_push_flow(&session, ask, cx);
+            }),
+            Act::LeaveOut { repo, .. } => self.connection.update(cx, |connection, cx| {
+                connection.leave_out(session, &repo, cx);
+            }),
+            Act::LookForARemote(worktree) => self.connection.update(cx, |connection, cx| {
+                connection.look_for_a_remote(session, worktree, cx);
+            }),
             Act::ShowTheChanges(worktree) => self.show_the_changes(&worktree, cx),
             Act::AskAnAgent { worktree, output } => cx.emit(AskAnAgent {
                 source: ErrorSource::Push { session, worktree },
@@ -218,9 +241,14 @@ impl ReviewCard {
                     .enumerate()
                     .map(|(place, block)| draw::block(place, block, cx)),
             )
-            .children(told.note.map(|note| {
-                draw::note(note, cx.palette().muted, cx)
+            .children((!told.notes.is_empty()).then(|| {
+                draw::notes()
                     .debug_selector(|| "push-card-note".to_string())
+                    .children(
+                        told.notes
+                            .into_iter()
+                            .map(|note| draw::note(note, cx.palette().muted, cx)),
+                    )
             }))
             .children((!buttons.is_empty()).then(|| draw::buttons().children(buttons)))
     }
@@ -269,14 +297,7 @@ impl ReviewCard {
                     .overflow_y_scroll()
                     .children(rows),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(7.))
-                    .children(hooks)
-                    .children(reason),
-            )
+            .child(draw::notes().children(hooks).children(reason))
             .child(self.review_buttons(review, cx))
     }
 
@@ -314,15 +335,17 @@ impl ReviewCard {
     fn review_row(&self, row: &ReviewRow, edits: Edits, cx: &Context<ReviewCard>) -> Div {
         let palette = cx.palette();
         let name = name_of_repo(&row.repo, cx);
-        let state = match (edits == Edits::Off, row.included) {
-            (true, is_checked) => CheckBoxState::Locked { is_checked },
-            (false, true) => CheckBoxState::On,
-            (false, false) => CheckBoxState::Off,
+        let can_be_in = row.head != RowHead::CantBeIn;
+        let state = match (edits, row.included) {
+            _ if !can_be_in => CheckBoxState::CantBeOn,
+            (Edits::Off, is_checked) => CheckBoxState::Locked { is_checked },
+            (_, true) => CheckBoxState::On,
+            (_, false) => CheckBoxState::Off,
         };
         let (worktree, included) = (row.worktree.clone(), !row.included);
         let check_box = check_box(id_of("include", &row.worktree), state, cx)
             .debug_selector(|| format!("include-{name}"))
-            .when(edits == Edits::On, |check_box| {
+            .when(edits == Edits::On && can_be_in, |check_box| {
                 check_box.on_click(cx.listener(move |card, _, _, cx| {
                     card.include(worktree.clone(), included, cx);
                 }))
@@ -330,7 +353,13 @@ impl ReviewCard {
         let lines = row
             .lines
             .iter()
-            .map(|line| draw::review_line(&row.worktree, line, row.included, cx));
+            .map(|line| self.review_line(row, line, edits, cx));
+        let head = match row.head {
+            RowHead::Title => self
+                .title_field(row, &name, edits, cx)
+                .map(IntoElement::into_any_element),
+            RowHead::CantBeIn => Some(draw::name_of_a_row(&name, cx).into_any_element()),
+        };
         div()
             .flex()
             .flex_none()
@@ -343,22 +372,36 @@ impl ReviewCard {
                     .child(repo_badge(&row.repo.0, BadgeSize::Medium, cx)),
             )
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .pl(px(2.))
-                    .children(self.title_field(row, &name, edits, cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .pt(px(4.))
-                            .pl(px(9.))
-                            .children(lines),
-                    ),
+                div().flex_1().min_w_0().pl(px(2.)).children(head).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .pt(px(4.))
+                        .pl(px(9.))
+                        .children(lines),
+                ),
             )
             .text_color(hsla(palette.text))
+    }
+
+    fn review_line(
+        &self,
+        row: &ReviewRow,
+        line: &ReviewLine,
+        edits: Edits,
+        cx: &Context<ReviewCard>,
+    ) -> AnyElement {
+        let ReviewLine::CantBeIn { why, act } = line else {
+            return draw::review_line(&row.worktree, line, row.included, cx);
+        };
+        let act = act.clone();
+        let link = draw::blue_text(id_of("can-be-in", &row.worktree), act.label(), cx)
+            .debug_selector(|| "can-be-in".to_string())
+            .when(edits == Edits::On, |link| {
+                link.on_click(cx.listener(move |card, _, _, cx| card.act(act.clone(), "", cx)))
+            });
+        draw::why_it_cant_be_in(why, link, cx).into_any_element()
     }
 
     fn title_field(
@@ -435,12 +478,21 @@ fn act_button(place: usize, act: &Act, is_busy: bool, cx: &App) -> Stateful<Div>
         Act::PushAnyway(_) => "push-anyway",
         Act::ShowTheChanges(_) => "show-the-changes",
         Act::ReviewAgain => "review-again",
+        Act::PickTheHost { host_type, .. } => match host_type {
+            HostType::Github => "host-is-github",
+            HostType::Gitlab => "host-is-gitlab",
+            HostType::Other => "host-is-other",
+        },
+        Act::AskAboutTheHost { .. } => "ask-about-the-host",
+        Act::LeaveOut { .. } => "leave-out-the-repo",
+        Act::LookForARemote(_) => "look-for-a-remote",
         Act::AskAnAgent { .. } => "push-ask-an-agent",
         Act::Cancel => "cancel-the-push",
     };
+    let is_an_answer = matches!(act, Act::PickTheHost { .. });
     match (place, is_busy) {
-        (0, true) => draw::gray_button(id, act.label(), cx),
-        (0, false) => draw::main_button(id, act.label(), cx),
+        (0, true) if !is_an_answer => draw::gray_button(id, act.label(), cx),
+        (0, false) if !is_an_answer => draw::main_button(id, act.label(), cx),
         (_, true) => draw::other_button(id, act.label(), cx).text_color(hsla(cx.palette().faint)),
         (_, false) => draw::other_button(id, act.label(), cx),
     }

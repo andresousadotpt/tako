@@ -1,10 +1,9 @@
 use tako_protocol::ask::ErrorAskResult;
-use tako_protocol::git_host::NotReadyReason;
+use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, DraftRepo, FailedStepReason, RepoProgress, SendStep,
+    CantOpenData, CantOpenReason, DraftRepo, RepoProgress, SendStep,
 };
 use tako_protocol::types::SessionId;
-use tako_testkit::sample_failed_step;
 
 use super::*;
 
@@ -270,23 +269,17 @@ fn without_a_mockup(error: RpcError, cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_host_problem_with_no_mockup_shows_what_takod_said(cx: &mut TestAppContext) {
-    without_a_mockup(not_ready(NotReadyReason::NoRemote), cx);
-}
-
-#[gpui::test]
-fn a_host_tako_doesnt_know_shows_what_takod_said(cx: &mut TestAppContext) {
-    without_a_mockup(not_ready(NotReadyReason::UnknownHost), cx);
-}
-
-#[gpui::test]
-fn another_kind_of_host_shows_what_takod_said(cx: &mut TestAppContext) {
-    without_a_mockup(not_ready(NotReadyReason::OtherHost), cx);
-}
-
-#[gpui::test]
-fn a_cli_that_fails_shows_what_takod_said(cx: &mut TestAppContext) {
-    without_a_mockup(not_ready(NotReadyReason::CliFailed), cx);
+fn a_remote_on_no_git_host_shows_what_takod_said(cx: &mut TestAppContext) {
+    let on_no_host = HostNotReadyData {
+        reason: NotReadyReason::NoRemote,
+        repo: Some(sample().draft.repos[WEB_APP].repo.clone()),
+        host: None,
+        host_type: None,
+        base_remote: Some("origin".to_string()),
+        remotes: vec!["origin".to_string()],
+        output: None,
+    };
+    without_a_mockup(RpcError::host_not_ready(on_no_host), cx);
 }
 
 #[gpui::test]
@@ -298,21 +291,6 @@ fn a_git_error_shows_what_takod_said(cx: &mut TestAppContext) {
         output: "fatal: bad object HEAD".to_string(),
     };
     without_a_mockup(RpcError::git_failed(failed), cx);
-}
-
-#[gpui::test]
-fn a_push_that_fails_with_a_command_shows_its_output(cx: &mut TestAppContext) {
-    let output = "ssh: connect to host github.com: Operation timed out";
-    let mut state = sample();
-    let step = sample_failed_step(SendStep::Push, FailedStepReason::Command, output);
-    state.draft.repos[SYNC_SERVICE].failed = Some(step);
-    let harness = open(state, cx);
-    assert_eq!(card(&harness, cx), None);
-    assert_eq!(trouble(&harness, cx).as_deref(), Some(output));
-    assert!(harness.is_on_screen("push-error", cx));
-    harness.click("open-prs", cx);
-    assert!(is_reviewing(&harness, cx));
-    assert!(opens(&harness).is_empty());
 }
 
 #[gpui::test]
