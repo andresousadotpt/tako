@@ -1,12 +1,14 @@
 pub mod fake_agent;
 pub mod fake_cli;
 pub mod fake_language_server;
+mod fake_pull_requests;
 mod fake_takod;
 mod fixed_system_protection;
 pub mod http;
 mod memory_secret_store;
 pub mod process;
 pub mod sample;
+mod sample_pull_requests;
 mod sample_task;
 
 use std::path::{Path, PathBuf};
@@ -17,6 +19,9 @@ use tempfile::TempDir;
 pub use fake_takod::{FAKE_PID, FakeTakod};
 pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
+pub use sample_pull_requests::{
+    SAMPLE_SUMMARY, sample_failed_step, sample_opened, sample_pull_requests, sample_secret,
+};
 pub use sample_task::{SAMPLE_TASKS, sample_task, sample_task_path};
 
 pub fn git_with_no_settings() -> PathBuf {

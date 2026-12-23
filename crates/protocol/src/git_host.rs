@@ -88,6 +88,11 @@ pub struct HostNotReadyData {
 }
 
 impl HostNotReadyData {
+    pub fn sign_in_command(&self) -> Option<String> {
+        let cli = self.host_type?.cli()?;
+        Some(sign_in(cli, self.host.as_deref()?))
+    }
+
     fn message(&self) -> String {
         let host = self.host.as_deref().unwrap_or("the git host");
         let host_type = self.host_type.unwrap_or(HostType::Other);
@@ -178,5 +183,21 @@ mod tests {
             ),
             "glab isn't signed in to git.example.com. Run `glab auth login --hostname git.example.com`."
         );
+    }
+
+    #[test]
+    fn the_command_to_sign_in_needs_a_host_with_a_cli() {
+        let signed_out = |host_type: HostType| HostNotReadyData {
+            reason: NotReadyReason::SignedOut,
+            repo: None,
+            host: Some("github.com".to_string()),
+            host_type: Some(host_type),
+            base_remote: None,
+            remotes: Vec::new(),
+            output: None,
+        };
+        let command = signed_out(HostType::Github).sign_in_command();
+        assert_eq!(command.as_deref(), Some("gh auth login"));
+        assert_eq!(signed_out(HostType::Other).sign_in_command(), None);
     }
 }

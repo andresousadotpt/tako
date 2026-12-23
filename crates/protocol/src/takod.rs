@@ -10,6 +10,7 @@ use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
+use crate::pull_request::{PullRequestEditParams, PullRequestOpenParams, PullRequests};
 use crate::rule::PermissionRuleChangeParams;
 use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -99,6 +100,11 @@ pub trait Takod: Send + Sync {
     ) -> Result<WorktreeWatchResult, CallError>;
     fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError>;
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError>;
+    fn pull_requests(&self, session: &SessionId) -> Result<PullRequests, CallError>;
+    fn edit_pull_requests(&self, params: &PullRequestEditParams)
+    -> Result<PullRequests, CallError>;
+    fn open_pull_requests(&self, params: &PullRequestOpenParams)
+    -> Result<PullRequests, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
@@ -270,6 +276,24 @@ impl Takod for Client {
 
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError> {
         Client::diff_story(self, session)
+    }
+
+    fn pull_requests(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        Client::pull_requests(self, session)
+    }
+
+    fn edit_pull_requests(
+        &self,
+        params: &PullRequestEditParams,
+    ) -> Result<PullRequests, CallError> {
+        Client::edit_pull_requests(self, params)
+    }
+
+    fn open_pull_requests(
+        &self,
+        params: &PullRequestOpenParams,
+    ) -> Result<PullRequests, CallError> {
+        Client::open_pull_requests(self, params)
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

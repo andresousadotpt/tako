@@ -1,0 +1,125 @@
+use std::collections::HashMap;
+
+use tako_protocol::pull_request::{Draft, DraftChange, DraftRepo, PullRequests, RepoProgress};
+use tako_protocol::types::SessionId;
+
+#[derive(Default)]
+pub struct FakePullRequests {
+    sessions: HashMap<SessionId, PullRequests>,
+}
+
+impl FakePullRequests {
+    pub fn set(&mut self, state: PullRequests) {
+        self.sessions.insert(state.session.clone(), state);
+    }
+
+    pub fn get(&mut self, session: &SessionId) -> PullRequests {
+        self.of(session).clone()
+    }
+
+    pub fn edit(&mut self, session: &SessionId, change: &DraftChange) -> PullRequests {
+        let state = self.of(session);
+        change_the_draft(&mut state.draft, change);
+        state.draft.revision += 1;
+        state.clone()
+    }
+
+    pub fn open(&mut self, session: &SessionId) -> PullRequests {
+        let state = self.of(session);
+        let included = state.draft.repos.iter().filter(|repo| repo.included);
+        state.progress = included.map(not_started).collect();
+        state.sending = true;
+        state.clone()
+    }
+
+    fn of(&mut self, session: &SessionId) -> &mut PullRequests {
+        self.sessions
+            .entry(session.clone())
+            .or_insert_with(|| PullRequests {
+                session: session.clone(),
+                draft: Draft::default(),
+                sending: false,
+                progress: Vec::new(),
+                pull_requests: Vec::new(),
+            })
+    }
+}
+
+fn not_started(repo: &DraftRepo) -> RepoProgress {
+    RepoProgress {
+        worktree: repo.worktree.clone(),
+        doing: None,
+        done: None,
+    }
+}
+
+fn change_the_draft(draft: &mut Draft, change: &DraftChange) {
+    match change {
+        DraftChange::Summary { text } => draft.summary.clone_from(text),
+        DraftChange::Order { worktrees } => draft.repos.sort_by_key(|repo| {
+            worktrees
+                .iter()
+                .position(|worktree| *worktree == repo.worktree)
+        }),
+        DraftChange::Title { worktree, title } => {
+            for repo in draft.repos.iter_mut().filter(|r| r.worktree == *worktree) {
+                repo.title.clone_from(title);
+            }
+        }
+        DraftChange::Include { worktree, included } => {
+            for repo in draft.repos.iter_mut().filter(|r| r.worktree == *worktree) {
+                repo.included = *included;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::sample_pull_requests;
+
+    fn sample() -> (FakePullRequests, SessionId, Vec<PathBuf>) {
+        let state = sample_pull_requests("retry", |repo| PathBuf::from("/worktrees").join(repo));
+        let worktrees = state.draft.repos.iter().map(|r| r.worktree.clone());
+        let worktrees = worktrees.collect();
+        let mut fake = FakePullRequests::default();
+        fake.set(state);
+        (fake, SessionId("retry".to_string()), worktrees)
+    }
+
+    #[test]
+    fn a_session_you_never_set_has_no_repos() {
+        let mut fake = FakePullRequests::default();
+        let state = fake.get(&SessionId("api".to_string()));
+        assert!(state.draft.repos.is_empty() && !state.sending);
+    }
+
+    #[test]
+    fn an_edit_changes_the_draft_and_its_revision() {
+        let (mut fake, session, worktrees) = sample();
+        let before = fake.get(&session).draft.revision;
+        let uncheck = DraftChange::Include {
+            worktree: worktrees[0].clone(),
+            included: false,
+        };
+        let after = fake.edit(&session, &uncheck).draft;
+        assert!(!after.repos[0].included && after.repos[1].included);
+        assert!(after.revision > before);
+    }
+
+    #[test]
+    fn opening_starts_the_included_repos() {
+        let (mut fake, session, worktrees) = sample();
+        let uncheck = DraftChange::Include {
+            worktree: worktrees[0].clone(),
+            included: false,
+        };
+        fake.edit(&session, &uncheck);
+        let state = fake.open(&session);
+        assert!(state.sending);
+        assert_eq!(state.progress.len(), 2);
+    }
+}

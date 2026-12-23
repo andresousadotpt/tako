@@ -15,6 +15,7 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
+use tako_protocol::pull_request::{PullRequestEditParams, PullRequestOpenParams, PullRequests};
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -40,6 +41,8 @@ use tako_protocol::{
     VERSION, method,
 };
 
+use crate::fake_pull_requests::FakePullRequests;
+
 pub const FAKE_PID: u32 = 4120;
 
 #[derive(Default)]
@@ -57,6 +60,7 @@ struct State {
     trust_writes: Vec<RepoTrustSetParams>,
     trust_error: Option<RpcError>,
     diffs: HashMap<(PathBuf, String), DiffReply>,
+    pull_requests: FakePullRequests,
     replies: HashMap<&'static str, Reply>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
@@ -164,6 +168,10 @@ impl FakeTakod {
             .insert((worktree.to_path_buf(), path.to_string()), reply);
     }
 
+    pub fn set_pull_requests(&self, state: PullRequests) {
+        self.state().pull_requests.set(state);
+    }
+
     pub fn fail_hello_with(&self, error: RpcError) {
         self.state().hello_error = Some(error);
     }
@@ -179,6 +187,10 @@ impl FakeTakod {
 
     pub fn time_out_on(&self, method: &'static str) {
         self.state().replies.insert(method, Reply::TimedOut);
+    }
+
+    pub fn answer_again(&self, method: &'static str) {
+        self.state().replies.remove(method);
     }
 
     pub fn close_on(&self, method: &'static str) {
@@ -428,6 +440,38 @@ impl Takod for FakeTakod {
     fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError> {
         self.answer(method::SESSION_STOP, json!({"session": session}), || {
             Ok(SessionStopResult::default())
+        })
+    }
+
+    fn pull_requests(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::PULL_REQUEST_GET, params, || {
+            Ok(self.state().pull_requests.get(session))
+        })
+    }
+
+    fn edit_pull_requests(
+        &self,
+        params: &PullRequestEditParams,
+    ) -> Result<PullRequests, CallError> {
+        let sent = json!({"session": params.session, "change": params.change});
+        self.answer(method::PULL_REQUEST_EDIT, sent, || {
+            let mut state = self.state();
+            Ok(state.pull_requests.edit(&params.session, &params.change))
+        })
+    }
+
+    fn open_pull_requests(
+        &self,
+        params: &PullRequestOpenParams,
+    ) -> Result<PullRequests, CallError> {
+        let sent = json!({
+            "session": params.session,
+            "revision": params.revision,
+            "passed_secrets": params.passed_secrets,
+        });
+        self.answer(method::PULL_REQUEST_OPEN, sent, || {
+            Ok(self.state().pull_requests.open(&params.session))
         })
     }
 
