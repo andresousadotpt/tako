@@ -8,11 +8,33 @@ pub const NEW_FILE_MODE: u32 = 0o600;
 
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
-pub fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
+#[derive(Debug)]
+pub struct PreparedFile {
+    temp: PathBuf,
+    target: PathBuf,
+}
+
+impl PreparedFile {
+    pub fn put_in_place(self) -> io::Result<()> {
+        fs::rename(&self.temp, &self.target)
+    }
+}
+
+impl Drop for PreparedFile {
+    fn drop(&mut self) {
+        remove_quietly(&self.temp);
+    }
+}
+
+pub fn prepare_file(path: &Path, contents: &[u8]) -> io::Result<PreparedFile> {
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mode = existing_mode(&target).unwrap_or(NEW_FILE_MODE);
     let temp = write_temp_file(&target, contents, mode)?;
-    fs::rename(&temp, &target).inspect_err(|_| remove_quietly(&temp))
+    Ok(PreparedFile { temp, target })
+}
+
+pub fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
+    prepare_file(path, contents)?.put_in_place()
 }
 
 pub fn create_if_missing(path: &Path, contents: &[u8]) -> io::Result<bool> {
@@ -102,6 +124,19 @@ mod tests {
         replace_file(&path, b"new").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(mode(&path), 0o640);
+        assert_eq!(file_count(folder.path()), 1);
+    }
+
+    #[test]
+    fn a_prepared_file_changes_nothing_until_you_put_it_in_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.yaml");
+        fs::write(&path, b"old").unwrap();
+        drop(prepare_file(&path, b"new").unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert_eq!(file_count(folder.path()), 1);
+        prepare_file(&path, b"new").unwrap().put_in_place().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(file_count(folder.path()), 1);
     }
 

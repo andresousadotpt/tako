@@ -18,7 +18,7 @@ use crate::git::Git;
 use crate::language_servers::check::top_folder;
 use crate::language_servers::choices::{self, Choice};
 use crate::language_servers::place::Place;
-use crate::language_servers::program_files::accepted::Accepted;
+use crate::language_servers::program_files::accepted::{Accepted, NewVersions};
 use crate::language_servers::program_files::{self, Content, Found};
 use crate::language_servers::{Answer, Asked, NewText, Question, StateLater};
 use crate::params::field;
@@ -242,25 +242,37 @@ fn write_choice(
     language: Language,
     params: &LanguageServerChooseParams,
 ) -> Result<(), RpcError> {
-    let home = &daemon.config().home;
-    if params.run_in != RunIn::Off {
-        let found = find_program_files(daemon, place, language)?;
-        if found.digest() != params.digest {
-            return Err(RpcError::trust_changed(
-                &place.folder,
-                None,
-                &found.digest(),
-            ));
+    let new_versions = match params.run_in {
+        RunIn::Off => NewVersions::default(),
+        RunIn::YourFolder | RunIn::Everywhere => {
+            prepare_shown_versions(daemon, repo, place, language, &params.digest)?
         }
-        Accepted::of(home, repo)
-            .accept(&found)
-            .map_err(|error| cant_write(SetError::Write(error)))?;
-    }
+    };
     let choice = Choice {
         run_in: params.run_in,
         repo_code: params.repo_code,
     };
-    choices::write(home, repo, language, choice).map_err(cant_write)
+    choices::write(&daemon.config().home, repo, language, choice).map_err(cant_write)?;
+    new_versions
+        .accept()
+        .map_err(|error| cant_write(SetError::Write(error)))
+}
+
+fn prepare_shown_versions(
+    daemon: &Daemon,
+    repo: &RepoId,
+    place: &Place,
+    language: Language,
+    shown_digest: &str,
+) -> Result<NewVersions, RpcError> {
+    let found = find_program_files(daemon, place, language)?;
+    let digest = found.digest();
+    if digest != shown_digest {
+        return Err(RpcError::trust_changed(&place.folder, None, &digest));
+    }
+    Accepted::of(&daemon.config().home, repo)
+        .prepare(&found)
+        .map_err(|error| cant_write(SetError::Write(error)))
 }
 
 fn cant_write(error: SetError) -> RpcError {

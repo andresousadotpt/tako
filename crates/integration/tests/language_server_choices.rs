@@ -61,6 +61,11 @@ impl Setup {
     fn starts(&self) -> usize {
         self.editor.rust.starts().len()
     }
+
+    fn settings_folder(&self) -> PathBuf {
+        let repos = self.editor.home().join("repos/local");
+        fs::read_dir(repos).unwrap().next().unwrap().unwrap().path()
+    }
 }
 
 fn shown_in(error: &RpcError) -> LanguageServer {
@@ -334,10 +339,8 @@ fn repo_code_cant_be_wider_than_run_in() {
 fn a_choice_you_edit_by_hand_counts_at_once() {
     let setup = setup(&[]);
     setup.run(RunIn::Off);
-    let repos = setup.editor.home().join("repos/local");
-    let folder = fs::read_dir(repos).unwrap().next().unwrap().unwrap().path();
     let settings = "language_servers:\n    rust:\n        run_in: off\n";
-    fs::write(folder.join("settings.yaml"), settings).unwrap();
+    fs::write(setup.settings_folder().join("settings.yaml"), settings).unwrap();
     let off = setup.editor.next_state(ServerState::Off);
     assert_eq!(off.reason.as_deref(), Some("your_choice"));
 }
@@ -360,6 +363,34 @@ fn a_choice_tako_cant_save_says_only_why() {
         .editor
         .choose_with(&setup.code, everywhere, RunIn::Off, digest);
     assert!(saved.is_ok());
+}
+
+#[test]
+fn a_changed_program_file_stays_off_when_tako_cant_save_your_answer() {
+    let setup = setup(&[(TOOLCHAIN, "one")]);
+    setup.run(RunIn::Off);
+    write(setup.repo.path(), TOOLCHAIN, "two");
+    setup.editor.next_state(ServerState::Changed);
+    let digest = setup.editor.choices(&setup.code).digest;
+    let settings_folder = setup.settings_folder();
+    fs::set_permissions(&settings_folder, Permissions::from_mode(0o555)).unwrap();
+    let accept = || {
+        let digest = digest.clone();
+        let editor = &setup.editor;
+        editor.choose_with(&setup.code, RunIn::YourFolder, RunIn::Off, digest)
+    };
+    let refused = accept();
+    fs::set_permissions(&settings_folder, Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(rpc_error(refused).message, "Permission denied");
+    let still_changed = [LineChange::Removed, LineChange::Added];
+    assert_eq!(
+        line_changes(&setup.editor.choices(&setup.code)),
+        still_changed
+    );
+    let opened = setup.editor.open_text(&setup.code);
+    assert_eq!(opened.state, ServerState::Changed);
+    assert_eq!(setup.starts(), 1);
+    assert_eq!(accept().unwrap().state, ServerState::Starting);
 }
 
 #[test]

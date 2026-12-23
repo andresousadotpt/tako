@@ -403,6 +403,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 - **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
 - **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)). When tako can't save your answer, the card says so. [Screen 196](../../design/previews/editor/196-changed-program-file-not-saved.png) shows how. @andresousadotpt approved it on 2026-12-23, and it still needs to be built.
+- **An answer that isn't saved accepts nothing,** so the server stays off. `takod` saves your choice first, and only then counts the new version as accepted.
 - **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ. It always reads them in the folder where the server runs.
 - **Git-ignored files count too,** and so does the file that a link points to.
 - **A program file that tako can't show you keeps the server off.** You can't accept it, and the choice says why: it's outside the repo, a broken link, over 64 KiB, not text, or not in the format its name stands for, like a Cargo config that isn't TOML. The same goes for a repo with more than 200 program files, or with too much text in them.

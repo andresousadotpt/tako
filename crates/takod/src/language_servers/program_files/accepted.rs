@@ -7,7 +7,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::trust::DiffLine;
 
 use super::{Content, Found};
-use crate::atomic;
+use crate::atomic::{PreparedFile, prepare_file};
 use crate::trust::diff::{line_diff, unchanged};
 use crate::trust::digest::bytes_hash;
 use crate::trust::record::{create_folder, repo_folder};
@@ -17,6 +17,20 @@ const ACCEPTED_FOLDER: &str = "program_files";
 #[derive(Debug, Clone)]
 pub struct Accepted {
     folder: PathBuf,
+}
+
+#[derive(Debug, Default)]
+#[must_use = "takod accepts the new versions only when you call accept"]
+pub struct NewVersions {
+    copies: Vec<PreparedFile>,
+}
+
+impl NewVersions {
+    pub fn accept(self) -> io::Result<()> {
+        self.copies
+            .into_iter()
+            .try_for_each(PreparedFile::put_in_place)
+    }
 }
 
 impl Accepted {
@@ -49,14 +63,15 @@ impl Accepted {
         self.folder.join(bytes_hash(path.as_bytes()))
     }
 
-    pub fn accept(&self, found: &Found) -> io::Result<()> {
+    pub fn prepare(&self, found: &Found) -> io::Result<NewVersions> {
+        let mut copies = Vec::new();
         for (path, content) in &found.files {
             if let Content::Text(text) = content {
                 create_folder(&self.versions(path))?;
-                atomic::replace_file(&self.copy(path, text), text.as_bytes())?;
+                copies.push(prepare_file(&self.copy(path, text), text.as_bytes())?);
             }
         }
-        Ok(())
+        Ok(NewVersions { copies })
     }
 
     pub fn diff(&self, path: &str, text: &str) -> Vec<DiffLine> {
@@ -102,6 +117,20 @@ mod tests {
         found(PATH, Content::Text(text.to_string()))
     }
 
+    fn accept(accepted: &Accepted, found: &Found) {
+        accepted.prepare(found).unwrap().accept().unwrap();
+    }
+
+    #[test]
+    fn a_version_counts_only_after_accept() {
+        let home = tempfile::tempdir().unwrap();
+        let accepted = accepted(home.path());
+        drop(accepted.prepare(&with_text("1.92")).unwrap());
+        assert!(accepted.first_not_accepted(&with_text("1.92")).is_some());
+        accept(&accepted, &with_text("1.92"));
+        assert_eq!(accepted.first_not_accepted(&with_text("1.92")), None);
+    }
+
     #[test]
     fn every_version_you_accepted_stays_accepted() {
         let home = tempfile::tempdir().unwrap();
@@ -110,8 +139,8 @@ mod tests {
             accepted.first_not_accepted(&with_text("1.92")),
             Some(PATH.to_string())
         );
-        accepted.accept(&with_text("1.92")).unwrap();
-        accepted.accept(&with_text("1.93")).unwrap();
+        accept(&accepted, &with_text("1.92"));
+        accept(&accepted, &with_text("1.93"));
         assert_eq!(accepted.first_not_accepted(&with_text("1.92")), None);
         assert_eq!(accepted.first_not_accepted(&with_text("1.93")), None);
         assert!(accepted.first_not_accepted(&with_text("1.94")).is_some());
@@ -121,7 +150,7 @@ mod tests {
     fn the_same_text_at_another_path_needs_its_own_answer() {
         let home = tempfile::tempdir().unwrap();
         let accepted = accepted(home.path());
-        accepted.accept(&with_text("1.92")).unwrap();
+        accept(&accepted, &with_text("1.92"));
         let elsewhere = found("native/rust-toolchain", Content::Text("1.92".to_string()));
         assert!(accepted.first_not_accepted(&elsewhere).is_some());
     }
@@ -131,7 +160,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let accepted = accepted(home.path());
         let broken = found(PATH, Content::Problem("Permission denied".to_string()));
-        accepted.accept(&broken).unwrap();
+        accept(&accepted, &broken);
         assert!(accepted.first_not_accepted(&broken).is_some());
     }
 
@@ -147,8 +176,8 @@ mod tests {
                 .collect()
         };
         assert_eq!(changes("a\n"), [(LineChange::Added, "a".to_string())]);
-        accepted.accept(&with_text("a\n")).unwrap();
-        accepted.accept(&with_text("b\n")).unwrap();
+        accept(&accepted, &with_text("a\n"));
+        accept(&accepted, &with_text("b\n"));
         assert_eq!(
             changes("c\n"),
             [
