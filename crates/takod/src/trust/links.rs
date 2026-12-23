@@ -3,8 +3,6 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
-use super::shown;
-
 const HASH_CONTEXT: &str = "tako repo trust: a link out of the repo";
 const MAX_LINKS_IN_A_CHAIN: usize = 40;
 
@@ -60,7 +58,7 @@ impl OutsideLink {
             Some(rest) => Path::new("~").join(rest),
             None => leads_to.clone(),
         };
-        shown::visible(&path.to_string_lossy())
+        tako_terminal::visible(&path.to_string_lossy())
     }
 }
 

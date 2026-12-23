@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use tako_app::terminal::TerminalKey;
+use tako_terminal::visible;
 
 use super::cli::Cli;
 use super::{ItemKey, TerminalTab};
@@ -162,20 +163,7 @@ fn shown_lines(text: &str) -> Vec<String> {
     ended
         .replace("\r\n", "\n")
         .split(['\n', '\r'])
-        .map(show_control_characters)
-        .collect()
-}
-
-fn show_control_characters(line: &str) -> String {
-    line.chars()
-        .map(|character| match character {
-            '\t' => ' ',
-            '\u{0}'..='\u{1f}' => {
-                char::from_u32(0x2400 + u32::from(character)).unwrap_or('\u{fffd}')
-            }
-            '\u{7f}'..='\u{9f}' => '\u{fffd}',
-            other => other,
-        })
+        .map(|line| visible(&line.replace('\t', " ")))
         .collect()
 }
 
@@ -192,5 +180,13 @@ mod tests {
     #[test]
     fn a_hidden_control_character_shows() {
         assert_eq!(shown_lines("ls\u{1b}[201~rm"), ["ls␛[201~rm"]);
+    }
+
+    #[test]
+    fn characters_that_hide_or_turn_text_show_in_a_paste() {
+        assert_eq!(
+            shown_lines("npm\u{200b} install\nls\u{202e}\ta"),
+            ["npm<U+200B> install", "ls<U+202E> a"]
+        );
     }
 }

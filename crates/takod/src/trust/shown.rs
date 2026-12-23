@@ -1,11 +1,9 @@
 use tako_protocol::trust::{DiffLine, DiffRun, LineChange, TrustChange, TrustItem};
+use tako_terminal::push_visible;
 
 pub const MAX_LINE_CHARS: usize = 500;
 pub const FOLDED_LINES: usize = 10;
 pub const MAX_FOLDED_BYTES: usize = 2 * 1024 * 1024;
-const FIRST_CONTROL_PICTURE: u32 = 0x2400;
-const DELETE: char = '\u{7f}';
-const DELETE_PICTURE: char = '\u{2421}';
 
 pub fn lines(text: &str) -> Vec<String> {
     text.lines().flat_map(broken).collect()
@@ -88,14 +86,6 @@ impl FirstLines {
     }
 }
 
-pub fn visible(line: &str) -> String {
-    let mut shown = String::new();
-    for char in line.chars() {
-        push_visible(&mut shown, char);
-    }
-    shown
-}
-
 fn broken(line: &str) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut piece = String::new();
@@ -110,33 +100,6 @@ fn broken(line: &str) -> Vec<String> {
     }
     pieces.push(piece);
     pieces
-}
-
-fn push_visible(piece: &mut String, char: char) {
-    if char == '\t' {
-        piece.push(char);
-    } else if char == DELETE {
-        piece.push(DELETE_PICTURE);
-    } else if char.is_ascii_control() {
-        piece.extend(char::from_u32(FIRST_CONTROL_PICTURE + u32::from(char)));
-    } else if char.is_control() || is_hidden(char) {
-        piece.push_str(&format!("<U+{:04X}>", u32::from(char)));
-    } else {
-        piece.push(char);
-    }
-}
-
-fn is_hidden(char: char) -> bool {
-    matches!(
-        char,
-        '\u{ad}'
-            | '\u{61c}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}'
-            | '\u{feff}'
-            | '\u{e0000}'..='\u{e007f}'
-    )
 }
 
 #[cfg(test)]

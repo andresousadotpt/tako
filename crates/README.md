@@ -654,23 +654,23 @@ Stack trace:
 
 `tako-terminal` holds the `TerminalCore` trait and `GhosttyCore`, which runs libghostty-vt 1.1.0 ([TDD 0016](../docs/tdds/0016-terminal.md#the-binding)).
 
-| File                  | Job                                                                                          |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| `build.rs`            | Download the library, check its sha256, and link it. Does nothing on Linux                   |
-| `core.rs`             | The `TerminalCore` trait, its requests, and its errors                                       |
-| `input.rs`            | Keys, finished text, mouse events, pastes, and focus changes                                 |
-| `screen.rs`           | The screen: rows of spans with one look each, the cursor, the modes, and the scroll position |
-| `address.rs`          | The real address of a link, and which kinds open. The app uses it for links in messages too  |
-| `text.rs`             | Clean a title or a program's name                                                            |
-| `ghostty.rs`          | `GhosttyCore`: set up the library, feed it, collect what programs ask for, and measure text  |
-| `ghostty/sys.rs`      | The C functions, structs, and numbers of the library that tako uses                          |
-| `ghostty/owned.rs`    | Free each library object once                                                                |
-| `ghostty/effects.rs`  | The callbacks: answers, titles, sizes, and clipboard writes                                  |
-| `ghostty/encode.rs`   | Encode keys, the mouse, pastes, and focus                                                    |
-| `ghostty/links.rs`    | Find the link at a cell                                                                      |
-| `ghostty/select.rs`   | Select and copy text                                                                         |
-| `ghostty/snapshot.rs` | Write and restore a terminal snapshot                                                        |
-| `ghostty/view.rs`     | Read the changed rows                                                                        |
+| File                  | Job                                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `build.rs`            | Download the library, check its sha256, and link it. Does nothing on Linux                                       |
+| `core.rs`             | The `TerminalCore` trait, its requests, and its errors                                                           |
+| `input.rs`            | Keys, finished text, mouse events, pastes, and focus changes                                                     |
+| `screen.rs`           | The screen: rows of spans with one look each, the cursor, the modes, and the scroll position                     |
+| `address.rs`          | The real address of a link, and which kinds open. The app uses it for links in messages too                      |
+| `text.rs`             | Clean a title or a program's name, and show hidden characters, like `<U+200B>`, for a paste and the trust screen |
+| `ghostty.rs`          | `GhosttyCore`: set up the library, feed it, collect what programs ask for, and measure text                      |
+| `ghostty/sys.rs`      | The C functions, structs, and numbers of the library that tako uses                                              |
+| `ghostty/owned.rs`    | Free each library object once                                                                                    |
+| `ghostty/effects.rs`  | The callbacks: answers, titles, sizes, and clipboard writes                                                      |
+| `ghostty/encode.rs`   | Encode keys, the mouse, pastes, and focus                                                                        |
+| `ghostty/links.rs`    | Find the link at a cell                                                                                          |
+| `ghostty/select.rs`   | Select and copy text                                                                                             |
+| `ghostty/snapshot.rs` | Write and restore a terminal snapshot                                                                            |
+| `ghostty/view.rs`     | Read the changed rows                                                                                            |
 
 - **Unsafe code.** Only the `ghostty` module has any.
 - **Build with no network.** Set `TAKO_GHOSTTY_FOLDER` to a folder with `ghostty-vt-1.1.0.xcframework.zip`. The sha256 is checked there too.
