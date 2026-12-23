@@ -1,4 +1,3 @@
-use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -7,10 +6,10 @@ use gpui::{Modifiers, MouseButton, VisualTestContext, WindowHandle, point, px};
 use super::*;
 use crate::editor::question::Leaving;
 use crate::palette::panel::PalettePanel;
+use crate::palette::rows::Pick;
 use crate::palette::view::{PickRow, WAIT_FOR_FILES};
 use crate::shortcut::fake::FakeHost;
 use crate::ui_tests::shortcut::{give_tako_shortcuts, press_the_shortcut, use_another_app};
-use crate::workspace::Workspace;
 
 struct OverAnotherApp {
     harness: Harness,
@@ -78,6 +77,13 @@ impl OverAnotherApp {
         self.panel(cx)
             .read_with(cx, |panel, cx| read(panel.view().read(cx), cx))
             .unwrap()
+    }
+
+    fn lists_the_action(&self, name: &str, cx: &mut TestAppContext) -> bool {
+        self.read(cx, |palette, _| {
+            let mut rows = palette.groups().iter().flat_map(|group| &group.rows);
+            rows.any(|row| matches!(&row.pick, Pick::Action(action) if action.0.name == name))
+        })
     }
 
     fn run(&self, title: &str, cx: &mut TestAppContext) {
@@ -207,22 +213,18 @@ fn the_window_opens_only_when_the_row_needs_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn close_window_opens_no_window_to_close(cx: &mut TestAppContext) {
+fn close_window_is_hidden_when_no_window_is_open(cx: &mut TestAppContext) {
     let app = OverAnotherApp::with_the_window_closed(two_sessions(), cx);
-    let opened = Rc::new(Cell::new(0));
-    let count = Rc::clone(&opened);
-    cx.update(|cx| {
-        cx.observe_new(move |_: &mut Workspace, _, _| count.set(count.get() + 1))
-            .detach()
-    });
-    app.run("Close window", cx);
-    assert!(!app.is_open(cx));
-    assert_eq!(opened.get(), 0);
+    assert!(!app.lists_the_action("Close window", cx));
+    assert!(app.lists_the_action("Quit tako", cx));
+    app.type_text("close window", cx);
+    assert!(!app.lists_the_action("Close window", cx));
 }
 
 #[gpui::test]
 fn close_window_closes_the_window_behind_the_other_app(cx: &mut TestAppContext) {
     let app = OverAnotherApp::with_the_window_open(two_sessions(), cx);
+    assert!(app.lists_the_action("Close window", cx));
     app.run("Close window", cx);
     assert!(!window_is_open(cx));
 }

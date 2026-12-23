@@ -198,7 +198,7 @@ fn nothing_typed(lists: &Lists) -> Vec<Group> {
         (labels::SESSIONS, first_rows(others)),
         (
             labels::ACTIONS,
-            registry::actions()
+            registry::actions_to_list(lists.now)
                 .filter(|action| action.when.is_now(lists.now))
                 .map(|action| action_row(action, lists.now))
                 .collect(),
@@ -368,7 +368,7 @@ fn ranked_rows(query: &str, candidates: &[Candidate], limit: usize) -> (Vec<Row>
 }
 
 fn action_candidates(query: &str, lists: &Lists) -> Vec<Candidate> {
-    registry::actions()
+    registry::actions_to_list(lists.now)
         .map(|action| Candidate {
             names: names_of(action, query),
             row: action_row(action, lists.now),

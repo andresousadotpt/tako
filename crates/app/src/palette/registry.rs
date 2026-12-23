@@ -10,6 +10,7 @@ use crate::{appearance, delete_session, labels, session_header, shell, workspace
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
     Always,
+    AWindowIsOpen,
     TakesAFolder,
     HasAnArm,
     ArmRunning,
@@ -54,9 +55,15 @@ pub fn actions() -> impl Iterator<Item = &'static PaletteAction> {
     LISTS.into_iter().flatten()
 }
 
+pub fn actions_to_list(now: &Now) -> impl Iterator<Item = &'static PaletteAction> {
+    let has_a_window = now.window_open;
+    actions().filter(move |action| action.when != When::AWindowIsOpen || has_a_window)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Now {
     pub linked: bool,
+    pub window_open: bool,
     pub on_new_session_page: bool,
     pub session_open: bool,
     pub has_an_arm: bool,
@@ -87,8 +94,8 @@ impl When {
     }
 
     pub fn blocked(self, now: &Now) -> Option<String> {
-        let needs_no_session =
-            self == When::Always || (self == When::TakesAFolder && now.on_new_session_page);
+        let needs_no_session = matches!(self, When::Always | When::AWindowIsOpen)
+            || (self == When::TakesAFolder && now.on_new_session_page);
         if needs_no_session {
             return None;
         }

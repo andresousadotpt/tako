@@ -143,7 +143,7 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 - **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. The card is centered, 150 px from the top of the screen. tako turns off the shadow macOS adds, because it draws a box around the clear part. It's a new view each time, so it always opens empty.
 - **What closes the panel:** Esc, ⌥ Space, ⌘K, Cmd+W, a click outside the card, and losing the focus. If you leave while a task starts, the panel stays until the task has started, so an error isn't lost.
 - **Enter in the panel** closes it. If the row needs the main window, tako opens or shows that window, brings tako to the front, and runs the row there. Quit, Stop all and quit, and the appearance actions need no window.
-- **Close window in the panel** closes the main window and leaves the other app in front. With no window open, it does nothing.
+- **Close window in the panel** closes the main window and leaves the other app in front. With no window open, the palette doesn't list it, not even when you type its name.
 - **Pick a folder in the panel:** macOS's folder picker opens from the main window, with your text in its palette.
 - **A question in the main window,** like the one about unsaved files, comes first. An action you pick in the panel then only shows that window.
 - **Cmd+Q in the panel** quits tako. With unsaved files, tako comes to the front and asks first.
@@ -430,8 +430,14 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-- **Close window with no window open.** The row shows in the panel and does nothing. Should it hide, or show in gray with a reason? No drawing shows either.
-- **Another app with a normal shortcut.** macOS doesn't tell tako, so no text can warn you. Is the first-time text enough?
+No open questions.
+
+What @andresousadotpt decided on 2026-12-23, with the build of ⌥ Space:
+
+- **Close window is hidden** when no window is open ([Overlay and panel](#overlay-and-panel)).
+- **The first-time text is enough** when another app has a normal ⌥ Space, because macOS doesn't tell tako ([The global shortcut](#the-global-shortcut)).
+- **tako uses `raw-window-handle` directly,** to turn off the panel's macOS shadow. It needs no ADR: GPUI already brings it.
+- **"macOS refused ⌥ Space."** looks like [screen 49](../../design/previews/scale/49-palette-shortcut-taken.png), with other words.
 
 What @andresousadotpt decided on 2026-12-23, with screens 191 and 193:
 

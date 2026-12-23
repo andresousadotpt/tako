@@ -31,7 +31,7 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         name: "Close window",
         keywords: &[],
         icon: IconName::X,
-        when: When::Always,
+        when: When::AWindowIsOpen,
         action: || Box::new(CloseWindow),
     },
     PaletteAction {

@@ -316,6 +316,7 @@ impl PaletteView {
     fn now(&self, cx: &App) -> Now {
         let anywhere = Now {
             linked: self.linked(cx),
+            window_open: self.session_view.is_some(),
             on_new_session_page: self.on_new_session_page,
             session_open: self.session.is_some(),
             ..Now::default()
