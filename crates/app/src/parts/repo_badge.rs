@@ -16,7 +16,7 @@ pub enum BadgeSize {
 }
 
 impl BadgeSize {
-    fn side(self) -> f32 {
+    pub const fn side(self) -> f32 {
         match self {
             BadgeSize::Small => 14.0,
             BadgeSize::Medium => 16.0,

@@ -473,3 +473,66 @@ fn you_keep_your_place_on_a_side_effect_that_gets_a_new_first_file(cx: &mut Test
     let after = bounds(&harness, "side-effect:/w/api/a.test.ts", cx);
     assert!((after.top() - place.top()).abs() < px(20.), "{after:?}");
 }
+
+fn left_of_the_text(harness: &Harness, place: usize, cx: &mut TestAppContext) -> Pixels {
+    let names = ["why-text-0", "why-text-1", "why-text-2"];
+    bounds(harness, names[place], cx).left()
+}
+
+#[gpui::test]
+fn repos_that_share_your_prompt_show_it_once_with_a_badge_for_each(cx: &mut TestAppContext) {
+    let whys = json!([
+        why("sync", WHY, "writer"),
+        why("api", LONG_WHY, "prompt"),
+        why("web", LONG_WHY, "prompt"),
+    ]);
+    let harness = open(a_story_with_whys(&whys), cx);
+    assert!(!is_shown(&harness, "why-text-2", cx));
+    let badges = ["why-badge-1-0", "why-badge-1-1"].map(|badge| bounds(&harness, badge, cx));
+    assert_eq!(badges[1].left(), badges[0].right() + px(4.));
+
+    let text = bounds(&harness, "why-text-1", cx);
+    assert_eq!(text.left(), badges[1].right() + px(8.));
+    assert_eq!(left_of_the_text(&harness, 0, cx), text.left());
+    let mark = bounds(&harness, "why-mark-1", cx);
+    assert_eq!(mark.top(), text.top());
+    assert_eq!(text.right(), mark.left() - px(16.));
+}
+
+#[gpui::test]
+fn four_badges_get_their_own_line_above_the_prompt(cx: &mut TestAppContext) {
+    let whys = json!([
+        why("sync", WHY, "writer"),
+        why("api", LONG_WHY, "prompt"),
+        why("web", LONG_WHY, "prompt"),
+        why("infra", LONG_WHY, "prompt"),
+        why("docs", LONG_WHY, "prompt"),
+    ]);
+    let harness = open(a_story_with_whys(&whys), cx);
+    let pane = bounds(&harness, "side-pane", cx);
+    let writers_badge = bounds(&harness, "why-badge-0-0", cx);
+    let last_badge = bounds(&harness, "why-badge-1-3", cx);
+    let text = bounds(&harness, "why-text-1", cx);
+    let mark = bounds(&harness, "why-mark-1", cx);
+    assert_eq!(text.left(), writers_badge.right() + px(8.));
+    assert_eq!(left_of_the_text(&harness, 0, cx), text.left());
+    assert_eq!(text.top(), mark.top() + px(22.));
+    assert!(last_badge.bottom() < text.top());
+    assert_eq!(text.right(), pane.right() - px(16.));
+    assert_eq!(mark.right(), text.right());
+}
+
+#[gpui::test]
+fn many_badges_wrap_and_all_show(cx: &mut TestAppContext) {
+    let repos: Vec<String> = (0..40).map(|number| format!("repo-{number}")).collect();
+    let mut whys = vec![why("sync", WHY, "writer")];
+    whys.extend(repos.iter().map(|repo| why(repo, WHY, "prompt")));
+    let harness = open(a_story_with_whys(&json!(whys)), cx);
+    let first = bounds(&harness, "why-badge-1-0", cx);
+    let last = bounds(&harness, "why-badge-1-39", cx);
+    let mark = bounds(&harness, "why-mark-1", cx);
+    let text = bounds(&harness, "why-text-1", cx);
+    assert!(last.top() > first.bottom());
+    assert!(last.right() < mark.left());
+    assert!(text.top() >= last.bottom());
+}

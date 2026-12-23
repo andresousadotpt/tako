@@ -20,6 +20,7 @@ pub mod repo_badge;
 pub mod sheet;
 pub mod status_line;
 pub mod story_row;
+pub mod story_why;
 pub mod tabs;
 pub mod terminal;
 pub mod toggle;

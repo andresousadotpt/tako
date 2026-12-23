@@ -15,6 +15,15 @@ const STATES: &str = "138-diff-story-states";
 const PROMPT: &str = "Add retry with backoff to the sync client.\nDon't send a write twice.";
 const LONG_PROMPT: &str = "Add retry with backoff to the sync client. Writes fail on flaky Wi-Fi, and people press Save again, so the server gets the same write twice. Try 3 times and wait longer each time. Send a key with each batch, so the server saves it once. Show “Retrying…” in the web app while it waits, and keep the…";
 
+const SHORT_WHYS: (&str, &str) = (
+    "Writes failed on flaky Wi-Fi, and a retry by hand sent some of them twice.",
+    PROMPT,
+);
+const LONG_WHYS: (&str, &str) = (
+    "Writes failed on flaky Wi-Fi, and a retry by hand sent some of them twice. The client now sends the same key with each try, so the server saves a batch only once.",
+    LONG_PROMPT,
+);
+
 const TEST_CHANGE: &str = r"@@ -1,20 +1,62 @@
 {above} test('sends a batch once', async () => {
    await push(batch)
@@ -204,7 +213,10 @@ fn why_per_repo() -> Arc<FakeTakod> {
     tell(both_repos(), whys, main_change(), side_effects())
 }
 
-fn why_from_two_places(from_the_writer: &str, prompt: &str) -> Arc<FakeTakod> {
+fn why_from_two_places(
+    (from_the_writer, prompt): (&str, &str),
+    with_the_prompt: &[&str],
+) -> Arc<FakeTakod> {
     let why = |repo: &str, text: &str, from: &str| {
         json!({
             "text": text,
@@ -212,25 +224,20 @@ fn why_from_two_places(from_the_writer: &str, prompt: &str) -> Arc<FakeTakod> {
             "from": from,
         })
     };
-    let whys = vec![
-        why(SYNC, from_the_writer, "writer"),
-        why(WEB, prompt, "prompt"),
-    ];
+    let mut whys = vec![why(SYNC, from_the_writer, "writer")];
+    whys.extend(
+        with_the_prompt
+            .iter()
+            .map(|repo| why(repo, prompt, "prompt")),
+    );
     tell(both_repos(), whys, main_change(), side_effects())
 }
 
-fn short_why_from_two_places() -> Arc<FakeTakod> {
-    why_from_two_places(
-        "Writes failed on flaky Wi-Fi, and a retry by hand sent some of them twice.",
-        PROMPT,
-    )
-}
-
-fn long_why_from_two_places() -> Arc<FakeTakod> {
-    why_from_two_places(
-        "Writes failed on flaky Wi-Fi, and a retry by hand sent some of them twice. The client now sends the same key with each try, so the server saves a batch only once.",
-        LONG_PROMPT,
-    )
+fn smallest_pane() -> Look {
+    Look {
+        window: (NARROWEST_WITH_A_PANE, SCREEN_HEIGHT),
+        ..DIFF
+    }
 }
 
 fn no_why() -> Arc<FakeTakod> {
@@ -300,24 +307,33 @@ fn diff_story_states() {
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn why_from_two_places_screens() {
+    let mockup = "168-why-from-two-places";
     let narrow = Look {
         window: NARROW,
         ..DIFF
     };
-    let smallest_pane = Look {
-        window: (NARROWEST_WITH_A_PANE, SCREEN_HEIGHT),
-        ..DIFF
-    };
+    let short = || why_from_two_places(SHORT_WHYS, &[WEB]);
+    let long = || why_from_two_places(LONG_WHYS, &[WEB]);
     for (size, look) in [
         ("", DIFF),
         ("-narrow", narrow),
-        ("-smallest", smallest_pane),
+        ("-smallest", smallest_pane()),
     ] {
-        let render = |length: &str, takod: fn() -> Arc<FakeTakod>| {
-            let name = format!("168-{length}{size}");
-            preview_pane(&name, "168-why-from-two-places", takod, look);
-        };
-        render("short", short_why_from_two_places);
-        render("long", long_why_from_two_places);
+        preview_pane(&format!("168-short{size}"), mockup, short, look);
+        preview_pane(&format!("168-long{size}"), mockup, long, look);
+    }
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn one_prompt_for_several_repos_screens() {
+    let mockup = "178-one-prompt-two-repos";
+    let two_repos = || why_from_two_places(SHORT_WHYS, &["api", WEB]);
+    let long = || why_from_two_places(LONG_WHYS, &["api", WEB]);
+    let four_repos = || why_from_two_places(SHORT_WHYS, &["api", WEB, "infra", "docs"]);
+    for (size, look) in [("", DIFF), ("-smallest", smallest_pane())] {
+        preview_pane(&format!("178-two-repos{size}"), mockup, two_repos, look);
+        preview_pane(&format!("178-long{size}"), mockup, long, look);
+        preview_pane(&format!("178-four-repos{size}"), mockup, four_repos, look);
     }
 }

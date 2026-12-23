@@ -53,6 +53,7 @@ mod transcript_view;
 mod tray;
 mod trust;
 mod unlisted_changes;
+mod why_lines;
 mod workspace;
 
 #[cfg(test)]
