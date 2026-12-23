@@ -359,7 +359,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 **When a server may start.** All of these must hold:
 
-1. The folder belongs to a repo, so it has a repo ID.
+1. The folder belongs to a repo, so it has a repo ID. Without one, tako has no place to keep your choice. The status line says "rust-analyzer is off. It needs a git repo with a commit", with no button ([screen 167](../../design/previews/editor/167-language-server-no-repo.png)).
 2. Its trust state isn't `untrusted` or `changed`.
 3. Your choice covers this language and this folder.
 4. You accepted every program file in this folder.
@@ -617,7 +617,7 @@ language_servers:
 | `state`                                    | Meaning                                                                                                        |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `ask`                                      | You haven't chosen for this repo and language                                                                  |
-| `off`                                      | A rule keeps it off. `reason` says which: `your_choice`, `arms_worktree`, `untrusted`, or `rust_analyzer_toml` |
+| `off`                                      | A rule keeps it off. `reason`: `your_choice`, `arms_worktree`, `untrusted`, `rust_analyzer_toml`, or `no_repo` |
 | `changed`                                  | A program file has a version you didn't accept. `reason` names the file                                        |
 | `not_installed`                            | The program isn't there, or it's too old                                                                       |
 | `starting`, `running`, `stopped`, `failed` | See the diagram above                                                                                          |

@@ -65,3 +65,9 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 61. [138-diff-story-states-dark.png](138-diff-story-states-dark.png): edge case: the same in dark
 62. [139-diff-story-narrow.png](139-diff-story-narrow.png): edge case: a narrow window, with the diff story open
 63. [139-diff-story-narrow-dark.png](139-diff-story-narrow-dark.png): edge case: the same in dark
+64. [164-review-card-another-project.png](164-review-card-another-project.png): edge case: the review card when the branch goes to another project, like your fork
+65. [164-review-card-another-project-dark.png](164-review-card-another-project-dark.png): edge case: the same in dark
+66. [165-review-card-states.png](165-review-card-states.png): edge case: why **Push and open** can't start, and a push to another host
+67. [165-review-card-states-dark.png](165-review-card-states-dark.png): edge case: the same in dark
+68. [166-push-stopped.png](166-push-stopped.png): edge case: a push while it runs, each way it can stop at the commit or the links, and the session in the sidebar
+69. [166-push-stopped-dark.png](166-push-stopped-dark.png): edge case: the same in dark

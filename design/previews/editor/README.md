@@ -22,3 +22,5 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 18. [120-changed-on-disk-dark.png](120-changed-on-disk-dark.png): screen 77 in dark
 19. [121-menu-dark.png](121-menu-dark.png): screen 88 in dark
 20. [124-markdown-file.png](124-markdown-file.png): a Markdown file in the right pane and expanded, in light and dark
+21. [167-language-server-no-repo.png](167-language-server-no-repo.png): the status line when the folder has no repo ID, so tako can't keep your choice
+22. [167-language-server-no-repo-dark.png](167-language-server-no-repo-dark.png): the same in dark
