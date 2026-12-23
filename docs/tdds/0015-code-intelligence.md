@@ -26,23 +26,32 @@ It follows these docs:
 
 One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-feature/12-editor.png). Its hover card says "used in 4 places", "F12 Go to definition", and "⇧F12 Find uses". Its status line says "No problems". [Screen 6, Palette](../../design/previews/scale/6-palette.png) shows the palette, but no symbols or text matches.
 
-**Everything else has no mockup.** Step 1 of the [Plan](#plan) draws these, in light and dark. You approve each one before a step builds it. This TDD says what each one must show, not how it looks.
+You approved these on 2026-12-23. Each one is in light and dark.
 
-| Missing mockup    | What it must show                                                                                          |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| List of places    | Uses, definitions, or implementations, by file, with the line of code. Loading, none, and "500 of 1,204"   |
-| Symbols in a file | The tree of names in the file, with a filter, and the path to your caret above the text                    |
-| Same symbol       | The other uses of the name at your caret, lit in the text                                                  |
-| Folding           | The fold arrow, and a folded block                                                                         |
-| Problems list     | Problems by file, and how you step through them                                                            |
-| Palette groups    | A Symbols group, and a Text group with the line that matches                                               |
-| Completion        | The list, the picked row, and its docs                                                                     |
-| Signature help    | The function's parameters, with the one you're typing                                                      |
-| Quick fixes       | The menu at a problem, and the refactorings in it                                                          |
-| Rename            | The field over the name                                                                                    |
-| Edit preview      | The files a change touches with their diffs, **Apply**, **Cancel**, and the state "Writer is working here" |
-| Calls             | The tree of callers and callees                                                                            |
-| Inlay hints       | Types and parameter names between your code                                                                |
+| Screen                                                                                                             | What it decides                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| [140 Find uses](../../design/previews/code-intelligence/140-find-uses.png)                                         | The list of places at the bottom of the editor                                                                |
+| [141 The list of places: more states](../../design/previews/code-intelligence/141-places-states.png)               | Definitions, implementations, too many, none, loading, a server that fails, and the hover card with its count |
+| [142 The editor's menu, with every action](../../design/previews/code-intelligence/142-menu-with-every-action.png) | Every row, and which ones are gray when no language server runs                                               |
+| [143 Symbols in the file](../../design/previews/code-intelligence/143-symbols-in-the-file.png)                     | The names around your caret, the tree, and its filter                                                         |
+| [144 Same symbol and folding](../../design/previews/code-intelligence/144-same-symbol-and-folding.png)             | The other uses, lit in the text. The fold arrows, and a folded block                                          |
+| [145 Problems list](../../design/previews/code-intelligence/145-problems-list.png)                                 | The list, and the card that F8 opens                                                                          |
+| [146 Find uses, narrow window](../../design/previews/code-intelligence/146-find-uses-narrow.png)                   | The list at 900 px                                                                                            |
+
+140, 141, and 146 show the editor of step 2. From step 3 on, those screens also have the row with the names around your caret, and the column for the fold arrows. That column moves the code 18 px to the right.
+
+**The rest has no mockup yet.** Step 1 of the [Plan](#plan) draws these, in light and dark. You approve each one before a step builds it. This TDD says what each one must show, not how it looks.
+
+| Missing mockup | What it must show                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| Palette groups | A Symbols group, and a Text group with the line that matches                                               |
+| Completion     | The list, the picked row, and its docs                                                                     |
+| Signature help | The function's parameters, with the one you're typing                                                      |
+| Quick fixes    | The menu at a problem, and the refactorings in it                                                          |
+| Rename         | The field over the name                                                                                    |
+| Edit preview   | The files a change touches with their diffs, **Apply**, **Cancel**, and the state "Writer is working here" |
+| Calls          | The tree of callers and callees                                                                            |
+| Inlay hints    | Types and parameter names between your code                                                                |
 
 ### What the language servers can do
 
@@ -187,7 +196,7 @@ These stay out for now. tako adds one when you miss it:
 
 ### Keys
 
-These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the editor's menu ([screen 88](../../design/previews/editor/88-menu.png)) and in the palette.
+These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the palette.
 
 | Key  | Action              | Key     | Action                       |
 | ---- | ------------------- | ------- | ---------------------------- |
@@ -197,6 +206,9 @@ These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. E
 | ⌘T   | Symbols in the repo | F2      | Rename                       |
 | ⇧⌘F  | Text search         | ⇧⌥F     | Format                       |
 | ⇧⌘M  | Problems list       | F8, ⇧F8 | Next and previous problem    |
+| ⌥⌘[  | Fold                | ⌥⌘]     | Unfold                       |
+
+**The editor's menu** has every action except fold and unfold, in one list ([screen 142](../../design/previews/code-intelligence/142-menu-with-every-action.png)). A row comes with the step that builds its action. **Go to declaration** shows only in a Rust file, under **Go to definition**. A row that needs a language server is gray when none runs.
 
 ⌘T finds symbols only while the editor has the focus. Elsewhere in a session, it's [Open in terminal](0016-terminal.md#where-terminals-live).
 
@@ -204,15 +216,35 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 
 ### Read code
 
-- **Places.** One list serves uses, definitions, type definitions, implementations, and, for Rust, declarations. Rows go by file, each with its line of code. One answer opens at once. At most 500 show, with the full count. "Used in 4 places" on the hover card comes from the same request, sent after the card shows.
-- **Symbols in the file** is the tree of names. The names around your caret show above the text, and a click opens the tree there. Without a server, tree-sitter's `tags.scm` gives a flat list.
-- **Same symbol.** When your caret rests for 150 ms, the other uses in the file light up.
-- **Folding** is the library's.
-- **Problems list.** All problems of the files you have open in this session. Both servers give problems for open files only, so tako says "in open files". Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems.
+- **List of places.** One list serves uses, definitions, type definitions, implementations, and, for Rust, declarations. Rows go by file, each with its line of code. One answer opens at once. At most 500 show, with the full count. "Used in 4 places" on the hover card comes from the same request, sent after the card shows.
+- **Where lists show.** The list of places, the problems list, and Calls share one place at the bottom of the editor, one at a time. ↵ opens a row, and the list stays open. × or Esc closes it.
+- **Symbols in the file** is the tree of names, with a word for each kind, like "method". The names around your caret show in a row under the file's path. A click on that row opens the tree there. Without a server, tree-sitter's `tags.scm` gives a flat list.
+- **Same symbol.** When your caret rests for 150 ms, the other uses in the file get a `nav_highlight` background. Ice blue stays for the selection and for matches. The contrast check of the syntax themes ([TDD 0012](0012-editor.md#syntax-themes)) gets `nav_highlight` too.
+- **Folding** is the library's. A folded block shows how many lines it hides, like "4 lines".
+- **Problems list.** All problems of the files you have open in this session. Both servers give problems for open files only, so tako says "in open files". Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 moves your caret to the next problem and opens a card with its message. The status line says "Problem 2 of 3".
 - **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types.
 - **Calls** shows who calls a function, and what it calls. Each level loads when you open it.
 - **Inlay hints** show types and parameter names. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
 - **Semantic colors** let the server say that a name is a parameter or a type. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
+
+### Go to definition, or find uses
+
+**Cmd+click and F12 do what fits the place you're at.** You decided this on 2026-12-23.
+
+| You're on             | What happens                   |
+| --------------------- | ------------------------------ |
+| A use of a name       | tako goes to its definition    |
+| The definition itself | tako finds its uses, like ⇧F12 |
+
+On the definition, one use opens at once. Several show in the [list of places](../../design/previews/code-intelligence/140-find-uses.png), without the definition. With none, the list says "No uses found".
+
+VS Code and Zed do the same by default. VS Code finds the uses when the definition is the place you're at ([source][vscode-alternative]). Zed finds them when there is no definition to go to ([settings][zed-settings]).
+
+**How tako knows.** In gpui-base, Cmd+click and F12 both pass the target to `show_document`. tako compares it with the place you asked from. If the target contains that place, you're on the definition.
+
+**When a server gives no answer there,** gpui-base does nothing: it calls no `show_document`, and it underlines nothing for Cmd+click. So tako's own definition provider must handle that case too.
+
+**To check in step 2:** nobody has tested what rust-analyzer and `tsc` answer on a definition: its own place, or nothing.
 
 ### Text search
 
@@ -417,33 +449,34 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 ### Tests
 
 - **Unit, edit sets:** random edits in random order give the same text as one by one. Overlaps, an emoji before the edit, `\r\n`, a new file, a renamed file, a path outside, and a link that leaves the worktree. The caret stays on its word. Undo gives back the exact text.
+- **Go to definition, or find uses:** a click on a use, on a definition with several uses, with one use, and with none. Each one with Cmd+click and with F12, with a server that answers the definition's own place, and with one that answers nothing.
 - **Unit, completion:** filter, ranking, the cap, and what opens the list, also in a blank.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
 - **Text search:** the same matches as `rg` on a sample repo, plus a match in unsaved text.
-- **On a real Mac,** in `make test-mac`, with both real servers: uses, a rename over two files from a use and from the definition, a quick fix, and a format.
+- **On a real Mac,** in `make test-mac`, with both real servers: uses, Cmd+click and F12 on a definition and on a use, a rename over two files from a use and from the definition, a quick fix, and a format.
 
 ## Plan
 
 It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on its own and leaves tako working.
 
-| Step | What ships                                                                                                                                                                                                               |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | **Mockups.** Each one from [Mockup screens](#mockup-screens). You approve each before its step starts                                                                                                                    |
-| 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions                                                                                  |
-| 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                           |
-| 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                           |
-| 5    | **Symbols in the repo,** in the palette. Needs #40                                                                                                                                                                       |
-| 6    | **Text search in the repo.** Needs no server, so it can also go first                                                                                                                                                    |
-| 7    | **Completion**                                                                                                                                                                                                           |
-| 8    | **Signature help**                                                                                                                                                                                                       |
-| 9    | **Edits in one file.** The edit set, format, quick fixes, and organize imports                                                                                                                                           |
-| 10   | **Edits in many files.** The preview, the rules for arms, undo over files, and rename                                                                                                                                    |
-| 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                               |
-| 12   | **Calls**                                                                                                                                                                                                                |
-| 13   | **Inlay hints,** off at first                                                                                                                                                                                            |
-| 14   | **Semantic colors,** off at first. If the shifting colors bother you when you try it, it doesn't ship                                                                                                                    |
-| 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays |
+| Step | What ships                                                                                                                                                                                                                                                                                                                              |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **Mockups.** Each one from [Mockup screens](#mockup-screens). You approve each before its step starts                                                                                                                                                                                                                                   |
+| 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions. [Cmd+click and F12 on a definition](#go-to-definition-or-find-uses). The editor's menu gets its first new rows, so screens 88 and 121 go, and the preview of the menu compares with screen 142 |
+| 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                                                                                                                                          |
+| 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                                                                                                                                          |
+| 5    | **Symbols in the repo,** in the palette. Needs #40                                                                                                                                                                                                                                                                                      |
+| 6    | **Text search in the repo.** Needs no server, so it can also go first                                                                                                                                                                                                                                                                   |
+| 7    | **Completion**                                                                                                                                                                                                                                                                                                                          |
+| 8    | **Signature help**                                                                                                                                                                                                                                                                                                                      |
+| 9    | **Edits in one file.** The edit set, format, quick fixes, and organize imports                                                                                                                                                                                                                                                          |
+| 10   | **Edits in many files.** The preview, the rules for arms, undo over files, and rename                                                                                                                                                                                                                                                   |
+| 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                                                                                                                                              |
+| 12   | **Calls**                                                                                                                                                                                                                                                                                                                               |
+| 13   | **Inlay hints,** off at first                                                                                                                                                                                                                                                                                                           |
+| 14   | **Semantic colors,** off at first. If the shifting colors bother you when you try it, it doesn't ship                                                                                                                                                                                                                                   |
+| 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                                                |
 
 **New shared parts:** the list of places, the tree, and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
 
@@ -461,9 +494,11 @@ Read or run on 2026-12-21.
 - VS Code, code navigation: https://code.visualstudio.com/docs/editing/editingevolved
 - VS Code, refactoring: https://code.visualstudio.com/docs/editing/refactoring
 - VS Code, default shortcuts: https://code.visualstudio.com/docs/reference/default-keybindings
+- VS Code, what **Go to Definition** does on the definition (`editor.gotoLocation.alternativeDefinitionCommand`), read on `main` on 2026-12-23: https://github.com/microsoft/vscode/blob/main/src/vs/editor/common/config/editorOptions.ts and https://github.com/microsoft/vscode/blob/main/src/vs/editor/contrib/gotoSymbol/browser/goToCommands.ts
 - VS Code, edits over many files and their undo, on `main`: https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/bulkEdit/browser/bulkEditService.ts and https://github.com/microsoft/vscode/blob/main/src/vs/platform/undoRedo/common/undoRedoService.ts
 - Zed, code completions: https://zed.dev/docs/completions
 - Zed, all settings (format on save, inlay hints, semantic tokens): https://zed.dev/docs/reference/all-settings
+- Zed, what it does with no definition (`go_to_definition_fallback`), read on `main` on 2026-12-23: https://github.com/zed-industries/zed/blob/main/assets/settings/default.json and https://github.com/zed-industries/zed/blob/main/crates/editor/src/hover_links.rs
 - JetBrains, refactoring in RustRover: https://www.jetbrains.com/help/rust/refactoring-source-code.html
 - grep-searcher 0.1.18 (Unlicense or MIT): https://crates.io/crates/grep-searcher/0.1.18
 
@@ -471,5 +506,7 @@ Read or run on 2026-12-21.
 [vscode-refactor]: https://code.visualstudio.com/docs/editing/refactoring
 [vscode-undo]: https://github.com/microsoft/vscode/blob/main/src/vs/platform/undoRedo/common/undoRedoService.ts
 [vscode-keys]: https://code.visualstudio.com/docs/reference/default-keybindings
+[vscode-alternative]: https://github.com/microsoft/vscode/blob/main/src/vs/editor/common/config/editorOptions.ts
+[zed-settings]: https://github.com/zed-industries/zed/blob/main/assets/settings/default.json
 [zed-completions]: https://zed.dev/docs/completions
 [jb-refactor]: https://www.jetbrains.com/help/rust/refactoring-source-code.html

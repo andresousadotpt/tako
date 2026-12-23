@@ -17,3 +17,4 @@ PNG exports of [mockups.figcraft](../mockups.figcraft). One folder per page, so 
 - [terminal](terminal/README.md): page "12 Terminal". Your own shells in a session.
 - [editor](editor/README.md): page "13 Editor". The editor's other states, and the colors of code.
 - [repo-trust](repo-trust/README.md): page "14 Repo trust". You trust the config in a repo or in an arm's worktree before tako uses it.
+- [code-intelligence](code-intelligence/README.md): page "15 Code intelligence". Find uses, symbols, problems, and the rest of what a language server knows.
