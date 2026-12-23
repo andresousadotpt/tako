@@ -70,28 +70,39 @@ impl SettingsStore {
     }
 
     pub fn write(&mut self, change: &SettingsSetParams) -> Result<Vec<KeyPath>, SetError> {
+        self.write_together(std::slice::from_ref(change))
+    }
+
+    pub fn write_together(
+        &mut self,
+        changes: &[SettingsSetParams],
+    ) -> Result<Vec<KeyPath>, SetError> {
         if let Some(error) = &self.error {
             return Err(SetError::Broken(error.clone()));
         }
-        let file_value = keys::file_value(&self.values, &change.key);
-        if file_value != change.shown {
-            return Err(SetError::Conflict { file_value });
+        let mut text = self.text();
+        let mut values = self.values.clone();
+        for change in changes {
+            let file_value = keys::file_value(&values, &change.key);
+            if file_value != change.shown {
+                return Err(SetError::Conflict { file_value });
+            }
+            (text, values) = self.edit(&text, change)?;
         }
-        let (edited, values) = self.edit(change)?;
-        atomic::replace_file(&self.path, edited.as_bytes()).map_err(SetError::Write)?;
+        atomic::replace_file(&self.path, text.as_bytes()).map_err(SetError::Write)?;
         let changed = keys::changed_keys(&self.values, &values);
-        self.bytes = Some(edited.into_bytes());
+        self.bytes = Some(text.into_bytes());
         self.values = values;
         Ok(changed)
     }
 
-    fn edit(&self, change: &SettingsSetParams) -> Result<(String, Value), SetError> {
-        let text = self
-            .bytes
-            .as_deref()
-            .map(String::from_utf8_lossy)
-            .unwrap_or_default();
-        let edited = edit::set_value(&text, &change.key, &change.value).map_err(SetError::Edit)?;
+    fn text(&self) -> String {
+        let bytes = self.bytes.as_deref().unwrap_or_default();
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
+    fn edit(&self, text: &str, change: &SettingsSetParams) -> Result<(String, Value), SetError> {
+        let edited = edit::set_value(text, &change.key, &change.value).map_err(SetError::Edit)?;
         let values = parse_settings(&self.path, edited.as_bytes()).map_err(SetError::Broken)?;
         if keys::file_value(&values, &change.key) == change.value {
             Ok((edited, values))

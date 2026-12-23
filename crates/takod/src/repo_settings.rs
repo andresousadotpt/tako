@@ -32,15 +32,20 @@ pub fn read(home: &Path, repo: &RepoId) -> Result<(PathBuf, Value), FileError> {
 }
 
 pub fn write(home: &Path, repo: &RepoId, changes: &[(KeyPath, Value)]) -> Result<(), SetError> {
+    if changes.is_empty() {
+        return Ok(());
+    }
     let _one_write = ONE_WRITE_AT_A_TIME
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     create_folder(&repo_folder(home, repo)).map_err(SetError::Write)?;
     let mut store = load(&settings_path(home, repo)).map_err(SetError::Broken)?;
-    for (key, value) in changes {
-        set(&mut store, key, value)?;
-    }
-    Ok(())
+    let values = store.snapshot().values;
+    let changes: Vec<SettingsSetParams> = changes
+        .iter()
+        .map(|(key, value)| change_from(&values, key, value))
+        .collect();
+    store.write_together(&changes).map(drop)
 }
 
 pub fn read_git(home: &Path, repo: &RepoId) -> Result<GitSettings, FileError> {
@@ -104,18 +109,13 @@ fn git_value<T: serde::de::DeserializeOwned>(
     serde_json::from_value(value).map_err(|_| yaml::file_error(path, problem))
 }
 
-fn set(store: &mut SettingsStore, key: &KeyPath, value: &Value) -> Result<(), SetError> {
-    let values = store.snapshot().values;
-    let shown = key
-        .iter()
-        .fold(&values, |value, name| &value[name.as_str()])
-        .clone();
-    let change = SettingsSetParams {
+fn change_from(values: &Value, key: &KeyPath, value: &Value) -> SettingsSetParams {
+    let shown = key.iter().fold(values, |value, name| &value[name.as_str()]);
+    SettingsSetParams {
         key: key.clone(),
         value: value.clone(),
-        shown,
-    };
-    store.write(&change).map(drop)
+        shown: shown.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -160,6 +160,20 @@ mod tests {
             ..change
         };
         assert_eq!(read_git(home.path(), &repo()).unwrap(), expected);
+    }
+
+    #[test]
+    fn when_one_change_fails_none_is_saved() {
+        let text = "git:\n    host: gitlab\n    hooks: true\n";
+        let home = home_with(text);
+        let under_a_value = vec![GIT.to_string(), HOOKS.to_string(), "all".to_string()];
+        let changes = [
+            (git_key(HOST), Value::from("other")),
+            (under_a_value, Value::from(true)),
+        ];
+        assert!(write(home.path(), &repo(), &changes).is_err());
+        let path = settings_path(home.path(), &repo());
+        assert_eq!(fs::read_to_string(path).unwrap(), text);
     }
 
     #[test]
