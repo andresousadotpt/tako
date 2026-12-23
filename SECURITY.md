@@ -10,6 +10,8 @@ Report a security problem in private, never in a public issue.
 
 Only you and the maintainers see the report. We confirm it, fix it, and publish an advisory that credits you, unless you'd rather not be named.
 
+tako has no release yet. Until the first one, the maintainers can turn a low-severity report into a public issue, so anyone can fix it.
+
 ## In scope
 
 | Part             | For example                                                                                                                                     |
