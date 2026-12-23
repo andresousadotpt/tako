@@ -132,15 +132,19 @@ All text in this repo follows the `writing-style` skill. That means docs, AGENTS
 
 ### Code comments
 
-Don't write code comments. None.
+Code comments are banned. A comment can stop matching what the code does, so the code must explain itself.
 
-A comment describes the code, and it can stop matching what the code does. Read the code, not its description.
+If code needs a comment to be clear, fix the code. Keep it simple (KISS): try these in order, and stop when the code is clear.
 
-So the code must explain itself:
+1. **A better name.** It says what the variable or function holds or does.
+2. **A small function.** One job each (single responsibility). Give a block a name, not a comment.
+3. **Simpler code.** No tricks, workarounds, or hacks. Don't repeat yourself, and keep separate concerns apart.
+4. **A known solution.** First the standard library, then a crate the repo has, then a [Rust pattern](https://rust-unofficial.github.io/patterns/): a [newtype](https://rust-unofficial.github.io/patterns/patterns/behavioural/newtype.html) for an ID or a unit, an [enum](https://rust-lang.github.io/api-guidelines/type-safety.html#c-custom-type) instead of a `bool` argument, or a [guard](https://rust-unofficial.github.io/patterns/patterns/behavioural/RAII.html) that cleans up. Use a pattern only when it makes the code simpler.
+5. **A new abstraction.** Only when the other steps aren't enough.
 
-- **Clear names.** A variable or function name says what it holds or does.
-- **Small functions.** One job each. Extract a block into a named function instead of commenting it.
-- **Simple over clever.** Pick the plain solution. No tricks, no workarounds, no hacks.
-- **Fix the cause.** If code needs a comment to make sense, rewrite the code.
+`make check` and CI fail on every comment in code and config files, and on `<!-- -->` in Markdown. Only a shebang passes. A tool directive, like `# zizmor: ignore[…]`, counts as a comment.
 
-If you edit a file that already has comments, remove them and make the code clear enough without them.
+**Exceptions.** A comment is strictly necessary only when the code can't say it and something breaks without it.
+
+1. **Ask the user before you write it.** Give the exact text, why the code can't say it, and what breaks without it.
+2. **Only the user approves.** Then add it to [exceptions.toml](crates/code-comments/exceptions.toml), with their GitHub username and the date. See [the format](crates/README.md#code-comments).

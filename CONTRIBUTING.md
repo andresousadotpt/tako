@@ -19,7 +19,7 @@ make fmt
 ```
 
 - `cargo build --locked` builds all crates. See [crates/](crates/README.md). The first build downloads libghostty-vt from `release.files.ghostty.org`. To build with no network, see [Terminal core](crates/README.md#terminal-core).
-- `make check` runs the Markdown check, `cargo fmt --check`, `cargo clippy`, `cargo test`, and `cargo deny check`. Run it before you push.
+- `make check` runs the Markdown check, the [comment check](crates/README.md#code-comments), `cargo fmt --check`, `cargo clippy`, `cargo test`, and `cargo deny check`. Run it before you push.
 - `make test-e2e` builds `takod`, then runs one whole session through it on the fake agent, and checks who gets terminals. See [TDD 0004](docs/tdds/0004-tests.md#end-to-end-test).
 - `make fmt` formats the Markdown and the Rust code.
 

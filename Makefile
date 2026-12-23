@@ -14,7 +14,7 @@ ARGS ?=
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows test-mac test-hosts test-hosts-write test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -23,10 +23,13 @@ fmt: node_modules
 	$(PRETTIER) --write $(MD)
 	cargo fmt --all
 
-check: check-md check-rust
+check: check-md check-comments check-rust
 
 check-md: node_modules
 	$(PRETTIER) --check $(MD)
+
+check-comments:
+	cargo run --locked --quiet -p tako-code-comments
 
 check-rust:
 	cargo fmt --all --check

@@ -7141,6 +7141,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tako-code-comments"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml 1.2.3+spec-1.1.0",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "tree-sitter-md",
+ "tree-sitter-rust",
+ "tree-sitter-toml-ng",
+ "tree-sitter-yaml",
+]
+
+[[package]]
 name = "tako-crash"
 version = "0.1.0"
 dependencies = [

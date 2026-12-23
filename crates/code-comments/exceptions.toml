@@ -1,0 +1,19 @@
+[[not-our-file]]
+path = ".github/workflows/actions.lock"
+reason = "gh actions-lock writes it."
+
+[[not-our-file]]
+path = "Cargo.lock"
+reason = "Cargo writes it."
+
+[[not-our-file]]
+path = "crates/redact/rules/gitleaks.toml"
+reason = "An unchanged copy of gitleaks' rules. crates/redact/rules/README.md has its source and SHA-256."
+
+[[not-our-file]]
+path = "spikes/embeddings/Cargo.lock"
+reason = "Cargo writes it."
+
+[[not-our-file]]
+path = "spikes/terminal/Cargo.lock"
+reason = "Cargo writes it."

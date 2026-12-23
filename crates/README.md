@@ -1,21 +1,22 @@
 # Crates
 
-tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), seven libraries, and two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)).
+tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0002-process-model.md)), seven libraries, two test crates ([TDD 0004](../docs/tdds/0004-tests.md#parts)), and one check.
 
-| Folder                      | Crate              | What it is                                                                                                                                                                                                                                           |
-| --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [takod/](takod)             | `takod`            | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                                                                                                                                               |
-| [app/](app)                 | `tako-app`         | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                                                                                                        |
-| [cli/](cli)                 | `tako`             | The `tako` CLI                                                                                                                                                                                                                                       |
-| [protocol/](protocol)       | `tako-protocol`    | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                                                                                                          |
-| [platform/](platform)       | `tako-platform`    | The platform layer: macOS-only parts, like starting at login, a quit from the Dock, and safe file writes ([ADR 0006](../docs/adrs/0006-system.md)) and the bot sandbox                                                                               |
-| [redact/](redact)           | `tako-redact`      | Redaction: one `redact` function that removes secrets from text                                                                                                                                                                                      |
-| [search/](search)           | `tako-search`      | Fuzzy search for the command palette: `rank` finds and orders names and file paths, on `frizbee` ([ADR 0021](../docs/adrs/0021-fuzzy-search.md))                                                                                                     |
-| [crash/](crash)             | `tako-crash`       | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                                                                                            |
-| [trace/](trace)             | `tako-trace`       | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                                                                                 |
-| [terminal/](terminal)       | `tako-terminal`    | The terminal core: turn a terminal's output into a screen with libghostty-vt, and encode keys ([TDD 0016](../docs/tdds/0016-terminal.md#the-core-interface))                                                                                         |
-| [testkit/](testkit)         | `tako-testkit`     | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, `FakeCli` for `gh` and `glab`, sample tokens, [sample tasks](testkit/fixtures/tasks/README.md), a program run with a time limit, and a small HTTP `post` |
-| [integration/](integration) | `tako-integration` | The socket tests, the end-to-end test, and the `fake-agent`, `fake-cli`, `fake-language-server`, and `tako-cli` programs. Socket tests run `takod` in the test process on a temp home. The end-to-end test runs the `takod` program                  |
+| Folder                          | Crate                | What it is                                                                                                                                                                                                                                           |
+| ------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [takod/](takod)                 | `takod`              | The background daemon. A library with a thin `main`, on tokio ([TDD 0002](../docs/tdds/0002-takod.md))                                                                                                                                               |
+| [app/](app)                     | `tako-app`           | The app: the UI, built with GPUI ([ADR 0001](../docs/adrs/0001-app-shell.md))                                                                                                                                                                        |
+| [cli/](cli)                     | `tako`               | The `tako` CLI                                                                                                                                                                                                                                       |
+| [protocol/](protocol)           | `tako-protocol`      | What `takod`, the app, and the CLI send each other: messages, method names, error codes, and a small client                                                                                                                                          |
+| [platform/](platform)           | `tako-platform`      | The platform layer: macOS-only parts, like starting at login, a quit from the Dock, and safe file writes ([ADR 0006](../docs/adrs/0006-system.md)) and the bot sandbox                                                                               |
+| [redact/](redact)               | `tako-redact`        | Redaction: one `redact` function that removes secrets from text                                                                                                                                                                                      |
+| [search/](search)               | `tako-search`        | Fuzzy search for the command palette: `rank` finds and orders names and file paths, on `frizbee` ([ADR 0021](../docs/adrs/0021-fuzzy-search.md))                                                                                                     |
+| [crash/](crash)                 | `tako-crash`         | Crash reports: the panic hook, the report file, **Send**, and the `crash_reports` setting                                                                                                                                                            |
+| [trace/](trace)                 | `tako-trace`         | `tracing` for the three programs: the filter, the log files, and Tracy in dev builds                                                                                                                                                                 |
+| [terminal/](terminal)           | `tako-terminal`      | The terminal core: turn a terminal's output into a screen with libghostty-vt, and encode keys ([TDD 0016](../docs/tdds/0016-terminal.md#the-core-interface))                                                                                         |
+| [testkit/](testkit)             | `tako-testkit`       | Test helpers: `TempHome`, `MemorySecretStore`, `FakeTakod`, the fake agent's script runner, `FakeCli` for `gh` and `glab`, sample tokens, [sample tasks](testkit/fixtures/tasks/README.md), a program run with a time limit, and a small HTTP `post` |
+| [integration/](integration)     | `tako-integration`   | The socket tests, the end-to-end test, and the `fake-agent`, `fake-cli`, `fake-language-server`, and `tako-cli` programs. Socket tests run `takod` in the test process on a temp home. The end-to-end test runs the `takod` program                  |
+| [code-comments/](code-comments) | `tako-code-comments` | The check that fails on code comments. Never shipped                                                                                                                                                                                                 |
 
 ## takod
 
@@ -738,6 +739,37 @@ cargo run --release -p tako-integration --example terminal-cost \
 
 If a message changes and `PROTOCOL` doesn't, the test fails.
 
+## Code comments
+
+`make check-comments` fails on every comment that isn't approved, and prints its path, line, and text. The rule is in [AGENTS.md](../AGENTS.md#code-comments). It reads every file git tracks, and new files that git doesn't ignore.
+
+| Module       | Job                                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| `repo`       | List the repo's files with `git ls-files`                                                            |
+| `kind`       | Pick how to read a file from its name. A kind it doesn't know fails, so a new language can't slip in |
+| `grammar`    | Find comments in Rust, shell, TOML, YAML, and Markdown with tree-sitter. A file it can't parse fails |
+| `plain`      | Find comments in Makefiles, SQL, JSON, XML, tree-sitter queries, `.gitignore`, and `CODEOWNERS`      |
+| `exceptions` | Read `exceptions.toml`                                                                               |
+| `check`      | Compare the comments with the exceptions                                                             |
+
+- **Rust:** `#[doc = "…"]` counts as a comment.
+- **YAML:** a `run: |` script is read as shell.
+- **What it can't see:** a comment inside a string, like a script in a Rust string or an `awk` program in a shell script. Also code blocks in Markdown.
+
+[exceptions.toml](code-comments/exceptions.toml) has two lists. An entry that matches nothing fails, so old entries don't stay.
+
+- **`[[comment]]`:** one approved comment. Two comments with the same text need two entries.
+- **`[[not-our-file]]`:** a file that a tool writes or that we copy unchanged.
+
+```toml
+[[comment]]
+path = "scripts/example.sh"
+text = "# shellcheck disable=SC2086"
+reason = "What breaks without it."
+approved-by = "github-username"
+approved-on = "2026-12-23"
+```
+
 ## Build
 
 You need a Mac with Apple Silicon and the Xcode Command Line Tools. `rustup` installs the pinned Rust from `rust-toolchain.toml`.
@@ -750,7 +782,7 @@ make check
 - **Target:** `aarch64-apple-darwin`, macOS 15 and later. See `.cargo/config.toml`.
 - **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.0.0`, yaml-edit `=0.3.6`, and agent-client-protocol `=5.9.0`, in the root `Cargo.toml`.
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
-- **`make check`** runs the Markdown check, then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
+- **`make check`** runs the Markdown check, the [comment check](#code-comments), then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
 - **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
 - **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. It also runs [integration/tests/mac_language_servers.rs](integration/tests/mac_language_servers.rs), which needs `rust-analyzer` and TypeScript 7 on your `PATH`: a definition, and whether the project's own code runs. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
