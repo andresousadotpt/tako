@@ -279,15 +279,18 @@ impl Agents {
     }
 
     fn remember_version(&self, agent: &Agent, loaded: &Loaded) {
-        let own_version = match loaded {
+        let version = match loaded {
             Loaded::Usable(definition) => match &definition.profile.start {
-                Start::Npm(npm) => adapter::agent_version(&self.home, npm),
+                Start::Npm(npm) => Some(
+                    adapter::agent_version(&self.home, npm)
+                        .unwrap_or_else(|| format!("adapter {}", npm.version)),
+                ),
                 Start::Command(_) => agent.version.clone(),
             },
             Loaded::Broken { .. } => None,
         };
         let mut versions = self.versions();
-        match own_version {
+        match version {
             Some(version) => versions.insert(agent.name.clone(), version),
             None => versions.remove(&agent.name),
         };

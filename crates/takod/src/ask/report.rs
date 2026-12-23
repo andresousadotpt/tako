@@ -460,11 +460,13 @@ mod tests {
     }
 
     #[test]
-    fn the_adapters_version_never_shows_as_the_agents() {
+    fn an_unknown_agent_version_shows_the_adapters_and_says_so() {
         let setup = Setup::new();
         setup.write(".tako/agents/fake.yaml", FAKE_ADAPTER);
-        let versions = versions_of_a_failed_arm(&setup);
-        assert!(versions.iter().all(|version| !version.contains("Fake")));
+        assert_eq!(
+            versions_of_a_failed_arm(&setup)[1],
+            "Fake Agent adapter 0.118.1"
+        );
     }
 
     const FAKE_ADAPTER: &str = "name: fake\nshown_name: Fake Agent\nstart:\n    adapter: fake-acp\n    version: 0.118.1\n    sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9\n    agent_version: { package: fake, pointer: /version }\n";

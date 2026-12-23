@@ -156,7 +156,7 @@ Without `new`, `session.open` with the same folders reuses the newest session, b
 Later builds add `schedule`, `bot`, `push`, and `index`.
 
 - **The arm** can be running, stopped, or gone from memory. An arm that failed before it got a worktree isn't in the session file, so its message has no branch. After `takod` restarts, the last tool calls are gone, and their line is left out.
-- **The agent's version** is its own, not its adapter's: "Claude Code 2.1.347", not "Claude Code 0.118.1". For an npm adapter, it comes from the profile's [`agent_version`](../adrs/0003-agents.md#start). When `takod` can't find it, the line leaves the agent out ([Open](#open)). It's the last one the status check of `agent.list` found. The app calls `agent.list` each time it shows a session. `error.ask` never starts the agent to ask.
+- **The agent's version** is its own, not its adapter's: "Claude Code 2.1.347", not "Claude Code 0.118.1". For an npm adapter, it comes from the profile's [`agent_version`](../adrs/0003-agents.md#start). When `takod` can't find it, the line says that the version is the adapter's: "Claude Code adapter 0.118.1". It's the last one the status check of `agent.list` found. The app calls `agent.list` each time it shows a session. `error.ask` never starts the agent to ask.
 - **The file's line and column** come from the same checks as `tako check`, run again on that file.
 - **A worktree with a `path`** is a diff that didn't load, and `path` is the file. With no `path`, the worktree's folder is gone. The worktree must be one a session's arm has, or you get `-32004`. A `path` that is absolute or has `..` gets `-32602`. `takod` never reads the file: it can be deleted, and the error is git's.
 - **A terminal** is a shell that didn't start, or shells a `takod` crash ended. The folder must be one of the session's, or the worktree of one of its arms, or you get `-32004`. The message never holds the text of a terminal.
@@ -355,7 +355,7 @@ The empty state and the composer change while the session has a first message, l
 - **Tests:**
     - **Unit, redact:** `redact_counted` counts each secret once, two secrets next to each other as two, a Keychain value and a gitleaks match in one place as one, and a text with none as 0. `redact` returns the same text as before.
     - **Unit, template:** each source renders the examples above, from a fixed report. A missing fact leaves its line out. The output keeps its last 40 lines and 8 KB. A secret the cut would split is gone. A `[REDACTED]` that was there before counts in `removed`. A path in your home starts with `~`. `at` prints in its own offset.
-    - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder. An arm that failed before its worktree gives no branch. The versions hold the agent's own version, and never its adapter's. A worktree source works for a deleted file and a gone worktree. It refuses a worktree no session has, and a path that leaves the worktree. A delete source gives the folder of the repo that failed. A terminal source gives its folder, or the repo's folder for a worktree. It refuses a folder outside the session.
+    - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder. An arm that failed before its worktree gives no branch. The versions hold the agent's own version. Without one, they hold the adapter's, and say so. A worktree source works for a deleted file and a gone worktree. It refuses a worktree no session has, and a path that leaves the worktree. A delete source gives the folder of the repo that failed. A terminal source gives its folder, or the repo's folder for a worktree. It refuses a folder outside the session.
     - **Socket:** with the fake agent and `MemorySecretStore`. An arm fails with a sample token and a store value in its stderr. `error.ask` with that arm returns a session and `removed: 2`. `session.get` holds `first_message` with both as `[REDACTED]`, and the session has no arms. The session file holds no secret. `arm.start` clears `first_message`. A gone arm gives `-32004`. A file source in the tako home gives `-32022`, and again with `folder` opens the session. A diff, a list of changes, or a delete that failed gives a message with no secret. A restart of `takod` keeps `first_message`.
     - **UI, with `FakeTakod`:** push `arm.failed`, and the transcript shows the error line. Click **Ask an agent**: the app sends `error.ask` with the arm and the shown text. Answer with a session, send `app.show_session`, and reply to `session.get` with a `first_message`. The message card shows the text, the empty state says "Ask an agent" and "✓ 1 secret removed before you see it", and no `arm.start` was sent. Type a note and press Enter: `arm.start` gets the message, a blank line, and the note. With no note, it gets the message alone. Answer `-32022`: the folder picker opens, and the second `error.ask` has `folder`. A canceled pick sends nothing. A long log starts folded and opens at its end. It scrolls by whole lines, and the agent gets all of it, folded or not. The notes and the send button stay in view in short windows.
     - **Visual:** see the last plan step.
@@ -375,7 +375,6 @@ Each step ships on its own and leaves tako working.
 
 ## Open
 
-- **An unknown agent version.** When tako knows only the adapter's version, #156 asks that the line says so. What are the words? Until the user picks them, the line leaves the agent out.
 - **A long message.** The card scrolls past 16 lines, but nothing shows that it does. A mockup with a scroll hint comes first, and the user approves it before the card changes.
 
 What the user decided on 2026-12-21:
@@ -392,6 +391,10 @@ What the user decided on 2026-12-21:
 - **The agent shows by its [shown name](../adrs/0003-agents.md#shown-name),** like "Claude Code 2.1.0".
 - **The composer hides** "Starts a new Claude Code arm" while it shows the message card.
 - **A failed arm** uses the shared error line, with the output under the message. When **Ask an agent** itself fails, its error is red text under that line.
+
+What the user decided on 2026-12-23:
+
+- **When `takod` can't find the agent's own version,** the line says "Claude Code adapter 0.118.1".
 
 ## Sources
 
