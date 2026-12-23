@@ -342,6 +342,10 @@ To place a pin, `pins.rs` looks at the file in the diff now:
 3. No such line: put it on the file's header.
 4. The file isn't in the diff: leave the pin out. The card still says it all.
 
+### The sidebar
+
+`waits_for` picks the session's [status line](0008-session-view.md#permission-prompts), in blue: "Plan waiting for you", or "Compare ready · Writer on web". The second part names the arm of the open compare and the repo of the step that runs now. The app knows it once you open the session.
+
 ### What this needs from TDD 0011
 
 [TDD 0011](0011-git.md#what-takod-exposes) covers all of these. The plan view needs only the first one. Without the rest, the compare card still works, with no pins.

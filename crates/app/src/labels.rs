@@ -21,6 +21,8 @@ use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
 use crate::story_order::Section;
 
+pub mod task;
+
 pub const THREAD: &str = "Thread";
 pub const EDITOR: &str = "Editor";
 pub const DIFF: &str = "Diff";

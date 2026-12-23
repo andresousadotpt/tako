@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use tako_app::live_sessions::LiveSession;
 use tako_protocol::session::{ArmState, SessionArm};
-use tako_protocol::types::{SessionId, SessionSummary};
+use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 
 use crate::connection::Connection;
 use crate::labels;
@@ -44,7 +44,23 @@ fn line(summary: &SessionSummary, connection: &Connection) -> Option<StatusLine>
             text,
         });
     }
-    arms_line(connection.live_sessions().session(&summary.session)?)
+    let live = connection.live_sessions().session(&summary.session);
+    task_line(summary, live).or_else(|| arms_line(live?))
+}
+
+fn task_line(summary: &SessionSummary, live: Option<&LiveSession>) -> Option<StatusLine> {
+    let text = match summary.waits_for? {
+        WaitsFor::Plan => labels::task::PLAN_WAITING.to_string(),
+        WaitsFor::Compare => live.and_then(|live| live.info().task.as_ref()).map_or_else(
+            || labels::task::COMPARE_READY.to_string(),
+            labels::task::compare_ready,
+        ),
+        WaitsFor::Permission | WaitsFor::Failed => return None,
+    };
+    Some(StatusLine {
+        tone: Tone::Working,
+        text,
+    })
 }
 
 fn asking(summary: &SessionSummary, connection: &Connection) -> Option<String> {
@@ -91,6 +107,8 @@ mod tests {
     use tako_protocol::session::SessionInfo;
     use tako_protocol::storage::RepoId;
     use tako_protocol::trust::ArmConfig;
+    use tako_protocol::types::SessionState;
+    use tako_testkit::sample_task;
 
     use super::*;
 
@@ -136,6 +154,47 @@ mod tests {
     fn shown(live: &LiveSessions) -> Option<(Tone, String)> {
         let line = arms_line(live.session(&api()).unwrap())?;
         Some((line.tone, line.text))
+    }
+
+    fn waiting_for(waits_for: WaitsFor) -> SessionSummary {
+        SessionSummary {
+            session: api(),
+            folders: Vec::new(),
+            state: SessionState::NeedsYou,
+            waits_for: Some(waits_for),
+        }
+    }
+
+    fn blue(text: &str) -> Option<StatusLine> {
+        Some(StatusLine {
+            tone: Tone::Working,
+            text: text.to_string(),
+        })
+    }
+
+    #[test]
+    fn a_plan_that_waits_says_so_before_you_open_its_session() {
+        let line = task_line(&waiting_for(WaitsFor::Plan), None);
+        assert_eq!(line, blue("Plan waiting for you"));
+    }
+
+    #[test]
+    fn a_compare_says_who_works_now_once_you_open_its_session() {
+        let summary = waiting_for(WaitsFor::Compare);
+        assert_eq!(task_line(&summary, None), blue("Compare ready"));
+        let mut live = session_with(Vec::new());
+        let mut info = live.session(&api()).unwrap().info().clone();
+        info.task = Some(sample_task("compare-open"));
+        live.apply_session(info);
+        assert_eq!(
+            task_line(&summary, live.session(&api())),
+            blue("Compare ready · Writer on web")
+        );
+    }
+
+    #[test]
+    fn a_failed_arm_has_no_line_of_a_task() {
+        assert_eq!(task_line(&waiting_for(WaitsFor::Failed), None), None);
     }
 
     #[test]

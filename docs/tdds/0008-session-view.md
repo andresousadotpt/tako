@@ -348,7 +348,7 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 - **After you answer,** the buttons are off until the reply. The prompt stays until `permission.closed`. Another error shows under the composer.
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
 - **The sidebar** groups sessions as Needs you, Running, and Done, like screen 1, from each session's `state` in `session.list`. `session.state` moves a session to another group, even one you haven't opened. An empty group doesn't show. See [TDD 0005](0005-agents.md#session-state).
-- **The sidebar row's status line** shows the first of these: an open prompt, "claude-code-1 failed · 2 arms working" in red, "claude-code-1 starting · 2 arms working" in blue, or "2 arms working" in blue. Apart from open prompts, it shows only for a session you opened, since `session.list` doesn't name the arms.
+- **The sidebar row's status line** shows the first of these: an open prompt, "Plan waiting for you" or "Compare ready · Writer on web" in blue, "claude-code-1 failed · 2 arms working" in red, "claude-code-1 starting · 2 arms working" in blue, or "2 arms working" in blue. A session you haven't opened shows only an open prompt, "Plan waiting for you", or "Compare ready", since `session.list` names no arm and no task.
 - **Prompts from before the app connected:** the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
 ### Mode picker
