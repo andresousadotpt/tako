@@ -23,11 +23,13 @@ const IT_RUNS_NOWHERE: (f32, f32) = (820., 522.);
 const IT_RUNS_IN_YOUR_FOLDER: (f32, f32) = (820., 566.);
 const REPO_CODE_WITH_NO_FILES: (f32, f32) = (820., 742.);
 const SAVE: (f32, f32) = (1076., 836.);
+const ACCEPT_AND_START: (f32, f32) = (782., 809.);
 const BESIDE_THE_CARD: (f32, f32) = (1300., 600.);
 const STATUS_HEIGHT: u32 = 2 * 56;
 const STATES: &str = "editor/91-language-server-states";
 const CHOICE: &str = "editor/89-language-server-choice";
 const REVIEW: &str = "editor/90-changed-program-file";
+const REVIEW_NOT_SAVED: &str = "editor/196-changed-program-file-not-saved";
 const REPO_PROGRAM: &str = "editor/183-language-server-repo-program";
 const CHOICE_STATES: &str = "editor/190-language-server-choice-states";
 const HOVER: &str = "ship-a-feature/12-editor";
@@ -197,6 +199,15 @@ impl Preview {
     fn offers(&mut self, choices: Value) {
         self.takod
             .set_reply(method::LANGUAGE_SERVER_CHOICES, choices);
+    }
+
+    fn cant_save_with(&mut self, button: (f32, f32)) {
+        self.takod.fail_with(
+            method::LANGUAGE_SERVER_CHOOSE,
+            RpcError::internal("No space left on device"),
+        );
+        self.click(button);
+        self.point_at(BESIDE_THE_CARD.0, BESIDE_THE_CARD.1);
     }
 
     fn press_status_button(&mut self) {
@@ -450,18 +461,10 @@ fn language_server_choice_state_screens() {
         open(preview);
         preview.click(IT_RUNS_NOWHERE);
     });
-    let cant_save = |preview: &mut Preview| {
-        preview.takod.fail_with(
-            method::LANGUAGE_SERVER_CHOOSE,
-            RpcError::internal("No space left on device"),
-        );
-    };
     preview_editor("190-cant-save", CHOICE_STATES, WINDOW, |preview| {
         open(preview);
         preview.click(REPO_CODE_WITH_NO_FILES);
-        cant_save(preview);
-        preview.click(SAVE);
-        preview.point_at(BESIDE_THE_CARD.0, BESIDE_THE_CARD.1);
+        preview.cant_save_with(SAVE);
     });
 }
 
@@ -523,11 +526,16 @@ fn changed_program_file_screens() {
     );
     offered["run_in"] = json!("everywhere");
     offered["repo_code"] = json!("off");
-    preview_editor("90-changed-program-file", REVIEW, WINDOW, |preview| {
+    let open = |preview: &mut Preview| {
         preview.open_retry(1, &changed);
         preview.arm_edits("native/rust-toolchain.toml");
         preview.expand();
         asks(preview, &changed, offered.clone());
+    };
+    preview_editor("90-changed-program-file", REVIEW, WINDOW, open);
+    preview_editor("196-cant-save", REVIEW_NOT_SAVED, WINDOW, |preview| {
+        open(preview);
+        preview.cant_save_with(ACCEPT_AND_START);
     });
 }
 

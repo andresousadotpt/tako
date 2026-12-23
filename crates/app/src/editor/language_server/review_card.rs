@@ -1,5 +1,6 @@
 use gpui::{
-    Context, Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div, px,
+    Context, Div, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement,
+    Styled, div, px,
 };
 use gpui_component::scroll::ScrollableElement;
 use tako_protocol::language_server::ProgramFile;
@@ -7,6 +8,7 @@ use tako_protocol::trust::LineChange;
 
 use super::card::{Card, Placed};
 use super::choice_card::PADDING;
+use super::failed_save::{ask_about_failed_save, cant_ask, failed_save_text};
 use super::labels;
 use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
@@ -19,11 +21,14 @@ use crate::theme::{TakoTheme, hsla};
 const WIDTH: f32 = 600.;
 const FROM_THE_STATUS_LINE: f32 = 35.;
 const LINE: f32 = 19.;
+const ABOVE_THE_BUTTONS: f32 = 14.;
+const ABOVE_THE_BUTTONS_AFTER_A_FAILED_SAVE: f32 = 18.;
 
 pub fn review_card(
     card: &Card,
     changed: &ProgramFile,
     changed_by: Option<&str>,
+    ask_error: Option<SharedString>,
     cx: &Context<EditorView>,
 ) -> Placed {
     let choice = &card.choice;
@@ -40,14 +45,7 @@ pub fn review_card(
                 .line_height(px(LINE))
                 .child(labels::why_it_stopped(language, choice.here)),
         )
-        .child(changed_file(changed, cx))
-        .child(
-            div()
-                .pt(px(2.))
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(cx.palette().muted))
-                .child(labels::not_now_keeps_it_off(language)),
-        );
+        .child(changed_file(changed, cx));
     let shown = raised(12., cx)
         .debug_selector(|| "program-file-review".to_string())
         .text_role(TextRole::Body, cx)
@@ -60,7 +58,7 @@ pub fn review_card(
                 .overflow_y_scrollbar()
                 .child(body),
         )
-        .child(buttons(cx));
+        .child(foot(card, ask_error, cx));
     Placed {
         card: shown,
         width: WIDTH,
@@ -121,24 +119,46 @@ fn changed_file(file: &ProgramFile, cx: &Context<EditorView>) -> Div {
         )
 }
 
-fn buttons(cx: &Context<EditorView>) -> Div {
+fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
     div()
         .flex()
+        .flex_col()
         .flex_none()
-        .justify_end()
-        .gap(px(8.))
         .px(px(PADDING - 1.))
         .pt(px(14.))
         .pb(px(16.))
+        .text_role(TextRole::Detail, cx)
+        .child(foot_text(card, cx))
+        .child(buttons(card.has_failed_save(), cx))
+        .children(ask_error.map(|error| cant_ask(error, cx)))
+}
+
+fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
+    let language = card.choice.choices.language;
+    match card.why_not_saved() {
+        Some(why) => failed_save_text(why, labels::still_off_but_you_can_edit(language), cx),
+        None => div()
+            .text_color(hsla(cx.palette().muted))
+            .child(labels::not_now_keeps_it_off(language)),
+    }
+}
+
+fn buttons(has_failed: bool, cx: &Context<EditorView>) -> Div {
+    let (accept, space_above) = if has_failed {
+        (labels::TRY_AGAIN, ABOVE_THE_BUTTONS_AFTER_A_FAILED_SAVE)
+    } else {
+        (labels::ACCEPT_AND_START, ABOVE_THE_BUTTONS)
+    };
+    div()
+        .flex()
+        .justify_end()
+        .gap(px(8.))
+        .pt(px(space_above))
+        .children(has_failed.then(|| ask_about_failed_save(cx)))
         .child(
-            button(
-                "accept-and-start",
-                labels::ACCEPT_AND_START,
-                ButtonKind::Secondary,
-                cx,
-            )
-            .debug_selector(|| "accept-and-start".to_string())
-            .on_click(cx.listener(|view, _, window, cx| view.send_the_choice(window, cx))),
+            button("accept-and-start", accept, ButtonKind::Secondary, cx)
+                .debug_selector(|| "accept-and-start".to_string())
+                .on_click(cx.listener(|view, _, window, cx| view.send_the_choice(window, cx))),
         )
         .child(
             button("not-now", labels::NOT_NOW, ButtonKind::Primary, cx)

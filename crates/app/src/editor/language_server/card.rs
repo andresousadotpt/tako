@@ -43,7 +43,7 @@ pub struct Card {
     kind: Kind,
     focus: FocusHandle,
     is_sending: bool,
-    pub(super) save_error: Option<String>,
+    save_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +66,20 @@ impl Kind {
             Kind::Review if choice.only_change().is_some() => Kind::Review,
             Kind::Review | Kind::Choice => Kind::Choice,
         }
+    }
+}
+
+impl Card {
+    pub(super) fn has_failed_save(&self) -> bool {
+        self.save_error.is_some()
+    }
+
+    pub(super) fn why_not_saved(&self) -> Option<String> {
+        let why = self.save_error.as_ref()?;
+        Some(match self.kind {
+            Kind::Choice => labels::couldnt_save_your_choice(why),
+            Kind::Review => labels::couldnt_save_your_answer(why),
+        })
     }
 }
 
@@ -365,22 +379,22 @@ impl EditorView {
         .detach();
     }
 
-    pub(super) fn ask_an_agent_about_the_choice(&mut self, cx: &mut Context<EditorView>) {
+    pub(super) fn ask_an_agent_about_the_failed_save(&mut self, cx: &mut Context<EditorView>) {
         let Some(card) = self.language.card.as_ref() else {
             return;
         };
-        let Some(why) = &card.save_error else {
+        let Some(why) = card.why_not_saved() else {
             return;
         };
         let file = self.files.get(&card.file);
         let failure = Failure {
             path: &card.file.path,
             place: file.and_then(|file| file.disk.place.as_ref()),
-            message: labels::couldnt_save_your_choice(why).into(),
+            message: why.into(),
         };
         self.ask_an_agent_about(&failure, cx);
         if let Some(card) = self.language.card.as_mut() {
-            card.keeps_answers = true;
+            card.keeps_answers = card.kind == Kind::Choice;
         }
     }
 
@@ -454,10 +468,13 @@ impl EditorView {
     pub(in crate::editor) fn render_card(&self, cx: &Context<EditorView>) -> Option<AnyElement> {
         let card = self.language.card.as_ref()?;
         let file = self.shown_file().filter(|file| file.key == card.file)?;
+        let ask_error = self
+            .ask_error_about(&card.file.path)
+            .filter(|_| card.has_failed_save());
         let placed = match (card.kind, card.choice.only_change()) {
             (Kind::Review, Some(changed)) => {
                 let by = self.who_wrote(file, &changed.path, cx);
-                review_card(card, changed, by.as_deref(), cx)
+                review_card(card, changed, by.as_deref(), ask_error, cx)
             }
             (Kind::Review | Kind::Choice, _) => {
                 let mut arms = card
@@ -467,12 +484,7 @@ impl EditorView {
                     .map(|changed| self.who_wrote(file, &changed.path, cx));
                 let first = arms.next().flatten();
                 let by = first.filter(|first| arms.all(|arm| arm.as_ref() == Some(first)));
-                choice_card(
-                    card,
-                    by.as_deref(),
-                    self.ask_error_about(&card.file.path),
-                    cx,
-                )
+                choice_card(card, by.as_deref(), ask_error, cx)
             }
         };
         let margin = || div().w(px(NARROW_MARGIN)).flex_none();

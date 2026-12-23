@@ -37,7 +37,7 @@ impl Repo {
         assert!(!self.sees(CHOICE, cx));
     }
 
-    fn ask_an_agent_and_come_back(&self, cx: &mut TestAppContext) {
+    pub(super) fn ask_an_agent_and_come_back(&self, cx: &mut TestAppContext) {
         self.ask_an_agent(cx);
         self.show_the_agents_session(cx);
         self.come_back(cx);
@@ -56,12 +56,12 @@ impl Repo {
     }
 }
 
-fn answers(sent: &Value) -> [&str; 2] {
+pub(super) fn answers(sent: &Value) -> [&str; 2] {
     ["run_in", "repo_code"].map(|key| sent[key].as_str().unwrap())
 }
 
 const FIRST: [&str; 2] = ["everywhere", "off"];
-const KEPT: [&str; 2] = ["your_folder", "your_folder"];
+pub(super) const KEPT: [&str; 2] = ["your_folder", "your_folder"];
 
 #[gpui::test]
 fn your_answers_are_picked_again_until_a_save_works(cx: &mut TestAppContext) {
@@ -214,7 +214,7 @@ fn saved(files: &[Value]) -> Value {
 const SAVED: [&str; 2] = ["your_folder", "off"];
 
 impl Repo {
-    fn reviews_with_kept_answers(cx: &mut TestAppContext) -> Repo {
+    pub(super) fn reviews_with_kept_answers(cx: &mut TestAppContext) -> Repo {
         let repo = Repo::picks_in_your_folder_and_cant_save(saved(&[]), cx);
         repo.ask_an_agent_and_come_back(cx);
         repo.server_is(repo.rust_server("changed"), cx);
@@ -224,7 +224,7 @@ impl Repo {
         repo
     }
 
-    fn change_and_save(&self, cx: &mut TestAppContext) -> Value {
+    pub(super) fn change_and_save(&self, cx: &mut TestAppContext) -> Value {
         let off = changed(self.rust_server("off"), "reason", "your_choice");
         self.server_is(off, cx);
         self.open_the_card_and_save(saved(&[]), cx)

@@ -192,9 +192,20 @@ pub fn couldnt_save_your_choice(why: &str) -> String {
     format!("tako couldn't save your choice: {why}")
 }
 
-pub fn still_off(language: Language) -> String {
+pub fn couldnt_save_your_answer(why: &str) -> String {
+    format!("tako couldn't save your answer: {why}")
+}
+
+pub fn still_off_with_your_answers(language: Language) -> String {
     format!(
         "{} is still off here. Your answers stay in this card.",
+        name(language)
+    )
+}
+
+pub fn still_off_but_you_can_edit(language: Language) -> String {
+    format!(
+        "{} is still off here. You can still edit and save.",
         name(language)
     )
 }

@@ -3,6 +3,7 @@ use tako_protocol::code;
 use super::*;
 
 mod kept_answers;
+mod review_not_saved;
 
 const CHOICE: &str = "language-server-choice";
 const REVIEW: &str = "program-file-review";
@@ -13,8 +14,9 @@ const CODE_IN_YOUR_FOLDER: &str = "repo-code-1";
 const CODE_EVERYWHERE: &str = "repo-code-2";
 const WHY_NOT_CODE_IN_YOUR_FOLDER: &str = "repo-code-1-cant-pick";
 const WHY_NOT_CODE_EVERYWHERE: &str = "repo-code-2-cant-pick";
-const NOT_SAVED: &str = "choice-not-saved";
-const ASK: &str = "ask-about-choice";
+const NOT_SAVED: &str = "failed-save";
+const ASK: &str = "ask-about-failed-save";
+const CANT_ASK: &str = "cant-ask-about-failed-save";
 
 fn lines(changes: &[(&str, &str)]) -> Value {
     let line = |(change, text): &(&str, &str)| json!({"change": change, "text": text});
@@ -201,7 +203,7 @@ fn ask_an_agent_gets_why_the_choice_isnt_saved(cx: &mut TestAppContext) {
         asked["shown"]["message"],
         "tako couldn't save your choice: No space left on device"
     );
-    assert!(repo.sees("choice-ask-error", cx));
+    assert!(repo.sees(CANT_ASK, cx));
     assert!(repo.sees(NOT_SAVED, cx));
 }
 

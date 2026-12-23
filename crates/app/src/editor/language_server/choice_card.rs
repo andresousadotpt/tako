@@ -11,12 +11,12 @@ use tako_protocol::trust::LineChange;
 
 use super::card::{Card, Placed};
 use super::choice::{Choice, EVERY_ANSWER, is_new};
+use super::failed_save::{ask_about_failed_save, cant_ask, failed_save_text};
 use super::labels::{self, About};
 use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
 use crate::parts::diff_line::diff_line;
-use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::raised::raised;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -25,7 +25,6 @@ use crate::theme::{TakoTheme, hsla};
 const WIDTH: f32 = 820.;
 const FROM_THE_STATUS_LINE: f32 = 9.;
 const FILE_LINE: f32 = 16.;
-const LINE_GAP: f32 = 4.;
 pub(super) const PADDING: f32 = 20.;
 
 pub fn choice_card(
@@ -215,9 +214,7 @@ fn file_box(file: &ProgramFile, cx: &App) -> Div {
 }
 
 fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
-    let palette = cx.palette();
-    let has_failed = card.save_error.is_some();
-    let ask_error = ask_error.filter(|_| has_failed);
+    let has_failed = card.has_failed_save();
     div()
         .flex()
         .flex_col()
@@ -236,35 +233,22 @@ fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) 
                 .child(foot_text(card, cx))
                 .child(foot_buttons(card, cx)),
         )
-        .children(ask_error.map(|error| {
-            div()
-                .debug_selector(|| "choice-ask-error".to_string())
-                .pt(px(LINE_GAP))
-                .text_color(hsla(palette.error))
-                .child(error)
-        }))
+        .children(ask_error.map(|error| cant_ask(error, cx)))
 }
 
 fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
-    let palette = cx.palette();
-    let text = div().min_w_0().text_color(hsla(palette.muted));
-    let Some(why) = &card.save_error else {
-        return text.child(labels::CHANGE_IT_LATER);
-    };
-    text.debug_selector(|| "choice-not-saved".to_string())
-        .flex()
-        .flex_col()
-        .gap(px(LINE_GAP))
-        .child(
-            div()
-                .text_color(hsla(palette.error))
-                .child(labels::couldnt_save_your_choice(why)),
-        )
-        .child(labels::still_off(card.choice.choices.language))
+    let language = card.choice.choices.language;
+    match card.why_not_saved() {
+        Some(why) => failed_save_text(why, labels::still_off_with_your_answers(language), cx),
+        None => div()
+            .min_w_0()
+            .text_color(hsla(cx.palette().muted))
+            .child(labels::CHANGE_IT_LATER),
+    }
 }
 
 fn foot_buttons(card: &Card, cx: &Context<EditorView>) -> Div {
-    let has_failed = card.save_error.is_some();
+    let has_failed = card.has_failed_save();
     let save: SharedString = if has_failed {
         labels::TRY_AGAIN.into()
     } else if card.choice.starts_here() {
@@ -273,11 +257,6 @@ fn foot_buttons(card: &Card, cx: &Context<EditorView>) -> Div {
         labels::SAVE.into()
     };
     let secondary = ButtonKind::Secondary;
-    let ask = has_failed.then(|| {
-        button("ask-about-choice", ASK_AN_AGENT, secondary, cx)
-            .debug_selector(|| "ask-about-choice".to_string())
-            .on_click(cx.listener(|view, _, _, cx| view.ask_an_agent_about_the_choice(cx)))
-    });
     let cancel = button("cancel-choice", crate::labels::CANCEL, secondary, cx)
         .debug_selector(|| "cancel-choice".to_string())
         .on_click(cx.listener(|view, _, window, cx| view.close_card(window, cx)));
@@ -289,7 +268,7 @@ fn foot_buttons(card: &Card, cx: &Context<EditorView>) -> Div {
         .flex_none()
         .items_center()
         .gap(px(8.))
-        .children(ask)
+        .children(has_failed.then(|| ask_about_failed_save(cx)))
         .child(cancel)
         .child(save)
 }
