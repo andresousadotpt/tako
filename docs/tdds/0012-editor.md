@@ -234,6 +234,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Server           | `language_servers/server.rs`, `running.rs`                  | One task per worktree and language: check, start, answer, stop, and start again                     |
 | Check            | `language_servers/check.rs`, `installed.rs`                 | Ask the rules, then find the program and its version                                                |
 | Client           | `language_servers/client.rs`, `start_options.rs`            | One program over `async-lsp`: what tako sends at the start, the texts, and the requests             |
+| Problem requests | `language_servers/problem_requests.rs`                      | Ask `tsc` for the problems of each open text                                                        |
 | Answers          | `language_servers/answers.rs`                               | Turn places, hovers, and problems into tako's messages                                              |
 | Watch            | `language_servers/watch.rs`, `watched_files.rs`             | Watch the folder of a running server: program files, and the files `tsc` asks for                   |
 | Choices          | `language_servers/choices.rs`                               | Your choice per repo and language, and whether a server may run in a worktree. Pure                 |
@@ -426,6 +427,8 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 - **Without it,** the editor misses most Rust errors, like borrow errors `[AI INFERRED]`. So the status line never says "No problems" for Rust. It says "No problems · cargo check is off".
 - **What it costs:** CPU on each save, and disk space. With `cargo.targetDir`, the check gets its own build folder in each worktree, so it doesn't make an arm's build wait.
+
+**`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself.
 
 **A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. @andresousadotpt decided to test tako's sandbox after the servers work ([Plan](#plan), step 9).
 

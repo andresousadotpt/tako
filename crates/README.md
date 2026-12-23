@@ -688,6 +688,7 @@ Stack trace:
 | `server.rs`                  | The task of one server: its state, and each step from the check to the stop                |
 | `running.rs`                 | A program that runs: the texts it has, and the requests it answers                         |
 | `client.rs`                  | The connection over `async-lsp`, and its process group                                     |
+| `problem_requests.rs`        | Asks `tsc` for the problems of each open text                                              |
 | `start_options.rs`           | What tako tells each server at the start                                                   |
 | `texts.rs`                   | The open texts, by file                                                                    |
 | `documents.rs`               | One text: its edits, and byte columns to UTF-16 and back                                   |

@@ -330,6 +330,31 @@ fn a_text_that_is_too_big_is_refused() {
 }
 
 #[test]
+fn typescript_problems_show_for_your_unsaved_text() {
+    let setup = setup();
+    setup.run_typescript();
+    assert!(setup.editor.next_problems().problems.is_empty());
+    let end = SCRIPT.len();
+    for (version, edit) in [(2, (end, end, "a_prob")), (3, (end + 6, end + 6, "lem\n"))] {
+        setup.editor.edit(&setup.typescript, version, edit).unwrap();
+    }
+    let found = setup.editor.next_problems();
+    assert_eq!((found.path, found.version), (setup.typescript, 3));
+    assert_eq!(found.problems.len(), 1);
+    assert_eq!(found.problems[0].start, place(2, 0));
+}
+
+#[test]
+fn takod_asks_for_typescript_problems_again_after_another_file_changes() {
+    let setup = setup();
+    setup.run_typescript();
+    setup.editor.next_problems();
+    write(setup.repo.path(), "web/other.ts", SCRIPT);
+    let again = setup.editor.next_problems();
+    assert_eq!((again.path, again.version), (setup.typescript, 1));
+}
+
+#[test]
 fn a_closed_text_answers_nothing_and_shows_no_problems() {
     let setup = setup();
     setup.run_rust();

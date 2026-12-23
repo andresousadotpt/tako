@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use lsp_types::request::{GotoDefinition, HoverRequest};
 use lsp_types::{
-    GotoDefinitionParams, HoverParams, TextDocumentContentChangeEvent, TextDocumentIdentifier,
-    TextDocumentPositionParams,
+    FileChangeType, GotoDefinitionParams, HoverParams, TextDocumentContentChangeEvent,
+    TextDocumentIdentifier, TextDocumentPositionParams,
 };
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{FilePlace, Language, TextPlace};
@@ -16,6 +16,8 @@ use super::client::{Client, Event, url};
 use super::documents::{Document, to_position};
 use super::place::Place;
 use super::pool::ServerKey;
+use super::problem_requests::ProblemRequests;
+use super::start_options;
 use super::texts::OpenText;
 use crate::daemon::Daemon;
 
@@ -54,6 +56,7 @@ pub struct Running {
     is_initialized: bool,
     has_read_the_repo: bool,
     opened: HashMap<PathBuf, Opened>,
+    problem_requests: Option<ProblemRequests>,
 }
 
 impl Running {
@@ -62,7 +65,10 @@ impl Running {
         language: Language,
         repo_code: bool,
         events: mpsc::UnboundedReceiver<Event>,
+        found_problems: mpsc::UnboundedSender<Event>,
     ) -> Running {
+        let problem_requests = start_options::sends_problems_only_when_asked(language)
+            .then(|| ProblemRequests::new(client.clone(), found_problems));
         Running {
             client,
             repo_code,
@@ -71,6 +77,7 @@ impl Running {
             is_initialized: false,
             has_read_the_repo: language == Language::Typescript,
             opened: HashMap::new(),
+            problem_requests,
         }
     }
 
@@ -106,6 +113,20 @@ impl Running {
             version: text.document.version,
         };
         self.opened.insert(file.to_path_buf(), opened);
+        self.ask_for_problems();
+    }
+
+    fn ask_for_problems(&mut self) {
+        if let Some(requests) = &mut self.problem_requests {
+            let texts = self.opened.iter();
+            let texts = texts.map(|(file, opened)| (file.clone(), opened.version));
+            requests.ask_soon(texts.collect());
+        }
+    }
+
+    pub fn files_changed(&mut self, files: &[(PathBuf, FileChangeType)]) {
+        self.client.files_changed(files);
+        self.ask_for_problems();
     }
 
     pub fn edit(
@@ -121,6 +142,7 @@ impl Running {
         {
             opened.version = version;
             self.client.change(file, version, changes);
+            self.ask_for_problems();
         }
     }
 

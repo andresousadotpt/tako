@@ -36,6 +36,10 @@ pub fn takes_saves(language: Language, repo_code: bool) -> bool {
     language == Language::Rust && repo_code
 }
 
+pub fn sends_problems_only_when_asked(language: Language) -> bool {
+    language == Language::Typescript
+}
+
 fn capabilities(language: Language, repo_code: bool) -> Value {
     let is_typescript = language == Language::Typescript;
     json!({
@@ -53,6 +57,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
             "definition": { "linkSupport": false },
             "hover": { "contentFormat": ["markdown", "plaintext"] },
             "publishDiagnostics": { "versionSupport": true },
+            "diagnostic": { "dynamicRegistration": false },
         },
         "experimental": { "serverStatusNotification": !is_typescript },
     })

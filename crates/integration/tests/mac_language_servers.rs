@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, write};
-use tako_protocol::language_server::{FilePlace, RunIn, TextPlace};
+use tako_protocol::language_server::{
+    FilePlace, LanguageServerProblems, RunIn, ServerState, Severity, TextPlace,
+};
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
 const AFTER_THE_LOAD: Duration = Duration::from_secs(5);
@@ -90,6 +92,15 @@ impl Project {
         }
     }
 
+    fn problems_of(&self, version: i32) -> LanguageServerProblems {
+        loop {
+            let found = self.editor.next_problems();
+            if found.version == version {
+                return found;
+            }
+        }
+    }
+
     fn check(&self, file: &str, name: TextPlace, defined_in: &str, defined_at: TextPlace) {
         let file = self.path(file);
         self.editor.open_text(&file);
@@ -125,4 +136,33 @@ fn rust_analyzer_runs_a_build_script_only_when_you_allowed_it() {
 fn tsc_runs_a_content_mapper_only_when_you_allowed_it() {
     let project = project(&TYPESCRIPT);
     project.check("src/app.ts", place(2, 1), "src/tools.ts", place(0, 16));
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_shows_the_problems_of_your_unsaved_text_and_of_other_files() {
+    let project = project(&TYPESCRIPT);
+    let tools = project.path("src/tools.ts");
+    write(
+        project.repo.path(),
+        "src/use.ts",
+        "import { delay } from \"./tools\";\ndelay();\n",
+    );
+    let file = project.path("src/use.ts");
+    project.editor.open_text(&file);
+    project.editor.choose(&file, RunIn::YourFolder, RunIn::Off);
+    project.editor.next_state(ServerState::Running);
+    assert_eq!(project.problems_of(1).problems, []);
+
+    let argument = "import { delay } from \"./tools\";\ndelay(".len();
+    let edit = (argument, argument, "\"no\"");
+    project.editor.edit(&file, 2, edit).unwrap();
+    let found = project.problems_of(2).problems;
+    assert_eq!(
+        (found[0].start, found[0].severity),
+        (place(1, 6), Severity::Error)
+    );
+
+    std::fs::write(&tools, "export function delay(_: string) {}\n").unwrap();
+    assert_eq!(project.problems_of(2).problems, []);
 }

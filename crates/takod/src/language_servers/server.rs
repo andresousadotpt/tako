@@ -401,9 +401,9 @@ impl Server {
             repo_code,
             plan,
         };
-        match Client::start(&start, sender) {
+        match Client::start(&start, sender.clone()) {
             Ok(client) => {
-                let running = Running::new(client, self.key.language, repo_code, events);
+                let running = Running::new(client, self.key.language, repo_code, events, sender);
                 self.running = Some(running);
             }
             Err(error) => {
@@ -474,8 +474,8 @@ impl Server {
     fn files_changed(&mut self, daemon: &Arc<Daemon>, change: Change) {
         match (change, self.key.language) {
             (Change::Files(files), _) => {
-                if let Some(running) = &self.running {
-                    running.client.files_changed(&files);
+                if let Some(running) = &mut self.running {
+                    running.files_changed(&files);
                 }
             }
             (Change::Unknown, Language::Typescript) if self.running.is_some() => {

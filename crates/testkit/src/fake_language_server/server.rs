@@ -69,6 +69,15 @@ impl<O: Write> Server<'_, O> {
                 }
                 json!({ "contents": { "kind": "markdown", "value": format!("hover {word}") } })
             }
+            "textDocument/diagnostic" => {
+                if params.get("identifier").is_some_and(Value::is_null) {
+                    let error = json!({ "code": -32602, "message": "null isn't allowed" });
+                    return self.send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }));
+                }
+                let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+                let text = self.texts.get(uri).map(String::as_str).unwrap_or_default();
+                json!({ "kind": "full", "items": problems_in(text) })
+            }
             _ => Value::Null,
         };
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
@@ -134,17 +143,10 @@ impl<O: Write> Server<'_, O> {
         if text.contains(CRASHES_WHEN_OPEN) {
             crash();
         }
-        let problems: Vec<Value> = find(text, PROBLEM, 0)
-            .map(|start| {
-                let end = json!({
-                    "line": start["line"],
-                    "character": start["character"].as_u64().unwrap_or_default() + 9,
-                });
-                let range = json!({ "start": start, "end": end });
-                json!({ "range": range, "severity": 1, "message": "This is a problem." })
-            })
-            .into_iter()
-            .collect();
+        if !uri.ends_with(".rs") {
+            return Ok(());
+        }
+        let problems = problems_in(text);
         let published = json!({ "uri": uri, "version": version, "diagnostics": problems });
         self.notify("textDocument/publishDiagnostics", &published)
     }
@@ -179,6 +181,20 @@ impl<O: Write> Server<'_, O> {
     fn send(&mut self, message: &Value) -> io::Result<()> {
         framing::write(&mut self.output, message)
     }
+}
+
+fn problems_in(text: &str) -> Vec<Value> {
+    find(text, PROBLEM, 0)
+        .map(|start| {
+            let end = json!({
+                "line": start["line"],
+                "character": start["character"].as_u64().unwrap_or_default() + 9,
+            });
+            let range = json!({ "start": start, "end": end });
+            json!({ "range": range, "severity": 1, "message": "This is a problem." })
+        })
+        .into_iter()
+        .collect()
 }
 
 fn crash() -> ! {

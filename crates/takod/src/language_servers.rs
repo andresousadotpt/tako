@@ -7,6 +7,7 @@ mod installed;
 mod list;
 pub mod place;
 mod pool;
+mod problem_requests;
 pub mod program_files;
 mod running;
 mod server;
