@@ -101,6 +101,68 @@ fn the_story_shows_when_no_arm_works(cx: &mut TestAppContext) {
     assert_eq!(shown_counts(&harness, cx), "+18 −4");
 }
 
+const LONG_WHY: &str = "Writes fail on flaky Wi-Fi, and people press Save again, so the server gets the same write twice. Try 3 times and wait longer each time.";
+
+fn a_story_with_whys(whys: &Value) -> Arc<FakeTakod> {
+    let takod = a_change_with_side_effects();
+    let mut story = told(&[entry(API, None, &["b.ts"])], &[], 1);
+    story["why"] = whys.clone();
+    takod.set_reply(method::STORY_GET, story);
+    takod
+}
+
+fn why(repo: &str, text: &str, from: &str) -> Value {
+    json!({"text": text, "repo": format!("github.com/acme/{repo}"), "from": from})
+}
+
+fn is_shown(harness: &Harness, selector: &'static str, cx: &mut TestAppContext) -> bool {
+    VisualTestContext::from_window(harness.window(cx).into(), cx)
+        .debug_bounds(selector)
+        .is_some()
+}
+
+#[gpui::test]
+fn only_a_why_from_your_prompt_has_a_mark(cx: &mut TestAppContext) {
+    let whys = json!([
+        why("api", LONG_WHY, "writer"),
+        why("web", LONG_WHY, "prompt"),
+    ]);
+    let harness = open(a_story_with_whys(&whys), cx);
+    assert!(!is_shown(&harness, "why-mark", cx));
+    assert!(!is_shown(&harness, "why-mark-0", cx));
+
+    let pane = bounds(&harness, "side-pane", cx);
+    let from_the_writer = bounds(&harness, "why-text-0", cx);
+    let from_the_prompt = bounds(&harness, "why-text-1", cx);
+    let mark = bounds(&harness, "why-mark-1", cx);
+    assert_eq!(from_the_writer.right(), pane.right() - px(16.));
+    assert_eq!(mark.right(), from_the_writer.right());
+    assert_eq!(from_the_prompt.right(), mark.left() - px(16.));
+    assert_eq!(mark.top(), from_the_prompt.top());
+    assert_eq!(mark.size.height, px(20.));
+    assert!(from_the_prompt.size.height > from_the_writer.size.height);
+}
+
+#[gpui::test]
+fn whys_that_all_come_from_your_prompt_have_one_mark_at_the_heading(cx: &mut TestAppContext) {
+    let whys = json!([{"text": LONG_WHY, "repo": null, "from": "prompt"}]);
+    let harness = open(a_story_with_whys(&whys), cx);
+    let pane = bounds(&harness, "side-pane", cx);
+    let text = bounds(&harness, "why-text-0", cx);
+    assert!(!is_shown(&harness, "why-mark-0", cx));
+    assert!(bounds(&harness, "why-mark", cx).bottom() <= text.top());
+    assert_eq!(text.right(), pane.right() - px(16.));
+}
+
+#[gpui::test]
+fn whys_from_the_writer_have_no_mark(cx: &mut TestAppContext) {
+    let whys = json!([why("api", WHY, "writer"), why("web", LONG_WHY, "writer")]);
+    let harness = open(a_story_with_whys(&whys), cx);
+    for mark in ["why-mark", "why-mark-0", "why-mark-1"] {
+        assert!(!is_shown(&harness, mark, cx), "{mark}");
+    }
+}
+
 #[gpui::test]
 fn the_files_go_a_to_z_while_an_arm_works(cx: &mut TestAppContext) {
     let harness = open(a_change_with_side_effects(), cx);

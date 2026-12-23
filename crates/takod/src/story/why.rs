@@ -18,8 +18,26 @@ fn cut(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         return text.to_string();
     }
-    let start: String = text.chars().take(limit - 1).collect();
+    let start = start_with_whole_words(text, limit - 1);
     format!("{}…", start.trim_end())
+}
+
+fn start_with_whole_words(text: &str, limit: usize) -> &str {
+    let end = text
+        .char_indices()
+        .nth(limit)
+        .map_or(text.len(), |(end, _)| end);
+    let (start, rest) = text.split_at(end);
+    if rest.starts_with(char::is_whitespace) {
+        return start;
+    }
+    let whole_words = start.trim_end_matches(|letter: char| !letter.is_whitespace());
+    let mut words = text[whole_words.len()..].split(char::is_whitespace);
+    let is_too_long = |word: &str| word.chars().count() > limit;
+    if words.next().is_some_and(is_too_long) {
+        return start;
+    }
+    whole_words
 }
 
 pub fn of_all(changes: &[&Change], prompt: Option<&str>) -> Vec<Why> {
@@ -156,6 +174,36 @@ mod tests {
         let shown = from_prompt(&format!("{before} {TOKEN}"), &[TOKEN]).unwrap();
         assert!(!shown.contains(&TOKEN[..4]), "{shown}");
         assert_eq!(from_prompt(" \n", &[TOKEN]), None);
+    }
+
+    #[test]
+    fn a_long_text_is_cut_at_a_whole_word() {
+        assert_eq!(cut("one two three", 13), "one two three");
+        assert_eq!(cut("one two three", 12), "one two…");
+        assert_eq!(cut("one two three", 8), "one two…");
+        assert_eq!(cut("one two three", 7), "one…");
+        assert_eq!(cut("one two\n\nthree", 10), "one two…");
+        assert_eq!(cut("één twéé drie", 9), "één twéé…");
+        assert_eq!(cut("één twéé drie", 8), "één…");
+    }
+
+    #[test]
+    fn a_word_longer_than_the_limit_is_cut_inside_the_word() {
+        assert_eq!(cut("éééééééééé", 6), "ééééé…");
+        assert_eq!(cut("éééééé drie", 6), "ééééé…");
+        assert_eq!(cut("see éééééééééé", 9), "see éééé…");
+        assert_eq!(cut("see éééé", 7), "see…");
+        assert_eq!(cut("🐙🐙🐙🐙", 3), "🐙🐙…");
+    }
+
+    #[test]
+    fn a_long_prompt_keeps_at_most_300_characters_and_no_part_of_a_word() {
+        let prompt = "Send a key with each batch. ".repeat(20);
+        let shown = from_prompt(&prompt, &[""; 0]).unwrap();
+        assert!(shown.chars().count() <= MAX_PROMPT);
+        let start = shown.strip_suffix('…').unwrap();
+        assert!(prompt[start.len()..].starts_with(' '), "{shown}");
+        assert_eq!(from_prompt(&shown, &[""; 0]), Some(shown));
     }
 
     #[test]

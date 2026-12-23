@@ -9,9 +9,11 @@ const BANNER_TEST: &str = "src/components/SyncBanner.test.tsx";
 const BANNER: &str = "src/components/SyncBanner.tsx";
 const TEXTS: &str = "src/i18n/en.json";
 
+const NARROWEST_WITH_A_PANE: f32 = 1_181.;
+
 const STATES: &str = "138-diff-story-states";
 const PROMPT: &str = "Add retry with backoff to the sync client.\nDon't send a write twice.";
-const LONG_PROMPT: &str = "Add retry with backoff to the sync client. Writes fail on flaky Wi-Fi, and people press Save again, so the server gets the same write twice. Try 3 times and wait longer each time. Send a key with each batch, so the server saves it once. Show “Retrying…” in the web app while it waits, and keep the o…";
+const LONG_PROMPT: &str = "Add retry with backoff to the sync client. Writes fail on flaky Wi-Fi, and people press Save again, so the server gets the same write twice. Try 3 times and wait longer each time. Send a key with each batch, so the server saves it once. Show “Retrying…” in the web app while it waits, and keep the…";
 
 const TEST_CHANGE: &str = r"@@ -1,20 +1,62 @@
 {above} test('sends a batch once', async () => {
@@ -202,6 +204,35 @@ fn why_per_repo() -> Arc<FakeTakod> {
     tell(both_repos(), whys, main_change(), side_effects())
 }
 
+fn why_from_two_places(from_the_writer: &str, prompt: &str) -> Arc<FakeTakod> {
+    let why = |repo: &str, text: &str, from: &str| {
+        json!({
+            "text": text,
+            "repo": format!("github.com/acme/{repo}"),
+            "from": from,
+        })
+    };
+    let whys = vec![
+        why(SYNC, from_the_writer, "writer"),
+        why(WEB, prompt, "prompt"),
+    ];
+    tell(both_repos(), whys, main_change(), side_effects())
+}
+
+fn short_why_from_two_places() -> Arc<FakeTakod> {
+    why_from_two_places(
+        "Writes failed on flaky Wi-Fi, and a retry by hand sent some of them twice.",
+        PROMPT,
+    )
+}
+
+fn long_why_from_two_places() -> Arc<FakeTakod> {
+    why_from_two_places(
+        "Writes failed on flaky Wi-Fi, and a retry by hand sent some of them twice. The client now sends the same key with each try, so the server saves a batch only once.",
+        LONG_PROMPT,
+    )
+}
+
 fn no_why() -> Arc<FakeTakod> {
     tell(both_repos(), Vec::new(), main_change(), side_effects())
 }
@@ -264,4 +295,29 @@ fn diff_story_states() {
     preview_pane("138-no-side-effects", STATES, no_side_effects, DIFF);
     preview_pane("138-no-story", STATES, no_story, DIFF);
     preview_pane("138-worktree-gone", STATES, gone_worktree, DIFF);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn why_from_two_places_screens() {
+    let narrow = Look {
+        window: NARROW,
+        ..DIFF
+    };
+    let smallest_pane = Look {
+        window: (NARROWEST_WITH_A_PANE, SCREEN_HEIGHT),
+        ..DIFF
+    };
+    for (size, look) in [
+        ("", DIFF),
+        ("-narrow", narrow),
+        ("-smallest", smallest_pane),
+    ] {
+        let render = |length: &str, takod: fn() -> Arc<FakeTakod>| {
+            let name = format!("168-{length}{size}");
+            preview_pane(&name, "168-why-from-two-places", takod, look);
+        };
+        render("short", short_why_from_two_places);
+        render("long", long_why_from_two_places);
+    }
 }
