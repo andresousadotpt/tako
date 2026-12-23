@@ -18,6 +18,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
 - **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
 - **Should fix, screens 50, 51, 53, 55, 61–65, 67, 85–87, 96, 98–100, 107, and in [Terminal](previews/terminal/README.md) 68, 70, 72.** The right pane still has a **Story** tab and rows in boxes. Draw it like [11-diff-story](previews/ship-a-feature/11-diff-story.png): the tab says **Diff**, and the rows use the full width.
+- **Should fix, screens 2, 60, 101–103, 105, and in [Editor](previews/editor/README.md) 115.** In the compare card, draw a 1 px line in the `border` color around "Your guess" and around "What the Writer did", like [176-compare-states](previews/ship-a-feature/176-compare-states.png).
 
 ## Fix an error
 

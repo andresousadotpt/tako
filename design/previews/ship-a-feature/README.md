@@ -73,3 +73,19 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 69. [166-push-stopped-dark.png](166-push-stopped-dark.png): edge case: the same in dark
 70. [168-why-from-two-places.png](168-why-from-two-places.png): edge case: a why from the Writer in one repo, and one from your prompt in the other
 71. [168-why-from-two-places-dark.png](168-why-from-two-places-dark.png): edge case: the same in dark
+72. [169-plan-being-written.png](169-plan-being-written.png): edge case: the plan while the Splitter writes it, and when the Splitter stops
+73. [169-plan-being-written-dark.png](169-plan-being-written-dark.png): edge case: the same in dark
+74. [170-plan-waiting-states.png](170-plan-waiting-states.png): edge case: more states of the plan while it waits for you
+75. [170-plan-waiting-states-dark.png](170-plan-waiting-states-dark.png): edge case: the same in dark
+76. [171-plan-after-go.png](171-plan-after-go.png): edge case: more states of the plan after **Go**
+77. [171-plan-after-go-dark.png](171-plan-after-go-dark.png): edge case: the same in dark
+78. [172-plan-composer-off.png](172-plan-composer-off.png): edge case: a plan with the composer off
+79. [172-plan-composer-off-dark.png](172-plan-composer-off-dark.png): edge case: the same in dark
+80. [173-plan-narrow.png](173-plan-narrow.png): edge case: a narrow window, with the plan
+81. [173-plan-narrow-dark.png](173-plan-narrow-dark.png): edge case: the same in dark
+82. [174-loop-panel-narrow.png](174-loop-panel-narrow.png): edge case: a narrow window, with the loop panel
+83. [174-loop-panel-narrow-dark.png](174-loop-panel-narrow-dark.png): edge case: the same in dark
+84. [175-plan-smallest-two-panes.png](175-plan-smallest-two-panes.png): edge case: the plan in the smallest window with two panes
+85. [175-plan-smallest-two-panes-dark.png](175-plan-smallest-two-panes-dark.png): edge case: the same in dark
+86. [176-compare-states.png](176-compare-states.png): edge case: more states of the compare card: a surprise, several files, and a small thread
+87. [176-compare-states-dark.png](176-compare-states-dark.png): edge case: the same in dark
