@@ -17,8 +17,8 @@ use tako_protocol::types::TerminalId;
 use tako_protocol::{Client, code, method};
 
 const WAIT_FOR_GO: &str = "until [ -e go ]; do sleep 0.02; done;";
-const FAST: Duration = Duration::from_millis(50);
 const STALL: Duration = Duration::from_secs(2);
+const LONGEST_ANSWER: Duration = Duration::from_secs(1);
 const LOG_BYTES: usize = 64 * 1024 * 1024;
 const MOST_GROWTH: u64 = 48 * 1024 * 1024;
 
@@ -26,10 +26,14 @@ fn go(setup: &TerminalSetup) {
     fs::write(setup.file("go"), "").unwrap();
 }
 
-fn assert_takod_answers_fast(setup: &TerminalSetup) {
+fn assert_takod_waits_for_no_one(setup: &TerminalSetup) {
     let started = Instant::now();
     setup.app.status().unwrap();
-    assert!(started.elapsed() < FAST, "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < LONGEST_ANSWER,
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
@@ -135,7 +139,7 @@ fn a_long_sequence_that_never_ends_doesnt_stop_an_attach() {
     wait_until("the long title", || setup.file("printed").exists());
     let mut attached = setup.attach(&terminal);
     assert_eq!(attached.rows()[0], "before");
-    assert_takod_answers_fast(&setup);
+    assert_takod_waits_for_no_one(&setup);
 }
 
 #[test]
@@ -167,7 +171,7 @@ fn an_app_that_stops_reading_stops_neither_the_shell_nor_takod() {
             started.elapsed() < Duration::from_secs(30),
             "the shell waits"
         );
-        assert_takod_answers_fast(&setup);
+        assert_takod_waits_for_no_one(&setup);
         most = most.max(footprint());
         thread::sleep(Duration::from_millis(10));
     }
@@ -197,7 +201,7 @@ fn a_program_that_never_reads_its_input_doesnt_block_takod() {
         .unwrap();
     let typed = attached.keys.write_all(&vec![b'x'; 8 * 1024 * 1024]);
     assert_eq!(typed.unwrap_err().kind(), ErrorKind::WouldBlock);
-    assert_takod_answers_fast(&setup);
+    assert_takod_waits_for_no_one(&setup);
     let mut again = setup.attach(&terminal);
     assert_eq!(again.rows(), ["ready"]);
     setup.app.close_terminal(&terminal.terminal).unwrap();

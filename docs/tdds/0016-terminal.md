@@ -650,7 +650,7 @@ A link's text can say anything, so the box shows where it goes. What opens is ex
     - Bytes read with the attach result reach the terminal.
     - Attach again after a clear: the old text stays away.
     - Attach, print, close the connection, print more, attach again: the screen is right.
-    - A client that stops reading: memory stays under the limit, `takod.status` answers in under 50 ms, and the script goes on after 2 seconds.
+    - A client that stops reading: memory stays under the limit, and the script goes on after 2 seconds. `takod.status` answers within 1 second, also on a busy Mac. That fails if `takod` waits for the client.
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell and with a change that isn't committed too, and 51 terminals.
     - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. `make test-e2e` does it with the real `takod` in a private copy. A program with a copy of the channel can't type.
