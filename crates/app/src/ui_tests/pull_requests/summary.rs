@@ -1,0 +1,138 @@
+use std::time::Duration;
+
+use super::*;
+use crate::pull_requests::merge_order::Chip;
+use crate::session_status::Tone;
+
+const TYPING_PAUSE: Duration = Duration::from_secs(1);
+
+fn chips(harness: &Harness, cx: &mut TestAppContext) -> Vec<Chip> {
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            let pane = workspace.session_view().read(cx).side_pane().read(cx);
+            pane.story().read(cx).chips().to_vec()
+        })
+        .unwrap()
+}
+
+fn numbers(harness: &Harness, cx: &mut TestAppContext) -> Vec<Option<u64>> {
+    let chips = chips(harness, cx);
+    chips.into_iter().map(|chip| chip.number).collect()
+}
+
+fn summary(text: &str) -> Value {
+    json!({"kind": "summary", "text": text})
+}
+
+#[gpui::test]
+fn changes_ask_you_for_the_summary(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    assert!(harness.is_on_screen("pr-summary", cx));
+    assert!(harness.is_on_screen("open-prs", cx));
+    let expected = StatusLine {
+        tone: Tone::Working,
+        text: "PR summary to write".to_string(),
+    };
+    assert_eq!(in_the_sidebar(cx), Some(expected));
+}
+
+#[gpui::test]
+fn the_summary_saves_when_you_stop_typing(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    harness.click("pr-summary-box", cx);
+    type_text(&harness, "Retry", cx);
+    type_text(&harness, " writes", cx);
+    assert!(edits(&harness).is_empty());
+    cx.executor().advance_clock(TYPING_PAUSE);
+    cx.run_until_parked();
+    assert_eq!(edits(&harness), [summary("Retry writes")]);
+}
+
+#[gpui::test]
+fn enter_in_the_summary_starts_a_new_line(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    harness.click("pr-summary-box", cx);
+    type_text(&harness, "Retry", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "enter");
+    type_text(&harness, "Only push()", cx);
+    cx.simulate_keystrokes(window.into(), "cmd-enter");
+    cx.executor().advance_clock(TYPING_PAUSE);
+    cx.run_until_parked();
+    let sent = edits(&harness);
+    let text = sent.last().unwrap()["text"].as_str().unwrap();
+    assert!(text.starts_with("Retry\nOnly push()"));
+    assert!(harness.takod.sent(method::ARM_PROMPT).is_empty());
+}
+
+#[gpui::test]
+fn no_summary_shows_while_an_arm_works(cx: &mut TestAppContext) {
+    let harness = open(sample(), cx);
+    let working = json!({"arm": "writer"});
+    harness
+        .takod
+        .notify_app(method::ARM_TURN_STARTED, Some(working));
+    cx.run_until_parked();
+    assert!(!harness.is_on_screen("pr-summary", cx));
+    assert!(!harness.is_on_screen("open-prs", cx));
+}
+
+#[gpui::test]
+fn no_summary_shows_without_changes(cx: &mut TestAppContext) {
+    let mut state = sample();
+    state.draft.repos.clear();
+    let harness = open(state, cx);
+    assert!(!harness.is_on_screen("pr-summary", cx));
+    assert!(!harness.is_on_screen("open-prs", cx));
+}
+
+#[gpui::test]
+fn the_summary_goes_away_once_every_pr_is_open(cx: &mut TestAppContext) {
+    let harness = open(all_open(), cx);
+    assert!(!harness.is_on_screen("pr-summary", cx));
+    assert!(!harness.is_on_screen("open-prs", cx));
+    assert_eq!(numbers(&harness, cx), [Some(212), Some(88), Some(431)]);
+}
+
+#[gpui::test]
+fn the_diff_tab_shows_the_merge_order(cx: &mut TestAppContext) {
+    let harness = open(second_pr_fails(), cx);
+    assert_eq!(numbers(&harness, cx), [Some(212), None, None]);
+}
+
+#[gpui::test]
+fn one_repo_has_no_merge_order(cx: &mut TestAppContext) {
+    let mut state = sample();
+    state.draft.repos.truncate(1);
+    let harness = open(state, cx);
+    assert!(chips(&harness, cx).is_empty());
+}
+
+#[gpui::test]
+fn a_summary_from_another_app_shows_at_once(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    let mut state = sample();
+    state.draft.revision = 2;
+    hear(&harness, &state, cx);
+    let shown = harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            let view = workspace.session_view().read(cx);
+            view.summary().read(cx).text(cx)
+        })
+        .unwrap();
+    assert_eq!(shown, tako_testkit::SAMPLE_SUMMARY);
+}
+
+#[gpui::test]
+fn a_lost_connection_keeps_what_you_typed(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    harness.click("pr-summary-box", cx);
+    type_text(&harness, "Retry writes", cx);
+    harness.takod.close();
+    cx.run_until_parked();
+    cx.executor().advance_clock(TYPING_PAUSE);
+    cx.run_until_parked();
+    assert_eq!(edits(&harness).last(), Some(&summary("Retry writes")));
+}

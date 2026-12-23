@@ -44,6 +44,7 @@ mod new_session;
 mod open_in_terminal;
 mod palette;
 mod plan;
+mod pull_requests;
 mod restart;
 mod side_pane;
 mod start_again;

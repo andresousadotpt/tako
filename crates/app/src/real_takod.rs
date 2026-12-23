@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -24,6 +24,10 @@ pub struct RealTakod {
 
 impl RealTakod {
     pub fn start() -> RealTakod {
+        RealTakod::start_with(|_, _| {})
+    }
+
+    pub fn start_with(change: impl FnOnce(&Path, &mut Config)) -> RealTakod {
         let takod = RealTakod {
             home: TempHome::new(),
             folders: tempfile::tempdir().unwrap(),
@@ -32,6 +36,7 @@ impl RealTakod {
         config.app_rule = AppRule::ThisProcess;
         config.system_protection = Arc::new(FixedSystemProtection::On);
         config.account = Some(takod.account());
+        change(takod.home.path(), &mut config);
         thread::spawn(move || takod::run_until(config, std::future::pending()));
         while Client::connect(&takod.home.socket_path()).is_err() {
             thread::sleep(START_POLL);
@@ -59,9 +64,13 @@ impl RealTakod {
     }
 
     pub fn open_session(&self, folder: PathBuf) -> SessionId {
+        self.client().open_session(vec![folder]).unwrap().session
+    }
+
+    pub fn client(&self) -> Client {
         let client = Client::connect(&self.home.socket_path()).unwrap();
         client.hello(ClientKind::Test).unwrap();
-        client.open_session(vec![folder]).unwrap().session
+        client
     }
 
     pub fn connector(&self) -> Arc<dyn Connector> {
