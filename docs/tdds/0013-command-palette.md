@@ -409,7 +409,7 @@ What @andresousadotpt decided on 2026-12-23, with screens 191 and 193:
 
 - **A result opens the file in your folder,** also while an arm works in its own worktree. The diff shows the arm's changes ([`takod`](#takod)).
 - **tako selects a file when you type its exact name** ([Search and rank](#search-and-rank)).
-- **tako lists at most 500,000 files of a folder,** and says so under the files ([`takod`](#takod)).
+- **tako lists at most 500,000 files of a folder,** and says so under the files ([`takod`](#takod)). Several such folders get one line each, with the folders tako can't read first, in red.
 - **The three gray reasons for actions on code** are approved: "Open a file first", "Only in a Rust file", and "No language server is running" ([What the palette lists](#what-the-palette-lists)).
 - **Find uses and the other actions of the editor are in the palette** ([What the palette lists](#what-the-palette-lists)).
 

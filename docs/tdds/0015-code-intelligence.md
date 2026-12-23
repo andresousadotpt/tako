@@ -56,7 +56,7 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 
 140, 141, and 146 show the editor of step 2. From step 3 on, those screens also have the row with the names around your caret, and the column for the fold arrows. That column moves the code 18 px to the right.
 
-**Screens 143 and 144, as built.** What differs, and why:
+**Screens 143 and 144, as built.** @andresousadotpt approved the renders on 2026-12-23. What differs, and why:
 
 - **A folded block's arrow is on a gray box.** Screen 144 draws only the arrow. The library draws the box, and gives no way to change it.
 - **"⌘T looks in the whole repo."** isn't under "No name matches" yet. It comes with ⌘T, in step 5.
@@ -243,7 +243,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 
 The row and the tree show in Rust, TypeScript, and JavaScript files with highlighting on. Other files don't have them.
 
-**When tako asks.** Once when the server is ready, and then each time your caret rests for 150 ms after an edit. Until the new names come, the row keeps the old ones. A request never starts a server that is off. It does start one that stopped to save memory, like every use of it ([TDD 0012](0012-editor.md#language-servers)).
+**When tako asks.** Once when the server is ready, and then each time your caret rests for 150 ms after an edit. Until the new names come, the row keeps the old ones. A request never starts a server that is off. It does start one that stopped to save memory, like every use of it ([TDD 0012](0012-editor.md#language-servers)). @andresousadotpt agreed to that on 2026-12-23.
 
 **What the tree leaves out.** `tsc` sends more than you need. `takod` drops local variables, parameters, and callbacks with no name, unless a named symbol is inside. It also uses the words of the language: an interface in Rust is a "trait". Nobody has tested rust-analyzer's symbols yet.
 
