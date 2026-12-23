@@ -6,7 +6,9 @@ use serde_json::json;
 use tako_integration::arms::rpc_error;
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, wait_until, write};
-use tako_protocol::language_server::{LanguageServer, RunIn, ServerState, Severity};
+use tako_protocol::language_server::{
+    LanguageServer, LanguageServerChoices, RunIn, ServerState, Severity,
+};
 use tako_protocol::trust::LineChange;
 use tako_protocol::{RpcError, code};
 
@@ -63,6 +65,11 @@ impl Setup {
 fn shown_in(error: &RpcError) -> LanguageServer {
     assert_eq!(error.code, code::LANGUAGE_SERVER_NOT_READY);
     error.data_as().unwrap()
+}
+
+fn line_changes(choices: &LanguageServerChoices) -> Vec<LineChange> {
+    let lines = choices.program_files[0].diff.iter();
+    lines.map(|line| line.change).collect()
 }
 
 #[test]
@@ -186,10 +193,10 @@ fn a_changed_program_file_stops_the_server_until_you_accept_it() {
     assert_eq!(first.program_files[0].path, Path::new(TOOLCHAIN));
     assert_eq!(first.program_files[0].diff.len(), 2);
     setup.run(RunIn::Off);
-    assert!(
-        setup.editor.choices(&setup.code).program_files[0]
-            .diff
-            .is_empty()
+    let accepted = setup.editor.choices(&setup.code);
+    assert_eq!(
+        line_changes(&accepted),
+        [LineChange::Same, LineChange::Same]
     );
     write(
         setup.repo.path(),
@@ -207,13 +214,8 @@ fn a_changed_program_file_stops_the_server_until_you_accept_it() {
     );
     assert_eq!(rpc_error(old).code, code::TRUST_CHANGED);
     let now = setup.editor.choices(&setup.code);
-    let changes: Vec<LineChange> = now.program_files[0]
-        .diff
-        .iter()
-        .map(|line| line.change)
-        .collect();
     let expected = [LineChange::Same, LineChange::Removed, LineChange::Added];
-    assert_eq!(changes, expected);
+    assert_eq!(line_changes(&now), expected);
     assert_eq!(setup.starts(), 1);
     setup.choose(RunIn::YourFolder, RunIn::Off);
     setup.editor.next_state(ServerState::Running);

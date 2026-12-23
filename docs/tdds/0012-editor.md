@@ -653,7 +653,7 @@ language_servers:
 | `starting`, `running`, `stopped`, `failed` | See the diagram above                                                                                                                                                             |
 
 - **`repo_code`** in a `LanguageServer` says whether this server may run the repo's own code here. The status line needs it for "cargo check is off".
-- **`diff`** compares a program file with the version you accepted last. It's all new lines when you accepted none, and empty when you accepted this one. `problem` says why tako can't read the file.
+- **`diff`** compares a program file with the version you accepted last. It's all new lines when you accepted none, and the whole text with no change when you accepted this one. `problem` says why tako can't read the file.
 - **`repo_programs`** lists the programs from the repo that the file names, each with a `name` and `is_known`. When `is_known` is `false`, `takod` can't tell where the value points, and `name` is that value, like `PATH=tools`.
 - **The app needs no other request** to say what an answer does. The first program file that is a `rust-analyzer.toml` or has `repo_programs` keeps the server off where the repo's own code is off. An arm's worktree can have other files, and `takod` checks them there.
 - **`edits`** apply in order, each to the text the one before left. An edit that doesn't fit, or a `version` that isn't newer, gives `-32602`. Then the app opens the file again.

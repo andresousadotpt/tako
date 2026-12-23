@@ -8,7 +8,7 @@ use tako_protocol::trust::DiffLine;
 
 use super::{Content, Found};
 use crate::atomic;
-use crate::trust::diff::line_diff;
+use crate::trust::diff::{line_diff, unchanged};
 use crate::trust::digest::bytes_hash;
 use crate::trust::record::{create_folder, repo_folder};
 
@@ -61,7 +61,7 @@ impl Accepted {
 
     pub fn diff(&self, path: &str, text: &str) -> Vec<DiffLine> {
         if self.copy(path, text).is_file() {
-            return Vec::new();
+            return unchanged(text);
         }
         let before = self.accepted_last(path).unwrap_or_default();
         line_diff(&before, text)
@@ -156,6 +156,6 @@ mod tests {
                 (LineChange::Added, "c".to_string())
             ]
         );
-        assert_eq!(changes("a\n"), []);
+        assert_eq!(changes("a\n"), [(LineChange::Same, "a".to_string())]);
     }
 }

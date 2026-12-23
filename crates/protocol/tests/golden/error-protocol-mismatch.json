@@ -1,1 +1,1 @@
-{"error":{"code":-32002,"data":{"arms":3,"bots":1,"shells":2,"takod_protocol":55,"takod_version":"0.1.0"},"message":"takod runs protocol 55, but this client needs 56."},"id":1,"jsonrpc":"2.0"}
+{"error":{"code":-32002,"data":{"arms":3,"bots":1,"shells":2,"takod_protocol":56,"takod_version":"0.1.0"},"message":"takod runs protocol 56, but this client needs 57."},"id":1,"jsonrpc":"2.0"}

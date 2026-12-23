@@ -14,6 +14,12 @@ pub fn line_diff(old: &str, new: &str) -> Vec<DiffLine> {
     near_changes(all)
 }
 
+pub fn unchanged(text: &str) -> Vec<DiffLine> {
+    text.lines()
+        .map(|line| diff_line(LineChange::Same, line))
+        .collect()
+}
+
 fn common_subsequence_diff(old: &[&str], new: &[&str]) -> Vec<DiffLine> {
     let table = common_lengths(old, new);
     let (mut row, mut column) = (0, 0);
