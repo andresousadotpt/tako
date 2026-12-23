@@ -102,6 +102,17 @@ impl Choice {
         }
     }
 
+    fn saved_answers(&self) -> Option<Answers> {
+        self.choices.run_in?;
+        Some(Choice::new(self.choices.clone(), self.here).answers())
+    }
+
+    pub fn why_not_saved_yet(&self) -> Option<String> {
+        let saved = self.saved_answers();
+        let is_saved = saved == Some(self.answers());
+        (!is_saved).then(|| labels::answers_not_saved_yet(self.choices.language, saved.is_some()))
+    }
+
     pub fn changed_files(&self) -> Vec<&ProgramFile> {
         let files = &self.choices.program_files;
         let had_an_answer = self
@@ -223,6 +234,26 @@ mod tests {
             kept(RunIn::YourFolder, RunIn::Everywhere),
             (RunIn::YourFolder, RunIn::Off)
         );
+    }
+
+    #[test]
+    fn unsaved_answers_name_your_saved_ones_only_when_you_have_them() {
+        let mut choice = choice(Here::YourFolder, Vec::new());
+        choice.pick_where_it_runs(RunIn::YourFolder);
+        let ends_with = |choice: &Choice, end| choice.why_not_saved_yet().unwrap().ends_with(end);
+        assert!(ends_with(&choice, "still off here."));
+        choice.choices.run_in = Some(RunIn::Off);
+        assert!(ends_with(&choice, "saved ones still count."));
+    }
+
+    #[test]
+    fn answers_that_match_the_saved_ones_are_saved() {
+        let mut choice = choice(Here::YourFolder, Vec::new());
+        choice.pick_where_it_runs(RunIn::YourFolder);
+        choice.choices.run_in = Some(RunIn::YourFolder);
+        assert_eq!(choice.why_not_saved_yet(), None);
+        choice.pick_the_repos_code(RunIn::YourFolder);
+        assert!(choice.why_not_saved_yet().is_some());
     }
 
     #[test]

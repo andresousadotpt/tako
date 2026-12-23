@@ -237,12 +237,20 @@ fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) 
 }
 
 fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
-    let language = card.choice.choices.language;
-    match card.why_not_saved() {
-        Some(why) => failed_save_text(why, labels::still_off_with_your_answers(language), cx),
-        None => div()
-            .min_w_0()
-            .text_color(hsla(cx.palette().muted))
+    let palette = cx.palette();
+    if let Some(why) = card.why_not_saved() {
+        let language = card.choice.choices.language;
+        return failed_save_text(why, labels::still_off_with_your_answers(language), cx);
+    }
+    let line = div().min_w_0();
+    let kept = card.keeps_answers.then_some(&card.choice);
+    match kept.and_then(Choice::why_not_saved_yet) {
+        Some(why) => line
+            .debug_selector(|| "answers-not-saved-yet".to_string())
+            .text_color(hsla(palette.soon))
+            .child(why),
+        None => line
+            .text_color(hsla(palette.muted))
             .child(labels::CHANGE_IT_LATER),
     }
 }

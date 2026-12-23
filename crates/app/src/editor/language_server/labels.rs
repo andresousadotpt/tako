@@ -210,6 +210,17 @@ pub fn still_off_but_you_can_edit(language: Language) -> String {
     )
 }
 
+pub fn answers_not_saved_yet(language: Language, has_saved_choice: bool) -> String {
+    if has_saved_choice {
+        "These answers aren't saved yet. Your saved ones still count.".to_string()
+    } else {
+        format!(
+            "These answers aren't saved yet. {} is still off here.",
+            name(language)
+        )
+    }
+}
+
 pub fn program_files(files: usize, changed: usize, by: Option<&str>) -> String {
     match (files, changed, by) {
         (1, 0, _) => {
@@ -305,6 +316,25 @@ mod tests {
             short_path(Path::new("native/.cargo/config.toml")),
             ".cargo/config.toml"
         );
+    }
+
+    #[test]
+    fn unsaved_answers_say_what_counts_until_you_save_them() {
+        let off = |name| format!("These answers aren't saved yet. {name} is still off here.");
+        assert_eq!(
+            answers_not_saved_yet(Language::Rust, false),
+            off("rust-analyzer")
+        );
+        assert_eq!(
+            answers_not_saved_yet(Language::Typescript, false),
+            off("TypeScript")
+        );
+        for language in [Language::Rust, Language::Typescript] {
+            assert_eq!(
+                answers_not_saved_yet(language, true),
+                "These answers aren't saved yet. Your saved ones still count."
+            );
+        }
     }
 
     #[test]

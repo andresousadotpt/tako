@@ -3,7 +3,10 @@ use super::*;
 const YOUR_FILE: &str = "src/main.rs";
 
 impl Repo {
-    fn picks_in_your_folder_and_cant_save(choices: Value, cx: &mut TestAppContext) -> Repo {
+    pub(super) fn picks_in_your_folder_and_cant_save(
+        choices: Value,
+        cx: &mut TestAppContext,
+    ) -> Repo {
         let repo = Repo::asks(choices, cx);
         repo.click(YOUR_FOLDER, cx);
         repo.click(CODE_IN_YOUR_FOLDER, cx);
@@ -20,7 +23,7 @@ impl Repo {
         self.click(ASK, cx);
     }
 
-    fn show_the_agents_session(&self, cx: &mut TestAppContext) {
+    pub(super) fn show_the_agents_session(&self, cx: &mut TestAppContext) {
         let takod = &self.harness.takod;
         let web = Path::new("/Users/example/repos/web");
         takod.set_reply(method::SESSION_GET, info("web", web, &web.join("arm")));
@@ -30,7 +33,7 @@ impl Repo {
         assert!(!self.sees(CHOICE, cx));
     }
 
-    fn come_back(&self, cx: &mut TestAppContext) {
+    pub(super) fn come_back(&self, cx: &mut TestAppContext) {
         let info = info("api", &self.folder, &self.worktree);
         self.harness.takod.set_reply(method::SESSION_GET, info);
         self.click("session-api", cx);
@@ -207,7 +210,7 @@ fn a_program_file_that_changed_shows_before_your_answers_accept_it(cx: &mut Test
     assert_eq!(answers(&sent), KEPT);
 }
 
-fn saved(files: &[Value]) -> Value {
+pub(super) fn saved(files: &[Value]) -> Value {
     choices(json!("your_folder"), json!("off"), files)
 }
 

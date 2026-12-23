@@ -39,7 +39,7 @@ pub struct Card {
     pub(super) repo: SharedString,
     pub(super) choice: Choice,
     question: Option<Question>,
-    keeps_answers: bool,
+    pub(super) keeps_answers: bool,
     kind: Kind,
     focus: FocusHandle,
     is_sending: bool,

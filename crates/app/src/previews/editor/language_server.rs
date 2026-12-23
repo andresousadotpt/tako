@@ -22,7 +22,8 @@ const REPO_CODE_IN_YOUR_FOLDER: (f32, f32) = (820., 575.);
 const IT_RUNS_NOWHERE: (f32, f32) = (820., 522.);
 const IT_RUNS_IN_YOUR_FOLDER: (f32, f32) = (820., 566.);
 const REPO_CODE_WITH_NO_FILES: (f32, f32) = (820., 742.);
-const SAVE: (f32, f32) = (1076., 836.);
+const SAVE: (f32, f32) = (1116., 836.);
+const ASK_AN_AGENT: (f32, f32) = (932., 836.);
 const ACCEPT_AND_START: (f32, f32) = (782., 809.);
 const BESIDE_THE_CARD: (f32, f32) = (1300., 600.);
 const STATUS_HEIGHT: u32 = 2 * 56;
@@ -32,6 +33,7 @@ const REVIEW: &str = "editor/90-changed-program-file";
 const REVIEW_NOT_SAVED: &str = "editor/196-changed-program-file-not-saved";
 const REPO_PROGRAM: &str = "editor/183-language-server-repo-program";
 const CHOICE_STATES: &str = "editor/190-language-server-choice-states";
+const NOT_SAVED_YET: &str = "editor/198-answers-not-saved-yet";
 const HOVER: &str = "ship-a-feature/12-editor";
 const PLACES_STATES: &str = "code-intelligence/141-places-states";
 const FIND_USES: &str = "code-intelligence/140-find-uses";
@@ -465,6 +467,45 @@ fn language_server_choice_state_screens() {
         open(preview);
         preview.click(REPO_CODE_WITH_NO_FILES);
         preview.cant_save_with(SAVE);
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn answers_not_saved_yet_screens() {
+    let open_again = |preview: &mut Preview| {
+        preview.cant_save_with(SAVE);
+        let asked = json!({"session": "web", "shown": true, "removed": 0});
+        preview.takod.set_reply(method::ERROR_ASK, asked);
+        preview.click(ASK_AN_AGENT);
+        preview.press_status_button();
+        preview.point_at(BESIDE_THE_CARD.0, BESIDE_THE_CARD.1);
+    };
+    preview_editor("198-no-saved-choice", NOT_SAVED_YET, WINDOW, |preview| {
+        preview.open_retry(1, &rust("ask"));
+        preview.expand();
+        asks(preview, &rust("ask"), choices("rust", &[]));
+        preview.click(IT_RUNS_IN_YOUR_FOLDER);
+        preview.click(REPO_CODE_WITH_NO_FILES);
+        open_again(preview);
+    });
+    let mut saved = choices("rust", &[]);
+    saved["run_in"] = json!("off");
+    saved["repo_code"] = json!("off");
+    preview_editor("198-saved-choice", NOT_SAVED_YET, WINDOW, |preview| {
+        preview.open_retry(1, &off("your_choice"));
+        preview.expand();
+        asks(preview, &off("your_choice"), saved.clone());
+        preview.click(IT_RUNS_IN_YOUR_FOLDER);
+        open_again(preview);
+    });
+    preview_editor("198-typescript", NOT_SAVED_YET, WINDOW, |preview| {
+        preview.open_with(NET, 1, &typescript("ask"));
+        preview.expand();
+        preview.offers(choices("typescript", &[]));
+        preview.press_status_button();
+        preview.click(IT_RUNS_IN_YOUR_FOLDER);
+        open_again(preview);
     });
 }
 
