@@ -45,6 +45,8 @@ The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53
 - **173 to 175:** the plan and the loop panel in a narrow window.
 - **176:** more states of the compare card.
 - **179 and 180:** a plan with no steps, and a pin whose line is gone.
+- **184 to 186:** the **Loop** tab, when the session has a terminal, and what a repo changes in the loop panel.
+- **187:** a top bar with no room.
 
 ### What exists today
 
@@ -370,7 +372,7 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 
 **When that arm stops,** the head says "Stopped", and the foot "The Splitter stopped before the plan was done." with **Use these steps** and **Try again**. With no step yet, it says "The Splitter stopped before it wrote a step.", with **+ Step** in place of **Use these steps**.
 
-**The loop panel** fills the right pane while the plan waits, like screen 10. After **Go**, the pane goes back to its tabs. It has two tables:
+**The loop panel** fills the right pane while the plan waits, like screen 10. It has two tables:
 
 - **Which loop runs:** the four levels, each with its loop and who set it. The used one is marked "← used".
 - **The arms this loop runs:** each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). A model with no name says "Codex default". When a repo swaps an arm, the row names both, and says "api swaps in its own reviewer." An arm that's off for this session says so, with **Undo**.
@@ -379,7 +381,12 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 
 **In a narrow window,** the tabs are **Thread** and **Loop** while the plan waits ([screens 173](../../design/previews/ship-a-feature/173-plan-narrow.png) and [174](../../design/previews/ship-a-feature/174-loop-panel-narrow.png)). The usual tabs come back after **Go**.
 
-**A terminal you open** while the plan waits takes the panel's place, with the usual tabs. The panel comes back when you open the session again.
+**With a terminal in the session,** the pane keeps its tabs, and the panel is the first one: **Loop**, **Diff**, **Terminal**, and **Files** ([screen 184](../../design/previews/ship-a-feature/184-plan-terminal-open.png)). In a narrow window, **Thread** comes before them ([screen 185](../../design/previews/ship-a-feature/185-plan-terminal-open-narrow.png)).
+
+- **When a plan starts to wait,** or you open its session, **Loop** is selected.
+- **A terminal you open** shows in its tab, with the others next to it.
+- **Close the last terminal,** and only the loop panel is left.
+- **After Go,** only **Loop** leaves. The tab you see stays open. If that was **Loop**, you see **Diff**, and in a narrow window **Thread**.
 
 ### The compare view
 
@@ -548,7 +555,6 @@ Each step ships on its own and leaves tako working. All of it is #41.
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
 - **Two rows of the loop panel:** an arm that a repo's settings turn off, and an arm that two repos swap. The user hasn't approved their drawing yet.
 - **A top bar that runs out of room** in a narrow window, and what gives way first. With many folders, **Go** in the top bar doesn't fit today. The one in the plan card does.
-- **The tabs of the right pane** while the plan waits, in a wide window. Today the loop panel has no tab there.
 
 What @andresousadotpt decided on 2026-12-21:
 

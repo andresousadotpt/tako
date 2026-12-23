@@ -17,7 +17,7 @@ use crate::side_pane::Tab;
 mod composed_text;
 mod links_and_clipboard;
 mod open_in_terminal;
-mod outputs;
+pub(super) mod outputs;
 
 const LONGEST_WAIT: Duration = Duration::from_secs(5);
 const SCALE: f32 = 2.;
@@ -166,20 +166,7 @@ impl Stage {
     }
 
     fn settle(&mut self) {
-        let started = Instant::now();
-        let mut before = self.picture();
-        loop {
-            thread::sleep(Duration::from_millis(60));
-            let now = self.picture();
-            if now.pixels == before.pixels {
-                return;
-            }
-            assert!(
-                started.elapsed() < LONGEST_WAIT,
-                "the window keeps changing"
-            );
-            before = now;
-        }
+        settle(self.window, &mut self.cx);
     }
 
     fn send(&mut self, input: PlatformInput) {
@@ -235,16 +222,36 @@ impl Stage {
     }
 
     fn picture(&mut self) -> Picture {
-        self.cx.run_until_parked();
-        let image = self
-            .cx
-            .capture_screenshot(self.window.into())
-            .expect("can't render the window");
-        Picture {
-            width: image.width(),
-            height: image.height(),
-            pixels: image.into_raw(),
+        picture_of(self.window, &mut self.cx)
+    }
+}
+
+pub(super) fn settle(window: WindowHandle<Workspace>, cx: &mut HeadlessAppContext) {
+    let started = Instant::now();
+    let mut before = picture_of(window, cx);
+    loop {
+        thread::sleep(Duration::from_millis(60));
+        let now = picture_of(window, cx);
+        if now.pixels == before.pixels {
+            return;
         }
+        assert!(
+            started.elapsed() < LONGEST_WAIT,
+            "the window keeps changing"
+        );
+        before = now;
+    }
+}
+
+pub(super) fn picture_of(window: WindowHandle<Workspace>, cx: &mut HeadlessAppContext) -> Picture {
+    cx.run_until_parked();
+    let image = cx
+        .capture_screenshot(window.into())
+        .expect("can't render the window");
+    Picture {
+        width: image.width(),
+        height: image.height(),
+        pixels: image.into_raw(),
     }
 }
 
@@ -308,7 +315,7 @@ fn save_preview(name: &str, mockup: Mockup, light: &Picture, dark: &Picture) {
     );
 }
 
-fn sample_terminal(id: &str, folder: &str, title: &str) -> Value {
+pub(super) fn sample_terminal(id: &str, folder: &str, title: &str) -> Value {
     json!({
         "terminal": id,
         "session": SAMPLE_SESSION,

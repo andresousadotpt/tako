@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Task,
     Window, div,
 };
@@ -210,7 +210,7 @@ impl TerminalTab {
             .detach();
     }
 
-    fn terminals<'a>(&self, cx: &'a Context<TerminalTab>) -> &'a [ListedTerminal] {
+    fn terminals<'a>(&self, cx: &'a App) -> &'a [ListedTerminal] {
         let connection = self.connection.read(cx);
         self.session
             .as_ref()
@@ -237,7 +237,7 @@ impl TerminalTab {
         self.room().map_or(&[], |room| &room.failed_starts)
     }
 
-    fn items(&self, cx: &Context<TerminalTab>) -> Vec<ItemKey> {
+    fn items(&self, cx: &App) -> Vec<ItemKey> {
         let terminals = self
             .terminals(cx)
             .iter()
@@ -247,6 +247,11 @@ impl TerminalTab {
             .iter()
             .map(|failed| ItemKey::FailedStart(failed.number));
         terminals.chain(failed).collect()
+    }
+
+    pub fn has_something_to_show(&self, cx: &App) -> bool {
+        let has_a_notice = self.room().is_some_and(|room| room.notice.is_some());
+        self.is_opening || has_a_notice || !self.items(cx).is_empty()
     }
 
     fn picked(&self, cx: &Context<TerminalTab>) -> Option<ItemKey> {

@@ -11,7 +11,9 @@ use tako_testkit::sample_task;
 
 use super::model_names::claude_with_model_names;
 use super::right_pane::show_the_compared_files;
+use super::terminal::{outputs, picture_of, sample_terminal, settle};
 use super::*;
+use crate::side_pane::Tab;
 use crate::task_controls::TaskControls;
 
 mod compare;
@@ -280,6 +282,7 @@ struct Scene {
     refusal: Option<(&'static str, RpcError)>,
     acts: Vec<Act>,
     said: Option<&'static str>,
+    tab_next_to_terminals: Option<Tab>,
 }
 
 impl Scene {
@@ -291,11 +294,17 @@ impl Scene {
             refusal: None,
             acts: Vec::new(),
             said: None,
+            tab_next_to_terminals: None,
         }
     }
 
     fn with(mut self, acts: &[Act]) -> Scene {
         self.acts = acts.to_vec();
+        self
+    }
+
+    fn with_terminals_and(mut self, tab: Tab) -> Scene {
+        self.tab_next_to_terminals = Some(tab);
         self
     }
 
@@ -323,8 +332,14 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     if let Some((method, error)) = &scene.refusal {
         takod.fail_with(method, error.clone());
     }
-    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
-    cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
+    if scene.tab_next_to_terminals.is_some() {
+        cx.allow_parking();
+        takod.set_reply(method::TERMINAL_LIST, two_terminals());
+    }
+    let connector = Arc::new(FakeConnector::new(takod, true));
+    connector.set_output("1", outputs::TESTS);
+    let shell_connector: Arc<dyn Connector> = connector;
+    cx.update(|cx| shell::set_up(shell_connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let (width, height) = scene.window;
     let window = cx
@@ -344,6 +359,9 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     })
     .expect("can't select in the window");
     cx.run_until_parked();
+    if let Some(tab) = scene.tab_next_to_terminals {
+        show_the_tab(tab, window, &mut cx);
+    }
     for event in scene.acts.iter().flat_map(|act| act.events()) {
         cx.capture_screenshot(window.into())
             .expect("can't render the window");
@@ -353,14 +371,29 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
         .expect("can't send the event to the window");
         cx.run_until_parked();
     }
-    let image = cx
-        .capture_screenshot(window.into())
-        .expect("can't render the window");
-    Picture {
-        width: image.width(),
-        height: image.height(),
-        pixels: image.into_raw(),
+    if scene.tab_next_to_terminals.is_some() {
+        settle(window, &mut cx);
     }
+    picture_of(window, &mut cx)
+}
+
+fn two_terminals() -> Value {
+    let mut dev = sample_terminal("2", WEB, "npm run dev");
+    dev["program"] = json!("node");
+    json!({"terminals": [sample_terminal("1", SYNC, "pnpm test"), dev]})
+}
+
+fn show_the_tab(tab: Tab, window: WindowHandle<Workspace>, cx: &mut HeadlessAppContext) {
+    picture_of(window, cx);
+    cx.update(|cx| {
+        window.update(cx, |workspace, window, cx| {
+            window.activate_window();
+            let pane = workspace.session_view().read(cx).side_pane().clone();
+            pane.update(cx, |pane, cx| pane.pick(tab, cx));
+        })
+    })
+    .expect("can't pick the tab");
+    settle(window, cx);
 }
 
 fn preview_scene(name: &str, mockup: &str, scene: Scene) {
@@ -526,4 +559,31 @@ fn narrow_plan_screens() {
     );
     let smallest = "175-plan-smallest-two-panes";
     preview_scene(smallest, smallest, at(1_180.));
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn plan_with_terminal_screens() {
+    let terminal_tab = |name, task, window, first_terminal| {
+        let scene = Scene {
+            window,
+            ..Scene::of(task)
+        };
+        let scene = scene
+            .with_terminals_and(Tab::Terminal)
+            .with(&[first_terminal]);
+        preview_scene(name, name, scene);
+    };
+    terminal_tab(
+        "184-plan-terminal-open",
+        waiting(five_steps()),
+        (SCREEN_WIDTH, SCREEN_HEIGHT),
+        Act::Click(930., 106.),
+    );
+    terminal_tab(
+        "185-plan-terminal-open-narrow",
+        two_repos(),
+        (900., 780.),
+        Act::Click(330., 106.),
+    );
 }

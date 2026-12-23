@@ -3,19 +3,22 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px, size,
+    AnyElement, App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    div, px, size,
 };
 use gpui_component::v_virtual_list;
 
 use tako_app::terminal::TerminalKey;
+use tako_protocol::agent::Agent;
 use tako_protocol::arm::ArmId;
 use tako_protocol::session::SessionInfo;
-use tako_protocol::task::Pin;
+use tako_protocol::task::{Pin, Plan, PlanState};
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::loop_panel;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::file_header::{self, file_row, repo_note};
@@ -23,6 +26,7 @@ use crate::parts::tabs::{tab, tab_bar};
 use crate::sessions::folder_name;
 use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
+use crate::task_controls::TaskControls;
 use crate::terminal_tab::TerminalTab;
 use crate::unlisted_changes::{older_changes_band, unlisted_changes};
 
@@ -32,6 +36,7 @@ const FILES_PADDING: f32 = 4.;
 pub enum Tab {
     #[default]
     Story,
+    Loop,
     Terminal,
     Files,
 }
@@ -51,7 +56,9 @@ pub struct SidePane {
     place: Place,
     thread_is_open: bool,
     is_covered: bool,
-    shows_a_terminal_you_opened: bool,
+    plan_waited: bool,
+    agents: Vec<Agent>,
+    task_controls: TaskControls,
     _subscriptions: [Subscription; 2],
 }
 
@@ -61,7 +68,10 @@ impl SidePane {
         let terminal = cx.new(|cx| TerminalTab::new(connection.clone(), cx));
         let subscriptions = [
             cx.observe(&story, |_, _, cx| cx.notify()),
-            cx.observe(&terminal, |_, _, cx| cx.notify()),
+            cx.observe(&terminal, |pane, _, cx| {
+                pane.follow_the_plan(cx);
+                cx.notify();
+            }),
         ];
         SidePane {
             connection,
@@ -71,7 +81,9 @@ impl SidePane {
             place: Place::default(),
             thread_is_open: true,
             is_covered: false,
-            shows_a_terminal_you_opened: false,
+            plan_waited: false,
+            agents: Vec::new(),
+            task_controls: TaskControls::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -82,12 +94,49 @@ impl SidePane {
         }
         self.tab = Tab::default();
         self.thread_is_open = true;
-        self.shows_a_terminal_you_opened = false;
+        self.plan_waited = false;
         self.story
             .update(cx, |story, cx| story.show(session.clone(), cx));
         self.terminal
             .update(cx, |terminal, cx| terminal.show_session(session, cx));
+        self.follow_the_plan(cx);
         self.tell_the_terminal(cx);
+    }
+
+    pub fn set_agents(&mut self, agents: Vec<Agent>, cx: &mut Context<SidePane>) {
+        self.agents = agents;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn connect(&mut self, controls: TaskControls, cx: &mut Context<SidePane>) {
+        self.task_controls = controls;
+        cx.notify();
+    }
+
+    fn follow_the_plan(&mut self, cx: &mut Context<SidePane>) {
+        let plan_waits = self.waiting_plan(cx).is_some();
+        let just_started_to_wait = plan_waits && !self.plan_waited;
+        let tab = self.tab;
+        if just_started_to_wait || !self.shows_the_usual_tabs(cx) {
+            self.tab = Tab::Loop;
+        } else if !plan_waits && self.tab == Tab::Loop {
+            self.tab = Tab::default();
+            self.thread_is_open = true;
+        }
+        self.plan_waited = plan_waits;
+        if self.tab != tab {
+            self.tell_the_terminal(cx);
+        }
+    }
+
+    fn waiting_plan<'a>(&self, cx: &'a App) -> Option<&'a Plan> {
+        let plan = self.info(cx)?.task.as_ref()?.plan.as_ref()?;
+        (plan.state == PlanState::Waiting).then_some(plan)
+    }
+
+    fn shows_the_usual_tabs(&self, cx: &App) -> bool {
+        self.waiting_plan(cx).is_none() || self.terminal.read(cx).has_something_to_show(cx)
     }
 
     pub fn story(&self) -> &Entity<StoryView> {
@@ -133,14 +182,6 @@ impl SidePane {
         }
     }
 
-    pub fn shows_a_terminal_you_opened(&self) -> bool {
-        self.shows_a_terminal_you_opened
-    }
-
-    pub fn forget_the_terminal_you_opened(&mut self) {
-        self.shows_a_terminal_you_opened = false;
-    }
-
     pub fn shows_the_thread(&self) -> bool {
         self.place == Place::InOneColumn && self.thread_is_open
     }
@@ -169,7 +210,8 @@ impl SidePane {
 
     pub fn can_show(&self, pin: &Pin, arm: &ArmId, cx: &App) -> bool {
         let list = self.story.read(cx).list();
-        !self.is_covered && list.file_in(&pin.repo, &pin.path, arm).is_some()
+        let shows_the_diff = !self.is_covered && self.shows_the_usual_tabs(cx);
+        shows_the_diff && list.file_in(&pin.repo, &pin.path, arm).is_some()
     }
 
     pub fn show_pin(&mut self, pin: &Pin, arm: &ArmId, cx: &mut Context<SidePane>) {
@@ -187,12 +229,21 @@ impl SidePane {
         self.pick(Tab::Story, cx);
     }
 
-    fn tabs(&self, cx: &Context<SidePane>) -> impl IntoElement {
+    fn tabs(&self, cx: &Context<SidePane>) -> Div {
         let open_tab = (!self.shows_the_thread()).then_some(self.tab);
         let thread = (self.place == Place::InOneColumn).then(|| {
             tab("thread-tab", labels::THREAD, None, open_tab.is_none(), cx)
                 .on_click(cx.listener(|pane, _, _, cx| pane.open_thread(cx)))
         });
+        let the_loop = self.waiting_plan(cx).is_some().then(|| {
+            let is_open = open_tab == Some(Tab::Loop);
+            tab("loop-tab", labels::task::THE_LOOP, None, is_open, cx)
+                .on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Loop, cx)))
+        });
+        let bar = tab_bar(cx).children(thread).children(the_loop);
+        if !self.shows_the_usual_tabs(cx) {
+            return bar;
+        }
         let story = tab(
             "diff-tab",
             labels::DIFF,
@@ -214,9 +265,7 @@ impl SidePane {
             open_tab == Some(Tab::Files),
             cx,
         );
-        tab_bar(cx)
-            .children(thread)
-            .child(story.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Story, cx))))
+        bar.child(story.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Story, cx))))
             .child(terminal.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Terminal, cx))))
             .child(files.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Files, cx))))
     }
@@ -227,10 +276,29 @@ impl SidePane {
         Some(live.info())
     }
 
-    fn body(&self, cx: &Context<SidePane>) -> AnyElement {
-        if self.tab == Tab::Terminal {
-            return filling(self.terminal.clone());
+    fn body(&self, window: &mut Window, cx: &mut Context<SidePane>) -> AnyElement {
+        match self.tab {
+            Tab::Loop => self.loop_panel(window, cx),
+            Tab::Terminal => filling(self.terminal.clone()),
+            Tab::Story | Tab::Files => self.changed_files(cx),
         }
+    }
+
+    fn loop_panel(&self, window: &mut Window, cx: &mut Context<SidePane>) -> AnyElement {
+        let Some(plan) = self.waiting_plan(cx).cloned() else {
+            return div().into_any_element();
+        };
+        let controls = &self.task_controls;
+        filling(loop_panel::render(
+            &plan,
+            &self.agents,
+            controls,
+            window,
+            cx,
+        ))
+    }
+
+    fn changed_files(&self, cx: &Context<SidePane>) -> AnyElement {
         if let Some(unlisted) = unlisted_changes(&self.story, self.info(cx), cx) {
             return unlisted;
         }
@@ -239,12 +307,12 @@ impl SidePane {
 
     fn changes(&self, cx: &Context<SidePane>) -> AnyElement {
         let has_no_changes = self.story.read(cx).has_no_changes();
-        match self.tab {
-            Tab::Story if has_no_changes => self.no_changes(cx),
-            Tab::Files if has_no_changes => no_changed_files(cx),
-            Tab::Story => filling(self.story.clone()),
-            Tab::Terminal => filling(self.terminal.clone()),
-            Tab::Files => self.files(cx).into_any_element(),
+        let shows_files = self.tab == Tab::Files;
+        match (shows_files, has_no_changes) {
+            (false, true) => self.no_changes(cx),
+            (true, true) => no_changed_files(cx),
+            (false, false) => filling(self.story.clone()),
+            (true, false) => self.files(cx).into_any_element(),
         }
     }
 
@@ -265,14 +333,12 @@ impl SidePane {
     }
 
     pub fn open_terminal(&mut self, folder: PathBuf, cx: &mut Context<SidePane>) {
-        self.shows_a_terminal_you_opened = true;
         self.show_tab(Tab::Terminal, cx);
         self.terminal
             .update(cx, |terminal, cx| terminal.open(folder, cx));
     }
 
     pub fn show_terminal(&mut self, key: TerminalKey, cx: &mut Context<SidePane>) {
-        self.shows_a_terminal_you_opened = true;
         self.show_tab(Tab::Terminal, cx);
         self.terminal
             .update(cx, |terminal, cx| terminal.show(key, cx));
@@ -369,9 +435,10 @@ fn too_many_files(files: &TooManyFiles, cx: &App) -> AnyElement {
 }
 
 impl Render for SidePane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<SidePane>) -> impl IntoElement {
-        let body = (!self.shows_the_thread()).then(|| self.body(cx));
-        let shows_changes = !self.shows_the_thread() && self.tab != Tab::Terminal;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<SidePane>) -> impl IntoElement {
+        let body = (!self.shows_the_thread()).then(|| self.body(window, cx));
+        let shows_changes = !self.shows_the_thread() && matches!(self.tab, Tab::Story | Tab::Files);
+        let shows_a_bar = self.place == Place::InOneColumn || self.shows_the_usual_tabs(cx);
         let older = shows_changes
             .then(|| older_changes_band(&self.story, self.info(cx), cx))
             .flatten();
@@ -380,7 +447,7 @@ impl Render for SidePane {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.tabs(cx))
+            .children(shows_a_bar.then(|| self.tabs(cx)))
             .children(older)
             .children(body)
     }

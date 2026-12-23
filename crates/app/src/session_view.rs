@@ -62,7 +62,7 @@ use crate::trust::banner;
 use crate::trust::prompt::TrustPrompt;
 use crate::trust::round::Round;
 use crate::trust::stage::{self, Answer, Scene, Stage};
-use crate::{editor, loop_line, loop_panel, terminal_tab};
+use crate::{editor, loop_line, terminal_tab};
 
 pub const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
@@ -127,7 +127,6 @@ pub struct SessionView {
     plan_card: Entity<PlanCard>,
     compare_cards: Entity<CompareCards>,
     task_controls: TaskControls,
-    loop_is_open: bool,
     session: Option<SessionId>,
     loaded: Option<(SessionId, u64)>,
     load_error: Option<String>,
@@ -204,7 +203,9 @@ impl SessionView {
             }),
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
             cx.subscribe(&connection, |view, _, event, cx| {
-                note_changed_agent(&mut view.agents, event);
+                let mut agents = view.agents.clone();
+                note_changed_agent(&mut agents, event);
+                view.set_agents(agents, cx);
                 cx.notify();
             }),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
@@ -241,7 +242,6 @@ impl SessionView {
             plan_card,
             compare_cards,
             task_controls: TaskControls::default(),
-            loop_is_open: false,
             session: None,
             loaded: None,
             load_error: None,
@@ -306,6 +306,8 @@ impl SessionView {
     #[cfg(test)]
     pub fn connect_the_task(&mut self, controls: TaskControls, cx: &mut Context<SessionView>) {
         self.task_controls = controls.clone();
+        self.side_pane
+            .update(cx, |pane, cx| pane.connect(controls.clone(), cx));
         self.plan_card
             .update(cx, |card, cx| card.connect(controls, cx));
         cx.notify();
@@ -427,7 +429,6 @@ impl SessionView {
             return;
         }
         self.session = Some(session);
-        self.loop_is_open = false;
         self.loaded = None;
         self.load_error = None;
         self.picked = None;
@@ -526,6 +527,14 @@ impl SessionView {
         .detach();
     }
 
+    fn set_agents(&mut self, agents: Vec<Agent>, cx: &mut Context<SessionView>) {
+        if self.agents != agents {
+            self.agents = agents.clone();
+            self.side_pane
+                .update(cx, |pane, cx| pane.set_agents(agents, cx));
+        }
+    }
+
     pub fn refresh_agents(&mut self, cx: &mut Context<SessionView>) {
         let listing = self
             .connection
@@ -533,7 +542,7 @@ impl SessionView {
         cx.spawn(async move |view, cx| {
             if let Ok(listed) = listing.await {
                 view.update(cx, |view, cx| {
-                    view.agents = listed.agents;
+                    view.set_agents(listed.agents, cx);
                     cx.notify();
                 })
                 .ok();
@@ -1305,7 +1314,7 @@ impl SessionView {
             view.update(cx, |view, cx| {
                 view.load_error = loaded.err().map(|error| error.to_string());
                 if let Ok(listed) = listed {
-                    view.agents = listed.agents;
+                    view.set_agents(listed.agents, cx);
                 }
                 view.sync(cx);
                 cx.notify();
@@ -2247,7 +2256,7 @@ impl SessionView {
     fn with_the_side_pane(
         &self,
         thread: AnyElement,
-        window: &mut Window,
+        window: &Window,
         cx: &mut Context<SessionView>,
     ) -> AnyElement {
         let place = if is_narrow(window) {
@@ -2256,79 +2265,17 @@ impl SessionView {
             Place::NextToTheThread
         };
         let editor_is_open = self.editor.read(cx).is_open();
-        let waiting = self.plan_next_to_the_thread(cx);
         self.side_pane.update(cx, |pane, cx| {
-            pane.cover(editor_is_open || waiting.is_some(), cx);
+            pane.cover(editor_is_open, cx);
             pane.put(place, cx);
         });
         if editor_is_open {
             return self.with_the_editor(thread, place, cx);
         }
-        if let Some(plan) = waiting {
-            return self.with_the_loop(&plan, thread, place, window, cx);
-        }
         match place {
             Place::NextToTheThread => next_to(thread, self.side_pane.clone(), cx),
             Place::InOneColumn => self.under_the_tabs(thread, cx),
         }
-    }
-
-    fn plan_next_to_the_thread(&self, cx: &mut Context<SessionView>) -> Option<Plan> {
-        let waiting = self.plan(cx).filter(|_| self.plan_waits(cx)).cloned();
-        self.side_pane.update(cx, |pane, _| {
-            if waiting.is_none() {
-                pane.forget_the_terminal_you_opened();
-            }
-            waiting.filter(|_| !pane.shows_a_terminal_you_opened())
-        })
-    }
-
-    fn with_the_loop(
-        &self,
-        plan: &Plan,
-        thread: AnyElement,
-        place: Place,
-        window: &mut Window,
-        cx: &mut Context<SessionView>,
-    ) -> AnyElement {
-        if place == Place::NextToTheThread {
-            let panel = self.loop_panel(plan, window, cx);
-            return next_to(thread, panel, cx);
-        }
-        let body = if self.loop_is_open {
-            div()
-                .flex_1()
-                .min_h_0()
-                .child(self.loop_panel(plan, window, cx))
-        } else {
-            in_the_middle(thread)
-        };
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .child(self.loop_tabs(cx))
-            .child(body)
-            .into_any_element()
-    }
-
-    fn loop_panel(&self, plan: &Plan, window: &mut Window, cx: &mut App) -> AnyElement {
-        loop_panel::render(plan, &self.agents, &self.task_controls, window, cx)
-    }
-
-    fn loop_tabs(&self, cx: &Context<SessionView>) -> Div {
-        let loop_is_open = self.loop_is_open;
-        let thread = tab("thread-tab", labels::THREAD, None, !loop_is_open, cx)
-            .on_click(cx.listener(|view, _, _, cx| view.open_the_loop(false, cx)));
-        let the_loop = tab("loop-tab", labels::task::THE_LOOP, None, loop_is_open, cx)
-            .on_click(cx.listener(|view, _, _, cx| view.open_the_loop(true, cx)));
-        tab_bar(cx).child(thread).child(the_loop)
-    }
-
-    fn open_the_loop(&mut self, is_open: bool, cx: &mut Context<SessionView>) {
-        self.loop_is_open = is_open;
-        cx.notify();
     }
 
     fn with_the_editor(

@@ -268,7 +268,7 @@ Two more limits:
 
 ### Where terminals live
 
-Every session screen has a **Terminal** tab in its right pane, next to **Diff**. The pane shows in every session, so you can always open a terminal.
+Every session screen has a **Terminal** tab in its right pane, next to **Diff**. The pane shows in every session, so you can always open a terminal. While a plan waits, the tabs show only when the session has a terminal, after a **Loop** tab ([TDD 0014](0014-plan-compare.md#the-plan-view)).
 
 - **A row under the tabs** has the session's terminals, each with its repo badge and its title ([screen 68](../../design/previews/terminal/68-terminal.png)). **×** closes one. It shows on the one you see and under the pointer. When they don't all fit, an item like "2 more ⌄" opens the whole list. The one you see always stays in the row. A title longer than 200 px ends with "…".
 - **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others. With one folder, the button isn't there.
