@@ -7,6 +7,7 @@ pub mod file_store;
 pub mod folders;
 mod head;
 mod labels;
+pub mod language_server;
 mod languages;
 pub mod menu;
 mod on_disk;

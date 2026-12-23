@@ -17,6 +17,7 @@ actions!(
         CloseWindow,
         SaveFile,
         GoBackAFile,
+        GoToDefinition,
         NewSession,
         AddFolder,
         OpenInTerminal,
@@ -48,6 +49,7 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-c", Copy, Some("Workspace")),
         KeyBinding::new("cmd-s", SaveFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("f12", GoToDefinition, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("cmd-c", CopyFromTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new("cmd-v", PasteIntoTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new(

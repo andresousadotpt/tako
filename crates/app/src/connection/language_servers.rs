@@ -1,0 +1,231 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use gpui::{Context, Task};
+use tako_protocol::CallError;
+use tako_protocol::language_server::{
+    Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerStartParams,
+};
+use tako_protocol::types::Empty;
+
+use super::Connection;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ServerKey {
+    pub worktree: PathBuf,
+    pub language: Language,
+}
+
+#[derive(Debug, Default)]
+pub struct LanguageServers {
+    known: HashMap<ServerKey, Known>,
+    changes: u64,
+}
+
+#[derive(Debug)]
+struct Known {
+    server: LanguageServer,
+    changed_at: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AskedAt(u64);
+
+impl ServerKey {
+    pub fn of(server: &LanguageServer) -> ServerKey {
+        ServerKey {
+            worktree: server.worktree.clone(),
+            language: server.language,
+        }
+    }
+}
+
+impl LanguageServers {
+    pub fn get(&self, key: &ServerKey) -> Option<&LanguageServer> {
+        self.known.get(key).map(|known| &known.server)
+    }
+
+    fn asked_now(&self) -> AskedAt {
+        AskedAt(self.changes)
+    }
+
+    fn changed(&mut self, server: LanguageServer) {
+        self.changes += 1;
+        let changed_at = self.changes;
+        self.known
+            .insert(ServerKey::of(&server), Known { server, changed_at });
+    }
+
+    fn answered(&mut self, server: LanguageServer, asked: AskedAt) {
+        let key = ServerKey::of(&server);
+        let changed_since = self
+            .known
+            .get(&key)
+            .is_some_and(|known| known.changed_at > asked.0);
+        if !changed_since {
+            let changed_at = asked.0;
+            self.known.insert(key, Known { server, changed_at });
+        }
+    }
+}
+
+impl Connection {
+    pub fn language_server(&self, key: &ServerKey) -> Option<&LanguageServer> {
+        self.language_servers.get(key)
+    }
+
+    pub(super) fn language_server_changed(
+        &mut self,
+        server: LanguageServer,
+        cx: &mut Context<Connection>,
+    ) {
+        self.language_servers.changed(server);
+        cx.notify();
+    }
+
+    fn note_the_server(
+        &mut self,
+        answer: Task<Result<LanguageServer, CallError>>,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<ServerKey, CallError>> {
+        let (asked, generation) = (self.language_servers.asked_now(), self.generation);
+        cx.spawn(async move |this, cx| {
+            let server = answer.await?;
+            this.update(cx, |connection, cx| {
+                if connection.generation != generation {
+                    return Err(CallError::Closed);
+                }
+                let key = ServerKey::of(&server);
+                connection.language_servers.answered(server, asked);
+                cx.notify();
+                Ok(key)
+            })
+            .unwrap_or(Err(CallError::Closed))
+        })
+    }
+
+    pub fn open_text(
+        &mut self,
+        params: LanguageServerOpenParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<ServerKey, CallError>> {
+        let opening = self.call(cx, move |takod| takod.open_text(&params));
+        self.note_the_server(opening, cx)
+    }
+
+    pub fn edit_text(
+        &self,
+        params: LanguageServerEditParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.edit_text(&params))
+    }
+
+    pub fn text_saved(
+        &self,
+        path: PathBuf,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.text_saved(&path))
+    }
+
+    pub fn close_text(
+        &self,
+        path: PathBuf,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.close_text(&path))
+    }
+
+    pub fn find_places(
+        &self,
+        params: LanguageServerPlacesParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerPlaces, CallError>> {
+        self.call(cx, move |takod| takod.find_places(&params))
+    }
+
+    pub fn hover(
+        &self,
+        params: LanguageServerHoverParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerHover, CallError>> {
+        self.call(cx, move |takod| takod.hover(&params))
+    }
+
+    pub fn language_server_choices(
+        &self,
+        params: LanguageServerChoicesParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerChoices, CallError>> {
+        self.call(cx, move |takod| takod.language_server_choices(&params))
+    }
+
+    pub fn choose_language_server(
+        &mut self,
+        params: LanguageServerChooseParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<ServerKey, CallError>> {
+        let choosing = self.call(cx, move |takod| takod.choose_language_server(&params));
+        self.note_the_server(choosing, cx)
+    }
+
+    pub fn start_language_server(
+        &mut self,
+        key: ServerKey,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<ServerKey, CallError>> {
+        let params = LanguageServerStartParams {
+            worktree: key.worktree,
+            language: key.language,
+        };
+        let starting = self.call(cx, move |takod| takod.start_language_server(&params));
+        self.note_the_server(starting, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tako_protocol::language_server::ServerState;
+
+    use super::*;
+
+    fn server(state: ServerState) -> LanguageServer {
+        LanguageServer {
+            worktree: PathBuf::from("/work/api"),
+            language: Language::Rust,
+            program: "rust-analyzer".to_string(),
+            state,
+            reason: None,
+            file: None,
+            install: None,
+            repo_code: false,
+        }
+    }
+
+    fn shown(servers: &LanguageServers) -> Option<ServerState> {
+        let key = ServerKey::of(&server(ServerState::Ask));
+        servers.get(&key).map(|server| server.state)
+    }
+
+    #[test]
+    fn an_answer_older_than_a_change_is_dropped() {
+        let mut servers = LanguageServers::default();
+        let asked = servers.asked_now();
+        servers.changed(server(ServerState::Running));
+        servers.answered(server(ServerState::Starting), asked);
+        assert_eq!(shown(&servers), Some(ServerState::Running));
+    }
+
+    #[test]
+    fn an_answer_replaces_what_was_known_before_you_asked() {
+        let mut servers = LanguageServers::default();
+        servers.changed(server(ServerState::Stopped));
+        let asked = servers.asked_now();
+        servers.answered(server(ServerState::Ask), asked);
+        assert_eq!(shown(&servers), Some(ServerState::Ask));
+    }
+}

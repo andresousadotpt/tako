@@ -53,14 +53,34 @@ impl Moment {
     }
 }
 
+pub fn who_wrote(path: &Path, worktree: &Path, live: &LiveSession) -> Option<ArmId> {
+    let whole_path = worktree.join(path);
+    let wrote_it = |arm: &ArmId| {
+        let entries = live.arm(arm).map(|arm| arm.transcript().entries());
+        entries.unwrap_or_default().iter().any(|entry| {
+            matches!(entry, Entry::Tool(tool)
+                if writes_at(tool, |at| at == path || at == whole_path))
+        })
+    };
+    let arms = live.info().arms.iter();
+    arms.filter(|arm| arm.worktree == worktree)
+        .map(|arm| &arm.arm)
+        .find(|arm| wrote_it(arm))
+        .cloned()
+}
+
 fn changes(tool: &ToolEntry, file: &DiskFile) -> bool {
+    writes_at(tool, |path| is_at(path, file))
+}
+
+fn writes_at(tool: &ToolEntry, is_there: impl Fn(&Path) -> bool) -> bool {
     let writes = matches!(
         tool.kind,
         ToolKind::Edit | ToolKind::Delete | ToolKind::Move
     );
     writes
         && tool.status != ToolCallStatus::Failed
-        && tool.locations.iter().any(|at| is_at(&at.path, file))
+        && tool.locations.iter().any(|at| is_there(&at.path))
 }
 
 fn is_at(path: &Path, file: &DiskFile) -> bool {

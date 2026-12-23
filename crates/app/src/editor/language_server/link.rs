@@ -1,0 +1,414 @@
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::channel::{mpsc, oneshot};
+use gpui::{App, AppContext, Context, Entity, EntityId, SharedString, Subscription, Task};
+use gpui_component::Rope;
+use gpui_component::highlighter::{Diagnostic, DiagnosticSeverity};
+use gpui_component::input::{EditorState, InputEdit, InputEditsEvent};
+use tako_protocol::CallError;
+use tako_protocol::language_server::{
+    Language, LanguageServer, LanguageServerEditParams, LanguageServerOpenParams,
+    LanguageServerProblems, Problem, Severity,
+};
+
+use super::Shown;
+use super::definition::Lookup;
+use super::hover::Hooks;
+use super::places::{edit_of, position_of};
+use super::sync::{Step, TextSync};
+use crate::connection::{Connection, ConnectionEvent, ServerKey};
+use crate::editor::open_files::{FileKey, OpenFile};
+use crate::editor::view::EditorView;
+use crate::link_state::LinkState;
+
+const BETWEEN_TWO_EDITS: Duration = Duration::from_millis(50);
+
+pub struct Link {
+    pub(super) sync: TextSync,
+    pub(super) server: Option<ServerKey>,
+    pub(super) problems: Vec<Problem>,
+    pub(super) lookup: Option<Lookup>,
+    owner: Option<Owner>,
+    waiting: Vec<oneshot::Sender<i32>>,
+    wake: mpsc::UnboundedSender<()>,
+    _worker: Task<()>,
+}
+
+struct Owner {
+    file: FileKey,
+    text: EntityId,
+    _edits: Subscription,
+}
+
+enum Sent {
+    Edits(Task<()>),
+    Other(Task<()>),
+}
+
+impl Link {
+    fn wake(&self) {
+        let _ = self.wake.unbounded_send(());
+    }
+
+    fn is_of(&self, file: &OpenFile) -> bool {
+        self.owner
+            .as_ref()
+            .is_some_and(|owner| owner.file == file.key && owner.text == file.text.entity_id())
+    }
+
+    pub(super) fn when_sent(&mut self) -> oneshot::Receiver<i32> {
+        let (sent, when_sent) = oneshot::channel();
+        self.waiting.push(sent);
+        self.wake();
+        when_sent
+    }
+
+    fn all_is_sent(&mut self) {
+        let waiting = std::mem::take(&mut self.waiting);
+        if let Some(version) = self.sync.sent_version() {
+            for sent in waiting {
+                let _ = sent.send(version);
+            }
+        }
+    }
+}
+
+fn can_link(file: &OpenFile) -> bool {
+    let is_plain_file = !file.mode.is_plain && !file.is_read_only();
+    is_plain_file && Language::of(&file.key.path).is_some()
+}
+
+impl EditorView {
+    pub(in crate::editor) fn link_to_takod(
+        connection: &Entity<Connection>,
+        cx: &mut Context<EditorView>,
+    ) -> [Subscription; 3] {
+        [
+            cx.observe_self(EditorView::follow_the_open_texts),
+            cx.observe(connection, |view, _, cx| view.follow_takod(cx)),
+            cx.subscribe(connection, |view, _, event, cx| {
+                if let ConnectionEvent::LanguageServerProblems(found) = event {
+                    view.found_problems(found, cx);
+                }
+            }),
+        ]
+    }
+
+    fn follow_the_open_texts(&mut self, cx: &mut Context<EditorView>) {
+        let shown = self
+            .shown_file()
+            .filter(|file| can_link(file))
+            .map(|file| (file.key.clone(), file.text.clone()));
+        if let Some((key, text)) = shown {
+            self.link_the_shown_file(key, text, cx);
+        }
+        let files = &self.files;
+        for link in self.language.links.values_mut() {
+            let is_open = link
+                .owner
+                .as_ref()
+                .and_then(|owner| files.get(&owner.file))
+                .is_some_and(|file| link.is_of(file));
+            if !is_open && link.owner.take().is_some() {
+                link.sync.close();
+                link.wake();
+            }
+        }
+        self.close_what_belongs_to_another_file(cx);
+    }
+
+    fn link_the_shown_file(
+        &mut self,
+        file: FileKey,
+        text: Entity<EditorState>,
+        cx: &mut Context<EditorView>,
+    ) {
+        let is_linked = self
+            .language
+            .links
+            .get(&file.path)
+            .and_then(|link| link.owner.as_ref())
+            .is_some_and(|owner| owner.file == file && owner.text == text.entity_id());
+        if is_linked {
+            return;
+        }
+        let path = file.path.clone();
+        Hooks::fill(&text, &file, cx);
+        let edited = path.clone();
+        let owner = Owner {
+            file,
+            text: text.entity_id(),
+            _edits: cx.subscribe(&text, move |view, _, event: &InputEditsEvent, _| {
+                view.text_edited(&edited, event.edits());
+            }),
+        };
+        let link = self
+            .language
+            .links
+            .entry(path.clone())
+            .or_insert_with(|| new_link(path, cx));
+        link.owner = Some(owner);
+        link.problems.clear();
+        link.lookup = None;
+        link.sync.open_again();
+        link.wake();
+    }
+
+    fn text_edited(&mut self, path: &Path, edits: &[(InputEdit, Rope)]) {
+        self.language.hover = None;
+        if let Some(link) = self.language.links.get_mut(path) {
+            let edits = edits.iter().map(|(edit, after)| edit_of(edit, after));
+            link.sync.edited(edits);
+            link.wake();
+        }
+    }
+
+    pub(in crate::editor) fn text_saved(&mut self, file: &FileKey) {
+        let link = self.language.links.get_mut(&file.path);
+        if let Some(link) =
+            link.filter(|link| matches!(&link.owner, Some(owner) if &owner.file == file))
+        {
+            link.sync.saved();
+            link.sync.try_a_refused_text_again();
+            link.wake();
+        }
+    }
+
+    fn follow_takod(&mut self, cx: &mut Context<EditorView>) {
+        let connection = self.connection.read(cx);
+        let (state, generation) = (connection.state(), connection.generation());
+        let is_connected = state == LinkState::Connected;
+        if is_connected && self.language.linked_at != Some(generation) {
+            self.language.linked_at = Some(generation);
+            for link in self.language.links.values_mut() {
+                link.server = None;
+                link.lookup = None;
+                if link.owner.is_some() {
+                    link.sync.open_again();
+                }
+                link.wake();
+            }
+        }
+        let shown = Shown {
+            is_connected,
+            server: self.shown_server(cx).cloned(),
+        };
+        if shown != self.language.shown {
+            self.language.shown = shown;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn shown_link(&self) -> Option<&Link> {
+        let file = self.shown_file()?;
+        let link = self.language.links.get(&file.key.path)?;
+        link.is_of(file).then_some(link)
+    }
+
+    pub(super) fn shown_server<'a>(&self, cx: &'a App) -> Option<&'a LanguageServer> {
+        let key = self.shown_link()?.server.as_ref()?;
+        self.connection.read(cx).language_server(key)
+    }
+
+    fn send_next(&mut self, path: &Path, cx: &mut Context<EditorView>) -> Option<Sent> {
+        let link = self.language.links.get_mut(path)?;
+        let Some(step) = link.sync.next_step() else {
+            link.all_is_sent();
+            if link.owner.is_none() {
+                self.language.links.remove(path);
+            }
+            return None;
+        };
+        let connection = self.connection.clone();
+        let path = path.to_path_buf();
+        Some(match step {
+            Step::Open { version } => Sent::Other(self.open_the_text(path, version, cx)?),
+            Step::Edit { version, edits } => {
+                let params = LanguageServerEditParams {
+                    path: path.clone(),
+                    version,
+                    edits,
+                };
+                let sending =
+                    connection.update(cx, |connection, cx| connection.edit_text(params, cx));
+                let generation = self.language.linked_at;
+                Sent::Edits(cx.spawn(async move |view, cx| {
+                    let failed = sending.await.is_err();
+                    view.update(cx, |view, _| {
+                        if failed && view.language.linked_at == generation {
+                            view.open_the_text_again(&path);
+                        }
+                    })
+                    .ok();
+                }))
+            }
+            Step::Save => {
+                let saving =
+                    connection.update(cx, |connection, cx| connection.text_saved(path, cx));
+                Sent::Other(cx.background_spawn(async move {
+                    saving.await.ok();
+                }))
+            }
+            Step::Close => {
+                let closing =
+                    connection.update(cx, |connection, cx| connection.close_text(path, cx));
+                Sent::Other(cx.background_spawn(async move {
+                    closing.await.ok();
+                }))
+            }
+        })
+    }
+
+    fn open_the_text(
+        &mut self,
+        path: PathBuf,
+        version: i32,
+        cx: &mut Context<EditorView>,
+    ) -> Option<Task<()>> {
+        let owner = self.language.links.get(&path)?.owner.as_ref()?;
+        let file = self.files.get(&owner.file)?;
+        let params = LanguageServerOpenParams {
+            session: owner.file.session.clone(),
+            path: path.clone(),
+            version,
+            text: file.now(cx).to_string(),
+        };
+        let generation = self.language.linked_at;
+        let opening = self
+            .connection
+            .update(cx, |connection, cx| connection.open_text(params, cx));
+        Some(cx.spawn(async move |view, cx| {
+            let opened = opening.await;
+            view.update(cx, |view, cx| {
+                if view.language.linked_at == generation {
+                    view.text_opened(&path, opened, cx);
+                }
+            })
+            .ok();
+        }))
+    }
+
+    fn text_opened(
+        &mut self,
+        path: &Path,
+        opened: Result<ServerKey, CallError>,
+        cx: &mut Context<EditorView>,
+    ) {
+        let Some(link) = self.language.links.get_mut(path) else {
+            return;
+        };
+        match opened {
+            Ok(server) => link.server = Some(server),
+            Err(error) => {
+                tracing::debug!(%error, "takod can't open a text for a language server");
+                link.sync.refused();
+            }
+        }
+        self.follow_takod(cx);
+    }
+
+    fn open_the_text_again(&mut self, path: &Path) {
+        if let Some(link) = self.language.links.get_mut(path) {
+            link.sync.open_again();
+            link.wake();
+        }
+    }
+
+    fn found_problems(&mut self, found: &LanguageServerProblems, cx: &mut Context<EditorView>) {
+        let Some(link) = self.language.links.get_mut(&found.path) else {
+            return;
+        };
+        let Some(file) = link
+            .owner
+            .as_ref()
+            .and_then(|owner| self.files.get(&owner.file))
+        else {
+            return;
+        };
+        if link.sync.sent_version() != Some(found.version) {
+            return;
+        }
+        link.problems.clone_from(&found.problems);
+        file.text.clone().update(cx, |state, cx| {
+            let text = state.text().clone();
+            if let Some(shown) = state.diagnostics_mut() {
+                shown.reset(&text);
+                shown.extend(
+                    found
+                        .problems
+                        .iter()
+                        .map(|problem| diagnostic(problem, &text)),
+                );
+            }
+            cx.notify();
+        });
+        cx.notify();
+    }
+}
+
+fn new_link(path: PathBuf, cx: &mut Context<EditorView>) -> Link {
+    let (wake, mut woken) = mpsc::unbounded();
+    let worker = cx.spawn(async move |view, cx| {
+        while woken.next().await.is_some() {
+            while let Ok(Some(sent)) = view.update(cx, |view, cx| view.send_next(&path, cx)) {
+                match sent {
+                    Sent::Edits(sending) => {
+                        let gap = cx.background_executor().timer(BETWEEN_TWO_EDITS);
+                        sending.await;
+                        gap.await;
+                    }
+                    Sent::Other(sending) => sending.await,
+                }
+            }
+        }
+    });
+    Link {
+        sync: TextSync::new(),
+        server: None,
+        problems: Vec::new(),
+        lookup: None,
+        owner: None,
+        waiting: Vec::new(),
+        wake,
+        _worker: worker,
+    }
+}
+
+fn diagnostic(problem: &Problem, text: &Rope) -> Diagnostic {
+    let severity = match problem.severity {
+        Severity::Error => DiagnosticSeverity::Error,
+        Severity::Warning => DiagnosticSeverity::Warning,
+        Severity::Info => DiagnosticSeverity::Info,
+        Severity::Hint => DiagnosticSeverity::Hint,
+    };
+    let range: Range<_> = position_of(text, problem.start)..position_of(text, problem.end);
+    Diagnostic::new(range, as_plain_markdown(&problem.message)).with_severity(severity)
+}
+
+fn as_plain_markdown(message: &str) -> SharedString {
+    let mut plain = String::with_capacity(message.len());
+    for letter in message.chars() {
+        match letter {
+            '\n' => plain.push_str("\\\n"),
+            _ if letter.is_ascii_punctuation() => plain.extend(['\\', letter]),
+            _ => plain.push(letter),
+        }
+    }
+    plain.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_shows_as_it_is_and_never_as_markdown() {
+        assert_eq!(
+            as_plain_markdown("Type '![x](https://example.com)'\nis wrong"),
+            "Type \\'\\!\\[x\\]\\(https\\:\\/\\/example\\.com\\)\\'\\\nis wrong"
+        );
+    }
+}

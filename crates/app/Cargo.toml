@@ -27,6 +27,7 @@ tako-terminal.workspace = true
 tako-trace.workspace = true
 agent-client-protocol-schema.workspace = true
 blake3.workspace = true
+editor-lsp-types.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true

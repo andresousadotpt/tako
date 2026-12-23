@@ -259,7 +259,7 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
     match event {
         ConnectionEvent::ShowSession { request, session } => show_session(request, session, cx),
         ConnectionEvent::AskToRestart => main_window(cx).detach(),
-        ConnectionEvent::AgentChanged(_) => {}
+        ConnectionEvent::AgentChanged(_) | ConnectionEvent::LanguageServerProblems(_) => {}
     }
 }
 

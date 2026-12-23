@@ -34,6 +34,7 @@ use crate::arm_chip::{self, ChipState};
 use crate::compare_card::{AskedTheArm, CompareCards};
 use crate::composer;
 use crate::connection::{Connection, note_changed_agent};
+use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::labels::{self, Composer};
@@ -224,6 +225,9 @@ impl SessionView {
             cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.subscribe(&story, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe(&editor, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
+            cx.subscribe(&editor, |view, _, review: &ReviewRepoTrust, cx| {
+                view.review_the_repo(review, cx)
+            }),
             cx.subscribe_in(
                 &story,
                 window,
@@ -1358,6 +1362,14 @@ impl SessionView {
         self.connection
             .update(cx, |connection, cx| connection.review_trust(&place, cx));
         cx.notify();
+    }
+
+    fn review_the_repo(&mut self, review: &ReviewRepoTrust, cx: &mut Context<SessionView>) {
+        self.connection.update(cx, |connection, cx| {
+            connection.load_trust(review.0.clone(), cx)
+        });
+        self.editor
+            .update(cx, |editor, cx| editor.make_room_for_the_thread(cx));
     }
 
     #[cfg(test)]

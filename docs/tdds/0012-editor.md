@@ -196,26 +196,33 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File               | Job                                                                                                |
-| -------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
-| Editor view    | `view.rs`          | The head, the text, the banner, and the status line. In the right pane, or expanded                |
-| Open files     | `open_files.rs`    | One entry per open file: its text, its state on disk, and where you were                           |
-| File store     | `file_store.rs`    | Read, check, and save a file. No UI                                                                |
-| Folders        | `folders.rs`       | The session's folders and worktrees, and which of them holds a path                                |
-| Text           | `text.rs`          | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                            |
-| Menu           | `menu.rs`          | **Cut**, **Copy**, and **Paste**                                                                   |
-| Can't open     | `cant_open.rs`     | Why a file can't open, and its buttons                                                             |
-| Question       | `question.rs`      | The question about unsaved text                                                                    |
-| Disk edits     | `disk_edits.rs`    | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure             |
-| Disk look      | `disk_look.rs`     | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI |
-| On disk        | `on_disk.rs`       | Look every second, take new text, and show the banner and its buttons                              |
-| Who changed it | `who.rs`           | The arm whose tool call changed the file. No UI                                                    |
-| Compare        | `compare.rs`       | The disk on the left and your text on the right                                                    |
-| Languages      | `languages.rs`     | Path to language, highlighting on or off, soft wrap on or off. Pure                                |
-| Language link  | `language_link.rs` | Send edits to `takod`. Fill the library's hover and definition hooks and its problems              |
-| Finished lines | `finished_line.rs` | Decide when you finished a line. Pure                                                              |
-| Ghost row      | `ghost_row.rs`     | The spacer, the gray line, and its chip                                                            |
-| Syntax themes  | `../theme/syntax/` | Read the built-in themes and yours, check them, and give the library the one you picked            |
+| Part           | File                                                          | Job                                                                                                |
+| -------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Editor view    | `view.rs`                                                     | The head, the text, the banner, and the status line. In the right pane, or expanded                |
+| Open files     | `open_files.rs`                                               | One entry per open file: its text, its state on disk, and where you were                           |
+| File store     | `file_store.rs`                                               | Read, check, and save a file. No UI                                                                |
+| Folders        | `folders.rs`                                                  | The session's folders and worktrees, and which of them holds a path                                |
+| Text           | `text.rs`                                                     | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                            |
+| Menu           | `menu.rs`                                                     | **Cut**, **Copy**, and **Paste**                                                                   |
+| Can't open     | `cant_open.rs`                                                | Why a file can't open, and its buttons                                                             |
+| Question       | `question.rs`                                                 | The question about unsaved text                                                                    |
+| Disk edits     | `disk_edits.rs`                                               | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure             |
+| Disk look      | `disk_look.rs`                                                | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI |
+| On disk        | `on_disk.rs`                                                  | Look every second, take new text, and show the banner and its buttons                              |
+| Who changed it | `who.rs`                                                      | The arm whose tool call changed the file. No UI                                                    |
+| Compare        | `compare.rs`                                                  | The disk on the left and your text on the right                                                    |
+| Languages      | `languages.rs`                                                | Path to language, highlighting on or off, soft wrap on or off. Pure                                |
+| Text sync      | `language_server/sync.rs`                                     | What to send to `takod` next for one text: open, edits, a save, or a close. Pure                   |
+| Places         | `language_server/places.rs`                                   | Byte columns to the library's positions and back. Pure                                             |
+| Language link  | `language_server/link.rs`                                     | One task per open text that sends its calls in order. Shows the problems                           |
+| Definition     | `language_server/definition.rs`                               | Cmd+hover, Cmd+click, and F12                                                                      |
+| Hover card     | `language_server/hover.rs`                                    | Ask about the name under the mouse, and show the card                                              |
+| Server's state | `language_server/status.rs`, `labels.rs`                      | The words and the button of the status line for each state. Pure                                   |
+| Choice         | `language_server/choice.rs`                                   | Your picks, and what they mean for this file. Pure                                                 |
+| Cards          | `language_server/card.rs`, `choice_card.rs`, `review_card.rs` | Load, draw, and send the choice and the review                                                     |
+| Finished lines | `finished_line.rs`                                            | Decide when you finished a line. Pure                                                              |
+| Ghost row      | `ghost_row.rs`                                                | The spacer, the gray line, and its chip                                                            |
+| Syntax themes  | `../theme/syntax/`                                            | Read the built-in themes and yours, check them, and give the library the one you picked            |
 
 **In `takod`:**
 
@@ -449,11 +456,12 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 **What you see:**
 
 - **Cmd+hover** underlines a name that has a definition. **Cmd+click** or F12 opens it. With several, tako takes the first until [TDD 0015](0015-code-intelligence.md) adds the list. TDD 0015 also adds what they do on the definition itself: [they find its uses](0015-code-intelligence.md#go-to-definition-or-find-uses).
-- **Hover** shows a card with the type, its docs, and the file. TDD 0015 adds the count of uses and **Find uses**.
+- **Hover** shows a card with the type, its docs, and the file. It closes when the mouse leaves the name and the card, or when you type, scroll, or press Esc. TDD 0015 adds the count of uses and **Find uses**.
 - **Problems** get a line under the text and a count in the status line: "No problems", "2 problems". For Rust, `cargo check` finds most of them, and [only where you allowed it](#what-tako-sends).
 - **While you haven't chosen:** "rust-analyzer is off until you choose", with **Choose**.
 - **Where you chose Off:** "rust-analyzer is off", or "rust-analyzer is off in worktrees", with **Change**.
 - **While it reads the repo:** "rust-analyzer is reading the repo…". A request in that time waits up to 10 seconds.
+- **After you save a choice, or accept a file:** the card closes, and the status line shows what `takod` answers. If a program file changed while you looked, the card stays open with the new files and your picks.
 - **After 10 minutes without use:** "rust-analyzer stopped to save memory. It starts again when you use it".
 
 ### Ghost prediction
@@ -768,7 +776,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 - **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A deleted session, and a delete that asks first. A changed `rust-toolchain.toml` stops a running server, and so does a Cargo config that now names a program from the repo. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
 - **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
-- **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text. Wrapped lines in a Markdown file stay on the screen when the file changes. A click on a link in it opens nothing.
+- **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text. Wrapped lines in a Markdown file stay on the screen when the file changes. A click on a link in it opens nothing. Each state of a language server, your choice, the review, Cmd+click in Rust and TypeScript, the hover card, problems of an old text, and a `takod` that comes back.
 - **On a real Mac,** in `make test-mac`, with the real servers: Cmd+click in a small Rust and a small TypeScript project. With the repo's own code off, a `build.rs` and a content mapper that each write a file must not run. With it on, they must. Each new server version runs this again.
 
 ## Plan
@@ -790,7 +798,7 @@ Each step ships on its own and leaves tako working.
 | 11   | **Ghost prediction on screen.** Finished lines, the row, the chip, and Tab                                                                                                                                                                                                                                                                                                                                                                                                                              | #35           |
 | 12   | **Side-by-side check.** `make previews` gets the editor in the right pane, expanded, with a Markdown file, with each banner, with each language server state, and in each built-in syntax theme. Compare them with [screen 12](../../design/previews/ship-a-feature/12-editor.png), [screen 124](../../design/previews/editor/124-markdown-file.png), and the new mockups, in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays | #33, #34, #35 |
 
-**New shared parts:** the hover card, the banner with buttons, and the status line. They go on the parts sheet and in TDD 0009's table.
+**New shared parts:** the hover card, the radio list, the diff line, the banner with buttons, and the status line. They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods, the error code, the exception for file content), TDD 0003 (`language_servers`, `program_files/`, `syntax-themes/`, `syntax_theme`), TDD 0008 ("the app writes no file"), TDD 0009 (parts), TDD 0011 (what its watcher doesn't cover), and `crates/README.md`.
 

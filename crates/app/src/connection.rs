@@ -1,3 +1,4 @@
+mod language_servers;
 mod pull_requests;
 mod terminals;
 
@@ -20,6 +21,7 @@ use tako_protocol::agent::{Agent, AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::diff::FileDiff;
+use tako_protocol::language_server::{LanguageServer, LanguageServerProblems};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
@@ -48,6 +50,8 @@ use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
 };
 
+use self::language_servers::LanguageServers;
+pub use self::language_servers::ServerKey;
 use crate::appearance::{self, Appearance};
 use crate::connector::{Connector, StartError};
 use crate::link_state::LinkState;
@@ -69,6 +73,7 @@ pub enum ConnectionEvent {
     ShowSession { request: u64, session: SessionId },
     AskToRestart,
     AgentChanged(Box<Agent>),
+    LanguageServerProblems(Box<LanguageServerProblems>),
 }
 
 enum Attempt {
@@ -95,6 +100,7 @@ pub struct Connection {
     trust: TrustReports,
     live: LiveSessions,
     terminals: TerminalLists,
+    language_servers: LanguageServers,
     refuses_every_terminal: bool,
     push_flows: BTreeMap<SessionId, PushFlow>,
     refuses_every_push: bool,
@@ -139,6 +145,7 @@ impl Connection {
             trust: TrustReports::default(),
             live: LiveSessions::default(),
             terminals: TerminalLists::default(),
+            language_servers: LanguageServers::default(),
             refuses_every_terminal: false,
             push_flows: BTreeMap::new(),
             refuses_every_push: false,
@@ -1085,6 +1092,16 @@ impl Connection {
                     self.pull_requests_changed(changed, cx);
                 }
             }
+            method::LANGUAGE_SERVER_CHANGED => {
+                if let Some(server) = read_params::<LanguageServer>(notification.params) {
+                    self.language_server_changed(server, cx);
+                }
+            }
+            method::LANGUAGE_SERVER_PROBLEMS => {
+                if let Some(problems) = read_params::<LanguageServerProblems>(notification.params) {
+                    cx.emit(ConnectionEvent::LanguageServerProblems(Box::new(problems)));
+                }
+            }
             method::SESSION_STATE => {
                 if let Some(changed) = read_params::<SessionStateChanged>(notification.params) {
                     self.set_session_state(changed);
@@ -1134,6 +1151,7 @@ impl Connection {
     fn forget_takod(&mut self) {
         self.generation += 1;
         self.takod = None;
+        self.language_servers = LanguageServers::default();
     }
 
     fn set_state(&mut self, state: LinkState, cx: &mut Context<Connection>) {

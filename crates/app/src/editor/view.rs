@@ -8,19 +8,22 @@ use gpui::{
     Subscription, Task, Window, div, px,
 };
 use gpui_component::Rope;
-use gpui_component::input::{Editor, GutterStyle, Position};
+use gpui_component::input::{Editor, GutterStyle};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::language_server::{FilePlace, TextPlace};
 use tako_protocol::types::SessionId;
 
-use crate::actions::{GoBackAFile, SaveFile};
+use crate::actions::{GoBackAFile, GoToDefinition, SaveFile};
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
 use crate::editor::file_store::{self, CantOpen, CantSave, DiskFile};
 use crate::editor::folders::{Place, SessionFolders};
 use crate::editor::head::{Head, Pill, head};
 use crate::editor::labels;
+use crate::editor::language_server::LanguageTools;
+use crate::editor::language_server::places::position_of;
 use crate::editor::menu::OpenMenu;
 use crate::editor::on_disk::look_again;
 use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, shown_path};
@@ -59,7 +62,7 @@ struct Opening {
     number: u64,
     session: SessionId,
     folders: SessionFolders,
-    line: Option<u32>,
+    at: Option<TextPlace>,
     direction: Direction,
 }
 
@@ -90,7 +93,9 @@ pub struct EditorView {
     is_behind_the_thread: bool,
     ask_error: Option<(PathBuf, String)>,
     pub(super) menu: Option<OpenMenu>,
+    pub(super) language: LanguageTools,
     _window_activation: Subscription,
+    _takod: [Subscription; 3],
 }
 
 impl Writing {
@@ -117,6 +122,7 @@ impl EditorView {
                 view.watch(cx);
             }
         });
+        let takod = EditorView::link_to_takod(&connection, cx);
         EditorView {
             connection,
             window: window.window_handle(),
@@ -131,7 +137,9 @@ impl EditorView {
             is_behind_the_thread: false,
             ask_error: None,
             menu: None,
+            language: LanguageTools::default(),
             _window_activation: window_activation,
+            _takod: takod,
         }
     }
 
@@ -168,6 +176,11 @@ impl EditorView {
         self.is_behind_the_thread = true;
         self.menu = None;
         cx.notify();
+    }
+
+    pub fn make_room_for_the_thread(&mut self, cx: &mut Context<EditorView>) {
+        self.is_expanded = false;
+        self.go_behind_the_thread(cx);
     }
 
     pub fn come_to_the_front(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
@@ -227,13 +240,26 @@ impl EditorView {
     }
 
     pub fn open(&mut self, file: OpenInEditor, window: &Window, cx: &mut Context<EditorView>) {
-        self.open_file(&file.path, file.line, Direction::Forward, window, cx);
+        let at = file.line.map(|line| TextPlace {
+            line: line.saturating_sub(1),
+            column: 0,
+        });
+        self.open_file(&file.path, at, Direction::Forward, window, cx);
+    }
+
+    pub(super) fn open_place(
+        &mut self,
+        place: &FilePlace,
+        window: &Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        self.open_file(&place.path, Some(place.at), Direction::Forward, window, cx);
     }
 
     fn open_file(
         &mut self,
         path: &Path,
-        line: Option<u32>,
+        at: Option<TextPlace>,
         direction: Direction,
         window: &Window,
         cx: &mut Context<EditorView>,
@@ -246,7 +272,7 @@ impl EditorView {
             number: self.openings,
             folders: self.folders(&session, cx),
             session,
-            line,
+            at,
             direction,
         };
         let (path, folders) = (path.to_path_buf(), opening.folders.clone());
@@ -298,10 +324,10 @@ impl EditorView {
         };
         self.change_to(opening.session, shown, opening.direction);
         self.menu = None;
-        if let (Some(line), Some(file)) = (opening.line, self.shown_file()) {
-            let start = Position::new(line.saturating_sub(1), 0);
+        if let (Some(at), Some(file)) = (opening.at, self.shown_file()) {
             file.text.clone().update(cx, |text, cx| {
-                text.set_cursor_position(start, window, cx);
+                let position = position_of(text.text(), at);
+                text.set_cursor_position(position, window, cx);
             });
         }
         self.come_to_the_front(window, cx);
@@ -459,6 +485,7 @@ impl EditorView {
             Ok(disk) => {
                 let now = file.now(cx);
                 file.matches(disk, text, at, &now);
+                self.text_saved(key);
                 return true;
             }
             Err(error) => error,
@@ -569,9 +596,10 @@ impl EditorView {
         let shown = Head {
             is_unsaved: file.is_unsaved(),
             pill: file.is_read_only().then_some(Pill::ReadOnly),
-            kind: match file.mode.is_plain {
-                true => labels::kind_and_size(name, Some(file.disk.size)),
-                false => name.into(),
+            kind: match (file.mode.is_plain, self.language_server_kind(cx)) {
+                (true, _) => labels::kind_and_size(name, Some(file.disk.size)),
+                (false, Some(ready)) => format!("{name} · {ready}").into(),
+                (false, None) => name.into(),
             },
             ..self.head_of(file.disk.place.as_ref(), &file.disk.path, cx)
         };
@@ -592,9 +620,11 @@ impl EditorView {
         }
         let caret = file.text.read(cx).cursor_position();
         let note = if file.is_read_only() {
-            Some(labels::OUTSIDE_THE_FOLDERS)
+            Some(StatusNote::plain(labels::OUTSIDE_THE_FOLDERS))
+        } else if file.mode.is_plain {
+            Some(StatusNote::plain(labels::PLAIN_MODE))
         } else {
-            file.mode.is_plain.then_some(labels::PLAIN_MODE)
+            self.language_note(file, cx)
         };
         let place_in_the_text = labels::place_in_the_text(caret.line, caret.character);
         div()
@@ -603,7 +633,7 @@ impl EditorView {
             .children(self.disk_banner(file, cx))
             .child(self.render_text(file, cx))
             .child(
-                status_line(place_in_the_text, note.map(StatusNote::plain), cx)
+                status_line(place_in_the_text, note, cx)
                     .debug_selector(|| "editor-status".to_string()),
             )
     }
@@ -629,6 +659,9 @@ impl EditorView {
             .size_full();
         div()
             .debug_selector(|| "editor-text".to_string())
+            .capture_any_mouse_down(
+                cx.listener(|view, event, window, cx| view.text_pressed(event, window, cx)),
+            )
             .flex_1()
             .min_h_0()
             .child(editor)
@@ -706,7 +739,7 @@ fn ask_button(id: &'static str, cx: &Context<EditorView>) -> Stateful<Div> {
 }
 
 impl Render for EditorView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
         let content = match self.shown_now() {
             Some(Shown::File(key)) => self.files.get(key).map(|file| self.render_file(file, cx)),
             Some(Shown::CantOpen(file)) => Some(self.render_cant_open(file, cx)),
@@ -719,10 +752,21 @@ impl Render for EditorView {
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|view, _: &SaveFile, _, cx| view.save_shown_file(cx)))
             .on_action(cx.listener(|view, _: &GoBackAFile, window, cx| view.go_back(window, cx)))
+            .on_action(
+                cx.listener(|view, _: &GoToDefinition, window, cx| {
+                    view.go_to_definition(window, cx)
+                }),
+            )
+            .capture_key_down(
+                cx.listener(|view, event, window, cx| view.key_pressed(event, window, cx)),
+            )
+            .relative()
             .flex()
             .flex_col()
             .size_full()
             .bg(hsla(cx.palette().background))
+            .children(self.render_hover_card(window, cx))
+            .children(self.render_card(cx))
             .children(self.menu.as_ref().map(|menu| menu.render(cx)))
     }
 }

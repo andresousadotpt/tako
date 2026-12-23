@@ -1,0 +1,213 @@
+use std::path::Path;
+
+use gpui::SharedString;
+use tako_protocol::language_server::{Language, RunIn};
+
+pub const CHOOSE: &str = "Choose";
+pub const CHANGE: &str = "Change";
+pub const REVIEW: &str = "Review";
+pub const COPY: &str = "Copy";
+pub const TRY_AGAIN: &str = "Try again";
+pub const SAVE: &str = "Save";
+pub const READY: &str = "Language server ready";
+pub const WAITING_FOR_TAKOD: &str = "Waiting for takod…";
+pub const NO_DEFINITION_FOUND: &str = "No definition found";
+pub const GO_TO_DEFINITION: &str = "Go to definition";
+pub const WHERE_IT_RUNS: &str = "Where it runs";
+pub const THE_REPOS_OWN_CODE: &str = "Run the repo's own code";
+pub const CHANGE_IT_LATER: &str = "You can change this later, here or in Repos.";
+pub const ACCEPT_AND_START: &str = "Accept and start";
+pub const NOT_NOW: &str = "Not now";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Here {
+    YourFolder,
+    ArmsWorktree,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About {
+    WhereItRuns,
+    TheReposOwnCode,
+}
+
+pub fn name(language: Language) -> &'static str {
+    match language {
+        Language::Rust => "rust-analyzer",
+        Language::Typescript => "TypeScript",
+    }
+}
+
+pub fn problem_count(problems: usize) -> String {
+    match problems {
+        0 => "No problems".to_string(),
+        1 => "1 problem".to_string(),
+        problems => format!("{problems} problems"),
+    }
+}
+
+pub fn when_may_it_run(language: Language, repo: &str) -> String {
+    format!("When may {} run in {repo}?", name(language))
+}
+
+pub fn what_it_is(language: Language) -> String {
+    format!(
+        "{} is a program that gives you definitions, types, and problems. It runs with your rights, with no sandbox.",
+        name(language)
+    )
+}
+
+pub fn option_name(about: About, run_in: RunIn) -> &'static str {
+    match (about, run_in) {
+        (About::WhereItRuns, RunIn::Off) => "Off",
+        (About::TheReposOwnCode, RunIn::Off) => "Never",
+        (_, RunIn::YourFolder) => "In your folder",
+        (_, RunIn::Everywhere) => "In your folder and in worktrees",
+    }
+}
+
+pub fn option_detail(about: About, run_in: RunIn, language: Language) -> &'static str {
+    match (about, run_in, language) {
+        (About::WhereItRuns, RunIn::Off, _) => {
+            "Nothing runs. You still get highlighting, folding, and search."
+        }
+        (About::WhereItRuns, RunIn::YourFolder, Language::Rust) => {
+            "It reads the repo's code and config. The program files below pick which rustc and cargo run."
+        }
+        (About::WhereItRuns, RunIn::YourFolder, Language::Typescript) => {
+            "It reads the repo's code and config."
+        }
+        (About::WhereItRuns, RunIn::Everywhere, _) => "The same, also on code an arm just wrote.",
+        (About::TheReposOwnCode, RunIn::Off, Language::Rust) => {
+            "No build scripts, proc macros, cargo check, or programs from the repo. The editor misses most Rust errors."
+        }
+        (About::TheReposOwnCode, RunIn::Off, Language::Typescript) => "No content mappers.",
+        (About::TheReposOwnCode, RunIn::YourFolder, Language::Rust) => {
+            "build.rs, proc macros, and programs from the repo on each load, and cargo check on save. They run with your rights."
+        }
+        (About::TheReposOwnCode, RunIn::YourFolder, Language::Typescript) => {
+            "Content mappers on each load. They run with your rights."
+        }
+        (About::TheReposOwnCode, RunIn::Everywhere, Language::Rust) => {
+            "The same, on code an arm just wrote. An arm in Accept edits can write a build.rs, and it then runs without a permission prompt."
+        }
+        (About::TheReposOwnCode, RunIn::Everywhere, Language::Typescript) => {
+            "The same, on code an arm just wrote. An arm in Accept edits can write a content mapper, and it then runs without a permission prompt."
+        }
+    }
+}
+
+pub fn program_files(files: usize, changed: usize, by: Option<&str>) -> String {
+    match (files, changed, by) {
+        (1, 0, _) => {
+            "1 program file picks which programs run. Your answer accepts it as it is.".to_string()
+        }
+        (files, 0, _) => format!(
+            "{files} program files pick which programs run. Your answer accepts them as they are."
+        ),
+        (1, _, Some(arm)) => {
+            format!("{arm} changed the program file. Your answer accepts it as it is.")
+        }
+        (1, _, None) => "The program file changed. Your answer accepts it as it is.".to_string(),
+        (files, changed, Some(arm)) => format!(
+            "{arm} changed {changed} of {files} program files. Your answer accepts them as they are."
+        ),
+        (files, changed, None) => format!(
+            "{changed} of {files} program files changed. Your answer accepts them as they are."
+        ),
+    }
+}
+
+pub fn runs_a_program(program: &str) -> String {
+    format!("Runs {program}, a program from this repo")
+}
+
+pub fn stays_off_with_never(file: &Path) -> String {
+    format!(
+        "With Never, it stays off here, because {} runs a program from this repo.",
+        short_path(file)
+    )
+}
+
+pub fn stays_off_in_worktrees(file: &Path) -> String {
+    format!(
+        "It starts in your folder. In worktrees it stays off, because {} runs a program from this repo.",
+        short_path(file)
+    )
+}
+
+pub fn start(language: Language) -> String {
+    format!("Start {}", name(language))
+}
+
+pub fn who_changed(file: &Path, by: Option<&str>) -> String {
+    let file = short_path(file);
+    match by {
+        Some(arm) => format!("{arm} changed {file}"),
+        None => format!("{file} changed"),
+    }
+}
+
+pub fn why_it_stopped(language: Language, here: Here) -> SharedString {
+    let place = match here {
+        Here::YourFolder => "your folder",
+        Here::ArmsWorktree => "this worktree",
+    };
+    format!(
+        "This file picks which rustc and cargo run. They run with your rights, with no sandbox. So tako stopped {} in {place} until you accept the change.",
+        name(language)
+    )
+    .into()
+}
+
+pub fn not_now_keeps_it_off(language: Language) -> String {
+    format!(
+        "Not now keeps {} off here. You can still edit and save.",
+        name(language)
+    )
+}
+
+pub fn short_path(file: &Path) -> String {
+    let name = file.file_name().unwrap_or(file.as_os_str());
+    let folder = file.parent().and_then(Path::file_name);
+    match folder {
+        Some(folder) if folder == ".cargo" => {
+            format!(".cargo/{}", name.to_string_lossy())
+        }
+        _ => name.to_string_lossy().into_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_file_shows_its_name_and_a_cargo_config_its_folder() {
+        assert_eq!(
+            short_path(Path::new("native/rust-toolchain.toml")),
+            "rust-toolchain.toml"
+        );
+        assert_eq!(
+            short_path(Path::new("native/.cargo/config.toml")),
+            ".cargo/config.toml"
+        );
+    }
+
+    #[test]
+    fn the_sentence_counts_the_program_files_and_names_who_changed_them() {
+        let sentence = |files, changed, by| program_files(files, changed, by);
+        assert_eq!(
+            sentence(2, 0, None),
+            "2 program files pick which programs run. Your answer accepts them as they are."
+        );
+        assert_eq!(
+            sentence(2, 1, Some("Writer")),
+            "Writer changed 1 of 2 program files. Your answer accepts them as they are."
+        );
+        assert_eq!(
+            sentence(1, 0, None),
+            "1 program file picks which programs run. Your answer accepts it as it is."
+        );
+    }
+}

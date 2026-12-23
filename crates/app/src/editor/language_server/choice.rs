@@ -1,0 +1,268 @@
+use tako_protocol::language_server::{LanguageServerChoices, ProgramFile, RunIn};
+use tako_protocol::trust::LineChange;
+
+use super::labels::{self, Here};
+
+pub const EVERY_ANSWER: [RunIn; 3] = [RunIn::Off, RunIn::YourFolder, RunIn::Everywhere];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub choices: LanguageServerChoices,
+    pub here: Here,
+    pub run_in: RunIn,
+    pub repo_code: RunIn,
+}
+
+impl Choice {
+    pub fn new(choices: LanguageServerChoices, here: Here) -> Choice {
+        let run_in = choices.run_in.unwrap_or(RunIn::Everywhere);
+        Choice {
+            run_in,
+            repo_code: choices.repo_code.unwrap_or(RunIn::Off).min(run_in),
+            choices,
+            here,
+        }
+    }
+
+    pub fn with_new_choices(&self, choices: LanguageServerChoices) -> Choice {
+        Choice {
+            choices,
+            ..self.clone()
+        }
+    }
+
+    pub fn pick_where_it_runs(&mut self, run_in: RunIn) {
+        self.run_in = run_in;
+        self.repo_code = self.repo_code.min(run_in);
+    }
+
+    pub fn can_run_the_repos_code(&self, repo_code: RunIn) -> bool {
+        repo_code <= self.run_in
+    }
+
+    pub fn pick_the_repos_code(&mut self, repo_code: RunIn) {
+        if self.can_run_the_repos_code(repo_code) {
+            self.repo_code = repo_code;
+        }
+    }
+
+    fn covers_this_place(&self, run_in: RunIn) -> bool {
+        match self.here {
+            Here::YourFolder => run_in >= RunIn::YourFolder,
+            Here::ArmsWorktree => run_in == RunIn::Everywhere,
+        }
+    }
+
+    pub fn starts_here(&self) -> bool {
+        let files = &self.choices.program_files;
+        let can_accept_every_file = files.iter().all(|file| file.problem.is_none());
+        let may_run_the_repos_code = self.choices.first_that_needs_repo_code().is_none()
+            || self.covers_this_place(self.repo_code);
+        self.covers_this_place(self.run_in) && can_accept_every_file && may_run_the_repos_code
+    }
+
+    pub fn why_it_stays_off(&self) -> Option<String> {
+        let names_a_known_program =
+            |file: &&ProgramFile| file.repo_programs.iter().any(|program| program.is_known);
+        let file = &self
+            .choices
+            .program_files
+            .iter()
+            .find(names_a_known_program)?
+            .path;
+        match (self.run_in, self.repo_code) {
+            (_, RunIn::Off) if self.covers_this_place(self.run_in) => {
+                Some(labels::stays_off_with_never(file))
+            }
+            (RunIn::Everywhere, RunIn::YourFolder) => Some(labels::stays_off_in_worktrees(file)),
+            _ => None,
+        }
+    }
+
+    pub fn changed_files(&self) -> Vec<&ProgramFile> {
+        let files = &self.choices.program_files;
+        let had_an_answer = self
+            .choices
+            .run_in
+            .is_some_and(|run_in| run_in != RunIn::Off)
+            || files.iter().any(has_a_line_you_accepted);
+        files
+            .iter()
+            .filter(|file| had_an_answer && is_changed(file))
+            .collect()
+    }
+
+    pub fn only_change(&self) -> Option<&ProgramFile> {
+        let files = &self.choices.program_files;
+        let mut waiting = files
+            .iter()
+            .filter(|file| is_changed(file) || file.problem.is_some());
+        let first = waiting.next()?;
+        let is_the_only_one = waiting.next().is_none() && first.problem.is_none();
+        is_the_only_one.then_some(first)
+    }
+}
+
+fn is_changed(file: &ProgramFile) -> bool {
+    file.diff.iter().any(|line| line.change != LineChange::Same)
+}
+
+fn has_a_line_you_accepted(file: &ProgramFile) -> bool {
+    file.diff
+        .iter()
+        .any(|line| line.change != LineChange::Added)
+}
+
+pub fn is_new(file: &ProgramFile) -> bool {
+    !has_a_line_you_accepted(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use tako_protocol::language_server::{Language, RepoProgram};
+    use tako_protocol::trust::DiffLine;
+
+    use super::*;
+
+    const CONFIG: &str = "native/.cargo/config.toml";
+
+    fn lines(change: LineChange) -> Vec<DiffLine> {
+        vec![DiffLine {
+            change,
+            text: "[build]".to_string(),
+        }]
+    }
+
+    fn file(path: &str, change: LineChange, programs: &[(&str, bool)]) -> ProgramFile {
+        ProgramFile {
+            path: PathBuf::from(path),
+            diff: lines(change),
+            problem: None,
+            repo_programs: programs
+                .iter()
+                .map(|(name, is_known)| RepoProgram {
+                    name: name.to_string(),
+                    is_known: *is_known,
+                })
+                .collect(),
+        }
+    }
+
+    fn choice(here: Here, program_files: Vec<ProgramFile>) -> Choice {
+        let choices = LanguageServerChoices {
+            language: Language::Rust,
+            run_in: None,
+            repo_code: None,
+            digest: "one".to_string(),
+            program_files,
+        };
+        Choice::new(choices, here)
+    }
+
+    fn with_a_repo_program(here: Here) -> Choice {
+        let config = file(CONFIG, LineChange::Added, &[("tools/rustc.sh", true)]);
+        choice(here, vec![config])
+    }
+
+    #[test]
+    fn everywhere_and_never_are_picked_when_tako_asks() {
+        let choice = choice(Here::YourFolder, Vec::new());
+        assert_eq!(
+            (choice.run_in, choice.repo_code),
+            (RunIn::Everywhere, RunIn::Off)
+        );
+    }
+
+    #[test]
+    fn the_repos_code_never_runs_in_more_places_than_the_server() {
+        let mut choice = choice(Here::YourFolder, Vec::new());
+        choice.pick_the_repos_code(RunIn::Everywhere);
+        choice.pick_where_it_runs(RunIn::YourFolder);
+        assert_eq!(choice.repo_code, RunIn::YourFolder);
+        choice.pick_the_repos_code(RunIn::Everywhere);
+        assert_eq!(choice.repo_code, RunIn::YourFolder);
+        choice.pick_where_it_runs(RunIn::Off);
+        assert_eq!(choice.repo_code, RunIn::Off);
+    }
+
+    #[test]
+    fn a_server_starts_here_only_where_you_let_it() {
+        let mut in_a_worktree = choice(Here::ArmsWorktree, Vec::new());
+        assert!(in_a_worktree.starts_here());
+        in_a_worktree.pick_where_it_runs(RunIn::YourFolder);
+        assert!(!in_a_worktree.starts_here());
+        let mut in_your_folder = choice(Here::YourFolder, Vec::new());
+        in_your_folder.pick_where_it_runs(RunIn::YourFolder);
+        assert!(in_your_folder.starts_here());
+        in_your_folder.pick_where_it_runs(RunIn::Off);
+        assert!(!in_your_folder.starts_here());
+    }
+
+    #[test]
+    fn a_program_from_the_repo_keeps_it_off_until_you_allow_the_repos_code() {
+        let mut choice = with_a_repo_program(Here::YourFolder);
+        assert!(!choice.starts_here());
+        let never = "With Never, it stays off here, because .cargo/config.toml runs a program from this repo.";
+        assert_eq!(choice.why_it_stays_off().as_deref(), Some(never));
+        choice.pick_the_repos_code(RunIn::YourFolder);
+        assert!(choice.starts_here());
+        let folder = "It starts in your folder. In worktrees it stays off, because .cargo/config.toml runs a program from this repo.";
+        assert_eq!(choice.why_it_stays_off().as_deref(), Some(folder));
+        choice.pick_the_repos_code(RunIn::Everywhere);
+        assert_eq!(choice.why_it_stays_off(), None);
+    }
+
+    #[test]
+    fn your_folder_isnt_enough_for_a_file_in_a_worktree() {
+        let mut choice = with_a_repo_program(Here::ArmsWorktree);
+        choice.pick_the_repos_code(RunIn::YourFolder);
+        assert!(!choice.starts_here());
+    }
+
+    #[test]
+    fn a_setting_tako_cant_follow_keeps_it_off_with_no_sentence() {
+        let unknown = file(CONFIG, LineChange::Added, &[("sh -c", false)]);
+        let choice = choice(Here::YourFolder, vec![unknown]);
+        assert!(!choice.starts_here());
+        assert_eq!(choice.why_it_stays_off(), None);
+    }
+
+    #[test]
+    fn a_file_tako_cant_show_keeps_it_off() {
+        let broken = ProgramFile {
+            problem: Some("It isn't text.".to_string()),
+            ..file("rust-toolchain.toml", LineChange::Added, &[])
+        };
+        let choice = choice(Here::YourFolder, vec![broken]);
+        assert!(!choice.starts_here());
+        assert_eq!(choice.only_change(), None);
+    }
+
+    #[test]
+    fn no_file_counts_as_changed_before_your_first_answer() {
+        let new = file("rust-toolchain.toml", LineChange::Added, &[]);
+        let accepted = file(CONFIG, LineChange::Same, &[]);
+        let first = choice(Here::YourFolder, vec![new.clone(), new.clone()]);
+        assert_eq!(first.changed_files(), Vec::<&ProgramFile>::new());
+        let later = choice(Here::YourFolder, vec![new.clone(), accepted.clone()]);
+        assert_eq!(later.changed_files(), [&new]);
+        assert_eq!(later.only_change(), Some(&new));
+        let both = choice(Here::YourFolder, vec![new.clone(), new, accepted]);
+        assert_eq!(both.only_change(), None);
+    }
+
+    #[test]
+    fn your_picks_stay_when_the_files_change() {
+        let mut picked = with_a_repo_program(Here::YourFolder);
+        picked.pick_the_repos_code(RunIn::YourFolder);
+        let now = LanguageServerChoices {
+            digest: "two".to_string(),
+            ..picked.choices.clone()
+        };
+        let shown = picked.with_new_choices(now);
+        assert_eq!(shown.repo_code, RunIn::YourFolder);
+        assert_eq!(shown.choices.digest, "two");
+    }
+}

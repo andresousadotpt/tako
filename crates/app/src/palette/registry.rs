@@ -83,10 +83,11 @@ mod tests {
 
     use super::*;
 
-    const LEFT_OUT: [&str; 6] = [
+    const LEFT_OUT: [&str; 7] = [
         "tako::ClearTerminal",
         "tako::CopyFromTerminal",
         "tako::GoBackAFile",
+        "tako::GoToDefinition",
         "tako::PasteIntoTerminal",
         "tako::SaveFile",
         "tako::ToggleCommandPalette",

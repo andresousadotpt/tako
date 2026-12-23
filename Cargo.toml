@@ -36,6 +36,7 @@ tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["formatting", "macros"] }
 toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
 lsp-types = "0.95.1"
+editor-lsp-types = { package = "lsp-types", version = "0.97.0" }
 tokio = { version = "1.54.2", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 serde-saphyr = { version = "3.1.0", default-features = false, features = ["deserialize"] }
 yaml-edit = "=0.3.6"
