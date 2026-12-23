@@ -250,8 +250,9 @@ It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan
 
 A session with no arms shows screen 8's empty state instead of the thread: the logo, "What are we working on?", and the composer in the middle ([screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png)). [TDD 0009](0009-theme.md#the-plan-for-131) has the sizes and colors. When the session has a first message about an error, it shows screen 23 instead ([TDD 0010](0010-ask-an-agent.md#the-composer)).
 
-- **Top bar.** The session ID, one folder chip per folder with its branch, **+ Folder**, the mode picker, **Stop all** while an arm works, and **Open in terminal**. **Go** shows until you start the plan ([TDD 0014](0014-plan-compare.md#the-plan-view)). The title and the empty space drag the window. See [When the top bar runs out of room](#when-the-top-bar-runs-out-of-room).
+- **Top bar.** The session ID, one folder chip per folder with its branch, **+ Folder**, the mode picker, **Stop all** while an arm works, and **Open in terminal**. **Go** shows until you start the plan ([TDD 0014](0014-plan-compare.md#the-plan-view)). **Open 3 PRs** shows once there's a change to open ([TDD 0011](0011-git.md#push-and-pull-requests)). The title and the empty space drag the window. See [When the top bar runs out of room](#when-the-top-bar-runs-out-of-room).
 - **The task.** A session with a task shows it first: your prompt, the loop line, and the plan card ([TDD 0014](0014-plan-compare.md#the-plan-view)). It comes before the transcript, and in place of the empty state.
+- **The PR summary.** The last part of the thread, once no arm works and there's a change to open. The review card shows on top of the composer ([TDD 0011](0011-git.md#push-and-pull-requests)).
 - **Arms row.** One arm chip per arm, in start order, right after the last message of the thread. It scrolls with the thread. It hides when the session has no arms. Click a chip to show its transcript. **+ Arm** points the composer at a new arm.
 - **Arm chip.** A pill with the state dot, the arm's name, and its repo badge. A chip with an open prompt gets a second dot, so you see that another arm needs you. The selected chip has an `active` border. The file and the context ring come with token use (#50).
 - **Context card.** Opens under a chip when you hover it, or when you click it. It closes when the pointer leaves the chip and the card. It shows the arm's name, its model label, its state, the mode note, and **Cancel** during a turn, **Stop**, and **Attach**. Its context rows come with token use (#50).
@@ -263,7 +264,7 @@ A session with no arms shows screen 8's empty state instead of the thread: the l
 
 #### When the top bar runs out of room
 
-The title and **Go** always show, and so does **Stop all** while an arm works ([screen 187](../../design/previews/ship-a-feature/187-top-bar-no-room.png)). The rest gets shorter, one step at a time, until the bar fits:
+The title, **Go**, and **Open 3 PRs** always show, and so does **Stop all** while an arm works ([screen 187](../../design/previews/ship-a-feature/187-top-bar-no-room.png)). The rest gets shorter, one step at a time, until the bar fits:
 
 1. The branches leave the folder chips.
 2. A long title ends with "…", and keeps at least 160 px.
@@ -367,7 +368,7 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 - **After you answer,** the buttons are off until the reply. The prompt stays until `permission.closed`. Another error shows under the composer.
 - **Closed elsewhere:** `permission.closed` from the gate, another app, or a stop removes the prompt. An answer that gets `-32004` removes it too.
 - **The sidebar** groups sessions as Needs you, Running, and Done, like screen 1, from each session's `state` in `session.list`. `session.state` moves a session to another group, even one you haven't opened. An empty group doesn't show. See [TDD 0005](0005-agents.md#session-state).
-- **The sidebar row's status line** shows the first of these: an open prompt, "Plan waiting for you" or "Compare ready · Writer on web" in blue, "claude-code-1 failed · 2 arms working" in red, "claude-code-1 starting · 2 arms working" in blue, or "2 arms working" in blue. A session you haven't opened shows only an open prompt, "Plan waiting for you", or "Compare ready", since `session.list` names no arm and no task.
+- **The sidebar row's status line** shows the first of these: an open prompt, "Plan waiting for you" or "Compare ready · Writer on web" in blue, the state of a push like "3 PRs to approve", "claude-code-1 failed · 2 arms working" in red, "claude-code-1 starting · 2 arms working" in blue, "2 arms working" in blue, or "PR summary to write" in blue. A session you haven't opened shows only an open prompt, "Plan waiting for you", or "Compare ready", since `session.list` names no arm and no task.
 - **Prompts from before the app connected:** the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
 ### Mode picker
