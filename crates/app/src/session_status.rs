@@ -90,6 +90,7 @@ mod tests {
     use tako_protocol::method;
     use tako_protocol::session::SessionInfo;
     use tako_protocol::storage::RepoId;
+    use tako_protocol::trust::ArmConfig;
 
     use super::*;
 
@@ -109,6 +110,7 @@ mod tests {
             goes_on: false,
             has_agent_session: true,
             prompt_waits: false,
+            config: ArmConfig::On,
         }
     }
 

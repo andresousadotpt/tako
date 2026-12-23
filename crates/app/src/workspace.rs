@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui::{
     Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
@@ -34,7 +34,6 @@ use crate::session_menu::{DeletePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
-use crate::trust_view::{self, SessionTrust};
 use crate::{appearance, labels, main_area, shell};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -476,8 +475,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let shows_a_session = matches!(self.selection, Selection::Session(_))
-            && !matches!(self.session_trust(cx), Some(SessionTrust::Prompt(_)));
+        let shows_a_session = matches!(self.selection, Selection::Session(_));
         if shows_a_session && self.palette.is_none() && !self.has_a_question(cx) {
             self.session_view
                 .update(cx, |view, cx| view.toggle_the_terminal_box(window, cx));
@@ -518,21 +516,6 @@ impl Workspace {
                 .connection
                 .update(cx, |connection, cx| connection.restart(cx)),
         }
-    }
-
-    pub fn trust_repo(&mut self, folder: PathBuf, cx: &mut Context<Workspace>) {
-        self.connection
-            .update(cx, |connection, cx| connection.trust_repo(folder, cx));
-    }
-
-    pub fn put_off_trust(&mut self, folder: &Path, cx: &mut Context<Workspace>) {
-        self.connection
-            .update(cx, |connection, cx| connection.put_off_trust(folder, cx));
-    }
-
-    pub fn review_trust(&mut self, folder: &Path, cx: &mut Context<Workspace>) {
-        self.connection
-            .update(cx, |connection, cx| connection.review_trust(folder, cx));
     }
 
     pub fn ask_an_agent(&mut self, ask: AskAnAgent, window: &Window, cx: &mut Context<Workspace>) {
@@ -649,15 +632,6 @@ impl Workspace {
             .update(cx, |delete, cx| delete.set_ask_error(error.as_ref(), cx));
         self.session_view
             .update(cx, |view, cx| view.set_ask_error(error, cx));
-    }
-
-    fn session_trust(&self, cx: &Context<Workspace>) -> Option<SessionTrust> {
-        let Selection::Session(session) = &self.selection else {
-            return None;
-        };
-        let connection = self.connection.read(cx);
-        let folders = &connection.session(session)?.folders;
-        trust_view::session_trust(connection.trust_views(), folders)
     }
 
     fn close_window(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -812,7 +786,6 @@ impl Render for Workspace {
         let lines = session_status::lines(connection);
         let arms = connection.status().arms;
         let banner = connection.state().banner();
-        let trust = self.session_trust(cx);
         let theme = cx.theme();
         div()
             .id("workspace")
@@ -846,7 +819,6 @@ impl Render for Workspace {
                 &self.session_view,
                 &self.new_session_view,
                 banner,
-                trust.as_ref(),
                 cx,
             ))
             .child(self.session_menu.clone())

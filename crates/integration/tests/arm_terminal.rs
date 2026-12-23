@@ -326,7 +326,8 @@ fn an_arm_in_a_repo_you_dont_trust_doesnt_open() {
         fs::canonicalize(setup.agent.repo.path()).unwrap()
     );
     assert_eq!(setup.state(), ArmState::Running);
-    app.set_repo_trust(&looked.folder, &looked.digest).unwrap();
+    app.set_repo_trust(looked.folder.as_path(), &looked.digest)
+        .unwrap();
     setup.open();
 }
 

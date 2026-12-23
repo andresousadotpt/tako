@@ -179,7 +179,8 @@ fn tako_attach_runs_the_cli_with_the_agent_session_in_the_worktree() {
 
 const TRUST_FIELDS: &str = "attach_trusted: -c projects={{quoted_worktree}={trust_level=\"trusted\"}}\nattach_note: Pick Yes when the CLI asks.\n";
 
-const AGENT_SETTINGS: &str = "repo_config: [.claude/settings.json]\n";
+const AGENT_SETTINGS: &str =
+    "untrusted: { meta: { fake.trustWorkspace: false } }\nrepo_config: [.claude/settings.json]\n";
 
 #[test]
 fn a_trusted_repo_opens_the_cli_with_the_trusted_args_and_the_note() {

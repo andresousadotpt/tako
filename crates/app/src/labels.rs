@@ -13,6 +13,7 @@ use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::rule::RuleScope;
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::terminal::TerminalExit;
+use tako_protocol::trust::ArmConfig;
 use tako_protocol::{CallError, code};
 use tako_terminal::{Address, Link};
 
@@ -45,6 +46,16 @@ pub const RESTART_ENDS_TERMINALS: &str =
     "These terminals will end. Arms that work in tako finish first.";
 pub const EXIT_THE_CLI: &str = "Exit the CLI to use this arm in tako";
 pub const NOT_NOW: &str = "Not now";
+pub const TRUST: &str = "Trust";
+pub const TRUST_AND_START: &str = "Trust and start";
+pub const REVIEW: &str = "Review";
+pub const WHAT_TAKO_RUNS: &str = "What tako runs";
+pub const NEW_FILE: &str = "New";
+pub const REMOVED_FILE: &str = "Removed";
+pub const SHOW_ALL: &str = "Show all";
+pub const SHOW_LESS: &str = "Show less";
+pub const SCROLL_TO_READ: &str = "Scroll to read the rest";
+pub const CONFIG_OFF: &str = "config off";
 pub const RESTART: &str = "Restart";
 pub const PASTE: &str = "Paste";
 pub const PASTE_RUNS_LINES: &str = "This program can run each line as soon as you paste it.";
@@ -237,7 +248,7 @@ pub fn what_a_click_does(address: &Address) -> &'static str {
 }
 
 pub fn more_characters(left_out: usize) -> String {
-    let characters = thousands(u32::try_from(left_out).unwrap_or(u32::MAX));
+    let characters = with_commas(left_out);
     match left_out {
         1 => "and 1 more character".to_string(),
         _ => format!("and {characters} more characters"),
@@ -304,6 +315,23 @@ pub fn too_many_files(changed: u32, listed: u32) -> String {
     )
 }
 
+pub fn listed(names: &[impl AsRef<str>]) -> String {
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    match names.as_slice() {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        names => names.concat(),
+    }
+}
+
+pub fn more_lines(hidden: usize) -> String {
+    let noun = if hidden == 1 { "line" } else { "lines" };
+    format!("{} more {noun}", with_commas(hidden))
+}
+
+fn with_commas(count: usize) -> String {
+    thousands(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
 pub fn thousands(number: u32) -> String {
     let digits = number.to_string();
     let mut grouped = String::new();
@@ -327,8 +355,13 @@ pub fn chip_state(arm: &SessionArm, stopping: bool, agent: &str, zone: &TimeZone
         ArmState::Failed => "Failed".to_string(),
         ArmState::Stopped => "Stopped".to_string(),
         ArmState::Attached => format!("Open in {agent}'s CLI"),
-        ArmState::Running if arm.in_turn => "Working".to_string(),
-        ArmState::Running => "Ready".to_string(),
+        ArmState::Running => {
+            let doing = if arm.in_turn { "Working" } else { "Ready" };
+            match arm.config {
+                ArmConfig::On => doing.to_string(),
+                ArmConfig::Off | ArmConfig::OnAtNextStart => format!("{doing}, {CONFIG_OFF}"),
+            }
+        }
     }
 }
 
@@ -637,9 +670,9 @@ pub fn show_last_lines(lines: usize) -> String {
     format!("Show the last {lines} lines ⌃")
 }
 
-fn line_count(lines: usize) -> String {
+pub fn line_count(lines: usize) -> String {
     let noun = if lines == 1 { "line" } else { "lines" };
-    format!("{lines} {noun}")
+    format!("{} {noun}", with_commas(lines))
 }
 
 pub fn changes_from(read_at: &str, names_a_repo: bool, zone: &TimeZone) -> String {
@@ -857,6 +890,7 @@ mod tests {
             goes_on: false,
             has_agent_session: true,
             prompt_waits: false,
+            config: ArmConfig::On,
         }
     }
 

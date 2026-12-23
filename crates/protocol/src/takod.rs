@@ -18,7 +18,7 @@ use crate::storage::{RepoBranchResult, RepoListResult, SettingsGetResult, Settin
 use crate::story::DiffStory;
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::terminal::{GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams};
-use crate::trust::RepoTrust;
+use crate::trust::{RepoTrust, RepoTrustFile, RepoTrustFileParams, TrustPlace};
 use crate::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, Status,
     StopAllResult, TerminalId,
@@ -50,8 +50,10 @@ pub trait Takod: Send + Sync {
     fn quit_when_idle(&self) -> Result<Empty, CallError>;
     fn get_settings(&self) -> Result<SettingsGetResult, CallError>;
     fn set_setting(&self, params: &SettingsSetParams) -> Result<Empty, CallError>;
-    fn get_repo_trust(&self, folder: &Path) -> Result<RepoTrust, CallError>;
-    fn set_repo_trust(&self, folder: &Path, digest: &str) -> Result<Empty, CallError>;
+    fn get_repo_trust(&self, place: &TrustPlace) -> Result<RepoTrust, CallError>;
+    fn get_repo_trust_file(&self, params: &RepoTrustFileParams)
+    -> Result<RepoTrustFile, CallError>;
+    fn set_repo_trust(&self, place: &TrustPlace, digest: &str) -> Result<Empty, CallError>;
     fn get_session(&self, session: &SessionId) -> Result<SessionInfo, CallError>;
     fn add_folder(
         &self,
@@ -174,12 +176,19 @@ impl Takod for Client {
         Client::set_setting(self, params)
     }
 
-    fn get_repo_trust(&self, folder: &Path) -> Result<RepoTrust, CallError> {
-        Client::get_repo_trust(self, folder)
+    fn get_repo_trust(&self, place: &TrustPlace) -> Result<RepoTrust, CallError> {
+        Client::get_repo_trust(self, place.clone())
     }
 
-    fn set_repo_trust(&self, folder: &Path, digest: &str) -> Result<Empty, CallError> {
-        Client::set_repo_trust(self, folder, digest)
+    fn get_repo_trust_file(
+        &self,
+        params: &RepoTrustFileParams,
+    ) -> Result<RepoTrustFile, CallError> {
+        Client::get_repo_trust_file(self, params)
+    }
+
+    fn set_repo_trust(&self, place: &TrustPlace, digest: &str) -> Result<Empty, CallError> {
+        Client::set_repo_trust(self, place.clone(), digest)
     }
 
     fn get_session(&self, session: &SessionId) -> Result<SessionInfo, CallError> {

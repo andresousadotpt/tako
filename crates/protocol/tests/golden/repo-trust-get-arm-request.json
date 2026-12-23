@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"repo_trust.get","params":{"arm":"claude-code-1"}}

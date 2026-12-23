@@ -97,7 +97,7 @@ fn with_an_untrusted_repo(takod: &FakeTakod) {
         digest: "3f1c".to_string(),
         items: Vec::new(),
         changes: Vec::new(),
-        warnings: Vec::new(),
+        arm: None,
     });
 }
 

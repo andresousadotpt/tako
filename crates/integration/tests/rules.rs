@@ -15,6 +15,7 @@ use tako_protocol::{code, method};
 use tako_testkit::TempHome;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const SKIPS_REPO_CONFIG: &str = "untrusted: { meta: { fake.trustWorkspace: false } }\n";
 
 const REQUESTS: &str = "requests:\n    command: [/rawInput/command]\n";
 
@@ -56,7 +57,7 @@ fn start_with_repo_rules(
     let agent = FakeAgent {
         name: "fake",
         script,
-        extra,
+        extra: &format!("{SKIPS_REPO_CONFIG}{extra}"),
     };
     write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
     let takod = TestTakod::start_in(home, |config| config.shipped_agents = Vec::new());

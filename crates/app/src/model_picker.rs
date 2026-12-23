@@ -380,6 +380,7 @@ mod tests {
     use tako_protocol::model::{ArmModel, GrayedOutModel, ModelEfforts, ModelSource};
     use tako_protocol::session::ArmState;
     use tako_protocol::storage::RepoId;
+    use tako_protocol::trust::ArmConfig;
 
     use super::*;
 
@@ -442,6 +443,7 @@ mod tests {
             goes_on: false,
             has_agent_session: true,
             prompt_waits: false,
+            config: ArmConfig::On,
         }
     }
 

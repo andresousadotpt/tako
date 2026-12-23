@@ -219,19 +219,6 @@ impl Agents {
         }
     }
 
-    pub fn without_untrusted(&self) -> Vec<String> {
-        self.registry()
-            .profiles
-            .values()
-            .filter_map(|loaded| match loaded {
-                Loaded::Usable(definition) if definition.profile.untrusted.is_none() => {
-                    Some(definition.profile.shown_name.clone())
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
     pub fn repo_config(&self) -> Vec<AgentConfig> {
         self.registry()
             .profiles

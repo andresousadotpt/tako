@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"repo_trust.asked","params":{"folder":"/Users/example/repos/api","repo":"github.com/acme/api","state":"untrusted"}}
+{"jsonrpc":"2.0","method":"repo_trust.asked","params":{"arm":null,"folder":"/Users/example/repos/api","repo":"github.com/acme/api","state":"untrusted"}}

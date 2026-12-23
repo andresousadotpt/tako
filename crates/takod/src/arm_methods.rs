@@ -30,7 +30,6 @@ use crate::model_settings::{self, Resolved};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::SessionFile;
-use crate::trust_methods;
 use crate::worktrees::{NewWorktree, Worktree};
 
 pub const STOP_EVERY_ARM_LIMIT: Duration = Duration::from_secs(10);
@@ -71,7 +70,6 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         |agent| daemon.agents().shown_name(agent),
     )?;
     let plan = plan(&daemon, &params.agent).await?;
-    let plan = trust_methods::fit_plan(&daemon, &file.folders, &params.agent, plan);
     daemon.session_file(&params.session)?;
     let (arm, commands) = daemon
         .arms()

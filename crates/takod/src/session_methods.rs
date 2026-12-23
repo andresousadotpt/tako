@@ -9,6 +9,7 @@ use tako_protocol::session::{
     SessionInfo,
 };
 use tako_protocol::storage::RepoId;
+use tako_protocol::trust::ArmConfig;
 use tako_protocol::types::{Empty, SessionId};
 
 use crate::comeback_methods;
@@ -65,6 +66,10 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
         goes_on: state == ArmState::Failed && !record.queue.is_empty(),
         has_agent_session: record.has_agent_session(),
         prompt_waits: !record.queue.is_empty(),
+        config: match state {
+            ArmState::Running | ArmState::Failed => daemon.trust().arm_config(&record.arm),
+            ArmState::Attached | ArmState::Stopped => ArmConfig::On,
+        },
     }
 }
 

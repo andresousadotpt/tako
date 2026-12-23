@@ -47,6 +47,26 @@ pub fn error_box(text: Div, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
         .child(div().flex().flex_none().gap_3().children(buttons))
 }
 
+pub fn error_box_with_buttons_below(text: Div, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .px_3()
+        .py(px(10.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(hsla(palette.error_border))
+        .bg(hsla(palette.error_box))
+        .child(
+            text.text_role(TextRole::Detail, cx)
+                .line_height(px(18.))
+                .text_color(hsla(palette.error)),
+        )
+        .child(div().flex().justify_end().gap_2().children(buttons))
+}
+
 pub fn ask_button(id: impl Into<ElementId>, on_ask: OnAsk, cx: &App) -> Stateful<Div> {
     button(id, ASK_AN_AGENT, ButtonKind::Primary, cx)
         .debug_selector(|| "ask-an-agent".to_string())

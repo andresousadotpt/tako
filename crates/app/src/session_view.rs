@@ -23,6 +23,7 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
 use tako_protocol::rule::{PermissionRuleChangeParams, RuleList, RuleScope};
 use tako_protocol::session::{ArmState, SessionInfo};
+use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
@@ -49,6 +50,10 @@ use crate::side_pane::{Place, SidePane};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::{ROW_GAP, Rows};
+use crate::trust::banner;
+use crate::trust::prompt::TrustPrompt;
+use crate::trust::round::Round;
+use crate::trust::stage::{self, Answer, Scene, Stage};
 
 pub const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
@@ -132,6 +137,8 @@ pub struct SessionView {
     focused_notes: bool,
     message_card: MessageCardState,
     card: CardState,
+    trust_prompt: Entity<TrustPrompt>,
+    trust_round: Round,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -152,6 +159,7 @@ impl SessionView {
         let editor = cx.new(|cx| EditorView::new(connection.clone(), window, cx));
         let terminal = side_pane.read(cx).terminal().clone();
         let terminal_box = cx.new(|cx| TerminalBox::new(connection.clone(), terminal.clone(), cx));
+        let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
         let subscriptions = vec![
             cx.observe(&terminal_box, |_, _, cx| cx.notify()),
             cx.subscribe(&terminal_box, |_, _, ask: &AskAnAgent, cx| {
@@ -218,6 +226,8 @@ impl SessionView {
             focused_notes: false,
             message_card: MessageCardState::default(),
             card: CardState::default(),
+            trust_prompt,
+            trust_round: Round::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -248,7 +258,9 @@ impl SessionView {
     }
 
     fn shows_the_side_pane(&self, cx: &App) -> bool {
-        self.live(cx).is_some() && self.first_message(&self.target(cx), cx).is_none()
+        self.live(cx).is_some()
+            && !self.asks_about_the_folder(cx)
+            && self.first_message(&self.target(cx), cx).is_none()
     }
 
     pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
@@ -283,6 +295,7 @@ impl SessionView {
         self.focused_notes = false;
         self.message_card = MessageCardState::default();
         self.card = CardState::default();
+        self.trust_round = Round::default();
         self.sync(cx);
         cx.notify();
     }
@@ -1033,10 +1046,90 @@ impl SessionView {
             self.history_error = None;
             self.load(session, cx);
         }
+        self.follow_the_trust_questions(cx);
         self.load_history(cx);
         self.drop_closed_editors(cx);
         self.drop_stopped_arms(cx);
         self.sync_scroller(cx);
+    }
+
+    fn follow_the_trust_questions(&mut self, cx: &Context<SessionView>) {
+        let Some(live) = self.live(cx) else {
+            return;
+        };
+        let reports = self.connection.read(cx).trust_reports();
+        let waiting = reports.waiting_arms(live.info());
+        let shown = self.shown_arm(cx);
+        if let Some(next) = self.trust_round.follow(&waiting, shown.as_ref()) {
+            self.picked = Some(Target::Arm(next));
+        }
+    }
+
+    fn shown_arm(&self, cx: &App) -> Option<ArmId> {
+        match self.target(cx) {
+            Target::Arm(arm) => Some(arm),
+            Target::NewArm => None,
+        }
+    }
+
+    fn folders<'a>(&self, cx: &'a App) -> &'a [PathBuf] {
+        self.session
+            .as_ref()
+            .and_then(|session| self.connection.read(cx).session(session))
+            .map(|summary| summary.folders.as_slice())
+            .unwrap_or_default()
+    }
+
+    fn asks_about_the_folder(&self, cx: &App) -> bool {
+        let reports = self.connection.read(cx).trust_reports();
+        reports.open_folder(self.folders(cx)).is_some()
+    }
+
+    fn trust_stage(&self, cx: &App) -> Stage {
+        let shown = self.shown_arm(cx);
+        let agent_of = |arm: &ArmId| {
+            self.live(cx)
+                .and_then(|live| live.arm_info(arm))
+                .map(|info| shown_name(&self.agents, &info.agent).to_string())
+                .unwrap_or_default()
+        };
+        let scene = Scene {
+            reports: self.connection.read(cx).trust_reports(),
+            folders: self.folders(cx),
+            live: self.live(cx),
+            shown: shown.as_ref(),
+            round: &self.trust_round,
+            agent_of: &agent_of,
+        };
+        scene.stage()
+    }
+
+    pub fn what_to_review(&self, arm: &ArmId, cx: &App) -> Option<TrustPlace> {
+        let reports = self.connection.read(cx).trust_reports();
+        stage::what_to_review(reports, self.live(cx)?, arm)
+    }
+
+    pub fn answer_the_notice(&mut self, answer: Answer, cx: &mut Context<SessionView>) {
+        match answer {
+            Answer::Review(place) => self.review_trust(place, cx),
+            Answer::StartAgain(arm) => self
+                .connection
+                .update(cx, |connection, cx| connection.start_arm_again(arm, cx)),
+        }
+    }
+
+    pub fn review_trust(&mut self, place: TrustPlace, cx: &mut Context<SessionView>) {
+        if let TrustPlace::Arm(arm) = &place {
+            self.picked = Some(Target::Arm(arm.clone()));
+        }
+        self.connection
+            .update(cx, |connection, cx| connection.review_trust(&place, cx));
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn trust_prompt(&self) -> &Entity<TrustPrompt> {
+        &self.trust_prompt
     }
 
     fn load(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
@@ -1594,6 +1687,7 @@ impl SessionView {
             return None;
         }
         let target = self.target(cx);
+        let asking = self.connection.read(cx).trust_reports().waiting_arms(info);
         let palette = cx.palette();
         let row = div()
             .debug_selector(|| "arm-chips".to_string())
@@ -1617,6 +1711,7 @@ impl SessionView {
                     starting: self
                         .live(cx)
                         .is_some_and(|live| live.starting(&arm.arm).is_some()),
+                    asks_for_trust: asking.contains(&arm.arm),
                     can_attach: labels::can_attach(arm, &self.agents),
                     in_the_terminal_tab: self.terminal_box.read(cx).has_a_terminal(&arm.arm, cx),
                     card_open: self.card.is_open(&arm.arm),
@@ -1843,6 +1938,60 @@ impl SessionView {
             )
             .child(div().px_8().pb_6().child(self.composer(target, window, cx)))
             .into_any_element()
+    }
+
+    fn trust_question(&self, asks_about_an_arm: bool, cx: &Context<SessionView>) -> AnyElement {
+        let arms_row = asks_about_an_arm
+            .then(|| self.arms_row(cx.entity().downgrade(), cx))
+            .flatten();
+        div()
+            .id("trust-question")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .overflow_y_scroll()
+            .px_8()
+            .pb_12()
+            .map(|area| {
+                if asks_about_an_arm {
+                    area.pt_5()
+                } else {
+                    area.pt_6()
+                }
+            })
+            .children(arms_row.map(|row| {
+                div()
+                    .flex_none()
+                    .w_full()
+                    .max_w(px(THREAD_WIDTH))
+                    .pb_5()
+                    .child(row)
+            }))
+            .child(self.trust_prompt.clone())
+            .into_any_element()
+    }
+
+    fn thread_or_composer(
+        &mut self,
+        info: Option<&SessionInfo>,
+        target: &Target,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) -> AnyElement {
+        match (info, target) {
+            (Some(info), Target::NewArm) => self.new_arm_layout(info, target, window, cx),
+            (Some(info), Target::Arm(arm)) => {
+                let thread = self.thread(arm, info, cx);
+                let arms_in_thread = self.scrolls(arm);
+                self.thread_layout(thread, arms_in_thread, target, window, cx)
+            }
+            (None, _) => {
+                let loading = self.loading(cx);
+                self.thread_layout(loading, false, target, window, cx)
+            }
+        }
     }
 
     fn with_the_side_pane(
@@ -2078,17 +2227,18 @@ impl Render for SessionView {
         self.sync_mode_picker(info.as_ref(), window, cx);
         self.sync_unsent(window, cx);
         self.focus_notes(&target, window, cx);
-        let thread = match (info.as_ref(), &target) {
-            (Some(info), Target::NewArm) => self.new_arm_layout(info, &target, window, cx),
-            (Some(info), Target::Arm(arm)) => {
-                let thread = self.thread(arm, info, cx);
-                let arms_in_thread = self.scrolls(arm);
-                self.thread_layout(thread, arms_in_thread, &target, window, cx)
-            }
-            (None, _) => {
-                let loading = self.loading(cx);
-                self.thread_layout(loading, false, &target, window, cx)
-            }
+        let (question, notice, asks_about_an_arm) = match self.trust_stage(cx) {
+            Stage::AsksAboutTheFolder(question) => (Some(question), None, false),
+            Stage::AsksAboutTheArm(question) => (Some(question), None, true),
+            Stage::ShowsTheThread(notice) => (None, notice, false),
+        };
+        let asks = question.is_some();
+        self.trust_prompt
+            .update(cx, |prompt, cx| prompt.ask(question, cx));
+        let thread = if asks {
+            self.trust_question(asks_about_an_arm, cx)
+        } else {
+            self.thread_or_composer(info.as_ref(), &target, window, cx)
         };
         let main = if self.shows_the_side_pane(cx) {
             self.with_the_side_pane(thread, window, cx)
@@ -2110,6 +2260,7 @@ impl Render for SessionView {
                     .clone()
                     .map(|error| session_header::header_error(error, cx)),
             )
+            .children(notice.map(|notice| banner::render(notice, cx)))
             .child(main)
             .into_any_element()
     }

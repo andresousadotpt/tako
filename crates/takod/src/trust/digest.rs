@@ -14,6 +14,7 @@ pub fn hashes(files: &[ConfigFile]) -> Hashes {
 pub fn content_hash(content: &Content) -> String {
     match content {
         Content::Text(bytes) => bytes_hash(bytes),
+        Content::Big { hash } => hash.clone(),
         Content::Ignored(ignored) => bytes_hash(ignored_marker(*ignored).as_bytes()),
         Content::Unreadable(_) => bytes_hash(b"unreadable"),
     }
@@ -39,7 +40,6 @@ fn ignored_marker(ignored: Ignored) -> &'static str {
         Ignored::LinkOutside => "ignored: link outside",
         Ignored::LinkLoop => "ignored: link loop",
         Ignored::NotAFile => "ignored: not a file",
-        Ignored::TooBig => "ignored: too big",
     }
 }
 

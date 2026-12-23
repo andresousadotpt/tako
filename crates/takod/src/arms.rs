@@ -53,6 +53,7 @@ pub enum StopKind {
     Arm,
     Attach,
     Quit,
+    Restart,
 }
 
 #[derive(Debug)]

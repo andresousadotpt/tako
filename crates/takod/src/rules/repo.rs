@@ -45,7 +45,7 @@ pub fn record_own_file(
     };
     let home = &daemon.config().home;
     let path = path.to_string();
-    match known.state {
+    daemon.trust().change_records(|| match known.state {
         TrustState::Trusted => {
             record::record_own_write(home, &repo, &path, edit.before.as_deref(), &edit.after)
         }
@@ -58,7 +58,7 @@ pub fn record_own_file(
             record::write(home, &repo, &[first]).map(|()| true)
         }
         TrustState::Untrusted | TrustState::Changed => Ok(false),
-    }
+    })
 }
 
 pub fn rules_file(folder: &Path) -> PathBuf {

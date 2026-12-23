@@ -5,7 +5,7 @@ use tako_protocol::{RpcError, method};
 use super::Daemon;
 use crate::arms::holder::Holder;
 use crate::arms::queued::QueuedPrompt;
-use crate::arms::{self, Commands, Restored};
+use crate::arms::{self, Commands, Failed, Restored};
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
 
@@ -74,23 +74,31 @@ impl Daemon {
     }
 
     pub fn arm_failed(&self, failed: ArmFailed, way_back: WayBack) -> bool {
-        let (ended, changed) = {
-            let mut shared = self.shared();
-            let ended = self
-                .arms
-                .fail(&failed.arm, way_back.retry)
-                .unwrap_or_default();
-            let changed = shared.sessions.change_arm(&failed.arm, |record| {
-                record.queue.clone_from(&ended.queue);
-                record.failure = Some(failed.clone());
-                if way_back.loses_agent_session {
-                    record.agent_session = None;
-                }
-            });
-            (ended, changed)
-        };
+        let (ended, changed) = self.end_arm(&failed.arm, way_back, Some(&failed));
         self.notify_failure(failed, changed);
         ended.lets_others_go_on
+    }
+
+    pub fn arm_restarts(&self, arm: &ArmId, way_back: WayBack) -> bool {
+        self.end_arm(arm, way_back, None).0.lets_others_go_on
+    }
+
+    fn end_arm(
+        &self,
+        arm: &ArmId,
+        way_back: WayBack,
+        failure: Option<&ArmFailed>,
+    ) -> (Failed, Option<SessionFile>) {
+        let mut shared = self.shared();
+        let ended = self.arms.fail(arm, way_back.retry).unwrap_or_default();
+        let changed = shared.sessions.change_arm(arm, |record| {
+            record.queue.clone_from(&ended.queue);
+            record.failure = failure.cloned();
+            if way_back.loses_agent_session {
+                record.agent_session = None;
+            }
+        });
+        (ended, changed)
     }
 
     pub fn arm_didnt_come_back(&self, failed: ArmFailed) {
@@ -191,6 +199,16 @@ impl Daemon {
         };
         if let Some(file) = changed {
             self.arm_record_changed(&file);
+        }
+    }
+
+    pub fn arm_config_changed(&self, arm: &ArmId) {
+        let file = {
+            let shared = self.shared();
+            shared.sessions.record(arm).map(|(file, _)| file.clone())
+        };
+        if let Some(file) = file {
+            self.notify_session_changed(&file);
         }
     }
 

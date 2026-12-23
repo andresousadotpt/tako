@@ -11,7 +11,6 @@ use serde_json::json;
 use tako_app::transcript::Entry;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
-use tako_protocol::trust::{RepoTrust, TrustItem, TrustState};
 use tako_protocol::types::{
     MismatchData, RunningTerminal, SessionId, SessionState, SessionSummary, Status, TerminalId,
 };
@@ -47,6 +46,7 @@ mod side_pane;
 mod start_again;
 mod stop_and_folders;
 mod terminal;
+mod trust;
 mod unsent_text;
 
 struct Harness {
@@ -565,100 +565,6 @@ fn install_cli_outside_tako_app_says_so(cx: &mut TestAppContext) {
 
 const API_FOLDER: &str = "/Users/example/repos/api";
 const WEB_FOLDER: &str = "/Users/example/repos/web";
-
-fn trust_report(state: TrustState) -> RepoTrust {
-    RepoTrust {
-        folder: PathBuf::from(API_FOLDER),
-        repo: None,
-        state,
-        digest: "3f1c".to_string(),
-        items: vec![TrustItem {
-            path: PathBuf::from(".agents/mcp.json"),
-            lines: vec!["postgres: postgres-mcp --read-only".to_string()],
-            warnings: Vec::new(),
-            agents: Vec::new(),
-        }],
-        changes: Vec::new(),
-        warnings: Vec::new(),
-    }
-}
-
-fn notify_trust(harness: &Harness, method: &str, state: TrustState, cx: &mut TestAppContext) {
-    let notice = json!({ "folder": API_FOLDER, "repo": null, "state": state });
-    harness.takod.notify_app(method, Some(notice));
-    cx.run_until_parked();
-}
-
-fn asked_in_session(cx: &mut TestAppContext) -> Harness {
-    let takod = FakeTakod::new();
-    takod.set_sessions(vec![session("1", API_FOLDER)]);
-    takod.set_repo_trust_report(trust_report(TrustState::Untrusted));
-    let harness = Harness::start_with(cx, takod, true);
-    harness.click("session-1", cx);
-    notify_trust(
-        &harness,
-        method::REPO_TRUST_ASKED,
-        TrustState::Untrusted,
-        cx,
-    );
-    harness
-}
-
-#[gpui::test]
-fn an_asked_repo_shows_the_trust_view_in_its_session(cx: &mut TestAppContext) {
-    let harness = asked_in_session(cx);
-    assert_eq!(harness.calls_to(method::REPO_TRUST_GET), 1);
-    assert!(harness.is_on_screen("trust-prompt", cx));
-}
-
-#[gpui::test]
-fn trust_sends_the_digest_the_prompt_showed(cx: &mut TestAppContext) {
-    let harness = asked_in_session(cx);
-    harness.click("trust-button", cx);
-    let writes: Vec<_> = harness
-        .takod
-        .trust_writes()
-        .into_iter()
-        .map(|write| (write.folder, write.digest))
-        .collect();
-    assert_eq!(writes, [(PathBuf::from(API_FOLDER), "3f1c".to_string())]);
-    assert!(!harness.is_on_screen("trust-prompt", cx));
-}
-
-#[gpui::test]
-fn not_now_sends_nothing_and_review_shows_the_prompt_again(cx: &mut TestAppContext) {
-    let harness = asked_in_session(cx);
-    harness.click("not-now-button", cx);
-    assert!(!harness.is_on_screen("trust-prompt", cx));
-    assert!(harness.is_on_screen("trust-banner", cx));
-    assert_eq!(harness.calls_to(method::REPO_TRUST_SET), 0);
-
-    harness.click("review-button", cx);
-    assert!(harness.is_on_screen("trust-prompt", cx));
-}
-
-#[gpui::test]
-fn files_that_changed_while_the_prompt_was_open_load_a_new_prompt(cx: &mut TestAppContext) {
-    let harness = asked_in_session(cx);
-    let changed = RpcError::new(code::TRUST_CHANGED, "The repo's config changed.");
-    harness.takod.fail_next_trust_with(changed);
-    harness.click("trust-button", cx);
-    assert_eq!(harness.calls_to(method::REPO_TRUST_GET), 2);
-    assert!(harness.is_on_screen("trust-prompt", cx));
-}
-
-#[gpui::test]
-fn a_repo_trusted_elsewhere_closes_the_prompt(cx: &mut TestAppContext) {
-    let harness = asked_in_session(cx);
-    notify_trust(
-        &harness,
-        method::REPO_TRUST_CHANGED,
-        TrustState::Trusted,
-        cx,
-    );
-    assert!(!harness.is_on_screen("trust-prompt", cx));
-    assert!(!harness.is_on_screen("trust-banner", cx));
-}
 
 #[gpui::test]
 fn arm_notifications_reach_the_live_sessions(cx: &mut TestAppContext) {

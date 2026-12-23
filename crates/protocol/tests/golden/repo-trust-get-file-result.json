@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"runs":[{"change":"same","text":"#!/bin/sh\nset -eu"},{"change":"added","text":"npm run format"}]}}

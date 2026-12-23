@@ -7,10 +7,8 @@ use tako_protocol::trust::TrustState;
 use tako_protocol::types::SessionId;
 use tako_testkit::FakeTakod;
 
-use super::{
-    API_FOLDER, Harness, WEB_FOLDER, notify_trust, ready_agent, session, trust_report,
-    type_in_composer,
-};
+use super::trust::{notify_trust, trust_report};
+use super::{API_FOLDER, Harness, WEB_FOLDER, ready_agent, session, type_in_composer};
 use crate::workspace::Selection;
 
 fn empty_session(id: &str, folder: &str) -> Value {

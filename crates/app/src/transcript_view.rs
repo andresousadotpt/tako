@@ -6,7 +6,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 use gpui_component::ActiveTheme;
-use tako_app::live_sessions::Ending;
+use tako_app::live_sessions::{Ending, LiveSession};
 use tako_app::transcript::{Entry, ToolContent, ToolEntry};
 use tako_protocol::arm::ArmId;
 use tako_protocol::types::SessionId;
@@ -24,6 +24,18 @@ use crate::tool_title::without_shown_paths;
 
 pub const ROW_GAP: Pixels = px(18.);
 const GAP_BETWEEN_TOOL_CALLS: Pixels = px(10.);
+const GAP_BELOW_THE_ARMS: Pixels = px(10.);
+
+fn endings_and_arms(live: &LiveSession, arm: &ArmId) -> Vec<Row> {
+    let endings = live.endings(arm);
+    let arms_come_first = endings.iter().any(arm_ending::is_not_trusted);
+    let mut rows: Vec<Row> = endings.into_iter().map(Row::Ending).collect();
+    if !live.info().arms.is_empty() {
+        let place = if arms_come_first { 0 } else { rows.len() };
+        rows.insert(place, Row::Arms);
+    }
+    rows
+}
 
 pub struct Rows {
     pub connection: Entity<Connection>,
@@ -84,6 +96,8 @@ impl Rows {
         };
         if self.is_tool_call(before, cx) && self.is_tool_call(index, cx) {
             GAP_BETWEEN_TOOL_CALLS
+        } else if matches!(self.row(before, cx), Some((Row::Arms, _))) {
+            GAP_BELOW_THE_ARMS
         } else {
             ROW_GAP
         }
@@ -117,12 +131,9 @@ impl Rows {
         let waits = live
             .waits_for_the_limit(&self.arm)
             .then_some(Row::WaitsForTheLimit);
-        let endings = live.endings(&self.arm).into_iter().map(Row::Ending);
-        let arms = (!live.info().arms.is_empty()).then_some(Row::Arms);
         let row = waits
             .into_iter()
-            .chain(endings)
-            .chain(arms)
+            .chain(endings_and_arms(live, &self.arm))
             .nth(index - entries.len())?;
         Some((row, arm_of))
     }

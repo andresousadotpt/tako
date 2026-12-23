@@ -34,6 +34,7 @@ mod message_links;
 pub mod right_pane;
 mod start_again;
 mod terminal;
+mod trust;
 
 const MOCKUPS: &str = "../../design/previews";
 

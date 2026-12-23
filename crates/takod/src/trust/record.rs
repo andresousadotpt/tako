@@ -8,6 +8,7 @@ use tako_protocol::storage::RepoId;
 
 use super::digest::{self, Hashes};
 use super::files::{ConfigFile, Content};
+use super::history;
 use crate::atomic::{self, NEW_FILE_MODE};
 use crate::layout::FOLDER_MODE;
 use crate::timestamp;
@@ -46,6 +47,7 @@ pub fn trusted_copy(home: &Path, repo: &RepoId, path: &str) -> Option<Vec<u8>> {
 pub fn write(home: &Path, repo: &RepoId, files: &[ConfigFile]) -> io::Result<()> {
     let folder = repo_folder(home, repo);
     create_folder(&folder)?;
+    history::add(home, repo, files)?;
     replace_copies(&folder, files)?;
     let hashes = digest::hashes(files);
     let record = TrustRecord {
@@ -71,6 +73,12 @@ pub fn record_own_write(
     if trusted_before != before.as_deref() {
         return Ok(false);
     }
+    let written = ConfigFile {
+        path: path.to_string(),
+        content: Content::Text(after.to_vec()),
+        agents: Vec::new(),
+    };
+    history::add(home, repo, &[written])?;
     let folder = repo_folder(home, repo);
     write_copy(&folder.join(TRUSTED_FOLDER), path, after)?;
     record
@@ -105,7 +113,7 @@ fn replace_copies(folder: &Path, files: &[ConfigFile]) -> io::Result<()> {
     remove_folder(&old)
 }
 
-fn write_copy(copies: &Path, path: &str, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write_copy(copies: &Path, path: &str, bytes: &[u8]) -> io::Result<()> {
     let target = copies.join(path);
     if let Some(parent) = target.parent() {
         create_folder(parent)?;

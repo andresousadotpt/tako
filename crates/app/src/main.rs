@@ -31,7 +31,6 @@ mod path_link;
 mod permission_prompt;
 #[cfg(all(test, debug_assertions))]
 mod real_takod;
-mod repo_trust;
 mod restart_question;
 mod retry;
 mod session_header;
@@ -52,7 +51,7 @@ mod theme;
 mod tool_title;
 mod transcript_view;
 mod tray;
-mod trust_view;
+mod trust;
 mod unlisted_changes;
 mod workspace;
 

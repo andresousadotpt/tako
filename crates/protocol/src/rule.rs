@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::types::{Empty, SessionId};
@@ -91,6 +92,7 @@ pub struct BadRuleData {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotTrustedData {
     pub folder: PathBuf,
+    pub arm: Option<ArmId>,
 }
 
 impl RpcError {
@@ -112,6 +114,7 @@ impl RpcError {
         )
         .with_data(NotTrustedData {
             folder: folder.to_path_buf(),
+            arm: None,
         })
     }
 }

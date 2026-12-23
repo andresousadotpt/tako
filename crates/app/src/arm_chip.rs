@@ -3,6 +3,7 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 use tako_protocol::session::{ArmState, SessionArm};
+use tako_protocol::trust::ArmConfig;
 
 use crate::arm_card::{self, CardBounds};
 use crate::labels;
@@ -20,6 +21,10 @@ pub fn prompt_dot_id(arm: &SessionArm) -> String {
     format!("prompt-dot-{}", arm.arm)
 }
 
+pub fn config_off_id(arm: &SessionArm) -> String {
+    format!("config-off-{}", arm.arm)
+}
+
 #[derive(Clone)]
 pub struct ChipState {
     pub agent: String,
@@ -28,6 +33,7 @@ pub struct ChipState {
     pub asking: bool,
     pub stopping: bool,
     pub starting: bool,
+    pub asks_for_trust: bool,
     pub can_attach: bool,
     pub in_the_terminal_tab: bool,
     pub card_open: bool,
@@ -77,7 +83,7 @@ fn arm_chip(
             view.update(cx, |view, cx| view.pick_and_open_card(picking.clone(), cx))
                 .ok();
         })
-        .child(dot(dot_color(arm, state.starting, cx)))
+        .child(dot(dot_color(arm, state, cx)))
         .child(
             div()
                 .text_color(hsla(cx.palette().text))
@@ -85,6 +91,7 @@ fn arm_chip(
         )
         .child(repo_badge(&arm.repo.0, BadgeSize::Small, cx))
         .children((arm.state == ArmState::Attached).then(|| in_its_cli(cx)))
+        .children((has_config_off(arm) && !state.asks_for_trust).then(|| config_off(arm, cx)))
         .children(state.asking.then(|| prompt_dot(arm, cx)))
 }
 
@@ -114,6 +121,19 @@ fn chip(id: String, selected: bool, cx: &App) -> Stateful<Div> {
         .hover(move |style| style.bg(hover))
 }
 
+pub fn has_config_off(arm: &SessionArm) -> bool {
+    arm.state == ArmState::Running && arm.config != ArmConfig::On
+}
+
+fn config_off(arm: &SessionArm, cx: &App) -> impl IntoElement {
+    let selector = config_off_id(arm);
+    div()
+        .debug_selector(move || selector)
+        .text_role(TextRole::Small, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(labels::CONFIG_OFF)
+}
+
 fn dot(color: Hsla) -> impl IntoElement {
     div().flex_none().size(px(7.)).rounded_full().bg(color)
 }
@@ -132,10 +152,11 @@ fn prompt_dot(arm: &SessionArm, cx: &App) -> impl IntoElement {
         .child(dot(hsla(cx.palette().soon)))
 }
 
-fn dot_color(arm: &SessionArm, starting: bool, cx: &App) -> Hsla {
+fn dot_color(arm: &SessionArm, state: &ChipState, cx: &App) -> Hsla {
     let palette = cx.palette();
     let color = match arm.state {
-        _ if starting => palette.active,
+        _ if state.asks_for_trust => palette.soon,
+        _ if state.starting => palette.active,
         ArmState::Running if arm.paused.is_some() => palette.soon,
         ArmState::Running if arm.in_turn => palette.active,
         ArmState::Running => palette.success,

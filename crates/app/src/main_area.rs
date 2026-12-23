@@ -12,7 +12,6 @@ use crate::pages::EmptyState;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
-use crate::trust_view::{self, SessionTrust};
 use crate::workspace::{Selection, Workspace};
 
 const LOGO_SIZE: f32 = 40.;
@@ -27,7 +26,6 @@ pub fn render(
     session_view: &Entity<SessionView>,
     new_session_view: &Entity<NewSessionView>,
     banner: Option<Banner>,
-    trust: Option<&SessionTrust>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
     div()
@@ -39,39 +37,7 @@ pub fn render(
         .min_w_0()
         .h_full()
         .children(banner.map(|banner| banner_bar(banner, cx)))
-        .child(trusted_content(
-            trust,
-            selection,
-            session_view,
-            new_session_view,
-            cx,
-        ))
-}
-
-fn trusted_content(
-    trust: Option<&SessionTrust>,
-    selection: &Selection,
-    session_view: &Entity<SessionView>,
-    new_session_view: &Entity<NewSessionView>,
-    cx: &Context<Workspace>,
-) -> gpui::AnyElement {
-    match trust {
-        Some(SessionTrust::Prompt(report)) => div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .items_center()
-            .child(trust_view::prompt(report, cx))
-            .into_any_element(),
-        Some(SessionTrust::PutOff(report)) => div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .child(trust_view::banner(report, cx))
-            .child(content(selection, session_view, new_session_view, cx))
-            .into_any_element(),
-        None => content(selection, session_view, new_session_view, cx).into_any_element(),
-    }
+        .child(content(selection, session_view, new_session_view, cx))
 }
 
 fn content(

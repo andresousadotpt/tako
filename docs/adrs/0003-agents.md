@@ -287,7 +287,7 @@ With no `sandbox` field, tako sends nothing to turn the agent's sandbox on or of
 
 #### Untrusted
 
-`untrusted` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). tako sends it only when a session folder is a repo you haven't trusted ([0014](0014-trust-sandbox.md#repo-trust)). Kiro's, for example:
+`untrusted` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). tako sends it only when a session folder is a repo you haven't trusted, or when the arm's worktree holds config you haven't trusted ([0014](0014-trust-sandbox.md#repo-trust)). Kiro's, for example:
 
 ```yaml
 untrusted:
@@ -297,7 +297,7 @@ untrusted:
 Two more forms fit an agent that takes trust per folder:
 
 - **A map as an `env` value.** tako writes it as JSON. This works in `isolate`, `sandbox.on`, and `sandbox.off` too.
-- **`{folder}` in a map key.** Only in `untrusted`: tako writes the key once for each session folder you haven't trusted. It writes the path you opened, and the real path too when a symlink makes them differ.
+- **`{folder}` in a map key.** Only in `untrusted`: tako writes the key once for each session folder you haven't trusted, and for the arm's worktree. It writes the path you opened, and the real path too when a symlink makes them differ.
 
 | Agent       | `untrusted`                                                                     | What the agent skips                                                                                                                                                                                                                            |
 | ----------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -315,7 +315,7 @@ What still loads in a repo you haven't trusted:
 - **Claude Code:** your local-scope MCP servers for the repo, from `~/.claude.json`, wait for trust too, since they need the `local` source. The docs don't say whether `settingSources` covers `.claude/workflows/` and `.claude/output-styles/`. tako still lists workflows in `repo_config`, so a change asks again.
 - **Codex:** `AGENTS.md` and `.agents/skills/`. Codex's docs list only the `.codex/` layer, hooks, and rules as gated by trust.
 
-A profile with no `untrusted` shows a warning in such a repo: the agent may load the repo's own config. See [TDD 0006](../tdds/0006-gates.md#repo-trust).
+An agent whose profile has no `untrusted` doesn't start on config you haven't trusted, in a session folder or in the arm's worktree. See [TDD 0006](../tdds/0006-gates.md#repo-trust).
 
 #### Repo config
 
@@ -404,7 +404,8 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
-- **2026-12-22:** You decided that tako also checks an agent's `repo_config` in the arm's worktree when the agent starts or its CLI opens, and asks you first if it isn't what you trusted. Until you answer, the arm starts with [`untrusted`](#untrusted). An agent with no `untrusted` doesn't start. This isn't built yet. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
+- **2026-12-22:** You decided that an agent with no [`untrusted`](#untrusted) doesn't start in a repo you haven't trusted either. So the session folder and the arm's worktree follow the same rule.
+- **2026-12-22:** You decided that tako also checks an agent's `repo_config` in the arm's worktree when the agent starts or its CLI opens, and asks you first if it isn't what you trusted. Until you answer, the arm starts with [`untrusted`](#untrusted). An agent with no `untrusted` doesn't start. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
 - **2026-12-22:** You decided that repo trust also covers Claude Code's hook scripts, the files in `.claude/hooks/`. A repo that has them asks once more. See [Repo config](#repo-config).
 - **2026-12-22:** You decided that an arm opens in its CLI only after you trust its repo in tako ([#32](https://github.com/andresousadotpt/tako/issues/32)).
 - **2026-12-21:** You decided that a profile can have a name to show, in the new optional [`shown_name`](#shown-name) field. tako says "Claude Code", not `claude-code` ([#145](https://github.com/andresousadotpt/tako/issues/145)).

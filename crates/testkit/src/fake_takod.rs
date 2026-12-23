@@ -27,7 +27,9 @@ use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::terminal::{
     GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams, TerminalStart,
 };
-use tako_protocol::trust::{RepoTrust, RepoTrustSetParams};
+use tako_protocol::trust::{
+    RepoTrust, RepoTrustFile, RepoTrustFileParams, RepoTrustSetParams, TrustPlace,
+};
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, SessionState,
     SessionSummary, Status, StopAllResult, TerminalId,
@@ -50,7 +52,8 @@ struct State {
     hello_error: Option<RpcError>,
     listener: Option<Listener>,
     responses: Vec<(u64, Outcome)>,
-    repo_trust: HashMap<PathBuf, RepoTrust>,
+    repo_trust: HashMap<TrustPlace, RepoTrust>,
+    repo_trust_files: HashMap<PathBuf, RepoTrustFile>,
     trust_writes: Vec<RepoTrustSetParams>,
     trust_error: Option<RpcError>,
     diffs: HashMap<(PathBuf, String), DiffReply>,
@@ -126,9 +129,13 @@ impl FakeTakod {
     }
 
     pub fn set_repo_trust_report(&self, report: RepoTrust) {
+        self.state().repo_trust.insert(report.place(), report);
+    }
+
+    pub fn set_repo_trust_file(&self, path: &Path, file: RepoTrustFile) {
         self.state()
-            .repo_trust
-            .insert(report.folder.clone(), report);
+            .repo_trust_files
+            .insert(path.to_path_buf(), file);
     }
 
     pub fn trust_writes(&self) -> Vec<RepoTrustSetParams> {
@@ -341,21 +348,38 @@ impl Takod for FakeTakod {
         Ok(Empty {})
     }
 
-    fn get_repo_trust(&self, folder: &Path) -> Result<RepoTrust, CallError> {
+    fn get_repo_trust(&self, place: &TrustPlace) -> Result<RepoTrust, CallError> {
         self.record(method::REPO_TRUST_GET);
-        self.state().repo_trust.get(folder).cloned().ok_or_else(|| {
-            CallError::Rpc(RpcError::not_found(
-                "session folder",
-                &folder.display().to_string(),
-            ))
-        })
+        self.state()
+            .repo_trust
+            .get(place)
+            .cloned()
+            .ok_or_else(|| CallError::Rpc(RpcError::not_found("repo trust", &format!("{place:?}"))))
     }
 
-    fn set_repo_trust(&self, folder: &Path, digest: &str) -> Result<Empty, CallError> {
+    fn get_repo_trust_file(
+        &self,
+        params: &RepoTrustFileParams,
+    ) -> Result<RepoTrustFile, CallError> {
+        self.record(method::REPO_TRUST_GET_FILE);
+        let path = &params.path;
+        self.state()
+            .repo_trust_files
+            .get(path)
+            .cloned()
+            .ok_or_else(|| {
+                CallError::Rpc(RpcError::not_found(
+                    "config file",
+                    &path.display().to_string(),
+                ))
+            })
+    }
+
+    fn set_repo_trust(&self, place: &TrustPlace, digest: &str) -> Result<Empty, CallError> {
         self.record(method::REPO_TRUST_SET);
         let mut state = self.state();
         state.trust_writes.push(RepoTrustSetParams {
-            folder: folder.to_path_buf(),
+            place: place.clone(),
             digest: digest.to_string(),
         });
         match state.trust_error.take() {

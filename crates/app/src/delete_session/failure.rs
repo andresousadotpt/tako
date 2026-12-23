@@ -10,6 +10,8 @@ use tako_protocol::types::SessionId;
 use tako_protocol::worktree::GitFailedData;
 use tako_protocol::{CallError, RpcError, code};
 
+use crate::labels;
+
 use super::question::{RepoFolders, YOUR_FOLDERS_STAY};
 
 pub const WORKING: &str = "working";
@@ -205,7 +207,7 @@ fn why_arms_stop_it(arms: &[BusyArm]) -> (String, &'static str) {
         [] => {
             let attached = names_in(arms, OPEN_IN_ITS_CLI);
             let is = if attached.len() == 1 { "is" } else { "are" };
-            let why = format!("{} {is} open in the CLI", listed(&attached));
+            let why = format!("{} {is} open in the CLI", labels::listed(&attached));
             (why, "Exit the CLI first.")
         }
         [one] => (
@@ -213,7 +215,7 @@ fn why_arms_stop_it(arms: &[BusyArm]) -> (String, &'static str) {
             "Wait until it's done, or stop it.",
         ),
         several => (
-            format!("{} started to work", listed(several)),
+            format!("{} started to work", labels::listed(several)),
             "Wait until they're done, or stop them.",
         ),
     }
@@ -226,18 +228,12 @@ fn names_in<'a>(arms: &'a [BusyArm], state: &str) -> Vec<&'a str> {
         .collect()
 }
 
-fn listed(names: &[&str]) -> String {
-    match names {
-        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
-        names => names.concat(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::session::{DELETE_TIMEOUT, SessionInfo};
+    use tako_protocol::trust::ArmConfig;
 
     use super::*;
 
@@ -261,6 +257,7 @@ mod tests {
             goes_on: false,
             has_agent_session: true,
             prompt_waits: false,
+            config: ArmConfig::On,
         }
     }
 

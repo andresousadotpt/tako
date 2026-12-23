@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tako_protocol::arm::ArmId;
 
@@ -7,6 +8,7 @@ use super::runner::ArmSpec;
 use super::temp;
 use crate::daemon::Daemon;
 use crate::sessions::file::ArmRecord;
+use crate::trust_methods;
 use crate::worktrees::{self, NewWorktree, Worktree};
 
 pub enum Workplace {
@@ -49,11 +51,15 @@ impl Workplace {
     }
 }
 
-pub async fn prepare(daemon: &Daemon, spec: &ArmSpec) -> Result<PathBuf, String> {
+pub async fn prepare(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<PathBuf, String> {
     temp::create(&spec.temp)
         .map_err(|error| format!("Can't create the arm's temp folder: {error}."))?;
     let worktree = match &spec.workplace {
-        Workplace::Create(new) => create_worktree(daemon, new).await?,
+        Workplace::Create(new) => {
+            let worktree = create_worktree(daemon, new).await?;
+            trust_methods::arm::remember_new_worktree(daemon, spec, &worktree.worktree).await;
+            worktree
+        }
         Workplace::Join(worktree) => worktree.clone(),
         Workplace::Restore { worktree, .. } => return Ok(worktree.worktree.clone()),
     };

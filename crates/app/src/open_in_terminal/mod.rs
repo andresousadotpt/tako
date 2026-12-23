@@ -21,7 +21,7 @@ use tako_protocol::rule::NotTrustedData;
 use tako_protocol::session::{SessionArm, SessionInfo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::{CantStartShellData, MAX_TERMINALS, TooManyTerminalsData};
-use tako_protocol::trust::RepoTrust;
+use tako_protocol::trust::{RepoTrust, TrustPlace};
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
@@ -160,9 +160,9 @@ impl TerminalBox {
             .map(|info| info.folders.clone())
             .unwrap_or_default();
         for folder in folders {
-            let checking = self
-                .connection
-                .update(cx, |connection, cx| connection.repo_trust(folder, cx));
+            let checking = self.connection.update(cx, |connection, cx| {
+                connection.repo_trust(TrustPlace::Folder(folder), cx)
+            });
             let session = self.session.clone();
             cx.spawn(async move |this, cx| {
                 let checked = checking.await;
@@ -341,9 +341,9 @@ impl TerminalBox {
         data: NotTrustedData,
         cx: &mut Context<TerminalBox>,
     ) {
-        let checking = self
-            .connection
-            .update(cx, |connection, cx| connection.repo_trust(data.folder, cx));
+        let checking = self.connection.update(cx, |connection, cx| {
+            connection.repo_trust(TrustPlace::Folder(data.folder), cx)
+        });
         cx.spawn(async move |this, cx| {
             let checked = checking.await;
             this.update(cx, |this, cx| {

@@ -18,6 +18,7 @@ use tako_protocol::{code, method};
 use tako_testkit::{MemorySecretStore, TempHome, sample};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const SKIPS_REPO_CONFIG: &str = "untrusted: { meta: { fake.trustWorkspace: false } }\n";
 const TAKO_CLI: &str = env!("CARGO_BIN_EXE_tako-cli");
 const TAKES_HTTP: &str = "{ agentCapabilities: { mcpCapabilities: { http: true } } }";
 const TAKES_NO_HTTP: &str = "{ agentCapabilities: { mcpCapabilities: {} } }";
@@ -72,7 +73,7 @@ fn start_with_reply(
     let agent = FakeAgent {
         name: "fake",
         script: &script,
-        extra,
+        extra: &format!("{SKIPS_REPO_CONFIG}{extra}"),
     };
     write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
     fs::write(home.path().join("mcp.json"), servers_file(global)).unwrap();

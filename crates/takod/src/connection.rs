@@ -385,6 +385,10 @@ impl Connection {
                 id,
                 trust_methods::get(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::REPO_TRUST_GET_FILE => self.reply_later(
+                id,
+                trust_methods::get_file(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::REPO_TRUST_SET => self.reply_later(
                 id,
                 trust_methods::set(Arc::clone(&self.daemon), params.cloned()),

@@ -65,6 +65,7 @@ pub const PERMISSION_ANSWER: &str = "permission.answer";
 pub const PERMISSION_LIST: &str = "permission.list";
 pub const PERMISSION_CLOSED: &str = "permission.closed";
 pub const REPO_TRUST_GET: &str = "repo_trust.get";
+pub const REPO_TRUST_GET_FILE: &str = "repo_trust.get_file";
 pub const REPO_TRUST_SET: &str = "repo_trust.set";
 pub const REPO_TRUST_ASKED: &str = "repo_trust.asked";
 pub const REPO_TRUST_CHANGED: &str = "repo_trust.changed";

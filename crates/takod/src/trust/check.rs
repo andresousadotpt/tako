@@ -2,12 +2,13 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use tako_protocol::storage::RepoId;
-use tako_protocol::trust::{RepoTrust, TrustChange, TrustState};
+use tako_protocol::trust::{ChangeKind, RepoTrust, TrustItem, TrustState};
 
-use super::diff::line_diff;
+use super::change::{self, Compared};
 use super::digest::{self, Hashes};
-use super::files::{self, AgentConfig, ConfigFile, Content};
+use super::files::{self, AgentConfig, ConfigFile, Content, Found};
 use super::record::{self, TrustRecord};
+use super::shown::FirstLines;
 use super::summary;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +21,14 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn take(folder: &Path, agents: &[AgentConfig]) -> Snapshot {
-        let found = files::collect(folder, agents);
+        Snapshot::of(files::collect(folder, agents))
+    }
+
+    pub fn take_agents_only(folder: &Path, agents: &[AgentConfig]) -> Snapshot {
+        Snapshot::of(files::collect_agents_only(folder, agents))
+    }
+
+    fn of(found: Found) -> Snapshot {
         let hashes = digest::hashes(&found.files);
         Snapshot {
             digest: digest::digest(&hashes),
@@ -36,15 +44,8 @@ impl Snapshot {
             .find(|file| matches!(file.content, Content::Unreadable(_)))
     }
 
-    fn text_of(&self, path: &str) -> String {
-        self.files
-            .iter()
-            .find(|file| file.path == path)
-            .and_then(|file| match &file.content {
-                Content::Text(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
-                Content::Ignored(_) | Content::Unreadable(_) => None,
-            })
-            .unwrap_or_default()
+    pub fn file(&self, path: &str) -> Option<&ConfigFile> {
+        self.files.iter().find(|file| file.path == path)
     }
 }
 
@@ -84,43 +85,67 @@ pub fn report(
     folder: &Path,
     repo: Option<&RepoId>,
     look: &Look,
-    warnings: Vec<String>,
+    agents: &[AgentConfig],
 ) -> RepoTrust {
-    let changes = match (repo, &look.record) {
-        (Some(repo), Some(record)) if look.state == TrustState::Changed => {
-            changes(home, repo, &look.snapshot, record)
-        }
-        _ => Vec::new(),
-    };
+    let mut first_lines = FirstLines::default();
     RepoTrust {
         folder: folder.to_path_buf(),
+        arm: None,
         repo: repo.cloned(),
         state: look.state,
         digest: look.snapshot.digest.clone(),
-        items: look.snapshot.files.iter().map(summary::item).collect(),
-        changes,
-        warnings,
+        items: items(&look.snapshot, &mut first_lines),
+        changes: changed_paths(look)
+            .into_iter()
+            .filter_map(|path| compared(home, repo, look, agents, path))
+            .map(|compared| first_lines.change(change::change(compared)))
+            .collect(),
     }
 }
 
-fn changes(
-    home: &Path,
-    repo: &RepoId,
-    snapshot: &Snapshot,
-    record: &TrustRecord,
-) -> Vec<TrustChange> {
-    let paths: BTreeSet<&String> = record.files.keys().chain(snapshot.hashes.keys()).collect();
-    paths
-        .into_iter()
-        .filter(|path| record.files.get(*path) != snapshot.hashes.get(*path))
-        .map(|path| {
-            let trusted = record::trusted_copy(home, repo, path).unwrap_or_default();
-            TrustChange {
-                path: PathBuf::from(path),
-                lines: line_diff(&String::from_utf8_lossy(&trusted), &snapshot.text_of(path)),
-            }
-        })
+pub fn items(snapshot: &Snapshot, first_lines: &mut FirstLines) -> Vec<TrustItem> {
+    snapshot
+        .files
+        .iter()
+        .map(|file| first_lines.item(summary::item(file)))
         .collect()
+}
+
+fn changed_paths(look: &Look) -> BTreeSet<&str> {
+    let Some(record) = look.record.as_ref() else {
+        return BTreeSet::new();
+    };
+    let found = &look.snapshot.hashes;
+    record
+        .files
+        .keys()
+        .chain(found.keys())
+        .filter(|path| record.files.get(*path) != found.get(*path))
+        .map(String::as_str)
+        .collect()
+}
+
+pub fn compared<'a>(
+    home: &Path,
+    repo: Option<&RepoId>,
+    look: &'a Look,
+    agents: &[AgentConfig],
+    path: &'a str,
+) -> Option<Compared<'a>> {
+    let record = look.record.as_ref()?;
+    let after = look.snapshot.file(path);
+    let kind = match (record.files.contains_key(path), after) {
+        (true, Some(_)) => ChangeKind::Changed,
+        (true, None) => ChangeKind::Removed,
+        (false, _) => ChangeKind::New,
+    };
+    Some(Compared {
+        path,
+        agents: files::agents_that_load(path, agents),
+        kind,
+        before: record::trusted_copy(home, repo?, path),
+        after,
+    })
 }
 
 #[cfg(test)]
@@ -267,9 +292,10 @@ mod tests {
             folder.path(),
             Some(&repo()),
             &found,
-            Vec::new(),
+            &[claude()],
         );
         assert_eq!(report.changes.len(), 1);
+        assert_eq!(report.changes[0].kind, ChangeKind::Changed);
         let changed: Vec<(LineChange, &str)> = report.changes[0]
             .lines
             .iter()
@@ -283,6 +309,40 @@ mod tests {
                 (LineChange::Added, "\"command\": \"b\""),
                 (LineChange::Same, "}"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_new_file_and_a_removed_one_name_the_agent_that_loads_them() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), ".claude/settings.json", "{}\n");
+        trust(home.path(), folder.path());
+        fs::remove_file(folder.path().join(".claude/settings.json")).unwrap();
+        write(folder.path(), ".agents/mcp.json", "{}\n");
+        let found = look(home.path(), folder.path(), Some(&repo()), &[claude()]);
+        let changes = report(
+            home.path(),
+            folder.path(),
+            Some(&repo()),
+            &found,
+            &[claude()],
+        )
+        .changes;
+        let shown: Vec<(ChangeKind, u32, u32, usize)> = changes
+            .iter()
+            .map(|change| {
+                (
+                    change.kind,
+                    change.added,
+                    change.removed,
+                    change.agents.len(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [(ChangeKind::New, 1, 0, 0), (ChangeKind::Removed, 0, 1, 1)]
         );
     }
 

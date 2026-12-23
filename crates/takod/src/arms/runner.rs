@@ -49,6 +49,7 @@ use crate::mcp;
 use crate::mcp::asked::{self, Asker};
 use crate::mcp::entry::{SetupFor, TakoSetup};
 use crate::mcp::sign_in::Owner;
+use crate::trust_methods;
 
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -104,13 +105,14 @@ impl Turn {
         answer
     }
 
-    fn retry(self) -> Option<QueuedPrompt> {
+    fn retry(&self) -> Option<QueuedPrompt> {
+        let prompt = self.prompt.clone();
         if self.is_canceled {
             None
         } else if self.sent_update {
-            Some(self.prompt.going_on())
+            Some(prompt.going_on())
         } else {
-            Some(self.prompt.sent_again())
+            Some(prompt.sent_again())
         }
     }
 
@@ -163,6 +165,10 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
             };
             return fail_start(&daemon, &spec, failure, None);
         }
+    };
+    spec.plan = match trust_methods::arm::fit_plan(&daemon, &spec, &worktree).await {
+        Ok(plan) => plan,
+        Err(failure) => return fail_start(&daemon, &spec, failure, None),
     };
     let gate = ArmGate::new(&spec, &worktree);
     let delivery = gate.deny_delivery(&daemon, &spec.temp);
@@ -501,6 +507,11 @@ impl Runner {
                         let outcome = self.switch_mode(mode).await;
                         let _ = reply.send(outcome);
                         Flow::Go
+                    }
+                    Some(Command::Stop(StopKind::Restart, done)) => {
+                        self.stop_to_restart().await;
+                        let _ = done.send(());
+                        return;
                     }
                     Some(Command::Stop(kind, done)) => {
                         self.stop(kind).await;
@@ -960,6 +971,22 @@ impl Runner {
         );
     }
 
+    async fn stop_to_restart(mut self) {
+        let way_back = WayBack {
+            retry: self.turn.as_ref().and_then(Turn::retry),
+            loses_agent_session: !self.holds_work,
+        };
+        self.cancel();
+        self.wait_for_turn_end().await;
+        self.flush();
+        self.end_process().await;
+        self.daemon.mcp().tokens().end_arm(&self.spec.arm);
+        temp::remove(&self.spec.temp);
+        if self.daemon.arm_restarts(&self.spec.arm, way_back) {
+            super::drain(&self.daemon, &self.spec.agent);
+        }
+    }
+
     async fn wait_for_turn_end(&mut self) {
         let Some(mut turn) = self.take_turn() else {
             return;
@@ -1014,7 +1041,7 @@ impl Runner {
             message: format!("{} stopped.", self.spec.shown_name),
         };
         let way_back = WayBack {
-            retry: turn.and_then(Turn::retry),
+            retry: turn.as_ref().and_then(Turn::retry),
             loses_agent_session: !self.holds_work,
         };
         self.daemon.mcp().tokens().end_arm(&self.spec.arm);

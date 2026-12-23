@@ -1,17 +1,22 @@
+pub mod change;
 pub mod check;
 pub mod diff;
 pub mod digest;
 pub mod files;
+pub mod history;
 pub mod record;
+pub mod shown;
 pub mod summary;
 pub mod watch;
+pub mod worktree;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
-use tako_protocol::trust::TrustState;
+use tako_protocol::trust::{ArmConfig, TrustState};
 
 use self::watch::FolderWatcher;
 
@@ -25,6 +30,8 @@ pub struct Known {
 #[derive(Default)]
 pub struct Trust {
     known: Mutex<HashMap<PathBuf, Known>>,
+    arms: Mutex<HashMap<ArmId, ArmConfig>>,
+    records: Mutex<()>,
     watcher: Mutex<Option<FolderWatcher>>,
 }
 
@@ -55,6 +62,20 @@ impl Trust {
             .filter(|folder| !self.is_trusted(folder))
             .cloned()
             .collect()
+    }
+
+    pub fn arm_config(&self, arm: &ArmId) -> ArmConfig {
+        locked(&self.arms).get(arm).copied().unwrap_or_default()
+    }
+
+    pub fn set_arm_config(&self, arm: &ArmId, config: ArmConfig) -> bool {
+        let previous = locked(&self.arms).insert(arm.clone(), config);
+        previous.unwrap_or_default() != config
+    }
+
+    pub fn change_records<T>(&self, change: impl FnOnce() -> T) -> T {
+        let _one_at_a_time = locked(&self.records);
+        change()
     }
 
     pub fn follow_links(&self, folder: &Path, linked: &[PathBuf]) {

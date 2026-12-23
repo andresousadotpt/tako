@@ -4,12 +4,13 @@ use serde_json::{Map, Value};
 use tako_protocol::trust::TrustItem;
 
 use super::files::{self, ConfigFile, Content, MCP_FILE};
+use super::shown;
+use super::{change, digest};
 use crate::secrets::fill::OPENING;
 use crate::yaml;
 
 pub const PERMISSIONS_FILE: &str = ".tako/permissions.yaml";
 pub const RULE_LISTS: [&str; 3] = ["allow", "ask", "deny"];
-pub const MAX_TEXT_LINES: usize = 200;
 pub const KEYCHAIN_WARNING: &str = "Repo files can't use Keychain values.";
 pub const READ_ONLY: &str = "tako will read this.";
 
@@ -21,33 +22,38 @@ const KINDS: [(&str, &[&str]); 4] = [
 ];
 
 pub fn item(file: &ConfigFile) -> TrustItem {
-    let (lines, warnings) = match &file.content {
+    let (text, mut warnings) = match &file.content {
         Content::Text(bytes) if files::is_tako_path(&file.path) => {
             text_summary(&file.path, &String::from_utf8_lossy(bytes))
         }
-        Content::Text(bytes) => (text_lines(&String::from_utf8_lossy(bytes)), Vec::new()),
-        Content::Ignored(ignored) => (Vec::new(), vec![ignored.reason().to_string()]),
-        Content::Unreadable(error) => (Vec::new(), vec![format!("tako can't read it: {error}")]),
+        Content::Text(bytes) => (String::from_utf8_lossy(bytes).into_owned(), Vec::new()),
+        Content::Big { .. } | Content::Ignored(_) | Content::Unreadable(_) => {
+            (String::new(), Vec::new())
+        }
     };
+    warnings.extend(change::warning(file));
+    let lines = shown::lines(&text);
     TrustItem {
         path: PathBuf::from(&file.path),
+        hash: digest::content_hash(&file.content),
+        line_count: lines.len() as u32,
         lines,
         warnings,
         agents: file.agents.clone(),
     }
 }
 
-fn text_summary(path: &str, text: &str) -> (Vec<String>, Vec<String>) {
+fn text_summary(path: &str, text: &str) -> (String, Vec<String>) {
     let mut warnings = Vec::new();
     if text.contains(OPENING) {
         warnings.push(KEYCHAIN_WARNING.to_string());
     }
     match what_runs(path, text) {
-        Ok(lines) if lines.is_empty() => (vec![READ_ONLY.to_string()], warnings),
-        Ok(lines) => (lines, warnings),
+        Ok(lines) if lines.is_empty() => (READ_ONLY.to_string(), warnings),
+        Ok(lines) => (lines.join("\n"), warnings),
         Err(message) => {
             warnings.push(format!("This file doesn't parse: {message}"));
-            (text_lines(text), warnings)
+            (text.to_string(), warnings)
         }
     }
 }
@@ -170,13 +176,6 @@ fn strings(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn text_lines(text: &str) -> Vec<String> {
-    text.lines()
-        .take(MAX_TEXT_LINES)
-        .map(String::from)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,6 +255,7 @@ mod tests {
             agents: vec!["claude-code".to_string()],
         });
         assert_eq!(found.lines, ["{", "  \"hooks\": {}", "}"]);
+        assert_eq!(found.line_count, 3);
         assert_eq!(found.agents, ["claude-code"]);
     }
 
@@ -269,6 +269,19 @@ mod tests {
         let found = summary(MCP_FILE, "{ not json");
         assert_eq!(found.lines, ["{ not json"]);
         assert!(found.warnings[0].starts_with("This file doesn't parse"));
+    }
+
+    #[test]
+    fn says_that_a_file_is_too_big_to_show() {
+        let found = item(&ConfigFile {
+            path: ".claude/skills/data.txt".to_string(),
+            content: Content::Big {
+                hash: "9ab2".to_string(),
+            },
+            agents: vec!["claude-code".to_string()],
+        });
+        assert!(found.lines.is_empty());
+        assert_eq!(found.warnings, [files::TOO_BIG_TO_SHOW]);
     }
 
     #[test]

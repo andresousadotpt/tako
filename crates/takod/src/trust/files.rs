@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::yaml::MAX_YAML_BYTES;
@@ -9,6 +9,9 @@ pub const MCP_FILE: &str = ".agents/mcp.json";
 pub const TAKO_FOLDER: &str = ".tako";
 pub const TAKO_PATHS: [&str; 2] = [MCP_FILE, TAKO_FOLDER];
 pub const MAX_ENTRIES: usize = 10_000;
+pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+pub const TOO_BIG_TO_SHOW: &str =
+    "This file is over 1 MiB, so tako can't show it. When it changes, tako asks again.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigFile {
@@ -26,6 +29,7 @@ pub struct AgentConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Content {
     Text(Vec<u8>),
+    Big { hash: String },
     Ignored(Ignored),
     Unreadable(String),
 }
@@ -35,7 +39,6 @@ pub enum Ignored {
     LinkOutside,
     LinkLoop,
     NotAFile,
-    TooBig,
 }
 
 impl Ignored {
@@ -46,7 +49,6 @@ impl Ignored {
                 "This link points to a folder that holds it. tako doesn't follow it again."
             }
             Ignored::NotAFile => "This isn't a regular file. tako doesn't read it.",
-            Ignored::TooBig => "This file is over 1 MiB. tako doesn't read it.",
         }
     }
 }
@@ -58,12 +60,24 @@ pub struct Found {
 }
 
 pub fn collect(folder: &Path, agents: &[AgentConfig]) -> Found {
+    collect_with(folder, agents, tako_files)
+}
+
+pub fn collect_agents_only(folder: &Path, agents: &[AgentConfig]) -> Found {
+    collect_with(folder, agents, |_| Vec::new())
+}
+
+fn collect_with(
+    folder: &Path,
+    agents: &[AgentConfig],
+    takos: impl FnOnce(&mut Walker) -> Vec<ConfigFile>,
+) -> Found {
     let Ok(real_folder) = fs::canonicalize(folder) else {
         return Found::default();
     };
     let mut walker = Walker::new(folder, &real_folder);
     let mut found = BTreeMap::new();
-    for file in tako_files(&mut walker) {
+    for file in takos(&mut walker) {
         add(&mut found, file, None);
     }
     for agent in agents {
@@ -83,6 +97,22 @@ pub fn is_tako_path(path: &str) -> bool {
     TAKO_PATHS
         .iter()
         .any(|tako_path| Path::new(path).starts_with(tako_path))
+}
+
+pub fn agents_that_load(path: &str, agents: &[AgentConfig]) -> Vec<String> {
+    agents
+        .iter()
+        .filter(|agent| agent.loads(path))
+        .map(|agent| agent.shown_name.clone())
+        .collect()
+}
+
+impl AgentConfig {
+    pub fn loads(&self, path: &str) -> bool {
+        self.paths
+            .iter()
+            .any(|config| Path::new(path).starts_with(config))
+    }
 }
 
 pub fn is_config_path(folder: &Path, path: &Path, agent_paths: &[String]) -> bool {
@@ -129,6 +159,7 @@ struct Walker<'a> {
     folder: &'a Path,
     real_folder: &'a Path,
     entries: usize,
+    bytes_left: u64,
     linked: BTreeSet<PathBuf>,
 }
 
@@ -138,6 +169,7 @@ impl<'a> Walker<'a> {
             folder,
             real_folder,
             entries: 0,
+            bytes_left: MAX_TOTAL_BYTES,
             linked: BTreeSet::new(),
         }
     }
@@ -221,8 +253,52 @@ impl<'a> Walker<'a> {
         self.entries > MAX_ENTRIES
     }
 
-    fn read_one(&self, path: &Path) -> ConfigFile {
-        self.config_file(path, content_of(self.real_folder, path))
+    fn read_one(&mut self, path: &Path) -> ConfigFile {
+        let content = self.content_of(path);
+        self.config_file(path, content)
+    }
+
+    fn content_of(&mut self, path: &Path) -> Content {
+        let real = match fs::canonicalize(path) {
+            Ok(real) => real,
+            Err(_) => return Content::Ignored(Ignored::LinkOutside),
+        };
+        if !real.starts_with(self.real_folder) {
+            return Content::Ignored(Ignored::LinkOutside);
+        }
+        match fs::metadata(&real) {
+            Ok(metadata) if !metadata.is_file() => Content::Ignored(Ignored::NotAFile),
+            Ok(_) => self.read(&real).unwrap_or_else(unreadable),
+            Err(error) => unreadable(error),
+        }
+    }
+
+    fn read(&mut self, path: &Path) -> io::Result<Content> {
+        let mut file = File::open(path)?.take(self.bytes_left + 1);
+        let mut start = Vec::new();
+        file.by_ref()
+            .take(MAX_YAML_BYTES as u64 + 1)
+            .read_to_end(&mut start)?;
+        if start.len() <= MAX_YAML_BYTES {
+            return Ok(self.fits(start.len() as u64, Content::Text(start)));
+        }
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&start).update_reader(file)?;
+        let hash = hasher.finalize().to_hex().to_string();
+        Ok(self.fits(hasher.count(), Content::Big { hash }))
+    }
+
+    fn fits(&mut self, length: u64, content: Content) -> Content {
+        match self.bytes_left.checked_sub(length) {
+            Some(left) => {
+                self.bytes_left = left;
+                content
+            }
+            None => {
+                self.bytes_left = 0;
+                Content::Unreadable(too_many_bytes())
+            }
+        }
     }
 
     fn ignored(&self, path: &Path, ignored: Ignored) -> ConfigFile {
@@ -258,31 +334,15 @@ fn too_many() -> String {
     )
 }
 
-fn content_of(real_folder: &Path, path: &Path) -> Content {
-    let real = match fs::canonicalize(path) {
-        Ok(real) => real,
-        Err(_) => return Content::Ignored(Ignored::LinkOutside),
-    };
-    if !real.starts_with(real_folder) {
-        return Content::Ignored(Ignored::LinkOutside);
-    }
-    match fs::metadata(&real) {
-        Ok(metadata) if !metadata.is_file() => Content::Ignored(Ignored::NotAFile),
-        Ok(metadata) if metadata.len() > MAX_YAML_BYTES as u64 => Content::Ignored(Ignored::TooBig),
-        Ok(_) => read_capped(&real),
-        Err(error) => Content::Unreadable(error.to_string()),
-    }
+fn too_many_bytes() -> String {
+    format!(
+        "The config is over {} GiB together. tako stops here and can't check the rest.",
+        MAX_TOTAL_BYTES / (1024 * 1024 * 1024)
+    )
 }
 
-fn read_capped(path: &Path) -> Content {
-    let mut bytes = Vec::new();
-    let read = File::open(path)
-        .and_then(|file| file.take(MAX_YAML_BYTES as u64 + 1).read_to_end(&mut bytes));
-    match read {
-        Ok(_) if bytes.len() > MAX_YAML_BYTES => Content::Ignored(Ignored::TooBig),
-        Ok(_) => Content::Text(bytes),
-        Err(error) => Content::Unreadable(error.to_string()),
-    }
+fn unreadable(error: io::Error) -> Content {
+    Content::Unreadable(error.to_string())
 }
 
 fn relative(folder: &Path, path: &Path) -> String {
@@ -559,15 +619,63 @@ mod tests {
         assert!(matches!(found[0].content, Content::Unreadable(_)));
     }
 
+    fn big_text(last: char) -> String {
+        "a".repeat(3 * MAX_YAML_BYTES) + &last.to_string()
+    }
+
     #[test]
-    fn doesnt_read_a_file_over_one_mebibyte() {
+    fn hashes_all_of_a_file_over_one_mebibyte() {
         let repo = tempfile::tempdir().unwrap();
-        write(
-            repo.path(),
-            ".tako/big.yaml",
-            &"a".repeat(MAX_YAML_BYTES + 1),
+        write(repo.path(), ".claude/skills/data.txt", &big_text('b'));
+        let found = collect(repo.path(), &[skills()]).files;
+        let hash = blake3::hash(big_text('b').as_bytes()).to_hex().to_string();
+        assert_eq!(found[0].content, Content::Big { hash });
+        write(repo.path(), ".claude/skills/data.txt", &big_text('c'));
+        let changed = collect(repo.path(), &[skills()]).files;
+        assert_ne!(found[0].content, changed[0].content);
+    }
+
+    #[test]
+    fn a_file_of_one_mebibyte_is_still_text() {
+        let repo = tempfile::tempdir().unwrap();
+        let text = "a".repeat(MAX_YAML_BYTES);
+        write(repo.path(), ".claude/skills/data.txt", &text);
+        let found = collect(repo.path(), &[skills()]).files;
+        assert_eq!(found[0].content, Content::Text(text.into_bytes()));
+    }
+
+    #[test]
+    fn stops_after_the_most_bytes_and_says_so() {
+        let repo = tempfile::tempdir().unwrap();
+        write(repo.path(), "a.txt", "aaaa");
+        write(repo.path(), "b.txt", "bbbb");
+        let real = fs::canonicalize(repo.path()).unwrap();
+        let mut walker = Walker::new(repo.path(), &real);
+        walker.bytes_left = 6;
+        let first = walker.read_one(&repo.path().join("a.txt"));
+        let second = walker.read_one(&repo.path().join("b.txt"));
+        assert_eq!(first.content, Content::Text(b"aaaa".to_vec()));
+        assert_eq!(second.content, Content::Unreadable(too_many_bytes()));
+    }
+
+    #[test]
+    fn an_arms_worktree_gives_only_the_agents_files() {
+        let worktree = tempfile::tempdir().unwrap();
+        write(worktree.path(), ".agents/mcp.json", "{}");
+        write(worktree.path(), ".tako/permissions.yaml", "allow: []");
+        write(worktree.path(), ".claude/settings.json", "{}");
+        let found = collect_agents_only(worktree.path(), &[claude()]).files;
+        assert_eq!(paths(&found), [".claude/settings.json"]);
+    }
+
+    #[test]
+    fn names_each_agent_that_loads_a_path() {
+        let agents = [claude(), skills()];
+        assert_eq!(
+            agents_that_load(".claude/agents/review.md", &agents),
+            ["claude-code"]
         );
-        let found = collect(repo.path(), &[]).files;
-        assert_eq!(found[0].content, Content::Ignored(Ignored::TooBig));
+        assert!(agents_that_load(".tako/permissions.yaml", &agents).is_empty());
+        assert!(agents_that_load(".claude/agents-old/a.md", &agents).is_empty());
     }
 }

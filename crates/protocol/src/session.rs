@@ -12,6 +12,7 @@ use crate::mode::ArmMode;
 use crate::model::{ArmModel, ModelSetting};
 use crate::storage::RepoId;
 use crate::task::Task;
+use crate::trust::ArmConfig;
 use crate::types::{SessionId, TerminalId};
 use crate::{code, method};
 
@@ -59,6 +60,8 @@ pub struct SessionArm {
     pub has_agent_session: bool,
     #[serde(default)]
     pub prompt_waits: bool,
+    #[serde(default)]
+    pub config: ArmConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

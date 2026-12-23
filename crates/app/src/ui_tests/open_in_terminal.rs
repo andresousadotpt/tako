@@ -10,9 +10,10 @@ use tako_protocol::trust::{RepoTrust, TrustState};
 use tako_protocol::types::Status;
 use tako_testkit::FakeTakod;
 
+use super::trust::trust_report;
 use super::{
     API_FOLDER, Harness, api_session, listed_arm, open_api_session_with, ready_agent, session,
-    shell_status, trust_report, type_in_composer,
+    shell_status, type_in_composer,
 };
 
 const BUTTON: &str = "open-in-terminal";

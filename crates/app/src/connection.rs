@@ -31,7 +31,9 @@ use tako_protocol::storage::{
 use tako_protocol::story::DiffStory;
 use tako_protocol::syntax_themes;
 use tako_protocol::terminal::{TerminalChanged, TerminalColors};
-use tako_protocol::trust::{RepoTrust, RepoTrustNotice};
+use tako_protocol::trust::{
+    RepoTrust, RepoTrustFile, RepoTrustFileParams, RepoTrustNotice, TrustPlace,
+};
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionOpenResult,
     SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason,
@@ -47,13 +49,13 @@ use crate::connector::{Connector, StartError};
 use crate::link_state::LinkState;
 use crate::menus;
 use crate::parts::repo_badge;
-use crate::repo_trust::TrustPrompts;
 use crate::retry::RetryPlan;
 use crate::theme::syntax::{self, Picked};
 use crate::theme::{
     self,
     fonts::{Fonts, MONO_FONT_SETTING, UI_FONT_SETTING},
 };
+use crate::trust::reports::TrustReports;
 
 const YOUR_MODEL: &str = "model";
 
@@ -84,7 +86,7 @@ pub struct Connection {
     restart_after_stop: bool,
     appearance_shown: Value,
     your_model: Option<ModelSetting>,
-    trust: TrustPrompts,
+    trust: TrustReports,
     live: LiveSessions,
     terminals: TerminalLists,
     refuses_every_terminal: bool,
@@ -117,7 +119,7 @@ impl Connection {
             restart_after_stop: false,
             appearance_shown: Value::Null,
             your_model: None,
-            trust: TrustPrompts::default(),
+            trust: TrustReports::default(),
             live: LiveSessions::default(),
             terminals: TerminalLists::default(),
             refuses_every_terminal: false,
@@ -200,6 +202,7 @@ impl Connection {
                 if connection.generation != generation {
                     return Err(CallError::Closed);
                 }
+                connection.follow_arm_trust(&info, cx);
                 connection.live.apply_session(info);
                 if let Ok(listed) = prompts {
                     connection.live.apply_prompts(&session, listed.permissions);
@@ -591,46 +594,51 @@ impl Connection {
         .detach();
     }
 
-    pub fn trust_views(&self) -> &TrustPrompts {
+    pub fn trust_reports(&self) -> &TrustReports {
         &self.trust
     }
 
-    pub fn trust_repo(&mut self, folder: PathBuf, cx: &mut Context<Connection>) {
-        let Some(digest) = self.trust.digest(&folder) else {
+    pub fn trust(&mut self, place: TrustPlace, starts_the_arm: bool, cx: &mut Context<Connection>) {
+        let Some(digest) = self.trust.digest(&place) else {
             return;
         };
-        let trusting = folder.clone();
+        let trusting = place.clone();
         let setting = self.call(cx, move |takod| takod.set_repo_trust(&trusting, &digest));
         cx.spawn(async move |this, cx| {
             let set = setting.await;
-            this.update(cx, |connection, cx| match set {
-                Ok(_) => {
-                    connection.trust.forget(&folder);
-                    cx.notify();
+            this.update(cx, |connection, cx| {
+                if set.is_err() {
+                    return connection.load_trust(place, cx);
                 }
-                Err(_) => connection.load_trust(folder, cx),
+                connection.trust.forget(&place);
+                if let TrustPlace::Arm(arm) = place
+                    && starts_the_arm
+                {
+                    connection.start_arm_again(arm, cx);
+                }
+                cx.notify();
             })
             .ok();
         })
         .detach();
     }
 
-    pub fn put_off_trust(&mut self, folder: &Path, cx: &mut Context<Connection>) {
-        self.trust.not_now(folder);
+    pub fn put_off_trust(&mut self, place: &TrustPlace, cx: &mut Context<Connection>) {
+        self.trust.put_off(place);
         cx.notify();
     }
 
-    pub fn review_trust(&mut self, folder: &Path, cx: &mut Context<Connection>) {
-        self.trust.review(folder);
+    pub fn review_trust(&mut self, place: &TrustPlace, cx: &mut Context<Connection>) {
+        self.trust.review(place);
         cx.notify();
     }
 
     pub fn repo_trust(
         &mut self,
-        folder: PathBuf,
+        place: TrustPlace,
         cx: &mut Context<Connection>,
     ) -> Task<Result<RepoTrust, CallError>> {
-        self.call(cx, move |takod| takod.get_repo_trust(&folder))
+        self.call(cx, move |takod| takod.get_repo_trust(&place))
     }
 
     pub fn ask_about_trust(&mut self, report: RepoTrust, cx: &mut Context<Connection>) {
@@ -638,8 +646,8 @@ impl Connection {
         cx.notify();
     }
 
-    fn load_trust(&mut self, folder: PathBuf, cx: &mut Context<Connection>) {
-        let loading = self.repo_trust(folder, cx);
+    pub fn load_trust(&mut self, place: TrustPlace, cx: &mut Context<Connection>) {
+        let loading = self.repo_trust(place, cx);
         cx.spawn(async move |this, cx| {
             if let Ok(report) = loading.await {
                 this.update(cx, |connection, cx| {
@@ -650,6 +658,20 @@ impl Connection {
             }
         })
         .detach();
+    }
+
+    pub fn load_trust_file(
+        &mut self,
+        wanted: RepoTrustFileParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<RepoTrustFile, CallError>> {
+        self.call(cx, move |takod| takod.get_repo_trust_file(&wanted))
+    }
+
+    fn follow_arm_trust(&mut self, info: &SessionInfo, cx: &mut Context<Connection>) {
+        for place in self.trust.follow_arms(info) {
+            self.load_trust(place, cx);
+        }
     }
 
     fn set_session_folders(&mut self, info: &SessionInfo) {
@@ -675,7 +697,7 @@ impl Connection {
 
     fn note_trust_changed(&mut self, notice: RepoTrustNotice, cx: &mut Context<Connection>) {
         if !notice.state.needs_an_answer() {
-            self.trust.forget(&notice.folder);
+            self.trust.forget(&notice.place());
             cx.notify();
         }
     }
@@ -765,6 +787,7 @@ impl Connection {
             self.list_repos(cx);
         }
         self.set_session_folders(&info);
+        self.follow_arm_trust(&info, cx);
         self.live.apply_session(info);
         cx.notify();
     }
@@ -975,7 +998,7 @@ impl Connection {
             }
             method::REPO_TRUST_ASKED => {
                 if let Some(notice) = read_params::<RepoTrustNotice>(notification.params) {
-                    self.load_trust(notice.folder, cx);
+                    self.load_trust(notice.place(), cx);
                 }
             }
             method::REPO_TRUST_CHANGED => {

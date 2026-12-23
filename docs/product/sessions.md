@@ -89,7 +89,7 @@ When you create a skill, arm, loop, bot, or schedule, tako asks where it goes:
 
 `.agents/` holds open formats that other agents read too. `.tako/` holds files only tako reads.
 
-A repo's MCP servers, arms, loops, bots, and rules run only after you trust the repo. The same goes for each agent's own config in the repo, like `.claude/settings.json`: until you trust the repo, tako tells the agent not to load it. If an agent has no way to skip it, tako warns you. A repo with no config at all needs no trust. Repo bots and schedules start off. See [ADR 0014](../adrs/0014-trust-sandbox.md).
+A repo's MCP servers, arms, loops, bots, and rules run only after you trust the repo. The same goes for each agent's own config in the repo, like `.claude/settings.json`: until you trust the repo, tako tells the agent not to load it. An agent that can't skip it doesn't start until you do. tako also asks when an arm's worktree holds other agent config than you trusted. A repo with no config at all needs no trust. Repo bots and schedules start off. See [ADR 0014](../adrs/0014-trust-sandbox.md).
 
 In a repo, tako uses both: yours and the repo's. The UI marks global ones with "(global)", so you can tell them apart when two have the same name.
 

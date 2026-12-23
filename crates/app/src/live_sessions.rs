@@ -15,6 +15,7 @@ use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId}
 use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
 use tako_protocol::story::StoryChanged;
 use tako_protocol::task::TaskChanged;
+use tako_protocol::trust::ArmConfig;
 use tako_protocol::types::{NotFoundData, SessionId};
 use tako_protocol::worktree::Worktree;
 use tako_protocol::{CallError, method};
@@ -497,8 +498,10 @@ impl LiveSession {
 
     fn way_back(&self, arm: &ArmId) -> Option<Starting> {
         let info = self.arm_info(arm)?;
-        let can_start = info.state == ArmState::Failed && self.starting(arm).is_none();
-        can_start.then_some(Starting {
+        let uses_trusted_config =
+            info.state == ArmState::Running && info.config == ArmConfig::OnAtNextStart;
+        let can_start = info.state == ArmState::Failed || uses_trusted_config;
+        (can_start && self.starting(arm).is_none()).then_some(Starting {
             goes_on: info.goes_on,
         })
     }
@@ -636,6 +639,7 @@ mod tests {
     use serde_json::json;
     use tako_protocol::model::ModelSource;
     use tako_protocol::storage::RepoId;
+    use tako_protocol::trust::ArmConfig;
     use tako_testkit::sample_task;
 
     use super::*;
@@ -671,6 +675,7 @@ mod tests {
             goes_on: false,
             has_agent_session: true,
             prompt_waits: false,
+            config: ArmConfig::On,
         }
     }
 

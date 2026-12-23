@@ -7,13 +7,16 @@ use gpui::{
 };
 use tako_app::live_sessions::{Ending, Refusal, Starting};
 use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::code;
+use tako_protocol::trust::TrustPlace;
 
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
-use crate::parts::error_line::{ask_button, error_box};
+use crate::parts::error_line::{ask_button, error_box, error_box_with_buttons_below};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::{Rows, muted};
+use crate::trust::banner::review_button;
 
 pub fn render(rows: &Rows, ending: &Ending, cx: &App) -> AnyElement {
     match ending {
@@ -21,10 +24,38 @@ pub fn render(rows: &Rows, ending: &Ending, cx: &App) -> AnyElement {
             "empty-transcript",
             muted(labels::EMPTY_TRANSCRIPT.to_string(), cx),
         ),
-        Ending::ArmFailed(failure, refusal) => arm_failed(rows, failure, refusal.as_ref(), cx),
+        Ending::ArmFailed(failure, refusal) => match what_to_review(rows, failure, cx) {
+            Some(place) => not_trusted(rows, failure, place, cx),
+            None => arm_failed(rows, failure, refusal.as_ref(), cx),
+        },
         Ending::TurnFailed(failure) => turn_failed(rows, failure, cx),
         Ending::StartingAgain(starting) => starting_again(&rows.arm, *starting, cx),
     }
+}
+
+pub fn is_not_trusted(ending: &Ending) -> bool {
+    matches!(ending, Ending::ArmFailed(failure, _) if failure.code == code::NOT_TRUSTED)
+}
+
+fn what_to_review(rows: &Rows, failure: &ArmFailed, cx: &App) -> Option<TrustPlace> {
+    if failure.code != code::NOT_TRUSTED {
+        return None;
+    }
+    let view = rows.view.upgrade()?;
+    view.read(cx).what_to_review(&rows.arm, cx)
+}
+
+fn not_trusted(rows: &Rows, failure: &ArmFailed, place: TrustPlace, cx: &App) -> AnyElement {
+    let view = rows.view.clone();
+    let review = review_button(
+        move |_, _, cx| {
+            view.update(cx, |view, cx| view.review_trust(place.clone(), cx))
+                .ok();
+        },
+        cx,
+    );
+    let text = div().child(failure.message.clone());
+    error_box_with_buttons_below(text, vec![review], cx).into_any_element()
 }
 
 pub fn new_agent_session(arm: &ArmId, cx: &App) -> AnyElement {

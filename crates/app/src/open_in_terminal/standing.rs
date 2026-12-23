@@ -137,7 +137,7 @@ mod tests {
 
     use tako_protocol::agent::{AgentSource, AgentState};
     use tako_protocol::terminal::{Terminal, TerminalExit};
-    use tako_protocol::trust::TrustState;
+    use tako_protocol::trust::{ArmConfig, TrustState};
     use tako_protocol::types::{SessionId, TerminalId};
 
     use super::*;
@@ -162,6 +162,7 @@ mod tests {
             goes_on: false,
             has_agent_session: true,
             prompt_waits: false,
+            config: ArmConfig::On,
         }
     }
 
@@ -213,7 +214,7 @@ mod tests {
             digest: String::new(),
             items: Vec::new(),
             changes: Vec::new(),
-            warnings: Vec::new(),
+            arm: None,
         };
         BTreeMap::from([(repo(), report)])
     }

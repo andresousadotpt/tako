@@ -69,8 +69,9 @@ use tako_protocol::terminal::{
     TerminalResizeParams, TerminalStart, TerminalsRunningData,
 };
 use tako_protocol::trust::{
-    DiffLine, LineChange, RepoTrust, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams,
-    TrustChange, TrustItem, TrustState,
+    ArmConfig, ChangeKind, DiffLine, DiffRun, LineChange, RepoTrust, RepoTrustFile,
+    RepoTrustFileParams, RepoTrustNotice, RepoTrustParams, RepoTrustSetParams, TrustChange,
+    TrustItem, TrustPlace, TrustState,
 };
 use tako_protocol::types::{
     ClientKind, Empty, HelloParams, HelloResult, MismatchData, RunningCli, RunningTerminal,
@@ -784,25 +785,36 @@ fn diff_line(change: LineChange, text: &str) -> DiffLine {
 fn repo_trust() -> RepoTrust {
     RepoTrust {
         folder: trust_folder(),
+        arm: None,
         repo: Some(api_repo()),
         state: TrustState::Changed,
         digest: trust_digest(),
         items: vec![
             TrustItem {
                 path: PathBuf::from(".agents/mcp.json"),
+                hash: "77d1".to_string(),
                 lines: vec!["postgres: postgres-mcp --read-only. Env: DATABASE_URL".to_string()],
+                line_count: 1,
                 warnings: Vec::new(),
                 agents: Vec::new(),
             },
             TrustItem {
                 path: PathBuf::from(".claude/settings.json"),
+                hash: "b04e".to_string(),
                 lines: vec!["{\"hooks\": {}}".to_string()],
+                line_count: 1,
                 warnings: Vec::new(),
                 agents: vec!["claude-code".to_string()],
             },
         ],
         changes: vec![TrustChange {
             path: PathBuf::from(".agents/mcp.json"),
+            kind: ChangeKind::Changed,
+            line_count: 3,
+            added: 1,
+            removed: 1,
+            warnings: Vec::new(),
+            agents: Vec::new(),
             lines: vec![
                 diff_line(LineChange::Same, "    \"postgres\": {"),
                 diff_line(
@@ -812,13 +824,37 @@ fn repo_trust() -> RepoTrust {
                 diff_line(LineChange::Added, "        \"command\": \"./run.sh\","),
             ],
         }],
-        warnings: vec!["codex may load this repo's own config.".to_string()],
+    }
+}
+
+fn arm_place() -> TrustPlace {
+    TrustPlace::Arm(ArmId("claude-code-1".to_string()))
+}
+
+fn arm_trust() -> RepoTrust {
+    let trust = repo_trust();
+    let agents = vec!["Claude Code".to_string()];
+    RepoTrust {
+        arm: arm_place().arm().cloned(),
+        items: vec![trust.items[1].clone()],
+        changes: vec![TrustChange {
+            path: PathBuf::from(".mcp.json"),
+            kind: ChangeKind::New,
+            lines: vec![diff_line(LineChange::Added, "{\"mcpServers\": {}}")],
+            line_count: 1,
+            added: 1,
+            removed: 0,
+            warnings: Vec::new(),
+            agents,
+        }],
+        ..trust
     }
 }
 
 fn trust_notice(state: TrustState) -> RepoTrustNotice {
     RepoTrustNotice {
         folder: trust_folder(),
+        arm: None,
         repo: Some(api_repo()),
         state,
     }
@@ -831,17 +867,51 @@ fn trust_messages() -> Vec<(&'static str, String)> {
             request(
                 method::REPO_TRUST_GET,
                 Some(value(RepoTrustParams {
-                    folder: trust_folder(),
+                    place: TrustPlace::Folder(trust_folder()),
                 })),
             ),
         ),
         ("repo-trust-get-result", result(repo_trust())),
         (
+            "repo-trust-get-arm-request",
+            request(
+                method::REPO_TRUST_GET,
+                Some(value(RepoTrustParams { place: arm_place() })),
+            ),
+        ),
+        ("repo-trust-get-arm-result", result(arm_trust())),
+        (
+            "repo-trust-get-file-request",
+            request(
+                method::REPO_TRUST_GET_FILE,
+                Some(value(RepoTrustFileParams {
+                    place: arm_place(),
+                    path: PathBuf::from(".claude/hooks/format.sh"),
+                    digest: trust_digest(),
+                })),
+            ),
+        ),
+        (
+            "repo-trust-get-file-result",
+            result(RepoTrustFile {
+                runs: vec![
+                    DiffRun {
+                        change: LineChange::Same,
+                        text: "#!/bin/sh\nset -eu".to_string(),
+                    },
+                    DiffRun {
+                        change: LineChange::Added,
+                        text: "npm run format".to_string(),
+                    },
+                ],
+            }),
+        ),
+        (
             "repo-trust-set-request",
             request(
                 method::REPO_TRUST_SET,
                 Some(value(RepoTrustSetParams {
-                    folder: trust_folder(),
+                    place: TrustPlace::Folder(trust_folder()),
                     digest: trust_digest(),
                 })),
             ),
@@ -863,7 +933,11 @@ fn trust_messages() -> Vec<(&'static str, String)> {
         ),
         (
             "error-trust-changed",
-            error(RpcError::trust_changed(&trust_folder(), &trust_digest())),
+            error(RpcError::trust_changed(
+                &trust_folder(),
+                arm_place().arm(),
+                &trust_digest(),
+            )),
         ),
     ]
 }
@@ -1322,6 +1396,7 @@ fn session_info() -> SessionInfo {
                 goes_on: false,
                 has_agent_session: true,
                 prompt_waits: false,
+                config: ArmConfig::Off,
             },
             SessionArm {
                 arm: ArmId("codex-1".to_string()),
@@ -1346,6 +1421,7 @@ fn session_info() -> SessionInfo {
                 goes_on: true,
                 has_agent_session: false,
                 prompt_waits: true,
+                config: ArmConfig::On,
             },
         ],
         first_message: Some(FirstMessage {

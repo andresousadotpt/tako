@@ -5,20 +5,21 @@ use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::arm::{ArmId, ArmPromptParams, WORKTREE};
 use tako_protocol::code;
+use tako_protocol::trust::ArmConfig;
 use tako_protocol::types::{Empty, NotFoundData};
+use tokio::sync::oneshot;
 
 use crate::arm_methods::{self, Placement};
-use crate::arms;
 use crate::arms::failure::{Failing, Failure};
 use crate::arms::runner;
 use crate::arms::workplace::{OldAgentSession, Workplace};
+use crate::arms::{self, Command, StopKind};
 use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::{Claim, Wanted};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::{ArmRecord, SessionFile};
-use crate::trust_methods;
 
 pub enum Revived {
     Now(Option<Value>),
@@ -27,12 +28,47 @@ pub enum Revived {
 
 pub async fn start_again(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
     let arm: ArmId = field(params.as_ref(), "arm")?;
-    if daemon.arms().is_running(&arm) {
+    let is_running = daemon.arms().is_running(&arm);
+    if is_running && daemon.trust().arm_config(&arm) != ArmConfig::OnAtNextStart {
         return Ok(Empty {});
     }
     daemon.refuse_new_work()?;
-    revive_from_file(&daemon, &arm, None).await?;
+    if is_running {
+        restart(&daemon, &arm).await?;
+    } else {
+        revive_from_file(&daemon, &arm, None).await?;
+    }
     Ok(Empty {})
+}
+
+async fn restart(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
+    let (done, stopped) = oneshot::channel();
+    daemon
+        .arms()
+        .send(arm, Command::Stop(StopKind::Restart, done))?;
+    let _ = stopped.await;
+    let (file, record) = arm_record(daemon, arm)?;
+    let identified = identify_folders(daemon, file.folders.clone()).await;
+    let coming_back = ComingBack {
+        record: &record,
+        identified: &identified,
+        new_prompt: None,
+        restarts: true,
+    };
+    if let Err(error) = revive(daemon, &coming_back).await {
+        didnt_come_back(daemon, &record, error);
+    }
+    Ok(())
+}
+
+fn didnt_come_back(daemon: &Daemon, record: &ArmRecord, error: RpcError) {
+    let failing = Failing {
+        arm: &record.arm,
+        agent: &record.agent,
+        shown_name: &daemon.agents().shown_name(&record.agent),
+        process: None,
+    };
+    failing.arm_didnt_come_back(daemon, &Failure::from(error));
 }
 
 pub async fn prompt_an_ended_arm(
@@ -56,7 +92,7 @@ pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
         return;
     }
     let identified = identify_folders(daemon, file.folders.clone()).await;
-    restore_arm(daemon, &file, &record, &identified).await;
+    restore_arm(daemon, &record, &identified).await;
 }
 
 pub async fn restore_queued_arms(
@@ -71,7 +107,7 @@ pub async fn restore_queued_arms(
             && !is_live(daemon, &record.arm)
     });
     for record in queued {
-        restore_arm(daemon, file, record, identified).await;
+        restore_arm(daemon, record, identified).await;
     }
 }
 
@@ -79,36 +115,35 @@ fn is_live(daemon: &Daemon, arm: &ArmId) -> bool {
     daemon.arms().is_running(arm) || daemon.arms().is_attached(arm)
 }
 
-async fn restore_arm(
-    daemon: &Arc<Daemon>,
-    file: &SessionFile,
-    record: &ArmRecord,
-    identified: &Identified,
-) {
-    if let Err(error) = revive(daemon, file, record, identified, None).await {
-        let failing = Failing {
-            arm: &record.arm,
-            agent: &record.agent,
-            shown_name: &daemon.agents().shown_name(&record.agent),
-            process: None,
-        };
-        failing.arm_didnt_come_back(daemon, &Failure::from(error));
+async fn restore_arm(daemon: &Arc<Daemon>, record: &ArmRecord, identified: &Identified) {
+    let coming_back = ComingBack {
+        record,
+        identified,
+        new_prompt: None,
+        restarts: false,
+    };
+    if let Err(error) = revive(daemon, &coming_back).await {
+        didnt_come_back(daemon, record, error);
     }
 }
 
-async fn revive(
-    daemon: &Arc<Daemon>,
-    file: &SessionFile,
-    record: &ArmRecord,
-    identified: &Identified,
-    new_prompt: Option<&str>,
-) -> Result<Revived, RpcError> {
-    let agent_session = old_agent_session(record)?;
+struct ComingBack<'a> {
+    record: &'a ArmRecord,
+    identified: &'a Identified,
+    new_prompt: Option<&'a str>,
+    restarts: bool,
+}
+
+async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Revived, RpcError> {
+    let record = coming_back.record;
+    let may_be_new = coming_back.restarts || record.failure.is_some();
+    let agent_session = old_agent_session(record, may_be_new)?;
     refuse_a_missing_worktree(&record.worktree)?;
-    trust_methods::check_unchecked(daemon, identified).await;
     let plan = arm_methods::plan(daemon, &record.agent).await?;
-    let plan = trust_methods::fit_plan(daemon, &file.folders, &record.agent, plan);
-    let wanted = Wanted { record, new_prompt };
+    let wanted = Wanted {
+        record,
+        new_prompt: coming_back.new_prompt,
+    };
     let won = match daemon.claim_arm(&wanted)? {
         Claim::Won(won) => *won,
         Claim::Taken => return Ok(Revived::Taken),
@@ -120,7 +155,10 @@ async fn revive(
             agent_session,
             context: won.record.context.clone(),
         },
-        additional_directories: arm_methods::other_folders(identified, &won.record.repo),
+        additional_directories: arm_methods::other_folders(
+            coming_back.identified,
+            &won.record.repo,
+        ),
     };
     let spec = arm_methods::arm_spec(
         daemon,
@@ -142,18 +180,23 @@ async fn revive_from_file(
 ) -> Result<Revived, RpcError> {
     let (file, record) = arm_record(daemon, arm)?;
     let identified = identify_folders(daemon, file.folders.clone()).await;
-    revive(daemon, &file, &record, &identified, new_prompt).await
+    let coming_back = ComingBack {
+        record: &record,
+        identified: &identified,
+        new_prompt,
+        restarts: false,
+    };
+    revive(daemon, &coming_back).await
 }
 
-fn old_agent_session(record: &ArmRecord) -> Result<OldAgentSession, RpcError> {
-    let has_failed = record.failure.is_some();
-    match OldAgentSession::of(record.agent_session.as_deref(), has_failed) {
-        OldAgentSession::None if !has_failed => Err(arms::arm_not_found(&record.arm)),
+fn old_agent_session(record: &ArmRecord, may_be_new: bool) -> Result<OldAgentSession, RpcError> {
+    match OldAgentSession::of(record.agent_session.as_deref(), may_be_new) {
+        OldAgentSession::None if !may_be_new => Err(arms::arm_not_found(&record.arm)),
         old => Ok(old),
     }
 }
 
-fn refuse_a_missing_worktree(worktree: &Path) -> Result<(), RpcError> {
+pub fn refuse_a_missing_worktree(worktree: &Path) -> Result<(), RpcError> {
     if worktree.is_dir() {
         return Ok(());
     }

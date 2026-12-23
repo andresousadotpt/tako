@@ -1,1 +1,1 @@
-{"error":{"code":-32015,"data":{"folder":"/Users/example/repos/api"},"message":"You haven't trusted the repo at /Users/example/repos/api."},"id":1,"jsonrpc":"2.0"}
+{"error":{"code":-32015,"data":{"arm":null,"folder":"/Users/example/repos/api"},"message":"You haven't trusted the repo at /Users/example/repos/api."},"id":1,"jsonrpc":"2.0"}

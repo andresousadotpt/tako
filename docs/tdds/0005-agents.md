@@ -235,7 +235,7 @@ For each arm, `agents::start` builds one start plan from the profile and the arm
 | `_meta`          | `meta` from `isolate`, `sandbox.on`, and `deny`, merged into one object for `session/new`                                               |
 | Files            | A `deny` file, written to the arm's temp folder (see below)                                                                             |
 
-When a session folder isn't trusted, the start plan also applies the profile's `untrusted`, in the same forms as `isolate`, plus `{folder}` in a map key ([ADR 0003](../adrs/0003-agents.md#untrusted), [TDD 0006](0006-gates.md#repo-trust)).
+When a session folder or the agent's config in the arm's worktree isn't trusted, the start plan also applies the profile's `untrusted`, in the same forms as `isolate`, plus `{folder}` in a map key. An agent with no `untrusted` doesn't start then ([ADR 0003](../adrs/0003-agents.md#untrusted), [TDD 0006](0006-gates.md#repo-trust)).
 
 Bots wrap the program in `sandbox-exec` at this one point (#29).
 

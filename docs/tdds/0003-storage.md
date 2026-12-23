@@ -104,6 +104,7 @@ It follows these docs:
 ├── usage/YYYY-MM.jsonl          the usage log
 ├── sessions/<session>.yaml      session files
 ├── sessions/<session>/task-<n>.yaml  a session's tasks: the plan and its compares
+├── sessions/<session>/trust/    what you trusted in each worktree
 ├── adapters/                    npm adapters, in <package>@<version>/
 ├── worktrees/                   one per arm, in <repo ID>/<session>/<arm>/
 └── crashes/                     crash reports
@@ -128,6 +129,7 @@ Each file, its format, and who writes it:
 | `repos/<repo ID>/`             | See below                                                                                                                                                        | You and `takod`                          | See below          |
 | `usage/`                       | JSONL, append only ([TDD 0001](0001-token-use.md#data))                                                                                                          | `takod`                                  | Usage totals       |
 | `sessions/`                    | YAML: a session's folders, repos, mode, and arms ([TDD 0005](0005-agents.md#sessions)). `session.delete` removes it ([TDD 0011](0011-git.md#removing-worktrees)) | `takod`                                  | Sessions           |
+| `sessions/<session>/trust/`    | YAML, one file per worktree: the hash of each config file that passed the trust check there ([TDD 0006](0006-gates.md#the-arms-worktree)). Goes with its session | `takod`                                  | Repo trust         |
 | `sessions/<session>/`          | YAML, one file per task: your prompt, its plan, and its compares ([TDD 0014](0014-plan-compare.md#data)). Goes with its session                                  | `takod`                                  | Tasks              |
 | `adapters/`                    | An npm install, with a `blake3` hash of every file ([TDD 0005](0005-agents.md#adapters))                                                                         | `takod`                                  | Adapters           |
 | `worktrees/`                   | Git worktrees, one per arm ([TDD 0005](0005-agents.md#worktrees)). Each goes with its session                                                                    | `git`, and the arms                      | Arms, code views   |
@@ -135,14 +137,16 @@ Each file, its format, and who writes it:
 
 A repo's folder, `~/.tako/repos/github.com/acme/api/`:
 
-| File            | Format                                                                                                                                                            | Writes                               |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `settings.yaml` | YAML: the [repo settings](../product/sessions.md#where-files-live), like `learning_dial` and `default_loop`. `on` lists the repo bots and schedules you turned on | You, and `takod` from the Repos page |
-| `knowledge.md`  | Markdown: the repo's [business knowledge](../learning/model.md#business-knowledge)                                                                                | You, and `takod` when you pin a rule |
-| `trust.yaml`    | YAML: when you trusted the repo, and a `blake3` hash of each config file you trusted ([TDD 0006](0006-gates.md#repo-trust))                                       | `takod`, when you pick **Trust**     |
-| `trusted/`      | A copy of each config file you trusted, for the diff when one changes                                                                                             | `takod`, when you pick **Trust**     |
-| `reviews.jsonl` | JSONL, append only: the FSRS review log ([ADR 0005](../adrs/0005-storage-search.md))                                                                              | `takod`                              |
-| `areas.json`    | JSON: the learner model for the repo's code areas, and its ledgers                                                                                                | `takod`                              |
+| File                  | Format                                                                                                                                                            | Writes                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `settings.yaml`       | YAML: the [repo settings](../product/sessions.md#where-files-live), like `learning_dial` and `default_loop`. `on` lists the repo bots and schedules you turned on | You, and `takod` from the Repos page |
+| `knowledge.md`        | Markdown: the repo's [business knowledge](../learning/model.md#business-knowledge)                                                                                | You, and `takod` when you pin a rule |
+| `trust.yaml`          | YAML: when you trusted the repo, and a `blake3` hash of each config file you trusted ([TDD 0006](0006-gates.md#repo-trust))                                       | `takod`, when you pick **Trust**     |
+| `trusted/`            | A copy of each config file you trusted, for the diff when one changes                                                                                             | `takod`, when you pick **Trust**     |
+| `trusted-before.yaml` | YAML: per config file, the last 20 hashes you trusted ([TDD 0006](0006-gates.md#the-arms-worktree))                                                               | `takod`, when you pick **Trust**     |
+| `trusted-before/`     | A copy of each file those hashes stand for, for the diff                                                                                                          | `takod`, when you pick **Trust**     |
+| `reviews.jsonl`       | JSONL, append only: the FSRS review log ([ADR 0005](../adrs/0005-storage-search.md))                                                                              | `takod`                              |
+| `areas.json`          | JSON: the learner model for the repo's code areas, and its ledgers                                                                                                | `takod`                              |
 
 - **Shipped files.** Default arms, loops, and agent profiles ship inside `tako.app`, read only. A file in `~/.tako` with the same name wins. A repo file wins over both, after you trust the repo.
 - **Outside `~/.tako`.** An arm's temp files, like a `deny` file or a bot's `sandbox.sb` ([TDD 0006](0006-gates.md#seatbelt-backend)), go in `$TMPDIR/tako/arms/<arm>/`, mode `0700`. `takod` deletes the folder when the arm stops ([TDD 0005](0005-agents.md#start-plan)).
@@ -552,7 +556,7 @@ The fields, as #8 built them:
     - `~/.tako` is `0700` and the socket `0600` ([ADR 0002](../adrs/0002-process-model.md)).
     - No secrets in any file here. `${keychain:…}` values stay in the Keychain ([ADR 0012](../adrs/0012-mcp-servers.md)). Crash reports and episodes pass through the redaction rules before tako writes them ([ADR 0006](../adrs/0006-system.md)).
     - A bot's sandbox can't read `~/.tako` beyond its memory ([ADR 0014](../adrs/0014-trust-sandbox.md)). It searches through `takod`'s MCP tools, which scope `recall` to its own memory.
-    - `trust.yaml`, `trusted/`, and the `permissions` in `settings.yaml` are outside every worktree, so an arm needs your approval to write them ([ADR 0013](../adrs/0013-permission-modes.md)).
+    - `trust.yaml`, `trusted/`, `trusted-before.yaml`, a session's `trust/`, and the `permissions` in `settings.yaml` are outside every worktree, so an arm needs your approval to write them ([ADR 0013](../adrs/0013-permission-modes.md)).
     - Nothing here leaves your Mac.
 - **Tests:**
     - Repo ID: a table of remotes (SSH, SCP-like, HTTPS with user and port, `insteadOf`, trailing `/` and `.git`, case, GitLab subgroups, no remote) and the ID each one gets.

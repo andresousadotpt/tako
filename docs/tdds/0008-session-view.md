@@ -107,7 +107,7 @@ Facts this design starts from, read on 2026-12-20:
 
 `live_sessions.rs` and `transcript.rs` sit in the app's library target (`lib.rs`), like `takod`'s, since they have no GPUI. The program and the tests use them from there.
 
-`main_area.rs` shows `SessionView` in place of today's empty state when you select a session. The trust prompt still comes first ([`trust_view.rs`](../../crates/app/src/trust_view.rs)).
+`main_area.rs` shows `SessionView` in place of today's empty state when you select a session. The trust prompt takes the thread's place, under the session header ([`trust/prompt.rs`](../../crates/app/src/trust/prompt.rs)).
 
 ### Data
 

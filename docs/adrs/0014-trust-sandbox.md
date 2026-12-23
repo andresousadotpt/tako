@@ -38,6 +38,7 @@ tako asks before it trusts a repo's config, keeps secrets and pushes out of arms
 1. The first time you open a repo with repo config (`.agents/mcp.json` or anything in `.tako/`), tako lists what it would run: stdio commands, bots, arms and their tools, and permission rules.
 2. You pick **Trust** or **Not now**. Until you trust the repo, tako ignores its config. The code itself still works.
 3. When any of those files change, tako asks again and shows the diff.
+4. An agent that can't skip the config you haven't trusted doesn't start until you trust it.
 
 ### Language servers
 
@@ -291,7 +292,8 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-21:** A bot in tako's sandbox can't read your other terminals either, so it can't take what you type there. The profile now denies reads of `/dev/ttys*`, also for an MCP server that tako wraps. Claude Code 2.1.311 starts and reaches its API call the same way, with the same test. `ls -l /dev` in a bot prints an error for each of these files. See [The profile](#the-profile).
 - **2026-12-21:** You decided that language servers follow a choice per repo, with several levels, not one switch. A test showed that a repo's `rust-analyzer.toml` beats the settings tako sends, so files like it need your yes. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
 - **2026-12-22:** You decided that repo trust also covers Claude Code's hook scripts, the files in `.claude/hooks/`, through its profile's [`repo_config`](0003-agents.md#repo-config). A repo that has them asks once more, and a changed script asks again.
-- **2026-12-22:** You decided that repo trust also covers the arm's worktree. When an agent starts there, or its CLI opens, tako asks you first if the agent's config isn't what you trusted. This isn't built yet. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
+- **2026-12-22:** You decided that repo trust also covers the arm's worktree. When an agent starts there, or its CLI opens, tako asks you first if the agent's config isn't what you trusted. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
+- **2026-12-22:** You decided that an agent whose profile has no [`untrusted`](0003-agents.md#untrusted) doesn't start in a repo you haven't trusted. In an arm's worktree the rule is the same.
 
 ## Sources
 
