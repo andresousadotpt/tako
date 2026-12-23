@@ -37,21 +37,28 @@ You approved these on 2026-12-23. Each one is in light and dark.
 | [144 Same symbol and folding](../../design/previews/code-intelligence/144-same-symbol-and-folding.png)             | The other uses, lit in the text. The fold arrows, and a folded block                                          |
 | [145 Problems list](../../design/previews/code-intelligence/145-problems-list.png)                                 | The list, and the card that F8 opens                                                                          |
 | [146 Find uses, narrow window](../../design/previews/code-intelligence/146-find-uses-narrow.png)                   | The list at 900 px                                                                                            |
+| [147 Symbols in the palette](../../design/previews/code-intelligence/147-palette-symbols.png)                      | Symbols with ⌘T, and as a group in ⌘K                                                                         |
+| [148 Text search in the palette](../../design/previews/code-intelligence/148-palette-text-search.png)              | Results by file, the switches, the limit, a folder tako can't read, no match, and a wrong pattern             |
+| [149 Completion](../../design/previews/code-intelligence/149-completion.png)                                       | The list, the picked row, its docs, and a blank                                                               |
+| [150 Signature help](../../design/previews/code-intelligence/150-signature-help.png)                               | The card, with the parameter you type lit up                                                                  |
+| [151 Quick fixes and format](../../design/previews/code-intelligence/151-quick-fixes-and-format.png)               | The menu, and what the status line says after a change                                                        |
+| [152 Rename](../../design/previews/code-intelligence/152-rename.png)                                               | The field, and why a rename can't run                                                                         |
+| [153 Edit preview](../../design/previews/code-intelligence/153-edit-preview.png)                                   | The full window: every file with its diff, **Apply**, and **Cancel**                                          |
+| [154 The edit preview: more states](../../design/previews/code-intelligence/154-edit-preview-states.png)           | An arm at work, a changed file, a failed save, unsaved text, a renamed file, a new file, and undo             |
+| [155 Narrow window: edit preview](../../design/previews/code-intelligence/155-edit-preview-narrow.png)             | The preview at 900 px                                                                                         |
+| [156 Refactorings](../../design/previews/code-intelligence/156-refactorings.png)                                   | The menu of quick fixes, with a second heading                                                                |
+| [157 Calls](../../design/previews/code-intelligence/157-calls.png)                                                 | The tree of callers and callees                                                                               |
+| [158 Inlay hints](../../design/previews/code-intelligence/158-inlay-hints.png)                                     | Types and parameter names between your code                                                                   |
+| [159 Semantic colors](../../design/previews/code-intelligence/159-semantic-colors.png)                             | Off and on, and colors that are wrong for a moment                                                            |
 
 140, 141, and 146 show the editor of step 2. From step 3 on, those screens also have the row with the names around your caret, and the column for the fold arrows. That column moves the code 18 px to the right.
 
-**The rest has no mockup yet.** Step 1 of the [Plan](#plan) draws these, in light and dark. You approve each one before a step builds it. This TDD says what each one must show, not how it looks.
+**Two have no mockup yet.** You approve each one before a step builds it.
 
-| Missing mockup | What it must show                                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------------------- |
-| Palette groups | A Symbols group, and a Text group with the line that matches                                               |
-| Completion     | The list, the picked row, and its docs                                                                     |
-| Signature help | The function's parameters, with the one you're typing                                                      |
-| Quick fixes    | The menu at a problem, and the refactorings in it                                                          |
-| Rename         | The field over the name                                                                                    |
-| Edit preview   | The files a change touches with their diffs, **Apply**, **Cancel**, and the state "Writer is working here" |
-| Calls          | The tree of callers and callees                                                                            |
-| Inlay hints    | Types and parameter names between your code                                                                |
+| Missing mockup                           | What it must show                                                         | For                 |
+| ---------------------------------------- | ------------------------------------------------------------------------- | ------------------- |
+| The editor's menu with Prettier or Biome | The menu in a repo with such a config, without **Format**                 | Step 9              |
+| Settings                                 | The rows for completion, inlay hints, and semantic colors ([Data](#data)) | Steps 7, 13, and 14 |
 
 ### What the language servers can do
 
@@ -208,7 +215,7 @@ These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. E
 | ⇧⌘M  | Problems list       | F8, ⇧F8 | Next and previous problem    |
 | ⌥⌘[  | Fold                | ⌥⌘]     | Unfold                       |
 
-**The editor's menu** has every action except fold and unfold, in one list ([screen 142](../../design/previews/code-intelligence/142-menu-with-every-action.png)). A row comes with the step that builds its action. **Go to declaration** shows only in a Rust file, under **Go to definition**. A row that needs a language server is gray when none runs.
+**The editor's menu** has every action except fold and unfold, in one list ([screen 142](../../design/previews/code-intelligence/142-menu-with-every-action.png)). A row comes with the step that builds its action. **Go to declaration** shows only in a Rust file, under **Go to definition**. A row that needs a language server is gray when none runs. Calls, **Go to type definition**, **Go to implementations**, and **Go to declaration** have no key: they're in the menu and the palette.
 
 ⌘T finds symbols only while the editor has the focus. Elsewhere in a session, it's [Open in terminal](0016-terminal.md#where-terminals-live).
 
@@ -222,10 +229,10 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Same symbol.** When your caret rests for 150 ms, the other uses in the file get a `nav_highlight` background. Ice blue stays for the selection and for matches. The contrast check of the syntax themes ([TDD 0012](0012-editor.md#syntax-themes)) gets `nav_highlight` too.
 - **Folding** is the library's. A folded block shows how many lines it hides, like "4 lines".
 - **Problems list.** All problems of the files you have open in this session. Both servers give problems for open files only, so tako says "in open files". Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 moves your caret to the next problem and opens a card with its message. The status line says "Problem 2 of 3".
-- **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types.
-- **Calls** shows who calls a function, and what it calls. Each level loads when you open it.
-- **Inlay hints** show types and parameter names. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
-- **Semantic colors** let the server say that a name is a parameter or a type. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
+- **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types. ⌘T opens the palette with only this group. ⌘K shows its first rows, with "⌘T shows more". It shows no total.
+- **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it.
+- **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
+- **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
 
 ### Go to definition, or find uses
 
@@ -250,6 +257,8 @@ VS Code and Zed do the same by default. VS Code finds the uses when the definiti
 
 `takod` searches the session's repos for a text or a pattern, with the search library of `ripgrep` (`grep-searcher`) and the `ignore` crate that `file.find` also uses. It reads the files on disk. The app searches the texts with unsaved changes itself, and `takod` skips those files.
 
+- ⇧⌘F opens the palette with only this group. ⌘K shows its first rows, with "⇧⌘F shows more".
+- Results go by file, like the list of places. **Match case**, **Whole word**, and **Pattern** are switches under the search field.
 - Results come while it searches. A new search cancels the old one. It stops at 1,000 matches.
 - It skips what `.gitignore` skips, binary files, and files over 20 MB.
 - It works in every repo and language, trusted or not: it only reads.
@@ -264,22 +273,30 @@ The index of `code.search` isn't used here. It finds words, and a search in an e
 2. `takod` asks the server once per word. While you go on typing that word, `takod` filters the same answer. It asks again when the server says the answer isn't complete.
 3. `takod` ranks by how well the letters match, then by the server's own order. It sends at most 50 rows.
 4. Enter takes a row. Tab never does. Esc closes the list.
+5. With no names, nothing opens while you type. After ⌃Space, a small card says "No names found".
 
 **What it leaves out:** whole lines, code snippets, filled-in arguments, and names you would have to import first. The library can't add the import. **Add import** is a quick fix instead.
 
 **Next to tako's learning ideas:**
 
-| Where                                                              | Completion                                                                                                                        |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Code you write yourself                                            | Opens as you type                                                                                                                 |
-| A [blank](../learning/model.md#the-skill-dial) the Writer left you | Opens only with ⌃Space. You try to recall the name first, which is what makes you remember it ([science](../learning/science.md)) |
-| With the ghost prediction                                          | Never both. Completion works on the word you type. The ghost prediction shows after you leave the line                            |
+| Where                                                              | Completion                                                                                                                                                                                |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code you write yourself                                            | Opens as you type                                                                                                                                                                         |
+| A [blank](../learning/model.md#the-skill-dial) the Writer left you | Opens only with ⌃Space. The status line says "Your blank · ⌃Space shows names". You try to recall the name first, which is what makes you remember it ([science](../learning/science.md)) |
+| With the ghost prediction                                          | Never both. Completion works on the word you type. The ghost prediction shows after you leave the line                                                                                    |
 
 The blank and its rule ship with the learning loop.
 
-**Signature help** shows the parameters after you type `(`. It stays on in a blank: it tells you what a function needs, not what to write.
+**Signature help** shows the parameters after you type `(`, and the first line of the function's docs. It stays on in a blank: it tells you what a function needs, not what to write.
 
 ### Edits from the server
+
+**What you see:**
+
+- **Quick fixes and refactorings** share one menu at your caret, under two headings.
+- **Rename** opens a field over the name. If the name can't change, the reason shows under it.
+- **Extract into variable** opens the same field on the new name.
+- **The status line** says what an action did, like "Formatted 4 lines · ⌘Z undoes it".
 
 Rename, quick fixes, refactorings, organize imports, and format all work the same way. The server sends edits, `takod` turns them into an **edit set**, and the app checks and applies it.
 
@@ -297,10 +314,10 @@ A set can also create or rename a file, like when you rename a Rust module. tako
 
 **How it's applied, in the app:**
 
-| The set changes         | What happens                                                                                                                        |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Only the file you're in | It applies at once. One undo step                                                                                                   |
-| Any other file          | You see the [preview](#mockup-screens) first, with **Apply** and **Cancel**. No part can be left out: half a rename breaks the code |
+| The set changes         | What happens                                                                                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Only the file you're in | It applies at once. One undo step                                                                                                                                                                                       |
+| Any other file          | You see the [edit preview](../../design/previews/code-intelligence/153-edit-preview.png) first, with **Apply** (⌘↵) and **Cancel**. It takes the editor's place. No part can be left out: half a rename breaks the code |
 
 **Apply** checks every file again before it writes any. If one changed, nothing is written, and tako makes a new set and a new preview.
 
@@ -314,7 +331,7 @@ A server only knows the unsaved text of files in its own language. If a set touc
 
 If a write fails in the middle, tako puts the written files back and says which one failed.
 
-**Files an arm is writing.** While an arm is in a turn in this worktree, a set that touches more than the file you're in can't be applied. The preview says "Writer is working here", with **Apply when it's done** and **Cancel**. When the turn ends, tako makes the set again, since the code changed, and shows you the new preview. An arm in another worktree doesn't matter: its files are its own.
+**Files an arm is writing.** While an arm is in a turn in this worktree, a set that touches more than the file you're in can't be applied. The preview says "Writer is working here", with **Show it when it's done** and **Cancel**. When the turn ends, tako makes the set again, since the code changed, and shows you the new preview. An arm in another worktree doesn't matter: its files are its own.
 
 **Undo.** ⌘Z right after, or **Undo rename** in the editor's menu, takes back the whole set in every file. It works only while every file still has the text the set left. If one changed, tako undoes nothing and names that file. The old texts stay in memory until you quit. In one file, ⌘Z works like any other undo.
 
@@ -364,21 +381,21 @@ semantic_colors: off
 
 A place in the text is a line and a byte column, as in TDD 0012. Every request about a file has its `path` and `version`, and an answer for an old version is dropped. `PROTOCOL` goes up in each step that adds a message.
 
-| Method                         | Params besides `path` and `version`                                                              | Result                                                            |
-| ------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`  | `places`: also the line's `text`. And `total`                     |
-| `language_server.same_symbol`  | `at`                                                                                             | `spans`                                                           |
-| `language_server.symbols`      |                                                                                                  | A tree: `name`, `kind`, `span`, and `children`                    |
-| `language_server.find_symbols` | `session` and `query`, with no `path`                                                            | At most 50: `name`, `kind`, `path`, and `at`                      |
-| `language_server.calls`        | `at`, `direction`: `callers` or `callees`                                                        | `places`, each with its function's name                           |
-| `language_server.complete`     | `at`, `asked`: `typing` or `key`                                                                 | At most 50 `items`: `label`, `kind`, `detail`, `span`, and `text` |
-| `language_server.item_docs`    | `item`                                                                                           | `docs` in Markdown                                                |
-| `language_server.signature`    | `at`                                                                                             | `label`, the `parameters`, and the `active` one                   |
-| `language_server.hints`        | `lines`                                                                                          | `hints`: `at` and `text`                                          |
-| `language_server.colors`       | `lines`                                                                                          | Spans with a name from the syntax theme                           |
-| `language_server.fixes`        | `span`                                                                                           | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`  |
-| `language_server.make_edits`   | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`        | An edit set                                                       |
-| `file.search_text`             | `session`, `query`, `skip`: paths, and `case`, `word`, and `pattern` as true or false. No `path` | `search`: an ID                                                   |
+| Method                         | Params besides `path` and `version`                                                              | Result                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`  | `places`: also the line's `text`. And `total`                                                  |
+| `language_server.same_symbol`  | `at`                                                                                             | `spans`                                                                                        |
+| `language_server.symbols`      |                                                                                                  | A tree: `name`, `kind`, `span`, and `children`                                                 |
+| `language_server.find_symbols` | `session` and `query`, with no `path`                                                            | At most 50: `name`, `kind`, `path`, and `at`                                                   |
+| `language_server.calls`        | `at`, `direction`: `callers` or `callees`                                                        | `places`, each with its function's name                                                        |
+| `language_server.complete`     | `at`, `asked`: `typing` or `key`                                                                 | At most 50 `items`: `label`, `kind`, `detail`, `span`, and `text`                              |
+| `language_server.item_docs`    | `item`                                                                                           | `docs` in Markdown                                                                             |
+| `language_server.signature`    | `at`                                                                                             | `label`, the `parameters`, the `active` one, and `docs`: the first line of the function's docs |
+| `language_server.hints`        | `lines`                                                                                          | `hints`: `at` and `text`                                                                       |
+| `language_server.colors`       | `lines`                                                                                          | Spans with a name from the syntax theme                                                        |
+| `language_server.fixes`        | `span`                                                                                           | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                               |
+| `language_server.make_edits`   | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`        | An edit set                                                                                    |
+| `file.search_text`             | `session`, `query`, `skip`: paths, and `case`, `word`, and `pattern` as true or false. No `path` | `search`: an ID                                                                                |
 
 | Notification      | What it carries                                                      |
 | ----------------- | -------------------------------------------------------------------- |
@@ -462,7 +479,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 
 | Step | What ships                                                                                                                                                                                                                                                                                                                              |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | **Mockups.** Each one from [Mockup screens](#mockup-screens). You approve each before its step starts                                                                                                                                                                                                                                   |
+| 1    | **Mockups.** Each one from [Mockup screens](#mockup-screens). You approve each before its step starts. Only the two missing ones are left                                                                                                                                                                                               |
 | 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions. [Cmd+click and F12 on a definition](#go-to-definition-or-find-uses). The editor's menu gets its first new rows, so screens 88 and 121 go, and the preview of the menu compares with screen 142 |
 | 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                                                                                                                                          |
 | 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                                                                                                                                          |
