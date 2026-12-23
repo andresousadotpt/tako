@@ -19,24 +19,24 @@ To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.
 
 The file has one page per journey. On each page, the screens go left to right in the order you meet them. Edge cases (empty, error, at scale) sit in a row below. A screen can show up on more than one page.
 
-| Page                             | Screens                                                                                                           | Previews                                                          |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 0 Shared                         | Sidebar, colors, patterns                                                                                         | [shared](previews/shared/README.md)                               |
-| 1 Onboarding                     | 21, 25, 26; below: 27                                                                                             | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–107, 109, 110, 122, 123, 125, 126, 133, 137–139, 164–166 | [ship-a-feature](previews/ship-a-feature/README.md)               |
-| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84, 108, 163                                                                    | [fix-an-error](previews/fix-an-error/README.md)                   |
-| 4 Learn a new codebase           | 4, 3                                                                                                              | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
-| 5 Practice and learning sessions | 16, 17                                                                                                            | [practice-and-learning](previews/practice-and-learning/README.md) |
-| 6 Build your own                 | 13, 14                                                                                                            | [build-your-own](previews/build-your-own/README.md)               |
-| 7 Delegate to a bot              | 7, 15, 22, 5                                                                                                      | [delegate-to-a-bot](previews/delegate-to-a-bot/README.md)         |
-| 8 Notes                          | 19                                                                                                                | [notes](previews/notes/README.md)                                 |
-| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92                                                                       | [repos-and-settings](previews/repos-and-settings/README.md)       |
-| 10 Progress                      | 20                                                                                                                | [progress](previews/progress/README.md)                           |
-| 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111                                                                                | [scale](previews/scale/README.md)                                 |
-| 12 Terminal                      | 68–74, 127–132                                                                                                    | [terminal](previews/terminal/README.md)                           |
-| 13 Editor                        | 75–79, 88–91, 112–121, 124, 167                                                                                   | [editor](previews/editor/README.md)                               |
-| 14 Repo trust                    | 134–136                                                                                                           | [repo-trust](previews/repo-trust/README.md)                       |
-| 15 Code intelligence             | 140–162                                                                                                           | [code-intelligence](previews/code-intelligence/README.md)         |
+| Page                             | Screens                                                                                                                | Previews                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 0 Shared                         | Sidebar, colors, patterns                                                                                              | [shared](previews/shared/README.md)                               |
+| 1 Onboarding                     | 21, 25, 26; below: 27                                                                                                  | [onboarding](previews/onboarding/README.md)                       |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–107, 109, 110, 122, 123, 125, 126, 133, 137–139, 164–166, 168 | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84, 108, 163                                                                         | [fix-an-error](previews/fix-an-error/README.md)                   |
+| 4 Learn a new codebase           | 4, 3                                                                                                                   | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
+| 5 Practice and learning sessions | 16, 17                                                                                                                 | [practice-and-learning](previews/practice-and-learning/README.md) |
+| 6 Build your own                 | 13, 14                                                                                                                 | [build-your-own](previews/build-your-own/README.md)               |
+| 7 Delegate to a bot              | 7, 15, 22, 5                                                                                                           | [delegate-to-a-bot](previews/delegate-to-a-bot/README.md)         |
+| 8 Notes                          | 19                                                                                                                     | [notes](previews/notes/README.md)                                 |
+| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92                                                                            | [repos-and-settings](previews/repos-and-settings/README.md)       |
+| 10 Progress                      | 20                                                                                                                     | [progress](previews/progress/README.md)                           |
+| 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111                                                                                     | [scale](previews/scale/README.md)                                 |
+| 12 Terminal                      | 68–74, 127–132                                                                                                         | [terminal](previews/terminal/README.md)                           |
+| 13 Editor                        | 75–79, 88–91, 112–121, 124, 167                                                                                        | [editor](previews/editor/README.md)                               |
+| 14 Repo trust                    | 134–136                                                                                                                | [repo-trust](previews/repo-trust/README.md)                       |
+| 15 Code intelligence             | 140–162                                                                                                                | [code-intelligence](previews/code-intelligence/README.md)         |
 
 ## Screens
 
@@ -208,6 +208,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 165 | [The review card: more states](previews/ship-a-feature/165-review-card-states.png)                       | Screens 50, 111             | In light and dark. **Push and open** is gray, and the line above it says why. With new changes, you look again first                         |
 | 166 | [A push that stops partway](previews/ship-a-feature/166-push-stopped.png)                                | Screens 54, 61, 62          | In light and dark. What was done, what wasn't, and the next step. Missing links are amber, since the PRs are open                            |
 | 167 | [A language server with no repo ID](previews/editor/167-language-server-no-repo.png)                     | Screen 91                   | In light and dark. The status line says what the server needs. There is no button                                                            |
+| 168 | [A why from two places](previews/ship-a-feature/168-why-from-two-places.png)                             | Screens 137, 138            | In light and dark. "From your prompt" is on the line of the repo it's about. A long prompt ends at a whole word                              |
 
 ## Brain map
 

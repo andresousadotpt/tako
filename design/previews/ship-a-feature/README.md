@@ -71,3 +71,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 67. [165-review-card-states-dark.png](165-review-card-states-dark.png): edge case: the same in dark
 68. [166-push-stopped.png](166-push-stopped.png): edge case: a push while it runs, each way it can stop at the commit or the links, and the session in the sidebar
 69. [166-push-stopped-dark.png](166-push-stopped-dark.png): edge case: the same in dark
+70. [168-why-from-two-places.png](168-why-from-two-places.png): edge case: a why from the Writer in one repo, and one from your prompt in the other
+71. [168-why-from-two-places-dark.png](168-why-from-two-places-dark.png): edge case: the same in dark
