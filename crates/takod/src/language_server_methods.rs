@@ -69,10 +69,8 @@ pub fn close(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError>
 }
 
 pub fn ask_places(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
-    let question = match field(params, "kind")? {
-        PlaceKind::Definition => Question::Definition,
-    };
-    ask(daemon, params, question)
+    let kind: PlaceKind = field(params, "kind")?;
+    ask(daemon, params, Question::Places(kind))
 }
 
 pub fn ask_hover(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
@@ -93,7 +91,11 @@ pub async fn places(
     let asked = asked?;
     let version = asked.version;
     match answer(&daemon, asked).await? {
-        Answer::Places(places) => Ok(LanguageServerPlaces { version, places }),
+        Answer::Places(found) => Ok(LanguageServerPlaces {
+            version,
+            total: found.total,
+            places: found.places,
+        }),
         Answer::Hover(_) => Err(another_answer()),
     }
 }

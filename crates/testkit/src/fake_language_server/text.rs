@@ -47,15 +47,38 @@ pub fn definition(text: &str, word: &str) -> Option<Value> {
     ["fn ", "function ", "const "]
         .iter()
         .find_map(|keyword| find(text, &format!("{keyword}{word}"), keyword.len()))
-        .map(|start| json!({ "start": start, "end": start }))
+        .map(|start| json!({ "start": start, "end": end_of_the_word(text, &start) }))
+}
+
+pub fn declares(text: &str, word: &str, start: &Value) -> bool {
+    let is_the_definition =
+        definition(text, word).is_some_and(|definition| definition["start"] == *start);
+    let line = text.lines().nth(number(&start["line"])).unwrap_or_default();
+    is_the_definition || line.starts_with("import ")
+}
+
+pub fn end_of_the_word(text: &str, start: &Value) -> Value {
+    let length = word_at(text, start).encode_utf16().count();
+    json!({
+        "line": start["line"],
+        "character": number(&start["character"]) + length,
+    })
 }
 
 pub fn find(text: &str, wanted: &str, skip: usize) -> Option<Value> {
-    text.lines().enumerate().find_map(|(line, content)| {
-        let column = content.find(wanted)? + skip;
-        let character = content[..column].encode_utf16().count();
-        Some(json!({ "line": line, "character": character }))
-    })
+    find_all(text, wanted, skip).into_iter().next()
+}
+
+pub fn find_all(text: &str, wanted: &str, skip: usize) -> Vec<Value> {
+    let lines = text.lines().enumerate();
+    lines
+        .flat_map(|(line, content)| {
+            content.match_indices(wanted).map(move |(column, _)| {
+                let character = content[..column + skip].encode_utf16().count();
+                json!({ "line": line, "character": character })
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -199,7 +199,7 @@ These stay out for now. tako adds one when you miss it:
 
 ### Keys
 
-These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the palette.
+These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the palette, except the ones of step 2, like **Find uses**. They aren't in it yet.
 
 | Key  | Action              | Key     | Action                       |
 | ---- | ------------------- | ------- | ---------------------------- |
@@ -220,6 +220,8 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 ### Read code
 
 - **List of places.** One list serves uses, definitions, type definitions, implementations, and, for Rust, declarations. Rows go by file, each with its line of code. One answer opens at once. At most 500 show, with the full count. "Used in 4 places" on the hover card comes from the same request, sent after the card shows.
+- **While the list waits.** It shows after 200 ms, so a fast answer never makes it flash. If you type, tako drops the request. If you move the caret or open another file, the answer fills the list, but tako opens nothing on its own.
+- **After ↵,** the text gets the focus, and the name you opened is lit until you type, open another place, or close the list.
 - **Where lists show.** The list of places, the problems list, and Calls share one place at the bottom of the editor, one at a time. ↵ opens a row, and the list stays open. × or Esc closes it.
 - **Symbols in the file** is the tree of names, with a word for each kind, like "method". The names around your caret show in a row under the file's path. A click on that row opens the tree there. Without a server, tree-sitter's `tags.scm` gives a flat list.
 - **Same symbol.** When your caret rests for 150 ms, the other uses in the file get a `nav_highlight` background. Ice blue stays for the selection and for matches. The contrast check of the syntax themes ([TDD 0012](0012-editor.md#syntax-themes)) gets `nav_highlight` too.
@@ -243,11 +245,21 @@ On the definition, one use opens at once. Several show in the [list of places](.
 
 VS Code and Zed do the same by default. VS Code finds the uses when the definition is the place you're at ([source][vscode-alternative]). Zed finds them when there is no definition to go to ([settings][zed-settings]).
 
-**How tako knows.** In gpui-base, Cmd+click and F12 both pass the target to `show_document`. tako compares it with the place you asked from. If the target contains that place, you're on the definition.
+**How tako knows.** tako asks for the definition, and compares each answer with the name you asked from. If one contains that name, you're on the definition.
 
-**When a server gives no answer there,** gpui-base does nothing: it calls no `show_document`, and it underlines nothing for Cmd+click. So tako's own definition provider must handle that case too.
+**When a server gives no answer there,** tako finds the uses too, and Cmd+hover underlines a name that has some. With no definition and no uses, the status line says "No definition found".
 
-**To check in step 2:** nobody has tested what rust-analyzer and `tsc` answer on a definition: its own place, or nothing.
+**What the servers answer on a definition.** Asked from `tsc` 7.1.2 on 2026-12-23:
+
+| You ask on                          | `tsc` answers            |
+| ----------------------------------- | ------------------------ |
+| A definition                        | Its own place            |
+| A name with two definitions, on one | Both places, its own too |
+| A blank space                       | Nothing                  |
+
+Nobody has tested rust-analyzer yet. `make test-mac` has the test. tako handles both answers: the definition's own place, and nothing.
+
+**Uses without the definition.** When `tsc` leaves out the definition, it also leaves out the imports. So `takod` asks for the definition first, then for the uses with the definition in them, and takes it out itself. With no definition, it asks the server to leave it out.
 
 ### Text search
 
@@ -340,26 +352,29 @@ If a write fails in the middle, tako puts the written files back and says which 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File              | Job                                                                      |
-| -------------- | ----------------- | ------------------------------------------------------------------------ |
-| Places         | `places.rs`       | The list of uses, definitions, and implementations                       |
-| Symbols        | `symbols.rs`      | The tree of names in the file, and the names around your caret           |
-| Problems list  | `problems.rs`     | The list, and the step to the next one                                   |
-| Calls          | `calls.rs`        | The tree of callers and callees                                          |
-| Completion     | `completion.rs`   | When to ask. Fill the library's list                                     |
-| Signature help | `signature.rs`    | The card above your caret                                                |
-| Edit sets      | `edit_sets.rs`    | Check, apply, and undo a set. Pure rules, with the file store passed in  |
-| Edit preview   | `edit_preview.rs` | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md) |
+| Part           | File                                                                   | Job                                                                       |
+| -------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Go to          | `language_server/go_to.rs`                                             | Cmd+click, F12, and the menu: what to ask, and what to do with the answer |
+| Lookups        | `language_server/lookup.rs`                                            | One request per kind, kept until you type                                 |
+| List of places | `language_server/place_list.rs`, `place_rows.rs`, `place_list_view.rs` | What the list shows and its keys, its rows by file, and how it's drawn    |
+| Symbols        | `symbols.rs`                                                           | The tree of names in the file, and the names around your caret            |
+| Problems list  | `problems.rs`                                                          | The list, and the step to the next one                                    |
+| Calls          | `calls.rs`                                                             | The tree of callers and callees                                           |
+| Completion     | `completion.rs`                                                        | When to ask. Fill the library's list                                      |
+| Signature help | `signature.rs`                                                         | The card above your caret                                                 |
+| Edit sets      | `edit_sets.rs`                                                         | Check, apply, and undo a set. Pure rules, with the file store passed in   |
+| Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)  |
 
 **In `takod`:**
 
-| Part        | Where                            | Job                                                       |
-| ----------- | -------------------------------- | --------------------------------------------------------- |
-| Requests    | `language_servers/requests.rs`   | One request per kind and file. Cancel the older one       |
-| Features    | `language_servers/features.rs`   | What each server can do, from its answer at start         |
-| Completion  | `language_servers/completion.rs` | Filter, rank, and cap. Pure                               |
-| Edit sets   | `language_servers/edit_sets.rs`  | Turn a server's edit into an edit set, and check it. Pure |
-| Text search | `files/text_search.rs`           | Search the files, next to `file.find`                     |
+| Part         | Where                              | Job                                                            |
+| ------------ | ---------------------------------- | -------------------------------------------------------------- |
+| Found places | `language_servers/found_places.rs` | Group, sort, and cap the places, and read the line of each one |
+| Requests     | `language_servers/requests.rs`     | One request per kind and file. Cancel the older one            |
+| Features     | `language_servers/features.rs`     | What each server can do, from its answer at start              |
+| Completion   | `language_servers/completion.rs`   | Filter, rank, and cap. Pure                                    |
+| Edit sets    | `language_servers/edit_sets.rs`    | Turn a server's edit into an edit set, and check it. Pure      |
+| Text search  | `files/text_search.rs`             | Search the files, next to `file.find`                          |
 
 ### Data
 
@@ -379,7 +394,7 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 
 | Method                         | Params besides `path` and `version`                                                              | Result                                                                                         |
 | ------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`  | `places`: also the line's `text`. And `total`                                                  |
+| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`  | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`         |
 | `language_server.same_symbol`  | `at`                                                                                             | `spans`                                                                                        |
 | `language_server.symbols`      |                                                                                                  | A tree: `name`, `kind`, `span`, and `children`                                                 |
 | `language_server.find_symbols` | `session` and `query`, with no `path`                                                            | At most 50: `name`, `kind`, `path`, and `at`                                                   |
@@ -399,22 +414,26 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 
 An edit set is `files`, and each has a `path`, `base` (the `version` of an open text, or the `hash` of a file on disk), `edits`, and `create` or `rename_from` when it does that.
 
-`LanguageServer` from TDD 0012 gets `features`: the list of what this server can do.
+`path` in `places` is the path you opened the text with, when that file is open. `name` is where the name is in `text`, as a start and an end in bytes. `text` has no indentation. A long line is cut to about 300 bytes around the name. `total` counts all the places, also the ones past 500.
+
+`LanguageServer` from TDD 0012 gets `features`: the list of what this server can do. It comes with the first step that needs it. Step 2 doesn't: **Go to declaration** follows the language of the file.
 
 **New error:** `-32029`, can't make this edit. `data` has the `reason`: `outside_worktree`, `overlap`, `changed`, or `refused`, and the `path`. If another TDD takes this code first, this one takes the next free code.
 
 ### Errors
 
-| What fails                                 | What you see                                                                  |
-| ------------------------------------------ | ----------------------------------------------------------------------------- |
-| No server runs here                        | The same line as in TDD 0012. The features that need one are gray in the menu |
-| The server is still reading the repo       | "rust-analyzer is reading the repo…" in the list, which fills when it's done  |
-| No uses, no fixes, or no symbols           | "No uses found", in the same place as the list                                |
-| The name can't be renamed                  | The server's reason, next to the field                                        |
-| A rename would change a file outside       | "This rename also changes 2 files outside this worktree. tako can't do that." |
-| A file changed before you picked **Apply** | "api.ts changed. Look again." with the new preview                            |
-| A write fails                              | "tako can't save api.ts: permission denied. Nothing changed."                 |
-| A search pattern is wrong                  | What's wrong and where, under the search field                                |
+| What fails                                         | What you see                                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| No server runs here                                | The same line as in TDD 0012. The features that need one are gray in the menu |
+| The server is still reading the repo               | "rust-analyzer is reading the repo…" in the list, which fills when it's done  |
+| No uses, no fixes, or no symbols                   | "No uses found", in the same place as the list                                |
+| No type definition, implementation, or declaration | "No implementations found" in the status line, for 3 seconds                  |
+| The server stops, or doesn't answer in 10 seconds  | "tako can't find the uses" and why, with **Try again** and **Ask an agent**   |
+| The name can't be renamed                          | The server's reason, next to the field                                        |
+| A rename would change a file outside               | "This rename also changes 2 files outside this worktree. tako can't do that." |
+| A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                            |
+| A write fails                                      | "tako can't save api.ts: permission denied. Nothing changed."                 |
+| A search pattern is wrong                          | What's wrong and where, under the search field                                |
 
 ## Options
 
@@ -441,7 +460,7 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 **No key press waits for code intelligence.** These rules keep it so:
 
 - **A request leaves after the key's frame,** never in it.
-- **One request per kind and file.** A new one cancels the old one, in `takod` and in the server.
+- **One request per kind and file.** A new one cancels the old one in `takod`. The server isn't told: `async-lsp` 0.2.4 gives tako no ID for a request, and `$/cancelRequest` needs one. The mouse never cancels a request you made.
 - **Answers are small.** `takod` sorts, filters, and caps them. The app reads them on a background thread, and only the drawing is on the main thread.
 - **Only visible lines** get hints and semantic colors.
 
@@ -474,25 +493,25 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 
 It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on its own and leaves tako working.
 
-| Step | What ships                                                                                                                                                                                                                                                                                                                              |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | **Mockups.** Drawn, and approved by @andresousadotpt on 2026-12-23: [Mockup screens](#mockup-screens)                                                                                                                                                                                                                                   |
-| 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions. [Cmd+click and F12 on a definition](#go-to-definition-or-find-uses). The editor's menu gets its first new rows, so screens 88 and 121 go, and the preview of the menu compares with screen 142 |
-| 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                                                                                                                                          |
-| 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                                                                                                                                          |
-| 5    | **Symbols in the repo,** in the palette. Needs #40                                                                                                                                                                                                                                                                                      |
-| 6    | **Text search in the repo.** Needs no server, so it can also go first                                                                                                                                                                                                                                                                   |
-| 7    | **Completion**                                                                                                                                                                                                                                                                                                                          |
-| 8    | **Signature help**                                                                                                                                                                                                                                                                                                                      |
-| 9    | **Edits in one file.** The edit set, format, quick fixes, and organize imports                                                                                                                                                                                                                                                          |
-| 10   | **Edits in many files.** The preview, the rules for arms, undo over files, and rename                                                                                                                                                                                                                                                   |
-| 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                                                                                                                                              |
-| 12   | **Calls**                                                                                                                                                                                                                                                                                                                               |
-| 13   | **Inlay hints,** off at first                                                                                                                                                                                                                                                                                                           |
-| 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                                             |
-| 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                                                |
+| Step | What ships                                                                                                                                                                                                                                                                                                    |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **Mockups.** Drawn, and approved by @andresousadotpt on 2026-12-23: [Mockup screens](#mockup-screens)                                                                                                                                                                                                         |
+| 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions. [Cmd+click and F12 on a definition](#go-to-definition-or-find-uses). The editor's menu gets its first new rows, and the preview of the menu compares with screen 142 |
+| 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                                                                                                                |
+| 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                                                                                                                |
+| 5    | **Symbols in the repo,** in the palette. Needs #40                                                                                                                                                                                                                                                            |
+| 6    | **Text search in the repo.** Needs no server, so it can also go first                                                                                                                                                                                                                                         |
+| 7    | **Completion**                                                                                                                                                                                                                                                                                                |
+| 8    | **Signature help**                                                                                                                                                                                                                                                                                            |
+| 9    | **Edits in one file.** The edit set, format, quick fixes, and organize imports                                                                                                                                                                                                                                |
+| 10   | **Edits in many files.** The preview, the rules for arms, undo over files, and rename                                                                                                                                                                                                                         |
+| 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                                                                                                                    |
+| 12   | **Calls**                                                                                                                                                                                                                                                                                                     |
+| 13   | **Inlay hints,** off at first                                                                                                                                                                                                                                                                                 |
+| 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                   |
+| 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                      |
 
-**New shared parts:** the list of places, the tree, and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
+**New shared parts:** the list of places (step 2), the tree, and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
 

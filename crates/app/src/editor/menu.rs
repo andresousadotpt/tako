@@ -7,12 +7,15 @@ use gpui::{
 };
 use gpui_component::input::{Copy, Cut, Paste};
 
+use crate::actions::{
+    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
+};
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::EditorView;
 use crate::parts::menu::{MenuRow, menu_box, menu_line, menu_row};
 
-const WIDTH: f32 = 218.;
+const WIDTH: f32 = 280.;
 const WINDOW_MARGIN: f32 = 8.;
 const PRIORITY: usize = 200;
 
@@ -27,12 +30,25 @@ pub struct OpenMenu {
     focus: FocusHandle,
     has_selection: bool,
     is_read_only: bool,
+    is_rust: bool,
+    a_server_answers: bool,
     new_terminal: Option<NewTerminalHere>,
 }
 
 struct Row {
     shown: MenuRow,
     action: fn() -> Box<dyn Action>,
+}
+
+impl Row {
+    fn render(self, cx: &Context<EditorView>) -> impl IntoElement + use<> {
+        let (is_on, action) = (self.shown.is_on, self.action);
+        menu_row(self.shown, cx).on_click(cx.listener(move |view, _, window, cx| {
+            if is_on {
+                view.run_from_the_menu(action(), window, cx);
+            }
+        }))
+    }
 }
 
 impl OpenMenu {
@@ -68,6 +84,51 @@ impl OpenMenu {
         ]
     }
 
+    fn place_rows(&self) -> Vec<Row> {
+        let row = |id, label, keys, action| Row {
+            shown: MenuRow {
+                id,
+                label,
+                keys,
+                is_on: self.a_server_answers,
+            },
+            action,
+        };
+        let declaration = self.is_rust.then(|| {
+            row(
+                "editor-go-to-declaration",
+                labels::GO_TO_DECLARATION,
+                "",
+                || Box::new(GoToDeclaration),
+            )
+        });
+        let definition = row(
+            "editor-go-to-definition",
+            labels::GO_TO_DEFINITION,
+            "F12",
+            || Box::new(GoToDefinition),
+        );
+        let the_rest = [
+            row(
+                "editor-go-to-type-definition",
+                labels::GO_TO_TYPE_DEFINITION,
+                "",
+                || Box::new(GoToTypeDefinition),
+            ),
+            row(
+                "editor-go-to-implementations",
+                labels::GO_TO_IMPLEMENTATIONS,
+                "",
+                || Box::new(GoToImplementations),
+            ),
+            row("editor-find-uses", labels::FIND_USES, "⇧F12", || {
+                Box::new(FindUses)
+            }),
+        ];
+        let first = [definition].into_iter().chain(declaration);
+        first.chain(the_rest).collect()
+    }
+
     pub fn render(&self, cx: &Context<EditorView>) -> AnyElement {
         let menu = menu_box("editor-menu", WIDTH, cx)
             .track_focus(&self.focus)
@@ -77,14 +138,9 @@ impl OpenMenu {
                 }
             }))
             .on_mouse_down_out(cx.listener(|view, _, window, cx| view.close_menu(window, cx)))
-            .children(self.text_rows().map(|row| {
-                let (is_on, action) = (row.shown.is_on, row.action);
-                menu_row(row.shown, cx).on_click(cx.listener(move |view, _, window, cx| {
-                    if is_on {
-                        view.run_from_the_menu(action(), window, cx);
-                    }
-                }))
-            }))
+            .children(self.text_rows().map(|row| row.render(cx)))
+            .child(menu_line(cx))
+            .children(self.place_rows().into_iter().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .child(self.new_terminal_row(cx));
         deferred(
@@ -123,6 +179,7 @@ impl EditorView {
             return;
         };
         let is_read_only = file.is_read_only();
+        let is_rust = file.language.grammar == "rust";
         let new_terminal = new_terminal_for(file);
         let has_selection = !file.text.read(cx).selected_range().is_empty();
         let focus = cx.focus_handle();
@@ -132,6 +189,8 @@ impl EditorView {
             focus,
             has_selection,
             is_read_only,
+            is_rust,
+            a_server_answers: self.a_server_answers(cx),
             new_terminal,
         });
         cx.notify();

@@ -1,6 +1,8 @@
 use std::sync::atomic::Ordering;
 
 use gpui::Modifiers;
+use tako_protocol::RpcError;
+use tako_protocol::language_server::{FilePlace, LineSpan, PlaceKind, TextPlace};
 
 use super::*;
 
@@ -23,7 +25,52 @@ const CHOICE: &str = "editor/89-language-server-choice";
 const REVIEW: &str = "editor/90-changed-program-file";
 const REPO_PROGRAM: &str = "editor/183-language-server-repo-program";
 const HOVER: &str = "ship-a-feature/12-editor";
-const PROBLEMS: &str = "code-intelligence/141-places-states";
+const PLACES_STATES: &str = "code-intelligence/141-places-states";
+const FIND_USES: &str = "code-intelligence/140-find-uses";
+const FIND_USES_NARROW: &str = "code-intelligence/146-find-uses-narrow";
+const MENU: &str = "code-intelligence/142-menu-with-every-action";
+const POLL: &str = "lib/poll.ts";
+const POLL_TEXT: &str = r#"import { sleep } from "./time"
+
+export async function poll(check: () => Promise<boolean>, interval: number) {
+  let done = false
+  while (!done) {
+    await sleep(interval)
+    done = await check()
+  }
+}
+"#;
+const BACKOFF: &str = "native/src/backoff.rs";
+const BACKOFF_TEXT: &str = r#"use std::time::Duration;
+
+pub struct Exponential;
+
+pub trait Backoff {
+    fn delay(&self, attempt: u32) -> Duration;
+}
+
+pub struct Fixed;
+
+impl Backoff for Exponential {
+    fn delay(&self, attempt: u32) -> Duration {
+        Duration::from_millis(200) * 2u32.pow(attempt)
+    }
+}
+
+impl Backoff for Fixed {
+    fn delay(&self, _: u32) -> Duration {
+        Duration::from_secs(1)
+    }
+}
+"#;
+const JOBS: &str = "native/src/jobs.rs";
+const JOBS_TEXT: &str = "pub struct JobBackoff;\n\nimpl Backoff for JobBackoff {}\n";
+const USES_OF_SLEEP: [(&str, u32, &str); 4] = [
+    (NET, 2, "sleep"),
+    (NET, 15, "sleep"),
+    (POLL, 1, "sleep"),
+    (POLL, 6, "sleep"),
+];
 
 struct Shown {
     language: &'static str,
@@ -187,10 +234,67 @@ impl Preview {
         let about = "```typescript\nfunction sleep(ms: number): Promise<void>\n```";
         let hover = json!({"version": 1, "text": about});
         self.takod.set_reply(method::LANGUAGE_SERVER_HOVER, hover);
-        let time = self.files.path("sync-service", TIME);
-        let place = json!({"path": time, "at": {"line": 0, "column": 16}});
-        let places = json!({"version": 1, "places": [place]});
-        self.takod.set_reply(method::LANGUAGE_SERVER_PLACES, places);
+        self.files.write("sync-service", TIME, TIME_TEXT.as_bytes());
+        self.finds(PlaceKind::Definition, &[(TIME, 1, "sleep")]);
+        self.files.write("sync-service", POLL, POLL_TEXT.as_bytes());
+        self.finds(PlaceKind::Uses, &USES_OF_SLEEP);
+    }
+
+    fn finds(&self, kind: PlaceKind, places: &[(&str, u32, &str)]) {
+        let places = places.iter().map(|(file, line, name)| {
+            let path = self.files.path("sync-service", file);
+            let text = fs::read_to_string(&path).expect("no such sample file");
+            let line = line - 1;
+            let text = text.lines().nth(line as usize).expect("no such line");
+            let column = text.find(name).expect("the name isn't in its line");
+            let shown = text.trim_start();
+            let start = column - (text.len() - shown.len());
+            FilePlace {
+                path,
+                at: TextPlace {
+                    line,
+                    column: column as u32,
+                },
+                text: shown.to_string(),
+                name: LineSpan {
+                    start: start as u32,
+                    end: (start + name.len()) as u32,
+                },
+            }
+        });
+        self.takod.set_places(kind, places.collect());
+    }
+
+    fn press_on(
+        &mut self,
+        file: &str,
+        (line, name): (u32, &str),
+        keys: &'static str,
+        shown: &Shown,
+    ) {
+        self.open_with(file, line, shown);
+        let mut place = None;
+        self.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().read(cx);
+            let state = editor.shown_file().expect("no file is open").text.read(cx);
+            let text = state.text().to_string();
+            let text = text.lines().nth(line as usize - 1).expect("no such line");
+            place = text.find(name);
+        });
+        let at = Position::new(line - 1, place.expect("no such name") as u32);
+        self.update(|workspace, window, cx| {
+            let editor = workspace.session_view().read(cx).editor().read(cx);
+            let state = editor.shown_file().expect("no file is open").text.clone();
+            state.update(cx, |state, cx| state.set_cursor_position(at, window, cx));
+        });
+        self.press(keys);
+        self.a_second_later();
+    }
+
+    fn not_ready(&self, shown: &Shown) {
+        let server = serde_json::from_value(self.server(shown)).expect("a server");
+        let error = RpcError::language_server_not_ready(&server);
+        self.takod.fail_with(method::LANGUAGE_SERVER_PLACES, error);
     }
 }
 
@@ -270,10 +374,6 @@ fn state_strips(mode: ThemeMode) -> Picture {
     );
     strips.push(bottom(&preview.picture(), STATUS_HEIGHT));
     preview.server_is(&typescript("running"));
-    preview.takod.set_reply(
-        method::LANGUAGE_SERVER_PLACES,
-        json!({"version": 1, "places": []}),
-    );
     preview.in_window(|window, _| window.activate_window());
     preview.press("f12");
     strips.push(bottom(&preview.picture(), STATUS_HEIGHT));
@@ -410,12 +510,7 @@ fn hover_and_problem_screens() {
         preview
             .takod
             .set_reply(method::LANGUAGE_SERVER_HOVER, hover);
-        let path = preview.files.path("sync-service", RETRY);
-        let place = json!({"path": path, "at": {"line": 4, "column": 7}});
-        let places = json!({"version": 1, "places": [place]});
-        preview
-            .takod
-            .set_reply(method::LANGUAGE_SERVER_PLACES, places);
+        preview.finds(PlaceKind::Definition, &[(RETRY, 5, "backoff")]);
         preview.mouse_on("backoff", Modifiers::default());
     });
     preview_editor("12-cmd-hover", HOVER, WINDOW, |preview| {
@@ -423,7 +518,7 @@ fn hover_and_problem_screens() {
         preview.knows_sleep();
         preview.mouse_on("sleep(Math", Modifiers::command());
     });
-    preview_editor("141-problems", PROBLEMS, WINDOW, |preview| {
+    preview_editor("141-problems", PLACES_STATES, WINDOW, |preview| {
         preview.open_with(NET, 15, &running);
         let problem = json!({
             "start": {"line": 14, "column": 50},
@@ -433,4 +528,140 @@ fn hover_and_problem_screens() {
         });
         preview.found_problems(NET, json!([problem]));
     });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn find_uses_screens() {
+    let running = typescript("running");
+    let sizes = [
+        ("140-find-uses", FIND_USES, WINDOW),
+        ("146-find-uses-narrow", FIND_USES_NARROW, NARROW),
+    ];
+    for (name, mockup, window) in sizes {
+        preview_editor(name, mockup, window, |preview| {
+            preview.knows_sleep();
+            preview.press_on(NET, (15, "sleep"), "shift-f12", &running);
+            preview.press("down");
+            preview.press("enter");
+            preview.a_second_later();
+            if window == WINDOW {
+                preview.expand();
+            }
+        });
+    }
+    preview_editor("140-find-uses-right-pane", FIND_USES, WINDOW, |preview| {
+        preview.knows_sleep();
+        preview.press_on(NET, (15, "sleep"), "shift-f12", &running);
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn places_state_screens() {
+    let running = typescript("running");
+    let in_rust = rust("running");
+    let on_backoff = (5, "Backoff");
+    let write_rust = |preview: &mut Preview| {
+        let files = [(BACKOFF, BACKOFF_TEXT), (JOBS, JOBS_TEXT)];
+        for (file, text) in files {
+            preview.files.write("sync-service", file, text.as_bytes());
+        }
+    };
+    preview_editor("141-definitions", PLACES_STATES, WINDOW, |preview| {
+        preview.knows_sleep();
+        let several = [(TIME, 1, "sleep"), (POLL, 6, "sleep")];
+        preview.finds(PlaceKind::Definition, &several);
+        preview.press_on(NET, (15, "sleep"), "f12", &running);
+    });
+    preview_editor("141-too-many", PLACES_STATES, WINDOW, |preview| {
+        preview.knows_sleep();
+        preview.finds(PlaceKind::Uses, &USES_OF_SLEEP.repeat(125));
+        preview.takod.set_total_places(1_204);
+        preview.press_on(NET, (15, "sleep"), "shift-f12", &running);
+    });
+    preview_editor("141-implementations", PLACES_STATES, WINDOW, |preview| {
+        write_rust(preview);
+        let several = [
+            (BACKOFF, 11, "Backoff"),
+            (BACKOFF, 17, "Backoff"),
+            (JOBS, 3, "Backoff"),
+        ];
+        preview.finds(PlaceKind::Uses, &several);
+        preview.finds(PlaceKind::Implementation, &several);
+        preview.press_on(BACKOFF, on_backoff, "right", &in_rust);
+        preview.update(|workspace, window, cx| {
+            let editor = workspace.session_view().read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.find_implementations(window, cx));
+        });
+    });
+    preview_editor("141-none", PLACES_STATES, WINDOW, |preview| {
+        preview.press_on(NET, (6, "withRetry"), "shift-f12", &running);
+    });
+    preview_editor("141-loading", PLACES_STATES, WINDOW, |preview| {
+        preview.press_on(NET, (6, "withRetry"), "shift-f12", &running);
+        preview.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.make_the_list_wait(cx));
+        });
+    });
+    let failed = Shown {
+        reason: Some("memory allocation of 1610612736 bytes failed"),
+        ..rust("failed")
+    };
+    let states = [
+        ("141-failed", failed),
+        ("141-reading", rust("starting")),
+        ("141-no-answer", rust("running")),
+    ];
+    for (name, shown) in states {
+        preview_editor(name, PLACES_STATES, WINDOW, |preview| {
+            write_rust(preview);
+            preview.not_ready(&shown);
+            preview.press_on(BACKOFF, on_backoff, "shift-f12", &shown);
+        });
+    }
+    preview_editor(
+        "141-hover-before-the-count",
+        PLACES_STATES,
+        WINDOW,
+        |preview| {
+            preview.open_with(NET, 18, &running);
+            preview.knows_sleep();
+            preview.finds(PlaceKind::Uses, &[]);
+            preview.mouse_on("sleep(Math", Modifiers::default());
+        },
+    );
+    preview_editor(
+        "141-hover-with-the-count",
+        PLACES_STATES,
+        WINDOW,
+        |preview| {
+            preview.open_with(NET, 18, &running);
+            preview.knows_sleep();
+            preview.mouse_on("sleep(Math", Modifiers::default());
+        },
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn menu_screens() {
+    let (x, y) = IN_THE_TEXT;
+    let missing = Shown {
+        install: Some("npm install -g typescript"),
+        ..typescript("not_installed")
+    };
+    let states = [
+        ("142-menu", NET, typescript("running")),
+        ("142-menu-rust", RETRY, rust("running")),
+        ("142-menu-no-server", NET, missing),
+    ];
+    for (name, file, shown) in states {
+        preview_editor(name, MENU, WINDOW, |preview| {
+            preview.open_with(file, 1, &shown);
+            preview.right_click(x, y);
+            preview.point_at(x + 60., y + FROM_THE_RIGHT_CLICK_TO_DEFINITION);
+        });
+    }
 }

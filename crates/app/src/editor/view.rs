@@ -12,10 +12,13 @@ use gpui_component::input::{Editor, GutterStyle};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::ask::{ErrorSource, ShownError};
-use tako_protocol::language_server::{FilePlace, TextPlace};
+use tako_protocol::language_server::{FilePlace, PlaceKind, TextPlace};
 use tako_protocol::types::SessionId;
 
-use crate::actions::{GoBackAFile, GoToDefinition, SaveFile};
+use crate::actions::{
+    FindUses, GoBackAFile, GoToDeclaration, GoToDefinition, GoToImplementations,
+    GoToTypeDefinition, SaveFile,
+};
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
 use crate::editor::file_store::{self, CantOpen, CantSave, DiskFile};
@@ -23,7 +26,8 @@ use crate::editor::folders::{Place, SessionFolders};
 use crate::editor::head::{Head, Pill, head};
 use crate::editor::labels;
 use crate::editor::language_server::LanguageTools;
-use crate::editor::language_server::places::position_of;
+use crate::editor::language_server::go_to::Wanted;
+use crate::editor::language_server::places::{offset_of, position_of};
 use crate::editor::menu::OpenMenu;
 use crate::editor::on_disk::look_again;
 use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, shown_path};
@@ -62,14 +66,20 @@ struct Opening {
     number: u64,
     session: SessionId,
     folders: SessionFolders,
-    at: Option<TextPlace>,
+    target: Target,
     direction: Direction,
 }
 
-struct Failure<'a> {
-    path: &'a Path,
-    place: Option<&'a Place>,
-    message: SharedString,
+#[derive(Default, Clone, Copy)]
+struct Target {
+    at: Option<TextPlace>,
+    lit_bytes: usize,
+}
+
+pub(super) struct Failure<'a> {
+    pub path: &'a Path,
+    pub place: Option<&'a Place>,
+    pub message: SharedString,
 }
 
 struct Writing {
@@ -244,7 +254,8 @@ impl EditorView {
             line: line.saturating_sub(1),
             column: 0,
         });
-        self.open_file(&file.path, at, Direction::Forward, window, cx);
+        let target = Target { at, lit_bytes: 0 };
+        self.open_file(&file.path, target, Direction::Forward, window, cx);
     }
 
     pub(super) fn open_place(
@@ -253,13 +264,30 @@ impl EditorView {
         window: &Window,
         cx: &mut Context<EditorView>,
     ) {
-        self.open_file(&place.path, Some(place.at), Direction::Forward, window, cx);
+        let target = Target {
+            at: Some(place.at),
+            lit_bytes: 0,
+        };
+        self.open_file(&place.path, target, Direction::Forward, window, cx);
+    }
+
+    pub(super) fn open_and_light_place(
+        &mut self,
+        place: &FilePlace,
+        window: &Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        let target = Target {
+            at: Some(place.at),
+            lit_bytes: (place.name.end - place.name.start) as usize,
+        };
+        self.open_file(&place.path, target, Direction::Forward, window, cx);
     }
 
     fn open_file(
         &mut self,
         path: &Path,
-        at: Option<TextPlace>,
+        target: Target,
         direction: Direction,
         window: &Window,
         cx: &mut Context<EditorView>,
@@ -272,7 +300,7 @@ impl EditorView {
             number: self.openings,
             folders: self.folders(&session, cx),
             session,
-            at,
+            target,
             direction,
         };
         let (path, folders) = (path.to_path_buf(), opening.folders.clone());
@@ -324,11 +352,17 @@ impl EditorView {
         };
         self.change_to(opening.session, shown, opening.direction);
         self.menu = None;
-        if let (Some(at), Some(file)) = (opening.at, self.shown_file()) {
-            file.text.clone().update(cx, |text, cx| {
+        self.unlight_the_name(cx);
+        if let (Some(at), Some(file)) = (opening.target.at, self.shown_file()) {
+            let start = file.text.clone().update(cx, |text, cx| {
                 let position = position_of(text.text(), at);
                 text.set_cursor_position(position, window, cx);
+                offset_of(text.text(), at)
             });
+            let lit_bytes = opening.target.lit_bytes;
+            if lit_bytes > 0 {
+                self.light_the_name(start..start + lit_bytes, cx);
+            }
         }
         self.come_to_the_front(window, cx);
         self.watch(cx);
@@ -357,7 +391,7 @@ impl EditorView {
             .and_then(|session| self.before.get_mut(session))
             .and_then(Vec::pop);
         if let Some(before) = before {
-            self.open_file(&before, None, Direction::Back, window, cx);
+            self.open_file(&before, Target::default(), Direction::Back, window, cx);
         }
     }
 
@@ -368,6 +402,7 @@ impl EditorView {
         self.openings += 1;
         self.is_expanded = false;
         self.menu = None;
+        self.forget_the_list(cx);
         cx.notify();
     }
 
@@ -531,7 +566,11 @@ impl EditorView {
         self.shown.get(self.session.as_ref()?)
     }
 
-    fn folders(&self, session: &SessionId, cx: &App) -> SessionFolders {
+    pub(super) fn is_in_session(&self, session: &SessionId) -> bool {
+        self.session.as_ref() == Some(session)
+    }
+
+    pub(super) fn folders(&self, session: &SessionId, cx: &App) -> SessionFolders {
         self.connection
             .read(cx)
             .live_sessions()
@@ -583,12 +622,15 @@ impl EditorView {
             kind: labels::kind_and_size(&labels::kind_of(file), file.size),
             ..self.head_of(file.place.as_ref(), &file.path, cx)
         };
-        div().child(self.render_head(shown, cx)).child(cant_open(
-            file,
-            ask_button("ask-about-open", cx),
-            self.ask_error_about(&file.path),
-            cx,
-        ))
+        div()
+            .child(self.render_head(shown, cx))
+            .child(cant_open(
+                file,
+                ask_button("ask-about-open", cx),
+                self.ask_error_about(&file.path),
+                cx,
+            ))
+            .children(self.render_list(cx))
     }
 
     fn render_file(&self, file: &OpenFile, cx: &Context<EditorView>) -> gpui::Div {
@@ -632,6 +674,7 @@ impl EditorView {
             .children(save_error.map(|error| self.save_banner(file, error, cx)))
             .children(self.disk_banner(file, cx))
             .child(self.render_text(file, cx))
+            .children(self.render_list(cx))
             .child(
                 status_line(place_in_the_text, note, cx)
                     .debug_selector(|| "editor-status".to_string()),
@@ -686,7 +729,7 @@ impl EditorView {
         banner(shown, buttons, cx).debug_selector(|| "save-failed".to_string())
     }
 
-    fn ask_error_about(&self, path: &Path) -> Option<SharedString> {
+    pub(super) fn ask_error_about(&self, path: &Path) -> Option<SharedString> {
         let (about, error) = self.ask_error.as_ref()?;
         (about == path).then(|| error.clone().into())
     }
@@ -715,9 +758,12 @@ impl EditorView {
     }
 
     fn ask_an_agent(&self, cx: &mut Context<EditorView>) {
-        let Some(failure) = self.what_failed() else {
-            return;
-        };
+        if let Some(failure) = self.what_failed() {
+            self.ask_an_agent_about(&failure, cx);
+        }
+    }
+
+    pub(super) fn ask_an_agent_about(&self, failure: &Failure<'_>, cx: &mut Context<EditorView>) {
         cx.emit(AskAnAgent {
             source: ErrorSource::File {
                 path: failure.path.to_path_buf(),
@@ -752,11 +798,21 @@ impl Render for EditorView {
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|view, _: &SaveFile, _, cx| view.save_shown_file(cx)))
             .on_action(cx.listener(|view, _: &GoBackAFile, window, cx| view.go_back(window, cx)))
-            .on_action(
-                cx.listener(|view, _: &GoToDefinition, window, cx| {
-                    view.go_to_definition(window, cx)
-                }),
-            )
+            .on_action(cx.listener(|view, _: &GoToDefinition, window, cx| {
+                view.go_to_from_here(Wanted::DefinitionOrUses, window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &GoToDeclaration, window, cx| {
+                view.go_to_from_here(Wanted::Only(PlaceKind::Declaration), window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &GoToTypeDefinition, window, cx| {
+                view.go_to_from_here(Wanted::Only(PlaceKind::TypeDefinition), window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &GoToImplementations, window, cx| {
+                view.go_to_from_here(Wanted::Only(PlaceKind::Implementation), window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &FindUses, window, cx| {
+                view.go_to_from_here(Wanted::Only(PlaceKind::Uses), window, cx)
+            }))
             .capture_key_down(
                 cx.listener(|view, event, window, cx| view.key_pressed(event, window, cx)),
             )

@@ -3,12 +3,14 @@ pub mod check;
 pub mod choices;
 mod client;
 mod documents;
+mod found_places;
 mod installed;
 mod list;
 pub mod place;
 mod pool;
 mod problem_requests;
 pub mod program_files;
+mod requests;
 mod running;
 mod server;
 mod start_options;
@@ -35,6 +37,7 @@ use self::texts::{OpenText, Texts};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 
+pub use self::found_places::FoundPlaces;
 pub use self::server::{Answer, Question};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

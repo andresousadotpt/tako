@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use gpui::SharedString;
-use tako_protocol::language_server::{Language, RunIn};
+use tako_protocol::language_server::{Language, PlaceKind, RunIn};
+
+use crate::labels::thousands;
 
 pub const CHOOSE: &str = "Choose";
 pub const CHANGE: &str = "Change";
@@ -11,8 +13,6 @@ pub const TRY_AGAIN: &str = "Try again";
 pub const SAVE: &str = "Save";
 pub const READY: &str = "Language server ready";
 pub const WAITING_FOR_TAKOD: &str = "Waiting for takod…";
-pub const NO_DEFINITION_FOUND: &str = "No definition found";
-pub const GO_TO_DEFINITION: &str = "Go to definition";
 pub const WHERE_IT_RUNS: &str = "Where it runs";
 pub const THE_REPOS_OWN_CODE: &str = "Run the repo's own code";
 pub const CHANGE_IT_LATER: &str = "You can change this later, here or in Repos.";
@@ -36,6 +36,88 @@ pub fn name(language: Language) -> &'static str {
         Language::Rust => "rust-analyzer",
         Language::Typescript => "TypeScript",
     }
+}
+
+pub fn places_of(kind: PlaceKind) -> &'static str {
+    match kind {
+        PlaceKind::Definition => "Definitions of",
+        PlaceKind::Declaration => "Declarations of",
+        PlaceKind::TypeDefinition => "Type definitions of",
+        PlaceKind::Implementation => "Implementations of",
+        PlaceKind::Uses => "Uses of",
+    }
+}
+
+fn places(kind: PlaceKind) -> &'static str {
+    match kind {
+        PlaceKind::Definition => "definitions",
+        PlaceKind::Declaration => "declarations",
+        PlaceKind::TypeDefinition => "type definitions",
+        PlaceKind::Implementation => "implementations",
+        PlaceKind::Uses => "uses",
+    }
+}
+
+pub fn found_none(kind: PlaceKind) -> &'static str {
+    match kind {
+        PlaceKind::Definition => "No definition found",
+        PlaceKind::Declaration => "No declaration found",
+        PlaceKind::TypeDefinition => "No type definition found",
+        PlaceKind::Implementation => "No implementations found",
+        PlaceKind::Uses => "No uses found",
+    }
+}
+
+pub fn nothing_uses(name: &str) -> String {
+    format!("Nothing in this repo uses {name}.")
+}
+
+pub fn finding(kind: PlaceKind) -> String {
+    format!("Finding {}…", places(kind))
+}
+
+pub fn cant_find(kind: PlaceKind) -> String {
+    format!("tako can't find the {}", places(kind))
+}
+
+pub fn show_when_done(kind: PlaceKind) -> String {
+    format!("The {} show here when it's done.", places(kind))
+}
+
+pub fn reads_the_repo(language: Language) -> String {
+    format!("{} is reading the repo…", name(language))
+}
+
+pub fn why_no_answer(language: Language, has_stopped: bool) -> String {
+    let name = name(language);
+    if has_stopped {
+        format!("{name} stopped before it answered.")
+    } else {
+        format!("{name} didn't answer in time.")
+    }
+}
+
+pub fn place_count(total: usize, shown: usize, files: usize) -> String {
+    match (total > shown, files) {
+        (true, _) => format!("{} of {}", grouped(shown), grouped(total)),
+        (false, 1) => format!("{} in 1 file", grouped(shown)),
+        (false, files) => format!("{} in {} files", grouped(shown), grouped(files)),
+    }
+}
+
+pub fn used_in(places: usize) -> String {
+    match places {
+        1 => "used in 1 place".to_string(),
+        places => format!("used in {} places", grouped(places)),
+    }
+}
+
+fn grouped(count: usize) -> String {
+    thousands(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+pub fn line_number(line: u32) -> SharedString {
+    (line + 1).to_string().into()
 }
 
 pub fn problem_count(problems: usize) -> String {
@@ -191,6 +273,17 @@ mod tests {
         assert_eq!(
             short_path(Path::new("native/.cargo/config.toml")),
             ".cargo/config.toml"
+        );
+    }
+
+    #[test]
+    fn a_count_names_the_files_or_how_many_are_left_out() {
+        assert_eq!(place_count(4, 4, 2), "4 in 2 files");
+        assert_eq!(place_count(2, 2, 1), "2 in 1 file");
+        assert_eq!(place_count(1_204, 500, 81), "500 of 1,204");
+        assert_eq!(
+            [used_in(1), used_in(1_204)],
+            ["used in 1 place", "used in 1,204 places"]
         );
     }
 

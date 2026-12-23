@@ -11,12 +11,12 @@ use gpui_component::input::{EditorState, InputEdit, InputEditsEvent};
 use tako_protocol::CallError;
 use tako_protocol::language_server::{
     Language, LanguageServer, LanguageServerEditParams, LanguageServerOpenParams,
-    LanguageServerProblems, Problem, Severity,
+    LanguageServerProblems, Problem, ServerState, Severity,
 };
 
 use super::Shown;
-use super::definition::Lookup;
 use super::hover::Hooks;
+use super::lookup::Lookups;
 use super::places::{edit_of, position_of};
 use super::sync::{Step, TextSync};
 use crate::connection::{Connection, ConnectionEvent, ServerKey};
@@ -30,7 +30,7 @@ pub struct Link {
     pub(super) sync: TextSync,
     pub(super) server: Option<ServerKey>,
     pub(super) problems: Vec<Problem>,
-    pub(super) lookup: Option<Lookup>,
+    pub(super) lookups: Lookups,
     owner: Option<Owner>,
     waiting: Vec<oneshot::Sender<i32>>,
     wake: mpsc::UnboundedSender<()>,
@@ -141,8 +141,8 @@ impl EditorView {
         let owner = Owner {
             file,
             text: text.entity_id(),
-            _edits: cx.subscribe(&text, move |view, _, event: &InputEditsEvent, _| {
-                view.text_edited(&edited, event.edits());
+            _edits: cx.subscribe(&text, move |view, _, event: &InputEditsEvent, cx| {
+                view.text_edited(&edited, event.edits(), cx);
             }),
         };
         let link = self
@@ -152,13 +152,20 @@ impl EditorView {
             .or_insert_with(|| new_link(path, cx));
         link.owner = Some(owner);
         link.problems.clear();
-        link.lookup = None;
+        link.lookups = Lookups::default();
         link.sync.open_again();
         link.wake();
     }
 
-    fn text_edited(&mut self, path: &Path, edits: &[(InputEdit, Rope)]) {
+    fn text_edited(
+        &mut self,
+        path: &Path,
+        edits: &[(InputEdit, Rope)],
+        cx: &mut Context<EditorView>,
+    ) {
         self.language.hover = None;
+        self.end_what_you_asked_in(path);
+        self.unlight_the_name(cx);
         if let Some(link) = self.language.links.get_mut(path) {
             let edits = edits.iter().map(|(edit, after)| edit_of(edit, after));
             link.sync.edited(edits);
@@ -185,12 +192,15 @@ impl EditorView {
             self.language.linked_at = Some(generation);
             for link in self.language.links.values_mut() {
                 link.server = None;
-                link.lookup = None;
+                link.lookups = Lookups::default();
                 if link.owner.is_some() {
                     link.sync.open_again();
                 }
                 link.wake();
             }
+        }
+        for waiting in self.language.wait_for_takod.drain(..) {
+            let _ = waiting.send(());
         }
         let shown = Shown {
             is_connected,
@@ -211,6 +221,20 @@ impl EditorView {
     pub(super) fn shown_server<'a>(&self, cx: &'a App) -> Option<&'a LanguageServer> {
         let key = self.shown_link()?.server.as_ref()?;
         self.connection.read(cx).language_server(key)
+    }
+
+    pub(super) fn server_of<'a>(&self, path: &Path, cx: &'a App) -> Option<&'a LanguageServer> {
+        let key = self.language.links.get(path)?.server.as_ref()?;
+        self.connection.read(cx).language_server(key)
+    }
+
+    pub(in crate::editor) fn a_server_answers(&self, cx: &App) -> bool {
+        self.shown_server(cx).is_some_and(|server| {
+            matches!(
+                server.state,
+                ServerState::Starting | ServerState::Running | ServerState::Stopped
+            )
+        })
     }
 
     fn send_next(&mut self, path: &Path, cx: &mut Context<EditorView>) -> Option<Sent> {
@@ -369,7 +393,7 @@ fn new_link(path: PathBuf, cx: &mut Context<EditorView>) -> Link {
         sync: TextSync::new(),
         server: None,
         problems: Vec::new(),
-        lookup: None,
+        lookups: Lookups::default(),
         owner: None,
         waiting: Vec::new(),
         wake,

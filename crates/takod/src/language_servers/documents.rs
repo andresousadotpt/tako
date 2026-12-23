@@ -88,18 +88,20 @@ pub fn to_position(text: &str, place: TextPlace) -> Position {
 
 pub fn to_place(text: &str, position: Position) -> TextPlace {
     let line = line_of(text, position.line);
-    let mut units = 0;
-    let column = line
-        .char_indices()
-        .find(|(_, character)| {
-            units += small(character.len_utf16());
-            units > position.character
-        })
-        .map_or(line.len(), |(column, _)| column);
     TextPlace {
         line: position.line,
-        column: small(column),
+        column: small(byte_column(line, position.character)),
     }
+}
+
+pub fn byte_column(line: &str, utf16_units: u32) -> usize {
+    let mut units = 0;
+    line.char_indices()
+        .find(|(_, character)| {
+            units += small(character.len_utf16());
+            units > utf16_units
+        })
+        .map_or(line.len(), |(column, _)| column)
 }
 
 fn line_of(text: &str, line: u32) -> &str {
@@ -107,7 +109,7 @@ fn line_of(text: &str, line: u32) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
-fn floor_char_boundary(line: &str, column: usize) -> usize {
+pub fn floor_char_boundary(line: &str, column: usize) -> usize {
     (0..=column.min(line.len()))
         .rev()
         .find(|column| line.is_char_boundary(*column))
@@ -118,7 +120,7 @@ fn utf16_length(text: &str) -> u32 {
     small(text.chars().map(char::len_utf16).sum())
 }
 
-fn small(number: usize) -> u32 {
+pub fn small(number: usize) -> u32 {
     u32::try_from(number).unwrap_or(u32::MAX)
 }
 

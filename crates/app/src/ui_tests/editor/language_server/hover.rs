@@ -8,11 +8,8 @@ fn with_a_card(cx: &mut TestAppContext) -> Repo {
     let about = "```typescript\nfunction sleep(ms: number): void\n```\nWaits.";
     let takod = &repo.harness.takod;
     takod.set_reply(HOVER, json!({"version": 1, "text": about}));
-    let time = json!({"path": repo.file(TIME), "at": {"line": 1, "column": 25}});
-    takod.set_reply(
-        method::LANGUAGE_SERVER_PLACES,
-        json!({"version": 1, "places": [time]}),
-    );
+    repo.finds(PlaceKind::Definition, &[(TIME, 1, 26)]);
+    repo.finds(PlaceKind::Uses, &[(NET, 0, 9), (NET, 2, 6)]);
     repo.rest_on("sleep(200)", cx);
     repo
 }
@@ -30,13 +27,13 @@ fn the_card_names_a_file_you_reach_through_a_link(cx: &mut TestAppContext) {
     let repo = Repo::with_a_server("typescript", "running", cx);
     let linked = repo.root.join("linked");
     symlink(&repo.worktree, &linked).unwrap();
-    let time = json!({"path": linked.join(TIME), "at": {"line": 1, "column": 25}});
+    let time = FilePlace {
+        path: linked.join(TIME),
+        ..repo.place(TIME, 1, 26)
+    };
     let takod = &repo.harness.takod;
     takod.set_reply(HOVER, json!({"version": 1, "text": "sleep"}));
-    takod.set_reply(
-        method::LANGUAGE_SERVER_PLACES,
-        json!({"version": 1, "places": [time]}),
-    );
+    takod.set_places(PlaceKind::Definition, vec![time]);
     repo.rest_on("sleep(200)", cx);
     let editor = repo.editor(cx);
     let file = cx.read_entity(&editor, |editor, _| editor.hovered_file());
@@ -104,4 +101,29 @@ fn a_server_that_is_off_gets_no_question(cx: &mut TestAppContext) {
     let repo = Repo::with_a_server("typescript", "ask", cx);
     repo.rest_on("sleep(200)", cx);
     assert_eq!(repo.sent(HOVER), Vec::<Value>::new());
+}
+
+#[gpui::test]
+fn the_card_counts_the_uses(cx: &mut TestAppContext) {
+    let repo = with_a_card(cx);
+    let used = "lib/time.ts · used in 2 places";
+    assert_eq!(repo.hover_card_place(cx).as_deref(), Some(used));
+    repo.click("hover-find-uses", cx);
+    assert!(!repo.sees(CARD, cx));
+    let shown = repo.list(cx).unwrap();
+    assert_eq!(shown[0], "Uses of sleep, 2 in 1 file");
+}
+
+#[gpui::test]
+fn the_card_counts_the_uses_of_a_name_with_no_definition(cx: &mut TestAppContext) {
+    let repo = Repo::with_a_server("typescript", "running", cx);
+    repo.harness
+        .takod
+        .set_reply(HOVER, json!({"version": 1, "text": "sleep"}));
+    repo.finds(PlaceKind::Uses, &[(NET, 2, 6)]);
+    repo.rest_on("sleep(200)", cx);
+    let used = repo.hover_card_place(cx);
+    assert_eq!(used.as_deref(), Some("used in 1 place"));
+    assert!(repo.sees("hover-find-uses", cx));
+    assert!(!repo.sees("hover-go-to-definition", cx));
 }

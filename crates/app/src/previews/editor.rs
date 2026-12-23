@@ -453,7 +453,8 @@ const MATCH_CASE: (f32, f32) = (1177., 104.);
 const REPLACE: (f32, f32) = (1226., 104.);
 const IN_THE_TEXT: (f32, f32) = (1_020., 200.);
 const IN_THE_NARROW_TEXT: (f32, f32) = (500., 220.);
-const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 113.);
+const FROM_THE_RIGHT_CLICK_TO_DEFINITION: f32 = 113.;
+const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 234.);
 const LIMITS: &str = "editor/76-limits-and-failed-save";
 
 #[test]
@@ -467,12 +468,8 @@ fn editor_screens() {
     });
     let (x, y) = IN_THE_TEXT;
     let (right, down) = FROM_THE_RIGHT_CLICK_TO_THE_ROW;
-    preview_editor("88-menu", "editor/88-menu", WINDOW, |preview| {
-        preview.open_unsaved_net();
-        preview.right_click(x, y);
-        preview.point_at(x + right, y + down);
-    });
-    preview_editor("88-menu-outside", "editor/88-menu", WINDOW, |preview| {
+    let menu = "code-intelligence/142-menu-with-every-action";
+    preview_editor("142-menu-outside", menu, WINDOW, |preview| {
         preview.open("outside", LIBRARY, 1);
         preview.right_click(x, y);
         preview.point_at(x + right, y + down);
@@ -487,12 +484,12 @@ fn new_terminal_here_screens() {
         ("-narrow", NARROW, IN_THE_NARROW_TEXT),
     ];
     for (suffix, window, place) in places {
-        let question = format!("88-new-terminal-question{suffix}");
+        let question = format!("142-new-terminal-question{suffix}");
         preview_editor(&question, CHANGED, window, |preview| {
             preview.open_unsaved_net();
             preview.new_terminal_here(place);
         });
-        let shown = format!("88-new-terminal{suffix}");
+        let shown = format!("142-new-terminal{suffix}");
         preview_editor(&shown, "terminal/68-terminal", window, |preview| {
             preview.open("sync-service", NET, 1);
             preview.new_terminal_here(place);

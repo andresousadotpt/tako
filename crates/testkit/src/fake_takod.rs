@@ -14,10 +14,10 @@ use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::file::{FileFindParams, FileFindResult};
 use tako_protocol::language_server::{
-    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
-    LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerStartParams,
+    FilePlace, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerStartParams, PlaceKind,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -69,6 +69,8 @@ struct State {
     diffs: HashMap<(PathBuf, String), DiffReply>,
     pull_requests: FakePullRequests,
     replies: HashMap<&'static str, Reply>,
+    places: HashMap<PlaceKind, Vec<FilePlace>>,
+    total_places: Option<usize>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -186,6 +188,14 @@ impl FakeTakod {
     pub fn set_reply(&self, method: &'static str, reply: impl Serialize) {
         let reply = serde_json::to_value(reply).expect("a fake reply must serialize");
         self.state().replies.insert(method, Reply::Answer(reply));
+    }
+
+    pub fn set_places(&self, kind: PlaceKind, places: Vec<FilePlace>) {
+        self.state().places.insert(kind, places);
+    }
+
+    pub fn set_total_places(&self, total: usize) {
+        self.state().total_places = Some(total);
     }
 
     pub fn fail_with(&self, method: &'static str, error: RpcError) {
@@ -709,9 +719,12 @@ impl Takod for FakeTakod {
         params: &LanguageServerPlacesParams,
     ) -> Result<LanguageServerPlaces, CallError> {
         self.answer(method::LANGUAGE_SERVER_PLACES, json!(params), || {
+            let state = self.state();
+            let places = state.places.get(&params.kind).cloned().unwrap_or_default();
             Ok(LanguageServerPlaces {
                 version: params.version,
-                places: Vec::new(),
+                total: state.total_places.unwrap_or(places.len()),
+                places,
             })
         })
     }

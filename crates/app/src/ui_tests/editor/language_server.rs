@@ -2,7 +2,9 @@ use std::time::Duration;
 
 use gpui::{Bounds, Modifiers, Pixels, Point};
 use tako_protocol::RpcError;
-use tako_protocol::language_server::{LanguageServer, RUST_ANALYZER_TOML};
+use tako_protocol::language_server::{
+    FilePlace, LanguageServer, LineSpan, PlaceKind, RUST_ANALYZER_TOML, TextPlace,
+};
 
 use super::*;
 use crate::link_state::LinkState;
@@ -11,6 +13,8 @@ use crate::shell;
 mod cards;
 mod definition;
 mod hover;
+mod list;
+mod menu;
 mod sync;
 
 const RETRY: &str = "src/retry.rs";
@@ -64,6 +68,29 @@ impl Repo {
         repo
     }
 
+    fn place(&self, path: &str, line: u32, column: u32) -> FilePlace {
+        let text = fs::read_to_string(self.file(path)).unwrap();
+        let text = text.lines().nth(line as usize).unwrap().to_string();
+        let name = text[column as usize..].chars();
+        let length = name.take_while(|letter| letter.is_alphanumeric()).count() as u32;
+        let indent = (text.len() - text.trim_start().len()) as u32;
+        FilePlace {
+            path: self.file(path),
+            at: TextPlace { line, column },
+            text: text.trim_start().to_string(),
+            name: LineSpan {
+                start: column - indent,
+                end: column - indent + length,
+            },
+        }
+    }
+
+    fn finds(&self, kind: PlaceKind, places: &[(&str, u32, u32)]) {
+        let places = places.iter();
+        let places = places.map(|(path, line, column)| self.place(path, *line, *column));
+        self.harness.takod.set_places(kind, places.collect());
+    }
+
     fn rust_server(&self, state: &str) -> Value {
         server(&self.worktree, "rust", state)
     }
@@ -72,6 +99,16 @@ impl Repo {
         let takod = &self.harness.takod;
         takod.notify_app(method::LANGUAGE_SERVER_CHANGED, Some(server));
         cx.run_until_parked();
+    }
+
+    fn list(&self, cx: &mut TestAppContext) -> Option<Vec<String>> {
+        let editor = self.editor(cx);
+        cx.read_entity(&editor, |editor, _| editor.list_text())
+    }
+
+    fn hover_card_place(&self, cx: &mut TestAppContext) -> Option<String> {
+        let editor = self.editor(cx);
+        cx.read_entity(&editor, |editor, _| editor.hover_card_place())
     }
 
     fn status(&self, cx: &mut TestAppContext) -> Option<String> {

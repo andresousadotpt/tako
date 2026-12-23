@@ -13,6 +13,7 @@ pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 pub const RUST_ANALYZER_TOML: &str = "rust-analyzer.toml";
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 pub const MAX_PROBLEMS: usize = 1_000;
+pub const MAX_PLACES: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -107,10 +108,18 @@ pub struct TextPlace {
     pub column: u32,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilePlace {
     pub path: PathBuf,
     pub at: TextPlace,
+    pub text: String,
+    pub name: LineSpan,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,10 +149,14 @@ pub struct LanguageServerPathParams {
     pub path: PathBuf,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceKind {
     Definition,
+    Declaration,
+    TypeDefinition,
+    Implementation,
+    Uses,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +170,7 @@ pub struct LanguageServerPlacesParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerPlaces {
     pub version: i32,
+    pub total: usize,
     pub places: Vec<FilePlace>,
 }
 

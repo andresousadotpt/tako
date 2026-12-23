@@ -2,38 +2,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lsp_types::{
-    Diagnostic, DiagnosticSeverity, GotoDefinitionResponse, Hover, HoverContents, Location,
-    MarkedString, Url,
-};
-use tako_protocol::language_server::{FilePlace, MAX_PROBLEMS, Problem, Severity};
+use lsp_types::{Diagnostic, DiagnosticSeverity, Hover, HoverContents, MarkedString, Url};
+use tako_protocol::language_server::{MAX_PROBLEMS, Problem, Severity};
 
 use super::documents::to_place;
 
 const FILE: &str = "file";
-const MOST_PLACES: usize = 1_000;
 const LONGEST_MESSAGE: usize = 1_000;
 const LONGEST_HOVER: usize = 100_000;
 const BIGGEST_FILE: u64 = 20 * 1024 * 1024;
-
-pub fn places(
-    answer: Option<GotoDefinitionResponse>,
-    text_of: impl Fn(&Path) -> Option<Arc<str>>,
-    shown_path: impl Fn(&Path) -> PathBuf,
-) -> Vec<FilePlace> {
-    locations(answer)
-        .into_iter()
-        .take(MOST_PLACES)
-        .filter_map(|location| {
-            let path = file_path(&location.uri)?;
-            let text = text_of(&path).unwrap_or_else(|| text_on_disk(&path));
-            Some(FilePlace {
-                at: to_place(&text, location.range.start),
-                path: shown_path(&path),
-            })
-        })
-        .collect()
-}
 
 pub fn file_path(url: &Url) -> Option<PathBuf> {
     (url.scheme() == FILE)
@@ -41,19 +18,7 @@ pub fn file_path(url: &Url) -> Option<PathBuf> {
         .flatten()
 }
 
-fn locations(answer: Option<GotoDefinitionResponse>) -> Vec<Location> {
-    match answer {
-        None => Vec::new(),
-        Some(GotoDefinitionResponse::Scalar(location)) => vec![location],
-        Some(GotoDefinitionResponse::Array(locations)) => locations,
-        Some(GotoDefinitionResponse::Link(links)) => links
-            .into_iter()
-            .map(|link| Location::new(link.target_uri, link.target_selection_range))
-            .collect(),
-    }
-}
-
-fn text_on_disk(path: &Path) -> Arc<str> {
+pub fn text_on_disk(path: &Path) -> Arc<str> {
     let is_small_file = fs::metadata(path)
         .is_ok_and(|metadata| metadata.is_file() && metadata.len() <= BIGGEST_FILE);
     let bytes = is_small_file.then(|| fs::read(path).ok()).flatten();
@@ -117,48 +82,8 @@ fn shortened(text: &str, most: usize) -> String {
 #[cfg(test)]
 mod tests {
     use lsp_types::{LanguageString, MarkupContent, MarkupKind, Position, Range};
-    use tako_protocol::language_server::TextPlace;
 
     use super::*;
-
-    fn location(path: &Path, line: u32, character: u32) -> Location {
-        let at = Position::new(line, character);
-        Location::new(Url::from_file_path(path).unwrap(), Range::new(at, at))
-    }
-
-    fn same(path: &Path) -> PathBuf {
-        path.to_path_buf()
-    }
-
-    #[test]
-    fn a_place_counts_bytes_in_the_text_you_have_open_or_the_one_on_disk() {
-        let folder = tempfile::tempdir().unwrap();
-        let on_disk = folder.path().join("disk.rs");
-        let open = folder.path().join("open.rs");
-        fs::write(&on_disk, "\n🐙 a").unwrap();
-        fs::write(&open, "old").unwrap();
-        let answer = GotoDefinitionResponse::Array(vec![
-            location(&on_disk, 1, 3),
-            location(&open, 0, 2),
-            location(&folder.path().join("gone.rs"), 4, 2),
-        ]);
-        let text_of = |path: &Path| (path == open).then(|| Arc::from("é a"));
-        let columns: Vec<TextPlace> = places(Some(answer), text_of, same)
-            .into_iter()
-            .map(|place| place.at)
-            .collect();
-        let place = |line, column| TextPlace { line, column };
-        assert_eq!(columns, [place(1, 5), place(0, 3), place(4, 0)]);
-    }
-
-    #[test]
-    fn a_place_that_isnt_a_file_is_left_out() {
-        let at = Range::default();
-        let answer = Location::new(Url::parse("bundled:///lib.d.ts").unwrap(), at);
-        let found = places(Some(GotoDefinitionResponse::Scalar(answer)), |_| None, same);
-        assert!(found.is_empty());
-        assert!(places(None, |_| None, same).is_empty());
-    }
 
     #[test]
     fn a_hover_is_markdown() {

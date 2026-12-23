@@ -7,12 +7,13 @@ use serde_json::{Value, json};
 
 use super::text::{self, apply, find, word_at};
 use super::{
-    Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, LAST_WORDS, NEVER_ANSWERS, PROBLEM,
-    framing,
+    Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION, LAST_WORDS,
+    NEVER_ANSWERS, PROBLEM, framing,
 };
 
 const CONFIGURATION: u64 = 1;
 const WATCH: u64 = 2;
+const TEXT_REQUESTS: &str = "textDocument/";
 
 struct Server<'a, O> {
     behavior: &'a Behavior,
@@ -58,7 +59,21 @@ impl<O: Write> Server<'_, O> {
                 self.capabilities = params["capabilities"].clone();
                 json!({ "capabilities": { "aNewerCapability": { "deep": true } } })
             }
-            "textDocument/definition" => self.definition(params),
+            method if method.starts_with(TEXT_REQUESTS) && has_null(params) => {
+                let error = json!({ "code": -32602, "message": "null isn't allowed" });
+                return self.send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }));
+            }
+            "textDocument/definition" if self.word(params) == HAS_NO_DEFINITION => Value::Null,
+            "textDocument/definition"
+            | "textDocument/declaration"
+            | "textDocument/typeDefinition" => self.definition(params),
+            "textDocument/implementation" => self.implementations(params),
+            "textDocument/references" => {
+                if self.word(params) == NEVER_ANSWERS {
+                    return Ok(());
+                }
+                self.uses(params)
+            }
             "textDocument/hover" => {
                 let word = self.word(params);
                 if word == CRASHES_ON_HOVER {
@@ -70,10 +85,6 @@ impl<O: Write> Server<'_, O> {
                 json!({ "contents": { "kind": "markdown", "value": format!("hover {word}") } })
             }
             "textDocument/diagnostic" => {
-                if params.get("identifier").is_some_and(Value::is_null) {
-                    let error = json!({ "code": -32602, "message": "null isn't allowed" });
-                    return self.send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }));
-                }
                 let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
                 let text = self.texts.get(uri).map(String::as_str).unwrap_or_default();
                 json!({ "kind": "full", "items": problems_in(text) })
@@ -164,6 +175,33 @@ impl<O: Write> Server<'_, O> {
         Value::Array(found)
     }
 
+    fn implementations(&self, params: &Value) -> Value {
+        let implements = format!("impl {} for", self.word(params));
+        self.every(&implements, "impl ".len(), |_, _| true)
+    }
+
+    fn uses(&self, params: &Value) -> Value {
+        let word = self.word(params);
+        let includes_declarations = params["context"]["includeDeclaration"] == true;
+        self.every(&word, 0, |text, start| {
+            includes_declarations || !text::declares(text, &word, start)
+        })
+    }
+
+    fn every(&self, wanted: &str, skip: usize, is_one: impl Fn(&str, &Value) -> bool) -> Value {
+        let mut found = Vec::new();
+        for (uri, text) in &self.texts {
+            for start in text::find_all(text, wanted, skip) {
+                if is_one(text, &start) {
+                    let end = text::end_of_the_word(text, &start);
+                    let range = json!({ "start": start, "end": end });
+                    found.push(json!({ "uri": uri, "range": range }));
+                }
+            }
+        }
+        Value::Array(found)
+    }
+
     fn word(&self, params: &Value) -> String {
         let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
         let text = self.texts.get(uri).map(String::as_str).unwrap_or_default();
@@ -180,6 +218,15 @@ impl<O: Write> Server<'_, O> {
 
     fn send(&mut self, message: &Value) -> io::Result<()> {
         framing::write(&mut self.output, message)
+    }
+}
+
+fn has_null(params: &Value) -> bool {
+    match params {
+        Value::Null => true,
+        Value::Array(items) => items.iter().any(has_null),
+        Value::Object(fields) => fields.values().any(has_null),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
     }
 }
 

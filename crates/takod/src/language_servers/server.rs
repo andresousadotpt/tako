@@ -268,11 +268,12 @@ impl Server {
     }
 
     fn ask(&mut self, daemon: &Arc<Daemon>, ask: Ask) {
-        match &self.running {
+        match &mut self.running {
             Some(running) if running.is_ready => {
                 running.ask(daemon, &self.place, &self.key, ask);
             }
             _ => {
+                self.waiting.retain(|older| !ask.is_newer_than(older));
                 self.waiting.push(ask);
                 self.start_if_stopped(daemon);
                 self.settle(daemon);

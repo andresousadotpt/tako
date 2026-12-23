@@ -81,7 +81,7 @@ pub fn server_note(
         }
         ServerState::NotInstalled => not_installed_note(server),
         ServerState::Starting => {
-            ServerNote::plain(format!("{name} is reading the repo…")).toned(StatusTone::Working)
+            ServerNote::plain(labels::reads_the_repo(server.language)).toned(StatusTone::Working)
         }
         ServerState::Running => running_note(server, problems),
         ServerState::Stopped => ServerNote::plain(format!(

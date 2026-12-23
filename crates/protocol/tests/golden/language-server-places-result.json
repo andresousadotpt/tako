@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"places":[{"at":{"column":6,"line":2},"path":"/Users/example/repos/api/src/retry.rs"}],"version":2}}
+{"id":1,"jsonrpc":"2.0","result":{"places":[{"at":{"column":6,"line":2},"name":{"end":15,"start":6},"path":"/Users/example/repos/api/src/retry.rs","text":"const MAX_DELAY: u32 = 5;"}],"total":1204,"version":2}}

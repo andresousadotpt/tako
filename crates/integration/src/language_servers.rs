@@ -10,8 +10,8 @@ use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
     FilePlace, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
     LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHoverParams,
-    LanguageServerOpenParams, LanguageServerPlacesParams, LanguageServerProblems, PlaceKind, RunIn,
-    ServerState, TextEdit, TextPlace,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerProblems, PlaceKind, RunIn, ServerState, TextEdit, TextPlace,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -172,15 +172,26 @@ impl Editor {
         version: i32,
         at: TextPlace,
     ) -> Result<Vec<FilePlace>, CallError> {
+        let found = self.places(PlaceKind::Definition, path, version, at)?;
+        Ok(found.places)
+    }
+
+    pub fn places(
+        &self,
+        kind: PlaceKind,
+        path: &Path,
+        version: i32,
+        at: TextPlace,
+    ) -> Result<LanguageServerPlaces, CallError> {
         let params = LanguageServerPlacesParams {
             path: path.to_path_buf(),
             version,
             at,
-            kind: PlaceKind::Definition,
+            kind,
         };
         let found = self.app().find_places(&params)?;
         assert_eq!(found.version, version);
-        Ok(found.places)
+        Ok(found)
     }
 
     pub fn hover(

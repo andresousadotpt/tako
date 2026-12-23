@@ -13,12 +13,15 @@ use gpui::{
 };
 use gpui_component::Rope;
 use gpui_component::input::{DefinitionProvider, EditorState, HoverProvider, RopeExt};
-use tako_protocol::language_server::{FilePlace, LanguageServerHoverParams, ServerState};
+use tako_protocol::language_server::{FilePlace, LanguageServerHoverParams, PlaceKind};
 use tako_terminal::address_to_open;
 
+use super::go_to::Wanted;
 use super::labels;
+use super::lookup::AskedBy;
 use super::places::place_at;
 use crate::editor::folders::SessionFolders;
+use crate::editor::labels::{FIND_USES, GO_TO_DEFINITION};
 use crate::editor::open_files::{FileKey, shown_path};
 use crate::editor::view::EditorView;
 use crate::parts::hover_card;
@@ -31,6 +34,8 @@ pub struct HoverCard {
     pub(super) word: Range<usize>,
     about: SharedString,
     defined_in: Option<SharedString>,
+    uses: usize,
+    _counts_the_uses: Task<()>,
     caret: usize,
     scrolled_to: Point<Pixels>,
     drawn: Rc<Cell<Bounds<Pixels>>>,
@@ -91,21 +96,27 @@ impl DefinitionProvider for Hooks {
         _: &mut Window,
         cx: &mut App,
     ) -> Task<gpui::Result<Vec<LocationLink>>> {
-        let finding = self.view.update(cx, |view, cx| {
-            text.word_range(offset)?;
-            view.close_hover_card(cx);
-            view.find_definitions(&self.file.path, text, offset, cx)
-        });
-        cx.spawn(async move |_| {
-            let found = match finding {
-                Ok(Some(finding)) => finding.await,
-                _ => None,
-            };
-            let has_a_definition = found.is_some_and(|found| !found.is_empty());
-            Ok(match has_a_definition {
-                true => vec![only_for_the_underline()?],
-                false => Vec::new(),
-            })
+        let view = self.view.upgrade();
+        let answers = view.is_some_and(|view| view.read(cx).a_server_answers(cx));
+        if text.word_range(offset).is_none() || !answers {
+            return Task::ready(Ok(Vec::new()));
+        }
+        let (view, path, text) = (self.view.clone(), self.file.path.clone(), text.clone());
+        cx.spawn(async move |cx| {
+            view.update(cx, |view, cx| view.close_hover_card(cx))?;
+            for kind in [PlaceKind::Definition, PlaceKind::Uses] {
+                let by = AskedBy::TheMouse;
+                let finding = view.update(cx, |view, cx| {
+                    view.find_places(kind, by, &path, &text, offset, cx)
+                })?;
+                let Some(finding) = finding else {
+                    break;
+                };
+                if finding.await.is_some_and(|found| found.total > 0) {
+                    return Ok(vec![only_for_the_underline()?]);
+                }
+            }
+            Ok(Vec::new())
         })
     }
 }
@@ -120,6 +131,13 @@ fn only_for_the_underline() -> gpui::Result<LocationLink> {
 }
 
 impl HoverCard {
+    fn place(&self) -> Option<String> {
+        let used_in = (self.uses > 0).then(|| labels::used_in(self.uses));
+        let place = [self.defined_in.as_ref().map(ToString::to_string), used_in];
+        let place: Vec<String> = place.into_iter().flatten().collect();
+        (!place.is_empty()).then(|| place.join(" · "))
+    }
+
     fn is_under(&self, mouse: Point<Pixels>) -> bool {
         self.drawn.get().contains(&mouse)
     }
@@ -141,16 +159,11 @@ impl EditorView {
             .as_ref()
             .is_some_and(|card| card.word == word || card.is_under(mouse));
         let is_covered = self.menu.is_some() || self.language.card.is_some();
-        let answers = self.shown_server(cx).is_some_and(|server| {
-            matches!(
-                server.state,
-                ServerState::Starting | ServerState::Running | ServerState::Stopped
-            )
-        });
-        if is_shown_already || is_covered || !answers || !self.shows(file) {
+        if is_shown_already || is_covered || !self.a_server_answers(cx) || !self.shows(file) {
             return None;
         }
-        let definitions = self.find_definitions(&file.path, text, offset, cx)?;
+        let (kind, by) = (PlaceKind::Definition, AskedBy::TheMouse);
+        let definitions = self.find_places(kind, by, &file.path, text, offset, cx)?;
         let link = self.language.links.get_mut(&file.path)?;
         let (sent, at) = (link.when_sent(), place_at(text, offset));
         let asked = Asked {
@@ -160,6 +173,7 @@ impl EditorView {
         };
         let folders = self.files.get(file)?.folders.clone();
         let connection = self.connection.clone();
+        let text = text.clone();
         Some(cx.spawn(async move |view, cx| {
             let Ok(version) = sent.await else {
                 return;
@@ -179,12 +193,12 @@ impl EditorView {
             let Some(about) = about else {
                 return;
             };
-            let first = places.and_then(|places| places.first().cloned());
+            let first = places.and_then(|found| found.places.first().cloned());
             let defined_in = cx
                 .background_spawn(async move { first.map(|first| path_of(&first, &folders)) })
                 .await;
             view.update(cx, |view, cx| {
-                view.show_hover_card(asked, about.into(), defined_in, cx)
+                view.show_hover_card(asked, about.into(), defined_in, &text, cx)
             })
             .ok();
         }))
@@ -195,6 +209,7 @@ impl EditorView {
         asked: Asked,
         about: SharedString,
         defined_in: Option<SharedString>,
+        text: &Rope,
         cx: &mut Context<EditorView>,
     ) {
         let is_same_text = self
@@ -207,9 +222,13 @@ impl EditorView {
             return;
         };
         let state = file.text.read(cx);
+        let (caret, scrolled_to) = (state.cursor(), state.scroll_offset());
+        let counts_the_uses = self.count_the_uses(&asked, text, cx);
         self.language.hover = Some(HoverCard {
-            caret: state.cursor(),
-            scrolled_to: state.scroll_offset(),
+            uses: 0,
+            _counts_the_uses: counts_the_uses,
+            caret,
+            scrolled_to,
             file: asked.file,
             word: asked.word,
             about,
@@ -217,6 +236,31 @@ impl EditorView {
             drawn: Rc::default(),
         });
         cx.notify();
+    }
+
+    fn count_the_uses(
+        &mut self,
+        asked: &Asked,
+        text: &Rope,
+        cx: &mut Context<EditorView>,
+    ) -> Task<()> {
+        let (kind, by) = (PlaceKind::Uses, AskedBy::TheMouse);
+        let (path, offset) = (&asked.file.path, asked.word.start);
+        let Some(finding) = self.find_places(kind, by, path, text, offset, cx) else {
+            return Task::ready(());
+        };
+        cx.spawn(async move |view, cx| {
+            let Some(found) = finding.await else {
+                return;
+            };
+            view.update(cx, |view, cx| {
+                if let Some(card) = view.language.hover.as_mut() {
+                    card.uses = found.total;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
     }
 
     pub(in crate::editor) fn close_hover_card(&mut self, cx: &mut Context<EditorView>) {
@@ -228,6 +272,11 @@ impl EditorView {
     #[cfg(test)]
     pub fn hovered_file(&self) -> Option<SharedString> {
         self.language.hover.as_ref()?.defined_in.clone()
+    }
+
+    #[cfg(test)]
+    pub fn hover_card_place(&self) -> Option<String> {
+        self.language.hover.as_ref()?.place()
     }
 
     pub(super) fn hover_card_still_fits(&self, card: &HoverCard, cx: &App) -> bool {
@@ -257,15 +306,24 @@ impl EditorView {
         let start = card.word.start;
         let about = crate::markdown::markdown("hover-text", card.about.clone())
             .on_link_click(open_https_links);
-        let go = card.defined_in.is_some().then(|| {
-            hover_card::action("F12", labels::GO_TO_DEFINITION, cx)
+        let go = |wanted: Wanted| {
+            cx.listener(move |view, _: &ClickEvent, window, cx| {
+                view.go_to(wanted, start, window, cx)
+            })
+        };
+        let place = card.place();
+        let go_to_definition = card.defined_in.is_some().then(|| {
+            hover_card::main_action("F12", GO_TO_DEFINITION, cx)
                 .debug_selector(|| "hover-go-to-definition".to_string())
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    view.go_to_the_definition_at(start, window, cx)
-                }))
-                .into_any_element()
+                .on_click(go(Wanted::DefinitionOrUses))
         });
-        let shown = hover_card::hover_card(about, card.defined_in.clone(), go, cx)
+        let find_uses = place.is_some().then(|| {
+            hover_card::other_action("⇧F12", FIND_USES, cx)
+                .debug_selector(|| "hover-find-uses".to_string())
+                .on_click(go(Wanted::Only(PlaceKind::Uses)))
+        });
+        let actions = go_to_definition.into_iter().chain(find_uses).collect();
+        let shown = hover_card::hover_card(about, place.map(SharedString::from), actions, cx)
             .debug_selector(|| "hover-card".to_string())
             .occlude()
             .child(watch_the_mouse(word, card.drawn.clone(), cx));

@@ -29,8 +29,8 @@ use tako_protocol::language_server::{
     LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
     LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPathParams,
     LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerProblems,
-    LanguageServerStartParams, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RunIn,
-    ServerState, Severity, TextEdit, TextPlace,
+    LanguageServerStartParams, LineSpan, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram,
+    RunIn, ServerState, Severity, TextEdit, TextPlace,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -491,7 +491,7 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     path: rust_file(),
                     version: 2,
                     at: place(6, 9),
-                    kind: PlaceKind::Definition,
+                    kind: PlaceKind::Uses,
                 })),
             ),
         ),
@@ -499,9 +499,12 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
             "language-server-places-result",
             result(LanguageServerPlaces {
                 version: 2,
+                total: 1_204,
                 places: vec![FilePlace {
                     path: rust_file(),
                     at: place(2, 6),
+                    text: "const MAX_DELAY: u32 = 5;".to_string(),
+                    name: LineSpan { start: 6, end: 15 },
                 }],
             }),
         ),

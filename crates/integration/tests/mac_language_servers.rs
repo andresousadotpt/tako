@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, write};
 use tako_protocol::language_server::{
-    FilePlace, LanguageServerProblems, RunIn, ServerState, Severity, TextPlace,
+    FilePlace, LanguageServerPlaces, LanguageServerProblems, PlaceKind, RunIn, ServerState,
+    Severity, TextPlace,
 };
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
@@ -92,6 +93,17 @@ impl Project {
         }
     }
 
+    fn run(&self, file: &str) -> PathBuf {
+        let file = self.path(file);
+        self.editor.open_text(&file);
+        self.editor.choose(&file, RunIn::YourFolder, RunIn::Off);
+        file
+    }
+
+    fn places(&self, kind: PlaceKind, file: &Path, at: TextPlace) -> LanguageServerPlaces {
+        self.editor.places(kind, file, 1, at).unwrap()
+    }
+
     fn problems_of(&self, version: i32) -> LanguageServerProblems {
         loop {
             let found = self.editor.next_problems();
@@ -165,4 +177,110 @@ fn tsc_shows_the_problems_of_your_unsaved_text_and_of_other_files() {
 
     std::fs::write(&tools, "export function delay(_: string) {}\n").unwrap();
     assert_eq!(project.problems_of(2).problems, []);
+}
+
+fn lines(found: &LanguageServerPlaces) -> Vec<(String, u32, &str, &str)> {
+    let shown = |place: &FilePlace| place.path.file_name().unwrap().display().to_string();
+    found
+        .places
+        .iter()
+        .map(|place| {
+            let name = &place.text[place.name.start as usize..place.name.end as usize];
+            (shown(place), place.at.line, name, place.text.as_str())
+        })
+        .collect()
+}
+
+fn line<'a>(
+    file: &str,
+    line: u32,
+    name: &'a str,
+    text: &'a str,
+) -> (String, u32, &'a str, &'a str) {
+    (file.to_string(), line, name, text)
+}
+
+const USES_IN_TYPESCRIPT: [(&str, &str); 3] = [
+    ("tsconfig.json", "{ \"include\": [\"src\"] }"),
+    (
+        "src/time.ts",
+        "export function sleep(ms: number) {}\nexport interface Shape {}\nexport class Square implements Shape {}\nexport const lonely = 1;\n",
+    ),
+    (
+        "src/net.ts",
+        "import { Shape, sleep } from \"./time\";\n  sleep(1);\nlet shape: Shape;\n",
+    ),
+];
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_answers_a_definition_with_its_own_place_and_finds_its_uses() {
+    let project = project(&USES_IN_TYPESCRIPT);
+    let time = project.run("src/time.ts");
+    let name = place(0, 18);
+    let itself = project.definition(&time, name);
+    assert_eq!((&itself[0].path, itself[0].at), (&time, place(0, 16)));
+
+    let uses = project.places(PlaceKind::Uses, &time, name);
+    let import = "import { Shape, sleep } from \"./time\";";
+    let expected = [
+        line("net.ts", 0, "sleep", import),
+        line("net.ts", 1, "sleep", "sleep(1);"),
+    ];
+    assert_eq!(lines(&uses), expected);
+
+    let net = project.path("src/net.ts");
+    project.editor.open_text(&net);
+    let from_a_use = project.places(PlaceKind::Uses, &net, place(1, 4));
+    assert_eq!(lines(&from_a_use), expected);
+
+    let unused = project.places(PlaceKind::Uses, &time, place(3, 14));
+    assert_eq!((unused.total, unused.places), (0, Vec::new()));
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_finds_types_and_implementations() {
+    let project = project(&USES_IN_TYPESCRIPT);
+    let net = project.run("src/net.ts");
+    project.definition(&net, place(1, 4));
+    let kind_of = project.places(PlaceKind::TypeDefinition, &net, place(2, 5));
+    let interface = line("time.ts", 1, "Shape", "export interface Shape {}");
+    assert_eq!(lines(&kind_of), [interface]);
+    let implementations = project.places(PlaceKind::Implementation, &net, place(2, 13));
+    let class = line(
+        "time.ts",
+        2,
+        "Square",
+        "export class Square implements Shape {}",
+    );
+    assert_eq!(lines(&implementations), [class]);
+}
+
+const USES_IN_RUST: [(&str, &str); 3] = [
+    ("Cargo.toml", CARGO),
+    (
+        "src/tools.rs",
+        "pub trait Wait {}\npub struct Fixed;\nimpl Wait for Fixed {}\npub fn delay() {}\n",
+    ),
+    ("src/main.rs", "mod tools;\nfn main() { tools::delay(); }\n"),
+];
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_finds_the_uses_and_the_declaration_of_a_definition() {
+    let project = project(&USES_IN_RUST);
+    let main = project.run("src/main.rs");
+    let call = place(1, 20);
+    assert_eq!(project.definition(&main, call)[0].at, place(3, 7));
+    let declaration = project.places(PlaceKind::Declaration, &main, call);
+    assert_eq!(declaration.places[0].at, place(3, 7));
+
+    let tools = project.path("src/tools.rs");
+    project.editor.open_text(&tools);
+    let uses = project.places(PlaceKind::Uses, &tools, place(3, 8));
+    let call = line("main.rs", 1, "delay", "fn main() { tools::delay(); }");
+    assert_eq!(lines(&uses), [call]);
+    let implementations = project.places(PlaceKind::Implementation, &tools, place(0, 11));
+    assert_eq!(implementations.total, 1);
 }

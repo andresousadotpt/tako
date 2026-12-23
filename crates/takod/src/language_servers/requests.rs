@@ -1,0 +1,96 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use tokio::task::AbortHandle;
+
+use super::running::Question;
+
+#[derive(Default)]
+pub struct Requests {
+    newest: HashMap<(PathBuf, Question), AbortHandle>,
+}
+
+impl Requests {
+    pub fn start(
+        &mut self,
+        file: &Path,
+        question: Question,
+        request: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let newer = tokio::spawn(request).abort_handle();
+        let older = self.newest.insert((file.to_path_buf(), question), newer);
+        if let Some(older) = older {
+            older.abort();
+        }
+    }
+
+    pub fn close(&mut self, file: &Path) {
+        self.newest.retain(|(asked, _), request| {
+            let is_closed = asked == file;
+            if is_closed {
+                request.abort();
+            }
+            !is_closed
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tako_protocol::language_server::PlaceKind;
+    use tokio::sync::oneshot;
+
+    use super::*;
+
+    const USES: Question = Question::Places(PlaceKind::Uses);
+
+    struct Asked {
+        answer: oneshot::Receiver<()>,
+        _server: oneshot::Sender<()>,
+    }
+
+    fn ask(requests: &mut Requests, file: &str, question: Question) -> Asked {
+        let (server, from_server) = oneshot::channel();
+        let (reply, answer) = oneshot::channel();
+        requests.start(Path::new(file), question, async move {
+            if from_server.await.is_ok() {
+                let _ = reply.send(());
+            }
+        });
+        Asked {
+            answer,
+            _server: server,
+        }
+    }
+
+    async fn is_cancelled(asked: &mut Asked) -> bool {
+        tokio::task::yield_now().await;
+        matches!(
+            asked.answer.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        )
+    }
+
+    #[tokio::test]
+    async fn a_newer_request_of_the_same_kind_and_file_cancels_the_older_one() {
+        let mut requests = Requests::default();
+        let mut older = ask(&mut requests, "/work/a.rs", USES);
+        let mut hover = ask(&mut requests, "/work/a.rs", Question::Hover);
+        let mut elsewhere = ask(&mut requests, "/work/b.rs", USES);
+        let mut newer = ask(&mut requests, "/work/a.rs", USES);
+        assert!(is_cancelled(&mut older).await);
+        for asked in [&mut hover, &mut elsewhere, &mut newer] {
+            assert!(!is_cancelled(asked).await);
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_a_file_cancels_its_requests() {
+        let mut requests = Requests::default();
+        let mut closed = ask(&mut requests, "/work/a.rs", USES);
+        let mut open = ask(&mut requests, "/work/b.rs", USES);
+        requests.close(Path::new("/work/a.rs"));
+        assert!(is_cancelled(&mut closed).await);
+        assert!(!is_cancelled(&mut open).await);
+    }
+}

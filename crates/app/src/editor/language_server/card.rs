@@ -2,8 +2,8 @@ use std::path::Path;
 
 use gpui::{
     AnyElement, App, AppContext, ClipboardItem, Context, Div, EventEmitter, FocusHandle,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString, Styled, Window,
-    div, px,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString, Styled, Task,
+    Window, div, px,
 };
 use tako_protocol::language_server::{
     LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams, ServerState,
@@ -79,13 +79,9 @@ impl EditorView {
     }
 
     fn what_to_say(&self, file: &OpenFile, cx: &App) -> Option<ServerNote> {
-        let has_no_definition = self
-            .language
-            .no_definition
-            .as_ref()
-            .is_some_and(|asked| asked.file == file.key);
-        if has_no_definition {
-            return Some(ServerNote::plain(labels::NO_DEFINITION_FOUND));
+        let found_none = self.language.found_none.as_ref();
+        if let Some(asked) = found_none.filter(|asked| asked.file == file.key) {
+            return Some(ServerNote::plain(labels::found_none(asked.kind)));
         }
         let link = self.shown_link()?;
         if !self.language.shown.is_connected {
@@ -169,9 +165,17 @@ impl EditorView {
     }
 
     fn start_the_shown_server(&mut self, cx: &mut Context<EditorView>) {
-        let Some(server) = self.shown_link().and_then(|link| link.server.clone()) else {
-            return;
-        };
+        let server = self.shown_link().and_then(|link| link.server.clone());
+        if let Some(server) = server {
+            self.start_the_server(server, cx).detach();
+        }
+    }
+
+    pub(super) fn start_the_server(
+        &self,
+        server: ServerKey,
+        cx: &mut Context<EditorView>,
+    ) -> Task<()> {
         let starting = self.connection.update(cx, |connection, cx| {
             connection.start_language_server(server, cx)
         });
@@ -180,7 +184,6 @@ impl EditorView {
                 tracing::warn!(%error, "can't start the language server again");
             }
         })
-        .detach();
     }
 
     fn open_card(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<EditorView>) {
@@ -368,11 +371,16 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
-        let has_something_open = self.language.hover.is_some() || self.language.card.is_some();
-        if event.keystroke.key == "escape" && has_something_open {
+        if event.keystroke.key != "escape" || self.menu.is_some() {
+            return;
+        }
+        if self.language.hover.is_some() || self.language.card.is_some() {
             cx.stop_propagation();
             self.close_hover_card(cx);
             self.close_card(window, cx);
+        } else if self.shown_list().is_some() {
+            cx.stop_propagation();
+            self.close_list(window, cx);
         }
     }
 

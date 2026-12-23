@@ -1,10 +1,14 @@
 pub mod card;
 mod choice;
 mod choice_card;
-mod definition;
+pub(super) mod go_to;
 mod hover;
 mod labels;
 mod link;
+mod lookup;
+mod place_list;
+mod place_list_view;
+mod place_rows;
 pub(super) mod places;
 mod review_card;
 mod status;
@@ -13,12 +17,14 @@ mod sync;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use futures::channel::oneshot;
 use tako_protocol::language_server::LanguageServer;
 
 use self::card::Card;
-use self::definition::NoDefinition;
+use self::go_to::{Asking, FoundNone};
 use self::hover::HoverCard;
 use self::link::Link;
+use self::place_list::{LitName, PlaceList};
 
 #[derive(Default)]
 pub struct LanguageTools {
@@ -27,7 +33,11 @@ pub struct LanguageTools {
     shown: Shown,
     hover: Option<HoverCard>,
     card: Option<Card>,
-    no_definition: Option<NoDefinition>,
+    found_none: Option<FoundNone>,
+    asking: Option<Asking>,
+    list: Option<PlaceList>,
+    lit_name: Option<LitName>,
+    wait_for_takod: Vec<oneshot::Sender<()>>,
 }
 
 #[derive(Default, PartialEq)]

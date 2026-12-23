@@ -2,34 +2,40 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lsp_types::request::{GotoDefinition, HoverRequest};
+use lsp_types::request::{
+    GotoDeclaration, GotoDefinition, GotoImplementation, GotoTypeDefinition, HoverRequest,
+    References, Request as ServerRequest,
+};
 use lsp_types::{
-    FileChangeType, GotoDefinitionParams, HoverParams, TextDocumentContentChangeEvent,
-    TextDocumentIdentifier, TextDocumentPositionParams,
+    FileChangeType, GotoDefinitionParams, GotoDefinitionResponse, HoverParams, Location,
+    ReferenceContext, ReferenceParams, TextDocumentContentChangeEvent, TextDocumentIdentifier,
+    TextDocumentPositionParams,
 };
 use tako_protocol::RpcError;
-use tako_protocol::language_server::{FilePlace, Language, TextPlace};
+use tako_protocol::language_server::{Language, PlaceKind, TextPlace};
 use tokio::sync::{mpsc, oneshot};
 
 use super::answers;
 use super::client::{Client, Event, url};
 use super::documents::{Document, to_position};
+use super::found_places::{Files, FoundPlaces, found_places, locations, without};
 use super::place::Place;
 use super::pool::ServerKey;
 use super::problem_requests::ProblemRequests;
+use super::requests::Requests;
 use super::start_options;
 use super::texts::OpenText;
 use crate::daemon::Daemon;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Question {
-    Definition,
+    Places(PlaceKind),
     Hover,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    Places(Vec<FilePlace>),
+    Places(FoundPlaces),
     Hover(Option<String>),
 }
 
@@ -40,6 +46,12 @@ pub struct Ask {
     pub at: TextPlace,
     pub question: Question,
     pub reply: oneshot::Sender<Result<Answer, RpcError>>,
+}
+
+impl Ask {
+    pub fn is_newer_than(&self, older: &Ask) -> bool {
+        self.file == older.file && self.question == older.question
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +69,7 @@ pub struct Running {
     has_read_the_repo: bool,
     opened: HashMap<PathBuf, Opened>,
     problem_requests: Option<ProblemRequests>,
+    requests: Requests,
 }
 
 impl Running {
@@ -78,6 +91,7 @@ impl Running {
             has_read_the_repo: language == Language::Typescript,
             opened: HashMap::new(),
             problem_requests,
+            requests: Requests::default(),
         }
     }
 
@@ -154,6 +168,7 @@ impl Running {
 
     pub fn close(&mut self, file: &Path) {
         if self.opened.remove(file).is_some() {
+            self.requests.close(file);
             self.client.close(file);
         }
     }
@@ -164,7 +179,7 @@ impl Running {
             .is_some_and(|opened| opened.version == version)
     }
 
-    pub fn ask(&self, daemon: &Arc<Daemon>, place: &Place, key: &ServerKey, ask: Ask) {
+    pub fn ask(&mut self, daemon: &Arc<Daemon>, place: &Place, key: &ServerKey, ask: Ask) {
         let asked_version = Opened {
             opening: ask.opening,
             version: ask.document.version,
@@ -179,7 +194,8 @@ impl Running {
             place: place.clone(),
         };
         let (daemon, key) = (Arc::clone(daemon), key.clone());
-        tokio::spawn(async move {
+        let (file, question) = (ask.file.clone(), ask.question);
+        self.requests.start(&file, question, async move {
             let answer = request.answer(&ask).await;
             let answer =
                 answer.unwrap_or_else(|Gone| Err(daemon.language_servers().not_ready(&key)));
@@ -196,6 +212,30 @@ struct Request {
 
 struct Gone;
 
+struct OpenFiles {
+    daemon: Arc<Daemon>,
+    place: Place,
+    asked: PathBuf,
+    asked_text: Arc<str>,
+}
+
+impl Files for OpenFiles {
+    fn open_text(&self, path: &Path) -> Option<Arc<str>> {
+        if path == self.asked {
+            return Some(Arc::clone(&self.asked_text));
+        }
+        let open = self.daemon.language_servers().text(path)?;
+        Some(open.document.text)
+    }
+
+    fn shown_path(&self, path: &Path) -> PathBuf {
+        match self.daemon.language_servers().text(path) {
+            Some(open) => open.path,
+            None => self.place.shown_path(path),
+        }
+    }
+}
+
 impl Request {
     async fn answer(self, ask: &Ask) -> Result<Result<Answer, RpcError>, Gone> {
         let Some(uri) = url(&ask.file) else {
@@ -206,37 +246,62 @@ impl Request {
             position: to_position(&ask.document.text, ask.at),
         };
         match ask.question {
-            Question::Definition => self.definition(ask, at).await,
+            Question::Places(kind) => self.places(kind, ask, at).await,
             Question::Hover => self.hover(at).await,
         }
     }
 
-    async fn definition(
+    async fn places(
         self,
+        kind: PlaceKind,
         ask: &Ask,
         at: TextDocumentPositionParams,
     ) -> Result<Result<Answer, RpcError>, Gone> {
+        let found = match kind {
+            PlaceKind::Definition => self.go_to::<GotoDefinition>(at).await?,
+            PlaceKind::Declaration => self.go_to::<GotoDeclaration>(at).await?,
+            PlaceKind::TypeDefinition => self.go_to::<GotoTypeDefinition>(at).await?,
+            PlaceKind::Implementation => self.go_to::<GotoImplementation>(at).await?,
+            PlaceKind::Uses => self.uses(at).await?,
+        };
+        let files = OpenFiles {
+            daemon: self.daemon,
+            place: self.place,
+            asked: ask.file.clone(),
+            asked_text: Arc::clone(&ask.document.text),
+        };
+        let places = tokio::task::spawn_blocking(move || found_places(kind, found, &files));
+        Ok(places
+            .await
+            .map(Answer::Places)
+            .map_err(|error| RpcError::internal(error.to_string())))
+    }
+
+    async fn go_to<R>(&self, at: TextDocumentPositionParams) -> Result<Vec<Location>, Gone>
+    where
+        R: ServerRequest<Params = GotoDefinitionParams, Result = Option<GotoDefinitionResponse>>,
+    {
         let params = GotoDefinitionParams {
             text_document_position_params: at,
             work_done_progress_params: Default::default(),
             partial_result_params: Default::default(),
         };
-        let found = or_nothing(self.client.request::<GotoDefinition>(params).await)?;
-        let (file, text) = (ask.file.clone(), Arc::clone(&ask.document.text));
-        let places = tokio::task::spawn_blocking(move || {
-            let open_text = |path: &Path| {
-                if path == file {
-                    return Some(Arc::clone(&text));
-                }
-                let open = self.daemon.language_servers().text(path)?;
-                Some(open.document.text)
-            };
-            answers::places(found, open_text, |path| self.place.shown_path(path))
-        });
-        Ok(places
-            .await
-            .map(Answer::Places)
-            .map_err(|error| RpcError::internal(error.to_string())))
+        or_nothing(self.client.request::<R>(params).await).map(locations)
+    }
+
+    async fn uses(&self, at: TextDocumentPositionParams) -> Result<Vec<Location>, Gone> {
+        let definitions = self.go_to::<GotoDefinition>(at.clone()).await?;
+        let can_leave_out_the_definition = !definitions.is_empty();
+        let params = ReferenceParams {
+            text_document_position: at,
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+            context: ReferenceContext {
+                include_declaration: can_leave_out_the_definition,
+            },
+        };
+        let uses = or_nothing(self.client.request::<References>(params).await)?;
+        Ok(without(uses.unwrap_or_default(), &definitions))
     }
 
     async fn hover(self, at: TextDocumentPositionParams) -> Result<Result<Answer, RpcError>, Gone> {

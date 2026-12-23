@@ -27,6 +27,7 @@ use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::pin::{PinText, pin};
+use crate::parts::place_list::{self, PlaceLine};
 use crate::parts::pull_request_chip::pull_request_chip;
 use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
@@ -45,7 +46,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 1700.0;
+pub const HEIGHT: f32 = 1920.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -112,6 +113,7 @@ impl Render for PartsSheet {
             )
             .child(editor_parts(cx))
             .child(language_server_parts(cx))
+            .child(places(cx))
     }
 }
 
@@ -534,7 +536,10 @@ fn language_server_parts(cx: &App) -> Div {
         "sheet-hover",
         SharedString::from("```typescript\nfunction sleep(ms: number): Promise<void>\n```"),
     );
-    let go = hover_card::action("F12", "Go to definition", cx).into_any_element();
+    let actions = vec![
+        hover_card::main_action("F12", "Go to definition", cx),
+        hover_card::other_action("⇧F12", "Find uses", cx),
+    ];
     section(
         "Radio list, status notes, diff lines, and hover card",
         row()
@@ -562,9 +567,73 @@ fn language_server_parts(cx: &App) -> Div {
             )
             .child(hover_card::hover_card(
                 about,
-                Some("lib/time.ts".into()),
-                Some(go),
+                Some("lib/time.ts · used in 4 places".into()),
+                actions,
                 cx,
+            )),
+        cx,
+    )
+}
+
+fn places(cx: &App) -> Div {
+    let title = |count: Option<&'static str>| {
+        let close = place_list::close_button(cx);
+        let count = count.map(SharedString::from);
+        place_list::head("Uses of", "sleep".into(), count, close, cx)
+    };
+    let line = |number: &'static str, text: &'static str, is_picked| {
+        let start = text.find("sleep").unwrap_or_default();
+        let line = PlaceLine {
+            number: number.into(),
+            text: text.into(),
+            name: start..start + "sleep".len(),
+            colors: Vec::new(),
+            is_picked,
+        };
+        place_list::place_row(line, cx)
+    };
+    let badge = "github.com/acme/sync-service";
+    let rows = div()
+        .child(place_list::file_row(
+            Some(badge),
+            "lib/net.ts".into(),
+            2,
+            true,
+            cx,
+        ))
+        .child(line("2", "import { sleep } from \"./time\"", false))
+        .child(line("15", "await sleep(interval)", true));
+    let failed = place_list::Message {
+        title: "tako can't find the uses".into(),
+        detail: "TypeScript stopped before it answered.".into(),
+        buttons: vec![
+            button("sheet-find-again", "Try again", ButtonKind::Secondary, cx),
+            button(
+                "sheet-ask-about-uses",
+                ASK_AN_AGENT,
+                ButtonKind::Secondary,
+                cx,
+            ),
+        ],
+        error: None,
+    };
+    let shown = |head, body| {
+        div()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .w(px(560.))
+            .h(px(180.))
+            .child(place_list::place_list(head, body, cx).h_full())
+    };
+    section(
+        "List of places",
+        row()
+            .items_start()
+            .child(shown(title(Some("2 in 1 file")), rows.into_any_element()))
+            .child(shown(
+                title(None),
+                place_list::message(failed, cx).into_any_element(),
             )),
         cx,
     )

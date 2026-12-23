@@ -1,5 +1,5 @@
 use gpui::{
-    AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
+    App, Div, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, div, px, rems,
 };
 use gpui_component::text::{TextView, TextViewStyle};
@@ -13,8 +13,8 @@ const TALLEST_TEXT: f32 = 240.;
 
 pub fn hover_card(
     about: TextView,
-    defined_in: Option<SharedString>,
-    action: Option<AnyElement>,
+    place: Option<SharedString>,
+    actions: Vec<Stateful<Div>>,
     cx: &App,
 ) -> Div {
     let palette = cx.palette();
@@ -25,15 +25,15 @@ pub fn hover_card(
         .px(px(12.))
         .py(px(11.))
         .child(text(about, cx))
-        .children(defined_in.map(|path| {
+        .children(place.map(|place| {
             div()
                 .debug_selector(|| "hover-file".to_string())
                 .truncate()
                 .text_role(TextRole::Small, cx)
                 .text_color(hsla(palette.muted))
-                .child(path)
+                .child(place)
         }))
-        .children(action)
+        .children((!actions.is_empty()).then(|| div().flex().gap_4().children(actions)))
 }
 
 fn text(about: TextView, cx: &App) -> impl IntoElement {
@@ -58,14 +58,29 @@ fn text(about: TextView, cx: &App) -> impl IntoElement {
         .child(about.style(style).code_block_actions(|_, _, _| gpui::Empty))
 }
 
-pub fn action(keys: &'static str, label: &'static str, cx: &App) -> Stateful<Div> {
+pub fn main_action(keys: &'static str, label: &'static str, cx: &App) -> Stateful<Div> {
+    let blue = hsla(cx.palette().tako_blue_text);
+    action(keys, label, blue, blue).text_role(TextRole::Section, cx)
+}
+
+pub fn other_action(keys: &'static str, label: &'static str, cx: &App) -> Stateful<Div> {
+    let palette = cx.palette();
+    let (muted, gray) = (hsla(palette.muted), hsla(palette.label));
+    action(keys, label, muted, gray).text_role(TextRole::Small, cx)
+}
+
+fn action(
+    keys: &'static str,
+    label: &'static str,
+    keys_color: Hsla,
+    label_color: Hsla,
+) -> Stateful<Div> {
     div()
         .id(label)
         .flex()
-        .gap(px(6.))
+        .gap(px(5.))
         .cursor_pointer()
-        .text_role(TextRole::Section, cx)
-        .text_color(hsla(cx.palette().tako_blue_text))
-        .child(keys)
+        .text_color(label_color)
+        .child(div().text_color(keys_color).child(keys))
         .child(label)
 }
