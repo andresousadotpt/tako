@@ -49,6 +49,7 @@ mod side_pane;
 mod start_again;
 mod stop_and_folders;
 mod terminal;
+mod top_bar;
 mod trust;
 mod unsent_text;
 
@@ -1551,7 +1552,7 @@ fn a_mode_no_arm_offers_keeps_the_old_mode_and_shows_the_error(cx: &mut TestAppC
         RpcError::mode_not_offered(PermissionMode::ReadOnly),
     );
     pick_mode(&harness, "mode-option-read-only", cx);
-    assert!(harness.is_on_screen("mode-error", cx));
+    assert!(harness.is_on_screen("header-error", cx));
     assert!(!harness.is_on_screen("composer-error", cx));
     assert_eq!(shown_mode(&harness, cx), Some(PermissionMode::Ask));
 }

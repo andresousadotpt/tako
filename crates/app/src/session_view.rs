@@ -13,7 +13,7 @@ use gpui_base::ElementExt;
 use gpui_component::Size;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_component::select::{Select, SelectEvent, SelectState};
+use gpui_component::select::{SelectEvent, SelectState};
 use jiff::tz::TimeZone;
 use tako_app::live_sessions::{Ending, History, LiveSession};
 use tako_protocol::agent::{Agent, AgentState, PermissionMode, shown_name};
@@ -43,12 +43,11 @@ use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, ModelPicks, Picker};
 use crate::new_session::layout;
-use crate::open_in_terminal::{self, TerminalBox};
+use crate::open_in_terminal::TerminalBox;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
-use crate::plan_card::foot::go_button;
 use crate::plan_card::{FocusNext, FocusPrevious, PlanCard};
 use crate::session_header::{self, StopAll};
 use crate::side_pane::{Place, SidePane};
@@ -63,6 +62,8 @@ use crate::trust::prompt::TrustPrompt;
 use crate::trust::round::Round;
 use crate::trust::stage::{self, Answer, Scene, Stage};
 use crate::{editor, loop_line, terminal_tab};
+
+mod top_bar;
 
 pub const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
@@ -148,7 +149,8 @@ pub struct SessionView {
     mode_options: Vec<ModeOption>,
     setting_mode: Option<PermissionMode>,
     mode_outcomes: BTreeMap<ArmId, ArmModeOutcome>,
-    mode_error: Option<String>,
+    branches: BTreeMap<PathBuf, String>,
+    branches_read_for: Option<(u64, Vec<PathBuf>)>,
     setting_model: bool,
     model_error: Option<String>,
     stopping: BTreeSet<ArmId>,
@@ -263,7 +265,8 @@ impl SessionView {
             mode_options,
             setting_mode: None,
             mode_outcomes: BTreeMap::new(),
-            mode_error: None,
+            branches: BTreeMap::new(),
+            branches_read_for: None,
             setting_model: false,
             model_error: None,
             stopping: BTreeSet::new(),
@@ -437,7 +440,8 @@ impl SessionView {
         self.editors.clear();
         self.setting_mode = None;
         self.mode_outcomes.clear();
-        self.mode_error = None;
+        self.branches.clear();
+        self.branches_read_for = None;
         self.setting_model = false;
         self.model_error = None;
         self.stopping.clear();
@@ -484,7 +488,7 @@ impl SessionView {
             return;
         }
         self.setting_mode = Some(mode);
-        self.mode_error = None;
+        self.header_error = None;
         self.mode_outcomes.clear();
         let setting = self.connection.update(cx, |connection, cx| {
             connection.set_session_mode(session.clone(), mode, cx)
@@ -652,7 +656,7 @@ impl SessionView {
                     .map(|outcome| (outcome.arm.clone(), outcome))
                     .collect();
             }
-            Err(error) => self.mode_error = Some(error.to_string()),
+            Err(error) => self.header_error = Some(error.to_string()),
         }
         cx.notify();
     }
@@ -824,6 +828,13 @@ impl SessionView {
     fn stop_all_state(&self, cx: &App) -> Option<StopAll> {
         let live = self.live(cx)?;
         Some(StopAll::of(&live.info().arms, self.stopping_all))
+    }
+
+    fn forget_a_question_with_no_turn(&mut self, cx: &App) {
+        let still_asks = self
+            .stop_all_state(cx)
+            .is_some_and(|stop_all| stop_all.asks);
+        self.asking_to_stop_all &= still_asks;
     }
 
     pub fn has_a_running_arm(&self, cx: &App) -> bool {
@@ -1215,6 +1226,8 @@ impl SessionView {
             self.history_error = None;
             self.load(session, cx);
         }
+        self.load_branches(cx);
+        self.forget_a_question_with_no_turn(cx);
         self.follow_the_trust_questions(cx);
         self.load_history(cx);
         self.drop_closed_editors(cx);
@@ -1829,88 +1842,6 @@ impl SessionView {
                 .and_then(|live| live.info().arms.first())
                 .map_or(Target::NewArm, |first| Target::Arm(first.arm.clone())),
         }
-    }
-
-    fn header(
-        &self,
-        session: &SessionId,
-        info: Option<&SessionInfo>,
-        is_narrow: bool,
-        cx: &Context<SessionView>,
-    ) -> impl IntoElement {
-        let palette = cx.palette();
-        let folders = info.map(|info| info.folders.as_slice()).unwrap_or_default();
-        session_header::top_bar(session.to_string(), cx)
-            .debug_selector(|| "session-header".to_string())
-            .children(
-                folders
-                    .iter()
-                    .map(|folder| session_header::folder_badge(folder, None, is_narrow, cx)),
-            )
-            .children(info.map(|_| {
-                let view = cx.entity().downgrade();
-                session_header::add_folder_button(
-                    self.adding_folder,
-                    move |_, cx| {
-                        view.update(cx, |view, cx| view.add_folder(cx)).ok();
-                    },
-                    cx,
-                )
-            }))
-            .child(session_header::drag_space())
-            .children(self.mode_error.clone().map(|error| {
-                div()
-                    .debug_selector(|| "mode-error".to_string())
-                    .text_role(TextRole::Detail, cx)
-                    .text_color(hsla(palette.error))
-                    .child(error)
-            }))
-            .children(info.map(|_| {
-                div()
-                    .debug_selector(|| "mode-picker".to_string())
-                    .w(px(168.))
-                    .child(
-                        Select::new(&self.mode_select)
-                            .title_prefix(labels::MODE_PREFIX)
-                            .menu_width(px(420.))
-                            .h(px(28.))
-                            .px(px(10.))
-                            .rounded(px(6.))
-                            .text_role(TextRole::Detail, cx)
-                            .text_color(hsla(palette.text_soft))
-                            .disabled(self.setting_mode.is_some()),
-                    )
-            }))
-            .children(info.map(|info| {
-                session_header::stop_all_button(
-                    StopAll::of(&info.arms, self.stopping_all),
-                    self.asking_to_stop_all,
-                    cx.entity().downgrade(),
-                    cx,
-                )
-            }))
-            .children(info.map(|info| {
-                let view = cx.entity().downgrade();
-                open_in_terminal::header_button(
-                    &self.terminal_box,
-                    !info.arms.is_empty(),
-                    move |window, cx| {
-                        view.update(cx, |view, cx| view.toggle_the_terminal_box(window, cx))
-                            .ok();
-                    },
-                    cx,
-                )
-            }))
-            .children(self.go_in_the_top_bar(cx).map(|is_on| {
-                go_button("go-in-the-top-bar", is_on, cx).on_click(
-                    cx.listener(|view, _, _, cx| view.plan_card.update(cx, |card, cx| card.go(cx))),
-                )
-            }))
-    }
-
-    fn go_in_the_top_bar(&self, cx: &App) -> Option<bool> {
-        let card = self.plan_card.read(cx);
-        (card.state(cx)? != PlanState::Approved).then(|| card.has_something_to_run(cx))
     }
 
     pub fn arms_row(&self, view: WeakEntity<SessionView>, cx: &App) -> Option<AnyElement> {
@@ -2547,7 +2478,7 @@ impl Render for SessionView {
             .min_h_0()
             .size_full()
             .bg(hsla(cx.palette().background))
-            .child(self.header(&session, info.as_ref(), is_narrow(window), cx))
+            .child(self.header(&session, info.as_ref(), window, cx))
             .children(
                 self.header_error
                     .clone()

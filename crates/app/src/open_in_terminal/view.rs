@@ -4,8 +4,9 @@ use gpui::{
     ParentElement, Pixels, Render, Role, SharedString, Stateful, StatefulInteractiveElement,
     Styled, Window, anchored, canvas, deferred, div, point, px,
 };
-use gpui_component::ActiveTheme;
 use gpui_component::tooltip::Tooltip;
+use gpui_component::{ActiveTheme, Icon};
+use gpui_kit_assets::IconName;
 use tako_protocol::agent::shown_name;
 use tako_protocol::session::SessionArm;
 
@@ -13,8 +14,10 @@ use super::standing::{AgentsCli, Standing, WhyNot, cli_of};
 use super::{OpenBox, Refusal, TerminalBox, labels};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::ASK_AN_AGENT;
+use crate::parts::hover_text::hover_text;
 use crate::parts::raised::raised;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::session_header::fit::TerminalForm;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -32,7 +35,8 @@ const COMMAND_HEIGHT: Pixels = px(32.);
 const UNDER_THE_BUTTON: Pixels = px(15.5);
 const WINDOW_MARGIN: Pixels = px(8.);
 const PRIORITY: usize = 200;
-const SHORTCUT: &str = "⌘T";
+pub const SHORTCUT: &str = "⌘T";
+pub const BETWEEN_THE_LABEL_AND_THE_KEYS: f32 = 7.;
 
 pub fn row_id(arm: &SessionArm) -> String {
     format!("open-in-terminal-{}", arm.arm)
@@ -40,6 +44,7 @@ pub fn row_id(arm: &SessionArm) -> String {
 
 pub fn header_button(
     terminal_box: &Entity<TerminalBox>,
+    form: TerminalForm,
     has_an_arm: bool,
     on_press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
@@ -59,9 +64,8 @@ pub fn header_button(
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(7.))
+        .gap(px(BETWEEN_THE_LABEL_AND_THE_KEYS))
         .h(px(29.))
-        .px(px(10.))
         .rounded(px(6.))
         .border_1()
         .border_color(hsla(palette.border))
@@ -69,18 +73,34 @@ pub fn header_button(
         .text_color(hsla(label))
         .whitespace_nowrap()
         .when(is_open, |button| button.bg(hover))
-        .child(labels::OPEN_IN_TERMINAL)
-        .child(
-            div()
-                .text_role(TextRole::Small, cx)
-                .text_color(hsla(keys))
-                .child(SHORTCUT),
-        );
+        .when(form == TerminalForm::Icon, |button| {
+            button
+                .w(px(29.))
+                .justify_center()
+                .child(Icon::new(IconName::SquareTerminal).size(px(15.)))
+        })
+        .when(form != TerminalForm::Icon, |button| {
+            button.px(px(10.)).child(labels::OPEN_IN_TERMINAL)
+        })
+        .when(form == TerminalForm::WithKeys, |button| {
+            button.child(
+                div()
+                    .text_role(TextRole::Small, cx)
+                    .text_color(hsla(keys))
+                    .child(SHORTCUT),
+            )
+        });
     let shown = if has_an_arm {
         shown
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
             .on_click(move |_, window, cx| on_press(window, cx))
+            .when(form == TerminalForm::Icon && !is_open, |button| {
+                button.tooltip(hover_text(format!(
+                    "{}  {SHORTCUT}",
+                    labels::OPEN_IN_TERMINAL
+                )))
+            })
     } else {
         shown.tooltip(|window, cx| Tooltip::new(labels::START_AN_ARM_FIRST).build(window, cx))
     };

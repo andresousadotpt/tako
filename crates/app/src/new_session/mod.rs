@@ -25,7 +25,8 @@ use crate::labels;
 use crate::link_state::LinkState;
 use crate::model_picker::{self, ModelPicks, Picker};
 use crate::parts::dropdown::CHEVRON;
-use crate::session_header;
+use crate::session_header::folders::{BarFolder, folder_badge};
+use crate::session_header::{self, fit::FolderForm};
 use crate::session_view::{agent_for_new_arm, is_narrow};
 use crate::sessions::folder_name;
 use crate::theme::{TakoTheme, hsla};
@@ -463,11 +464,20 @@ impl NewSessionView {
 
     fn header(&self, window: &Window, cx: &Context<NewSessionView>) -> impl IntoElement {
         let view = cx.entity().downgrade();
+        let form = if is_narrow(window) {
+            FolderForm::Badge
+        } else {
+            FolderForm::WithBranch
+        };
         let badges = self.folders.iter().map(|folder| {
-            let branch = self.branches.get(folder);
-            session_header::folder_badge(folder, branch, is_narrow(window), cx)
+            let folder = BarFolder {
+                path: folder.clone(),
+                branch: self.branches.get(folder).cloned(),
+            };
+            folder_badge(&folder, form, cx)
         });
-        session_header::top_bar(labels::NEW_SESSION, cx)
+        let title = session_header::title(labels::NEW_SESSION, None, cx);
+        session_header::top_bar(title, cx)
             .debug_selector(|| "new-session-header".to_string())
             .children(badges)
             .child(session_header::add_folder_button(

@@ -347,7 +347,7 @@ Under it, "tako found" and three chips, like [screen 58](../../design/previews/s
 - **Edit:** click a step. Its text becomes a field, and its badge a dropdown of the session's repos and "All repos". Enter saves, Esc cancels.
 - **Add:** **+ Step** opens an empty field after the step with the focus, or at the end. It has the repo of the step before it: "New step for api. Enter saves. Esc cancels.", or "New step for every repo."
 - **Skip:** hover or focus a step, and **Skip** shows on the right. A skipped step stays in its place, crossed out, with "skipped by you · **Undo**".
-- **Go** sits in the card's foot and in the top bar. With every step skipped, it's off, with "Every step is skipped. Undo one, or add a step."
+- **Go** sits in the card's foot and in the top bar, where it always has room ([TDD 0008](0008-session-view.md#when-the-top-bar-runs-out-of-room)). With every step skipped, it's off, with "Every step is skipped. Undo one, or add a step."
 - **Keyboard:** Tab and ⇧Tab go through the steps. ⇧Tab in the composer goes to the last one. ⌥↑ and ⌥↓ move a step, Enter edits it, ⌫ skips or restores it. ⌘↵ is **Go** when the composer is empty. With text in it, ⌘↵ sends the text, as today.
 - **The composer** says "Tell tako what to change in the plan…". It sends to the arm in `by`, with `arm.prompt`. When that arm has stopped, the composer is off: "The Splitter has stopped. Change the plan above, then press Go." ([screen 172](../../design/previews/ship-a-feature/172-plan-composer-off.png)). With no such arm: "Press Go to start, or add a step above."
 
@@ -564,7 +564,6 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
-- **A top bar that runs out of room** in a narrow window, and what gives way first. With many folders, **Go** in the top bar doesn't fit today. The one in the plan card does.
 
 What @andresousadotpt decided on 2026-12-21:
 
@@ -575,6 +574,13 @@ What @andresousadotpt decided on 2026-12-21:
 - **An open compare puts the session under Needs you,** until **Got it** or the session's next task. A compare where you guessed right doesn't: it needs no reading. A compare never sends a notification, as [Settings](../product/settings.md) says for guesses.
 - **The green dot on step 3 in screen 2** means done, with an open compare. **Got it** turns it into a ✓.
 - **Space folds and opens the compare card.** A right guess starts folded, like [screen 59](../../design/previews/ship-a-feature/59-compare-folded.png).
+
+@andresousadotpt decided on 2026-12-23:
+
+- **The Loop tab** shows only when the session has a terminal ([screens 184](../../design/previews/ship-a-feature/184-plan-terminal-open.png) and [185](../../design/previews/ship-a-feature/185-plan-terminal-open-narrow.png)).
+- **A repo that changes an arm** is named in its row ([screen 186](../../design/previews/ship-a-feature/186-loop-tab.png)).
+- **A pin whose line is gone** sits on the file's header ([screen 180](../../design/previews/ship-a-feature/180-pin-line-gone.png)).
+- **The words of each error** are the ones in [Errors](#errors).
 
 ## Sources
 

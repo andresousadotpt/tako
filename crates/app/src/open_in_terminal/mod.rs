@@ -24,7 +24,7 @@ use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
 use self::standing::{Known, Standing, Untrusted, WhyNot, terminal_of};
-pub use self::view::header_button;
+pub use self::view::{BETWEEN_THE_LABEL_AND_THE_KEYS, SHORTCUT, header_button};
 use crate::connection::Connection;
 use crate::session_view::AskAnAgent;
 use crate::terminal_tab::TerminalTab;

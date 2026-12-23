@@ -556,6 +556,10 @@ pub fn branch(name: &str) -> String {
     format!("⎇ {name}")
 }
 
+pub fn more_folders(count: usize) -> String {
+    format!("+{count}")
+}
+
 pub fn stop_all_question(arms: usize) -> String {
     match arms {
         1 => "Stop 1 arm? Its work so far stays in its worktree.".to_string(),

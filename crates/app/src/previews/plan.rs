@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::{
     KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, PlatformInput, Point, point,
@@ -18,6 +20,7 @@ use crate::side_pane::Tab;
 use crate::task_controls::TaskControls;
 
 mod compare;
+mod top_bar;
 
 const SYNC: &str = "sync-service";
 const WEB: &str = "web";
@@ -27,6 +30,7 @@ const HANDLE: f32 = 315.;
 const ROW_2: f32 = 286.;
 const ROW_3: f32 = 322.;
 const ROW_4: f32 = 358.;
+const LONGER_THAN_THE_HOVER_DELAY: Duration = Duration::from_millis(600);
 const EDIT_STEP_3: Act = Act::Click(450., ROW_3);
 
 fn repo(name: &str) -> Option<RepoId> {
@@ -225,6 +229,7 @@ enum Act {
     Hold(f32, f32),
     DragTo(f32, f32),
     Press(&'static str),
+    Wait,
 }
 
 impl Act {
@@ -248,6 +253,7 @@ impl Act {
                 ]
             }
             Act::Press(key) => vec![key_down(key)],
+            Act::Wait => Vec::new(),
             Act::DragTo(x, y) => vec![move_to(x, y, Some(MouseButton::Left))],
         }
     }
@@ -296,6 +302,9 @@ struct Scene {
     acts: Vec<Act>,
     said: Option<&'static str>,
     tab_next_to_terminals: Option<Tab>,
+    session: &'static str,
+    folders: Option<Vec<&'static str>>,
+    mode: &'static str,
 }
 
 impl Scene {
@@ -308,6 +317,9 @@ impl Scene {
             acts: Vec::new(),
             said: None,
             tab_next_to_terminals: None,
+            session: PLAN_SESSION,
+            folders: None,
+            mode: "ask",
         }
     }
 
@@ -327,9 +339,31 @@ impl Scene {
     }
 }
 
+fn show_another_session(takod: &FakeTakod, scene: &Scene, folders: &[&str]) {
+    let summary = sample_summary(scene.session, folders, SessionState::Done);
+    takod.set_sessions(vec![summary]);
+    takod.set_reply(method::REPO_BRANCH, json!({"branch": "tako/retry"}));
+    let folders: Vec<PathBuf> = folders.iter().map(|name| sample_folder(name)).collect();
+    takod.set_reply(
+        method::SESSION_GET,
+        json!({
+            "session": scene.session,
+            "folders": folders,
+            "repos": [],
+            "mode": scene.mode,
+            "model": null,
+            "arms": scene.arms,
+            "task": scene.task,
+        }),
+    );
+}
+
 fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     let mut cx = headless_app();
     let takod = takod_with(&scene.task, scene.arms.clone());
+    if let Some(folders) = &scene.folders {
+        show_another_session(&takod, scene, folders);
+    }
     let said = scene.said.map(|text| {
         json!({
             "sessionUpdate": "agent_message_chunk",
@@ -364,7 +398,7 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     cx.run_until_parked();
     cx.update(|cx| {
         window.update(cx, |workspace, _, cx| {
-            workspace.select(Screen::session().selection, cx);
+            workspace.select(Selection::Session(SessionId(scene.session.to_string())), cx);
             workspace
                 .session_view()
                 .update(cx, |view, cx| view.connect_the_task(all_controls(), cx));
@@ -375,13 +409,18 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     if let Some(tab) = scene.tab_next_to_terminals {
         show_the_tab(tab, window, &mut cx);
     }
-    for event in scene.acts.iter().flat_map(|act| act.events()) {
-        cx.capture_screenshot(window.into())
-            .expect("can't render the window");
-        cx.update_window(window.into(), |_, window, cx| {
-            window.dispatch_event(event, cx)
-        })
-        .expect("can't send the event to the window");
+    for act in &scene.acts {
+        for event in act.events() {
+            picture_of(window, &mut cx);
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(event, cx)
+            })
+            .expect("can't send the event to the window");
+        }
+        if matches!(act, Act::Wait) {
+            picture_of(window, &mut cx);
+            cx.advance_clock(LONGER_THAN_THE_HOVER_DELAY);
+        }
         cx.run_until_parked();
     }
     if scene.tab_next_to_terminals.is_some() {

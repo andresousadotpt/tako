@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use gpui::{
     Anchor, AnyElement, App, Div, InteractiveElement, IntoElement, MouseButton, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
@@ -9,18 +7,23 @@ use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme, Disableable, Sizable};
 use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::session::SessionArm;
+use tako_protocol::session::{ArmState, SessionArm};
 
 use crate::actions::{AddFolder, OpenInTerminal, SetMode, StopSessionArms};
 use crate::labels;
 use crate::open_in_terminal::labels::OPEN_IN_TERMINAL;
 use crate::palette::registry::{PaletteAction, When};
-use crate::parts::repo_badge::{badge_chip, folder_chip};
+use crate::parts::hover_text::hover_text;
 use crate::session_view::SessionView;
 use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
+pub mod fit;
+pub mod folders;
+pub mod widths;
+
+const TITLE_ID: &str = "session-title";
 pub const ADD_FOLDER_ID: &str = "add-folder";
 pub const STOP_ALL_ID: &str = "stop-all";
 pub const STOP_ALL_CONFIRM_ID: &str = "stop-all-confirm";
@@ -88,6 +91,7 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StopAll {
     pub arms: usize,
+    pub shows: bool,
     pub asks: bool,
     pub busy: bool,
 }
@@ -96,6 +100,9 @@ impl StopAll {
     pub fn of(arms: &[SessionArm], busy: bool) -> StopAll {
         StopAll {
             arms: arms.iter().filter(|arm| arm.state.is_live()).count(),
+            shows: arms
+                .iter()
+                .any(|arm| arm.in_turn || arm.state == ArmState::Attached),
             asks: arms.iter().any(|arm| arm.in_turn),
             busy,
         }
@@ -106,29 +113,41 @@ impl StopAll {
     }
 }
 
-pub fn folder_badge_id(name: &str) -> String {
-    format!("folder-{name}")
-}
-
-pub fn top_bar(title: impl Into<SharedString>, cx: &App) -> Div {
-    let palette = cx.palette();
+pub fn top_bar(title: impl IntoElement, cx: &App) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap_2()
+        .gap(px(fit::GAP))
         .h(px(48.))
-        .pl_5()
-        .pr_4()
+        .pl(px(fit::LEFT_SIDE))
+        .pr(px(fit::RIGHT_SIDE))
         .border_b_1()
-        .border_color(hsla(palette.border))
-        .child(
-            div()
-                .mr_1()
-                .text_role(TextRole::Heading, cx)
-                .text_color(hsla(palette.text))
-                .child(title.into()),
-        )
+        .border_color(hsla(cx.palette().border))
+        .child(title)
+}
+
+pub fn title(
+    text: impl Into<SharedString>,
+    room_when_cut: Option<f32>,
+    cx: &App,
+) -> impl IntoElement {
+    let text = text.into();
+    let title = div()
+        .id(TITLE_ID)
+        .debug_selector(|| TITLE_ID.to_string())
+        .flex_shrink(1.)
+        .min_w_0()
+        .mr(px(fit::AFTER_THE_TITLE))
+        .truncate()
+        .text_role(TextRole::Heading, cx)
+        .text_color(hsla(cx.palette().text))
+        .on_mouse_down(MouseButton::Left, sidebar::move_window)
+        .child(text.clone());
+    match room_when_cut {
+        Some(room) => title.max_w(px(room)).tooltip(hover_text(text)),
+        None => title,
+    }
 }
 
 pub fn drag_space() -> impl IntoElement {
@@ -137,30 +156,6 @@ pub fn drag_space() -> impl IntoElement {
         .flex_1()
         .h_full()
         .on_mouse_down(MouseButton::Left, sidebar::move_window)
-}
-
-pub fn folder_badge(
-    folder: &Path,
-    branch: Option<&String>,
-    is_narrow: bool,
-    cx: &App,
-) -> impl IntoElement {
-    let name = folder.file_name().map_or_else(
-        || folder.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    let selector = folder_badge_id(&name);
-    let folder = folder.display().to_string();
-    let chip = if is_narrow {
-        badge_chip(&folder, cx)
-    } else {
-        folder_chip(
-            &folder,
-            branch.map(|branch| labels::branch(branch).into()),
-            cx,
-        )
-    };
-    chip.debug_selector(move || selector)
 }
 
 pub fn add_folder_button(
@@ -205,7 +200,7 @@ pub fn stop_all_button(
         .outline()
         .xsmall()
         .h(px(29.))
-        .px_3()
+        .px(px(11.))
         .rounded(px(6.))
         .border_color(hsla(palette.border))
         .text_role(TextRole::Detail, cx)
@@ -275,7 +270,6 @@ mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::arm::ArmId;
-    use tako_protocol::session::ArmState;
     use tako_protocol::storage::RepoId;
     use tako_protocol::trust::ArmConfig;
 
@@ -313,6 +307,7 @@ mod tests {
             StopAll::of(&arms, false),
             StopAll {
                 arms: 2,
+                shows: true,
                 asks: false,
                 busy: false
             }
@@ -326,6 +321,17 @@ mod tests {
             arm("codex-2", ArmState::Running, false),
         ];
         assert!(StopAll::of(&arms, false).asks);
+    }
+
+    #[test]
+    fn stop_all_shows_only_while_an_arm_works() {
+        let idle = arm("codex-1", ArmState::Running, false);
+        let in_a_turn = arm("codex-2", ArmState::Running, true);
+        let in_its_cli = arm("claude-code-1", ArmState::Attached, false);
+        assert!(!StopAll::of(std::slice::from_ref(&idle), false).shows);
+        assert!(!StopAll::of(&[], false).shows);
+        assert!(StopAll::of(&[idle.clone(), in_a_turn], false).shows);
+        assert!(StopAll::of(&[idle, in_its_cli], false).shows);
     }
 
     #[test]

@@ -455,6 +455,16 @@ fn add_a_folder_opens_the_folder_picker(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn stop_all_from_the_palette_stops_idle_arms(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    assert!(!harness.is_on_screen("stop-all", cx));
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, "stop all arms", cx);
+    press(&harness, "enter", cx);
+    assert_eq!(harness.calls_to(method::SESSION_STOP), 1);
+}
+
+#[gpui::test]
 fn stop_all_from_the_palette_asks_first_in_a_turn(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
     press(&harness, "cmd-k", cx);

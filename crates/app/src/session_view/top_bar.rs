@@ -1,0 +1,209 @@
+use std::path::PathBuf;
+
+use gpui::{
+    App, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, Window, div, px,
+};
+use gpui_component::Icon;
+use gpui_component::select::Select;
+use gpui_kit_assets::IconName;
+use tako_protocol::session::SessionInfo;
+use tako_protocol::task::PlanState;
+use tako_protocol::types::SessionId;
+
+use super::{SessionView, is_narrow};
+use crate::labels;
+use crate::link_state::LinkState;
+use crate::open_in_terminal;
+use crate::plan_card::foot::go_button;
+use crate::session_header::fit::{Shape, Widths};
+use crate::session_header::folders::{BarFolder, folder_badge, more_folders};
+use crate::session_header::widths::{BarContent, widths};
+use crate::session_header::{self, StopAll};
+use crate::sidebar;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+
+impl SessionView {
+    pub(super) fn header(
+        &self,
+        session: &SessionId,
+        info: Option<&SessionInfo>,
+        window: &Window,
+        cx: &Context<SessionView>,
+    ) -> impl IntoElement {
+        let title = session.to_string();
+        let Some(info) = info else {
+            return session_header::top_bar(session_header::title(title, None, cx), cx)
+                .debug_selector(|| "session-header".to_string())
+                .child(session_header::drag_space());
+        };
+        let folders = self.bar_folders(info);
+        let go = self.go_in_the_top_bar(cx);
+        let stop_all = StopAll::of(&info.arms, self.stopping_all);
+        let content = BarContent {
+            room: f32::from(window.viewport_size().width) - sidebar::WIDTH,
+            title: &title,
+            folders: &folders,
+            mode: self.setting_mode.unwrap_or(info.mode).name(),
+            has_stop_all: stop_all.shows,
+            has_go: go.is_some(),
+        };
+        let widths = widths(&content, window, cx);
+        let shape = widths.shape(is_narrow(window));
+        let (shown, hidden) = folders.split_at(shape.shown_folders);
+        let title_room = widths.room_for_the_title(&shape);
+        let cut = (title_room < widths.title).then_some(title_room);
+        session_header::top_bar(session_header::title(title, cut, cx), cx)
+            .debug_selector(|| "session-header".to_string())
+            .children(
+                shown
+                    .iter()
+                    .map(|folder| folder_badge(folder, shape.folders, cx)),
+            )
+            .children((!hidden.is_empty()).then(|| more_folders(hidden)))
+            .child(self.add_folder_button(cx))
+            .child(session_header::drag_space())
+            .child(self.mode_picker(&shape, &widths, cx))
+            .children(
+                stop_all
+                    .shows
+                    .then(|| self.stop_all_button(stop_all, cx).into_any_element()),
+            )
+            .child(self.terminal_button(info, &shape, cx))
+            .children(go.map(|is_on| {
+                go_button("go-in-the-top-bar", is_on, cx).on_click(
+                    cx.listener(|view, _, _, cx| view.plan_card.update(cx, |card, cx| card.go(cx))),
+                )
+            }))
+    }
+
+    fn add_folder_button(&self, cx: &Context<SessionView>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        session_header::add_folder_button(
+            self.adding_folder,
+            move |_, cx| {
+                view.update(cx, |view, cx| view.add_folder(cx)).ok();
+            },
+            cx,
+        )
+    }
+
+    fn mode_picker(
+        &self,
+        shape: &Shape,
+        widths: &Widths,
+        cx: &Context<SessionView>,
+    ) -> impl IntoElement {
+        let (prefix, width) = if shape.mode_has_prefix {
+            (labels::MODE_PREFIX, widths.mode.with_prefix)
+        } else {
+            ("", widths.mode.short)
+        };
+        div()
+            .debug_selector(|| "mode-picker".to_string())
+            .flex_none()
+            .w(px(width))
+            .child(
+                Select::new(&self.mode_select)
+                    .title_prefix(prefix)
+                    .icon(Icon::new(IconName::ChevronDown).size(px(12.)))
+                    .menu_width(px(420.))
+                    .h(px(28.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .text_role(TextRole::Detail, cx)
+                    .text_color(hsla(cx.palette().text_soft))
+                    .disabled(self.setting_mode.is_some()),
+            )
+    }
+
+    fn stop_all_button(&self, stop_all: StopAll, cx: &Context<SessionView>) -> impl IntoElement {
+        session_header::stop_all_button(
+            stop_all,
+            self.asking_to_stop_all,
+            cx.entity().downgrade(),
+            cx,
+        )
+    }
+
+    fn terminal_button(
+        &self,
+        info: &SessionInfo,
+        shape: &Shape,
+        cx: &Context<SessionView>,
+    ) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        open_in_terminal::header_button(
+            &self.terminal_box,
+            shape.terminal,
+            !info.arms.is_empty(),
+            move |window, cx| {
+                view.update(cx, |view, cx| view.toggle_the_terminal_box(window, cx))
+                    .ok();
+            },
+            cx,
+        )
+    }
+
+    fn go_in_the_top_bar(&self, cx: &App) -> Option<bool> {
+        let card = self.plan_card.read(cx);
+        (card.state(cx)? != PlanState::Approved).then(|| card.has_something_to_run(cx))
+    }
+
+    fn bar_folders(&self, info: &SessionInfo) -> Vec<BarFolder> {
+        info.folders
+            .iter()
+            .map(|folder| BarFolder {
+                path: folder.clone(),
+                branch: self.branches.get(folder).cloned(),
+            })
+            .collect()
+    }
+
+    pub(super) fn load_branches(&mut self, cx: &mut Context<SessionView>) {
+        let connection = self.connection.read(cx);
+        if connection.state() != LinkState::Connected {
+            return;
+        }
+        let generation = connection.generation();
+        let folders = self
+            .live(cx)
+            .map(|live| live.info().folders.clone())
+            .unwrap_or_default();
+        let wanted = Some((generation, folders.clone()));
+        if self.branches_read_for == wanted {
+            return;
+        }
+        let known = self
+            .branches_read_for
+            .take()
+            .filter(|(read_in, _)| *read_in == generation)
+            .map(|(_, folders)| folders)
+            .unwrap_or_default();
+        self.branches_read_for = wanted;
+        for folder in folders {
+            if !known.contains(&folder) {
+                self.load_branch(folder, cx);
+            }
+        }
+    }
+
+    fn load_branch(&mut self, folder: PathBuf, cx: &mut Context<SessionView>) {
+        let loading = self.connection.update(cx, |connection, cx| {
+            connection.repo_branch(folder.clone(), cx)
+        });
+        cx.spawn(async move |view, cx| {
+            let branch = loading.await.ok().and_then(|read| read.branch);
+            view.update(cx, |view, cx| {
+                match branch {
+                    Some(branch) => view.branches.insert(folder, branch),
+                    None => view.branches.remove(&folder),
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}

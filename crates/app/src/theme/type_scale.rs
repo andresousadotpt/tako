@@ -1,4 +1,4 @@
-use gpui::{App, FontWeight, Styled, px};
+use gpui::{App, Font, FontWeight, SharedString, Styled, font, px};
 use gpui_component::ActiveTheme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,16 +66,28 @@ impl TextRole {
     }
 }
 
-pub trait TextRoleExt: Styled + Sized {
-    fn text_role(self, role: TextRole, cx: &App) -> Self {
-        let style = role.style();
+impl TextRole {
+    pub fn font(self, cx: &App) -> Font {
+        Font {
+            weight: self.style().weight,
+            ..font(self.family(cx))
+        }
+    }
+
+    fn family(self, cx: &App) -> SharedString {
         let theme = cx.theme();
-        let family = if style.mono {
+        if self.style().mono {
             theme.mono_font_family.clone()
         } else {
             theme.font_family.clone()
-        };
-        self.font_family(family)
+        }
+    }
+}
+
+pub trait TextRoleExt: Styled + Sized {
+    fn text_role(self, role: TextRole, cx: &App) -> Self {
+        let style = role.style();
+        self.font_family(role.family(cx))
             .font_weight(style.weight)
             .text_size(px(style.size))
             .line_height(px(style.line_height))

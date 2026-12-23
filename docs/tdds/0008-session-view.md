@@ -90,7 +90,7 @@ Facts this design starts from, read on 2026-12-20:
 | Live sessions     | `live_sessions.rs`       | Per session: its info, arms, open prompts. Per arm: transcript, failure, and how **Start again** goes. No GPUI                                                                                            |
 | Transcript        | `transcript.rs`          | Fold ACP updates into entries: your prompt, text, thought, tool call, notice, turn end, new agent session. No GPUI                                                                                        |
 | Session view      | `session_view.rs`        | The header, the arm chips, the selected arm's transcript, and the composer                                                                                                                                |
-| Session header    | `session_header.rs`      | The folder badges, **+ Folder**, **Stop all** and its question, and the error line under it                                                                                                               |
+| Session header    | `session_header.rs`      | The parts of the top bar, how they give way, **Stop all** and its question, and the error line under it. `session_view/top_bar.rs` puts them together                                                     |
 | New session page  | `new_session/`           | The page behind **New session**: its top bar, the title, and the composer. `folder_menu.rs` is the menu of its folder chip. `layout.rs` places the title and the composer, also in a session with no arms |
 | Composer          | `composer.rs`            | The parts both composers draw: the card, the text field, the note, a chip, the send button, and an error line                                                                                             |
 | Transcript view   | `transcript_view.rs`     | Draw one transcript row: your prompt, Markdown text, or a folded thought or tool call                                                                                                                     |
@@ -250,7 +250,7 @@ It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan
 
 A session with no arms shows screen 8's empty state instead of the thread: the logo, "What are we working on?", and the composer in the middle ([screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png)). [TDD 0009](0009-theme.md#the-plan-for-131) has the sizes and colors. When the session has a first message about an error, it shows screen 23 instead ([TDD 0010](0010-ask-an-agent.md#the-composer)).
 
-- **Top bar.** The session ID, one folder chip per folder, **+ Folder**, the mode picker, and **Stop all**. Its empty space drags the window.
+- **Top bar.** The session ID, one folder chip per folder with its branch, **+ Folder**, the mode picker, **Stop all** while an arm works, and **Open in terminal**. **Go** shows until you start the plan ([TDD 0014](0014-plan-compare.md#the-plan-view)). The title and the empty space drag the window. See [When the top bar runs out of room](#when-the-top-bar-runs-out-of-room).
 - **The task.** A session with a task shows it first: your prompt, the loop line, and the plan card ([TDD 0014](0014-plan-compare.md#the-plan-view)). It comes before the transcript, and in place of the empty state.
 - **Arms row.** One arm chip per arm, in start order, right after the last message of the thread. It scrolls with the thread. It hides when the session has no arms. Click a chip to show its transcript. **+ Arm** points the composer at a new arm.
 - **Arm chip.** A pill with the state dot, the arm's name, and its repo badge. A chip with an open prompt gets a second dot, so you see that another arm needs you. The selected chip has an `active` border. The file and the context ring come with token use (#50).
@@ -260,6 +260,24 @@ A session with no arms shows screen 8's empty state instead of the thread: the l
 - **Unsent text.** Each session keeps its own. Pick another session, and the composer shows that session's unsent text, or nothing. Sending clears it. The app keeps it in memory only, so it's gone when you close the window or quit.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
 - **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new Claude Code arm".
+
+#### When the top bar runs out of room
+
+The title and **Go** always show, and so does **Stop all** while an arm works ([screen 187](../../design/previews/ship-a-feature/187-top-bar-no-room.png)). The rest gets shorter, one step at a time, until the bar fits:
+
+1. The branches leave the folder chips.
+2. A long title ends with "…", and keeps at least 160 px.
+3. The folder names go, so each folder is a badge. In a window under 1,180 px, they never show.
+4. "Mode: Accept edits" becomes "Accept edits", and **Open in terminal** loses its "⌘T".
+5. **Open in terminal** becomes an icon.
+6. The last folders fold into a count, like "+2". The first folder always stays.
+7. The title gets the room that's left.
+
+- **Point at** a cut title, a badge, the count, or the icon to read it in full.
+- **Click the count** to see the folders that don't fit, each with its branch. A click on a row does nothing.
+- **A branch** comes from `repo.branch`. The app reads it when you open the session, when you add the folder, and after a reconnect. So it can be old when you switch branches outside tako.
+
+`session_header/fit.rs` picks the shape from the width of each part. It's a pure function.
 
 ### Links in messages
 
@@ -418,7 +436,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 ### Stop, cancel, and folders
 
 - **Stop an arm:** **Stop** on its context card calls `arm.stop`. The card shows "Stopping…" until `arm.stopped`, then "Stopped". The transcript stays, read only.
-- **Stop all:** calls `session.stop`. It asks first when an arm is in a turn: "Stop 3 arms? Their work so far stays in their worktrees." The number counts the arms that haven't stopped. Each running arm's context card shows "Stopping…" until its `arm.stopped`. With no arm left to stop, **Stop all** is off.
+- **Stop all:** calls `session.stop`. It asks first when an arm is in a turn: "Stop 3 arms? Their work so far stays in their worktrees." The number counts the arms that haven't stopped. Each running arm's context card shows "Stopping…" until its `arm.stopped`. The button shows only while an arm works: an arm is in a turn, or its CLI is open. To stop an idle arm, use its context card, or "Stop all arms in this session" in the command palette.
 - **Cancel a turn:** Esc in the composer, or **Cancel** on the context card, calls `arm.cancel`.
 - **Add a folder:** **+ Folder** opens the macOS folder picker (`prompt_for_paths`, folders only). The app calls `session.add_folder`. `session.changed` adds the badge. A repo that needs trust gets the trust prompt through `repo_trust.asked`, as today. If you cancel the picker, the app sends nothing.
 
@@ -438,7 +456,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 | `arm.turn_failed`                               | A red box: "The turn failed.", the message, "claude-code-1 still runs. Write to it to go on.", and only **Ask an agent**. The chip is green, and the composer is free. The next turn clears it                                                                                                |
 | `arm.start_again` is refused                    | Under the first error: "Can't start again." and the reason. The buttons stay. When the worktree is gone, its path shows and **Start again** goes away                                                                                                                                         |
 | `arm.prompt` gets `-32010` Arm busy             | "Exit the CLI to use this arm in tako", or "Wait for the turn to end, or cancel it"                                                                                                                                                                                                           |
-| `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access" next to it                                                                                                                                                                                                 |
+| `session.set_mode` gets `-32012`                | The switch keeps the old mode and shows "No arm in the session offers Full access" in the line under the header                                                                                                                                                                               |
 | `session.set_model` fails                       | Under the composer. The model button keeps the old model                                                                                                                                                                                                                                      |
 | `permission_rule.add` gets `-32013` or `-32015` | The rule field shows the message. The prompt stays open                                                                                                                                                                                                                                       |
 | `session.add_folder` fails                      | A line under the header with the message                                                                                                                                                                                                                                                      |
@@ -537,6 +555,7 @@ What @andresousadotpt decided on 2026-12-23:
 
 - **You can select text in the log** of a first message. Its highlight is always the dark theme's, in light too, because `ice_strong` in light hides `log_text`: the contrast is 1.03:1. [Screen 163](../../design/previews/fix-an-error/163-selected-text-in-a-log.png) is approved.
 - **You can't select the log's title.**
+- **The top bar gives way in the order above,** and **Stop all** shows only while an arm works ([screen 187](../../design/previews/ship-a-feature/187-top-bar-no-room.png)).
 
 ## Sources
 

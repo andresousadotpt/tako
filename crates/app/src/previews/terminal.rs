@@ -66,14 +66,14 @@ const BOTTOM_LEFT: Area = area(48., 536., PANEL.width, PANEL.height);
 const BOTTOM_RIGHT: Area = area(728., 536., PANEL.width, PANEL.height);
 
 #[derive(Clone, Copy)]
-struct Area {
+pub(super) struct Area {
     left: f32,
     top: f32,
     width: f32,
     height: f32,
 }
 
-const fn area(left: f32, top: f32, width: f32, height: f32) -> Area {
+pub(super) const fn area(left: f32, top: f32, width: f32, height: f32) -> Area {
     Area {
         left,
         top,
@@ -255,7 +255,7 @@ pub(super) fn picture_of(window: WindowHandle<Workspace>, cx: &mut HeadlessAppCo
     }
 }
 
-fn crop(picture: &Picture, area: Area, scale: f32) -> Picture {
+pub(super) fn crop(picture: &Picture, area: Area, scale: f32) -> Picture {
     let cells = |length: f32| (length * scale) as u32;
     let (left, top) = (cells(area.left), cells(area.top));
     let width = cells(area.width).min(picture.width - left);

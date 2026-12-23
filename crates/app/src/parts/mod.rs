@@ -10,6 +10,7 @@ pub mod error_band;
 pub mod error_line;
 pub mod file_header;
 pub mod grip;
+pub mod hover_text;
 pub mod key_cap;
 pub mod line_under_a_card;
 pub mod link_box;

@@ -99,12 +99,18 @@ fn a_stop_that_fails_shows_under_the_header(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("stop-codex-1", cx));
 }
 
+fn attached_arm(arm: &str) -> serde_json::Value {
+    let mut attached = listed_arm(arm, "claude-code", false);
+    attached["state"] = json!("attached");
+    attached
+}
+
 #[gpui::test]
 fn stop_all_with_no_turn_stops_the_session_at_once(cx: &mut TestAppContext) {
     let harness = open_api_session(
         vec![
             listed_arm("codex-1", "codex", false),
-            listed_arm("claude-code-1", "claude-code", false),
+            attached_arm("claude-code-1"),
         ],
         cx,
     );
@@ -152,7 +158,11 @@ fn stop_all_asks_first_when_an_arm_is_in_a_turn(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_stop_all_that_fails_shows_under_the_header(cx: &mut TestAppContext) {
-    let harness = open_api_session(vec![listed_arm("codex-1", "codex", false)], cx);
+    let arms = vec![
+        listed_arm("codex-1", "codex", false),
+        attached_arm("claude-code-1"),
+    ];
+    let harness = open_api_session(arms, cx);
     harness.takod.fail_with(
         method::SESSION_STOP,
         RpcError::new(code::NOT_FOUND, "No session named api."),
