@@ -229,7 +229,7 @@ impl Server {
             }
             Command::TryAgain { reply } => {
                 self.replies.push(reply);
-                if self.running.is_none() && self.step.is_none() {
+                if self.can_start() {
                     self.check(daemon, Intent::Start);
                 }
                 self.settle(daemon);
@@ -245,7 +245,7 @@ impl Server {
             if let Some(text) = daemon.language_servers().text(file) {
                 running.open(file, &text);
             }
-        } else if self.step.is_none() && self.shown.state != ServerState::Failed {
+        } else if self.can_start() && self.shown.state != ServerState::Failed {
             self.check(daemon, Intent::Start);
         }
         self.settle(daemon);
@@ -253,9 +253,18 @@ impl Server {
 
     fn start_if_stopped(&mut self, daemon: &Arc<Daemon>) {
         let is_stopped = self.shown.state == ServerState::Stopped;
-        if is_stopped && self.running.is_none() && self.step.is_none() {
+        if is_stopped && self.can_start() {
             self.check(daemon, Intent::Start);
         }
+    }
+
+    fn can_start(&self) -> bool {
+        let is_free = match &self.step {
+            None => true,
+            Some(Step::Check { intent, .. }) => *intent == Intent::OnlyLook,
+            Some(Step::MakeRoom { .. } | Step::HearLastWords(_)) => false,
+        };
+        is_free && self.running.is_none()
     }
 
     fn ask(&mut self, daemon: &Arc<Daemon>, ask: Ask) {

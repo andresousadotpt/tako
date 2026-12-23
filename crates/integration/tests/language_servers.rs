@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -30,6 +31,33 @@ struct Setup {
     repo: tempfile::TempDir,
     rust: PathBuf,
     typescript: PathBuf,
+}
+
+struct SlowGit {
+    folder: tempfile::TempDir,
+    program: PathBuf,
+}
+
+impl SlowGit {
+    fn new() -> SlowGit {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("git");
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in *--show-toplevel*)\n[ -e '{0}/slow' ] && touch '{0}/asked' && sleep 1;;\nesac\nexec git \"$@\"\n",
+            folder.path().display()
+        );
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        SlowGit { folder, program }
+    }
+
+    fn slow_down(&self) {
+        fs::write(self.folder.path().join("slow"), "").unwrap();
+    }
+
+    fn was_asked(&self) -> bool {
+        self.folder.path().join("asked").exists()
+    }
 }
 
 fn setup() -> Setup {
@@ -295,6 +323,27 @@ fn each_worktree_keeps_its_own_definition_after_a_fifth_server() {
     assert_eq!(starts.len(), 6);
     let again = fs::canonicalize(&worktrees[0]).unwrap();
     assert_eq!(starts[5]["params"]["folder"], again.to_str().unwrap());
+}
+
+#[test]
+fn a_file_you_open_during_a_check_of_your_choice_starts_the_server() {
+    let slow_git = SlowGit::new();
+    let setup = setup_with(|config| config.git.clone_from(&slow_git.program));
+    let digest = setup.editor.choices(&setup.typescript).digest;
+    slow_git.slow_down();
+    thread::scope(|scope| {
+        let choosing = scope.spawn(|| {
+            setup
+                .editor
+                .choose_with(&setup.typescript, RunIn::Everywhere, RunIn::Off, digest)
+                .unwrap()
+        });
+        wait_until("tako checks the folder", || slow_git.was_asked());
+        let opened = setup.editor.open_text(&setup.typescript);
+        assert_eq!(opened.state, ServerState::Starting);
+        choosing.join().unwrap();
+    });
+    setup.editor.next_state(ServerState::Running);
 }
 
 #[test]
