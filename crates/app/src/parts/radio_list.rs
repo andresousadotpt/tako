@@ -1,0 +1,116 @@
+use std::rc::Rc;
+
+use gpui::{
+    App, Div, InteractiveElement, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px,
+};
+
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+
+const ROW_PADDING: f32 = 5.;
+const MARK: f32 = 14.;
+const DOT: f32 = 5.;
+
+pub type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+pub struct RadioRow {
+    pub label: SharedString,
+    pub detail: SharedString,
+    pub is_picked: bool,
+    pub is_a_risk: bool,
+}
+
+pub fn radio_list(
+    id: &'static str,
+    rows: impl IntoIterator<Item = RadioRow>,
+    on_pick: OnPick,
+    cx: &App,
+) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .overflow_hidden()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.background))
+        .children(rows.into_iter().enumerate().map(|(place, row)| {
+            let on_pick = Rc::clone(&on_pick);
+            radio_row(id, place, row, cx).on_click(move |_, window, cx| on_pick(place, window, cx))
+        }))
+}
+
+fn radio_row(id: &'static str, place: usize, row: RadioRow, cx: &App) -> Stateful<Div> {
+    let palette = cx.palette();
+    let role = if row.is_picked {
+        TextRole::Label
+    } else {
+        TextRole::Body
+    };
+    let detail = if row.is_a_risk {
+        palette.soon
+    } else {
+        palette.muted
+    };
+    let shown = div()
+        .id((id, place))
+        .debug_selector(move || format!("{id}-{place}"))
+        .flex()
+        .items_start()
+        .gap(px(10.))
+        .px_3()
+        .py(px(ROW_PADDING))
+        .cursor_pointer()
+        .child(mark(row.is_picked, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .text_role(role, cx)
+                        .text_color(hsla(palette.text))
+                        .child(row.label),
+                )
+                .child(
+                    div()
+                        .text_role(TextRole::Detail, cx)
+                        .text_color(hsla(detail))
+                        .child(row.detail),
+                ),
+        );
+    if row.is_picked {
+        shown.bg(hsla(palette.ice))
+    } else {
+        shown
+    }
+}
+
+fn mark(is_picked: bool, cx: &App) -> Div {
+    let palette = cx.palette();
+    let circle = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(MARK))
+        .rounded_full();
+    if is_picked {
+        circle.bg(hsla(palette.tako_blue)).child(
+            div()
+                .size(px(DOT))
+                .rounded_full()
+                .bg(hsla(palette.on_tako_blue)),
+        )
+    } else {
+        circle
+            .border_1()
+            .border_color(hsla(palette.faint))
+            .bg(hsla(palette.background))
+    }
+}

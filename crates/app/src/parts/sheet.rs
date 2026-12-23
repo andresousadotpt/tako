@@ -5,6 +5,7 @@ use gpui::{
     Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use tako_protocol::story::{Why, WhyFrom};
+use tako_protocol::trust::{DiffLine, LineChange};
 
 use crate::appearance;
 use crate::labels;
@@ -14,19 +15,22 @@ use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dialog::{dialog_box, title_line};
+use crate::parts::diff_line::diff_line;
 use crate::parts::dropdown::dropdown;
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
+use crate::parts::hover_card;
 use crate::parts::key_cap::key_cap;
 use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::pin::{PinText, pin};
 use crate::parts::pull_request_chip::pull_request_chip;
+use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
-use crate::parts::status_line::status_line;
+use crate::parts::status_line::{StatusNote, StatusTone, status_button, status_line};
 use crate::parts::step_mark::{StepMark, step_mark};
 use crate::parts::story_row::{heading_row, side_effect_file_row, side_effect_row};
 use crate::parts::story_why::why_row;
@@ -41,7 +45,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 1480.0;
+pub const HEIGHT: f32 = 1700.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -107,6 +111,7 @@ impl Render for PartsSheet {
                     .child(a_link_box(cx)),
             )
             .child(editor_parts(cx))
+            .child(language_server_parts(cx))
     }
 }
 
@@ -473,12 +478,94 @@ fn editor_parts(cx: &App) -> Div {
                     .child(banner(changed, answers, cx))
                     .child(status_line(
                         "Ln 1, Col 1".into(),
-                        Some("Plain mode, large file".into()),
+                        Some(StatusNote::plain("Plain mode, large file")),
                         cx,
                     )),
             )
             .child(menu)
             .child(question),
+        cx,
+    )
+}
+
+fn language_server_parts(cx: &App) -> Div {
+    let choices = [
+        ("In your folder", "Only on your own code.", false, false),
+        (
+            "In your folder and in worktrees",
+            "Also on code an arm just wrote.",
+            true,
+            false,
+        ),
+        (
+            "A choice with a risk",
+            "Without a permission prompt.",
+            false,
+            true,
+        ),
+    ];
+    let rows = choices.map(|(label, detail, is_picked, is_a_risk)| RadioRow {
+        label: label.into(),
+        detail: detail.into(),
+        is_picked,
+        is_a_risk,
+    });
+    let note = |tone, text: &'static str, command: Option<&'static str>, act| {
+        let button = status_button("sheet-status-button", act, |_, _, _| {}, cx);
+        let note = StatusNote {
+            text: text.into(),
+            tone,
+            command: command.map(SharedString::from),
+            button: Some(button),
+        };
+        status_line("Ln 1, Col 1".into(), Some(note), cx)
+    };
+    let install = Some("npm install -g typescript");
+    let lines = [
+        (LineChange::Same, "[toolchain]"),
+        (LineChange::Removed, "channel = \"1.92.0\""),
+        (LineChange::Added, "channel = \"nightly\""),
+    ];
+    let lines = lines.map(|(change, text)| {
+        let text = text.to_string();
+        diff_line(&DiffLine { change, text }, true, px(19.), cx)
+    });
+    let about = crate::markdown::markdown(
+        "sheet-hover",
+        SharedString::from("```typescript\nfunction sleep(ms: number): Promise<void>\n```"),
+    );
+    let go = hover_card::action("F12", "Go to definition", cx).into_any_element();
+    section(
+        "Radio list, status notes, diff lines, and hover card",
+        row()
+            .items_start()
+            .child(radio_list("sheet-radio", rows, Rc::new(|_, _, _| {}), cx).w(px(300.)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .w(px(460.))
+                    .child(note(
+                        StatusTone::Plain,
+                        "TypeScript 7 isn't installed",
+                        install,
+                        "Copy",
+                    ))
+                    .child(note(
+                        StatusTone::Bad,
+                        "rust-analyzer stopped",
+                        None,
+                        "Try again",
+                    ))
+                    .child(div().flex().flex_col().children(lines)),
+            )
+            .child(hover_card::hover_card(
+                about,
+                Some("lib/time.ts".into()),
+                Some(go),
+                cx,
+            )),
         cx,
     )
 }

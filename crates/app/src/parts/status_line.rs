@@ -1,28 +1,102 @@
-use gpui::{App, Div, ParentElement, SharedString, Styled, div, px};
+use gpui::{
+    App, Div, InteractiveElement, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, div, px,
+};
 
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const HEIGHT: f32 = 24.;
+const GAP: f32 = 14.;
+const GAP_BEFORE_A_COMMAND: f32 = 9.;
 
-pub fn status_line(place: SharedString, note: Option<SharedString>, cx: &App) -> Div {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusTone {
+    Plain,
+    Working,
+    Good,
+    Bad,
+}
+
+pub struct StatusNote {
+    pub text: SharedString,
+    pub tone: StatusTone,
+    pub command: Option<SharedString>,
+    pub button: Option<Stateful<Div>>,
+}
+
+impl StatusNote {
+    pub fn plain(text: impl Into<SharedString>) -> StatusNote {
+        StatusNote {
+            text: text.into(),
+            tone: StatusTone::Plain,
+            command: None,
+            button: None,
+        }
+    }
+}
+
+pub fn status_line(place: SharedString, note: Option<StatusNote>, cx: &App) -> Div {
     let palette = cx.palette();
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(14.))
+        .gap(px(GAP))
         .h(px(HEIGHT))
         .px(px(14.))
         .bg(hsla(palette.subtle))
         .text_role(TextRole::Small, cx)
         .text_color(hsla(palette.muted))
-        .child(place)
-        .children(note.map(|note| {
+        .child(div().flex_none().child(place))
+        .children(note.map(|note| status_note(note, cx)))
+}
+
+fn status_note(note: StatusNote, cx: &App) -> Div {
+    let palette = cx.palette();
+    let color = match note.tone {
+        StatusTone::Plain => palette.label,
+        StatusTone::Working => palette.tako_blue_text,
+        StatusTone::Good => palette.success,
+        StatusTone::Bad => palette.error,
+    };
+    div()
+        .flex()
+        .items_center()
+        .min_w_0()
+        .child(
             div()
+                .debug_selector(|| "status-note".to_string())
                 .min_w_0()
                 .truncate()
-                .text_color(hsla(palette.label))
-                .child(note)
+                .text_color(hsla(color))
+                .child(note.text),
+        )
+        .children(note.command.map(|command| {
+            div()
+                .min_w_0()
+                .ml(px(GAP_BEFORE_A_COMMAND))
+                .truncate()
+                .text_role(TextRole::MonoSmall, cx)
+                .text_color(hsla(palette.text_soft))
+                .child(command)
         }))
+        .children(note.button.map(|button| button.ml(px(GAP))))
+}
+
+pub fn status_button(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .flex_none()
+        .cursor_pointer()
+        .text_role(TextRole::Section, cx)
+        .text_color(hsla(cx.palette().tako_blue_text))
+        .child(label.into())
+        .on_click(on_click)
 }

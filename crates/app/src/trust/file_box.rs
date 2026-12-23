@@ -2,22 +2,22 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Div, ElementId, FontFeatures, InteractiveElement, IntoElement, ListAlignment,
-    ListState, ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    canvas, div, list, px,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ListAlignment, ListState,
+    ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled, canvas, div,
+    list, px,
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarMode};
-use tako_protocol::trust::{DiffLine, LineChange};
+use tako_protocol::trust::DiffLine;
 
 use super::question::{File, Note};
 use crate::labels;
+use crate::parts::diff_line::diff_line;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const LINE_HEIGHT: Pixels = px(19.);
 const PATH_LINE_HEIGHT: Pixels = px(16.);
 const LINES_IN_VIEW: f32 = 10.;
-const MARK_WIDTH: Pixels = px(13.2);
 const LINES_AROUND_THE_VIEW: Pixels = px(200.);
 const SHORTEST_THUMB: Pixels = px(36.);
 const SCROLL_BAR_WIDTH: Pixels = px(5.);
@@ -228,29 +228,7 @@ fn every_line(opened: &Opened, has_marks: bool, id: ElementId, cx: &App) -> AnyE
 }
 
 fn code_line(line: &DiffLine, has_marks: bool, cx: &App) -> Div {
-    let palette = cx.palette();
-    let (mark, fill, color) = match line.change {
-        LineChange::Same if has_marks => ("", None, palette.text),
-        LineChange::Same => ("", None, palette.text_soft),
-        LineChange::Added => ("+", Some(palette.success_box), palette.success),
-        LineChange::Removed => ("−", Some(palette.error_box), palette.error),
-    };
-    let row = div()
-        .flex()
-        .flex_none()
-        .w_full()
-        .min_h(LINE_HEIGHT)
-        .px_3()
-        .text_role(TextRole::MonoSmall, cx)
-        .line_height(LINE_HEIGHT)
-        .font_features(FontFeatures::disable_ligatures())
-        .text_color(hsla(color))
-        .children(has_marks.then(|| div().flex_none().w(MARK_WIDTH).child(mark)))
-        .child(div().flex_1().min_w_0().child(line.text.clone()));
-    match fill {
-        Some(fill) => row.bg(hsla(fill)),
-        None => row,
-    }
+    diff_line(line, has_marks, LINE_HEIGHT, cx)
 }
 
 fn foot(

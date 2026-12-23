@@ -119,20 +119,20 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 | `text_soft` | Nav labels, the model cell, secondary button labels                            | `#3F3F46` | `#D4D4D8` |
 | `label`     | Form labels, folder names in chips, `muted` text on `fill` and `nav_highlight` | `#52525B` | `#B4B4BB` |
 | `muted`     | Detail, hints, counts, placeholders, section headings                          | `#71717A` | `#A1A1AA` |
-| `faint`     | Disabled text only                                                             | `#A1A1AA` | `#71717A` |
+| `faint`     | Disabled text, and the circle of a radio you didn't pick                       | `#A1A1AA` | `#71717A` |
 
 **tako blue and primary**
 
-| Role             | Used for                                                                                        | Light     | Dark      |
-| ---------------- | ----------------------------------------------------------------------------------------------- | --------- | --------- |
-| `primary`        | The primary button and the send button: black in light, near-white in dark                      | `#18181B` | `#F4F4F5` |
-| `primary_text`   | Text on `primary`, and on an `error` button                                                     | `#FFFFFF` | `#18181B` |
-| `tako_blue`      | Fills: toggle on, the picked segment, the context ring, a key cap you picked                    | `#1C4D8D` | `#2F64B0` |
-| `on_tako_blue`   | Text on `tako_blue`                                                                             | `#FFFFFF` | `#FFFFFF` |
-| `tako_blue_text` | Blue text and links: "1 guess for you", the guess card's head                                   | `#1C4D8D` | `#8DB8EE` |
-| `active`         | The selected arm chip's border and dot, the focus ring, your row in the folder menu             | `#4988C4` | `#6A9FDA` |
-| `ice`            | The guess card, the tour's "Try it" box, the text you compose in a terminal                     | `#F3F9FC` | `#15202B` |
-| `ice_strong`     | The guess card's border, the "Reader suggests it" tag, and the highlight behind text you select | `#BDE8F5` | `#1F3D57` |
+| Role             | Used for                                                                                                    | Light     | Dark      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | --------- | --------- |
+| `primary`        | The primary button and the send button: black in light, near-white in dark                                  | `#18181B` | `#F4F4F5` |
+| `primary_text`   | Text on `primary`, and on an `error` button                                                                 | `#FFFFFF` | `#18181B` |
+| `tako_blue`      | Fills: toggle on, the picked segment, the context ring, a key cap you picked                                | `#1C4D8D` | `#2F64B0` |
+| `on_tako_blue`   | Text on `tako_blue`                                                                                         | `#FFFFFF` | `#FFFFFF` |
+| `tako_blue_text` | Blue text and links: "1 guess for you", the guess card's head                                               | `#1C4D8D` | `#8DB8EE` |
+| `active`         | The selected arm chip's border and dot, the focus ring, your row in the folder menu                         | `#4988C4` | `#6A9FDA` |
+| `ice`            | The guess card, the tour's "Try it" box, the text you compose in a terminal, the picked row of a radio list | `#F3F9FC` | `#15202B` |
+| `ice_strong`     | The guess card's border, the "Reader suggests it" tag, and the highlight behind text you select             | `#BDE8F5` | `#1F3D57` |
 
 **Status**
 
@@ -452,7 +452,10 @@ Each part is a function or a small view in `crates/app/src/parts/`. It reads onl
 | Error with **Ask an agent** | `error_line.rs`        | `error_box` with `error_border`, the message in `detail` `error`, and a Primary **Ask an agent** button that calls a callback                                                                                                                                                                                                                                        | #130           |
 | Error band                  | `error_band.rs`        | An error in the place of a diff: the full width on `error_box`, at least 58 px high, in line with the path above it. Over older changes, it's 17 px from the left. A title in `button`, the reason under it, sometimes one line of output in `mono_small`, and buttons like **Try again** and **Ask an agent** at the right                                          | #37            |
 | Banner                      | `banner.rs`            | One message across the editor: a title, a line under it, and buttons at the right. An error is on `error_box`, with its title in `error`. A question is on `soon_badge`, with its title in `text`                                                                                                                                                                    | #33            |
-| Status line                 | `status_line.rs`       | A 24 px line on `subtle`, in `small` `muted`: "Ln 9, Col 34", then a note in `label`                                                                                                                                                                                                                                                                                 | #33            |
+| Status line                 | `status_line.rs`       | A 24 px line on `subtle`, in `small` `muted`: "Ln 9, Col 34", then a note in `label`. The note can be blue while something works, green, or red, and it can end with a command in `mono_small` and a button in `tako_blue_text`                                                                                                                                      | #33            |
+| Radio list                  | `radio_list.rs`        | Choices under each other in one box: a 14 px circle, a name, and a line in `detail` `muted`. The picked one has a `tako_blue` circle, a `label` name, and an `ice` row. A choice with a risk has its line in `soon`                                                                                                                                                  | #34            |
+| Diff line                   | `diff_line.rs`         | One line of a small diff in `mono_small`, with its mark. Added is `success` on `success_box`, removed is `error` on `error_box`. The trust question and the choice of a language server use it                                                                                                                                                                       | #34            |
+| Hover card                  | `hover_card.rs`        | What the editor knows about a name, in a raised box of 330 px: its type and docs, its file in `small` `muted`, and a key with what it does in `tako_blue_text`                                                                                                                                                                                                       | #34            |
 | Raised box                  | `raised.rs`            | What shows on top of other content: `raised`, a 1 px `border`, and a shadow. The menu, **Go to the end**, a link's address, and the clipboard notice use it                                                                                                                                                                                                          | #32            |
 | Link box                    | `link_box.rs`          | Where a link goes, in a raised box: the address in `mono` `text`, over as many lines as it needs, then what a click does in `small` `muted`. The terminal and the messages use it                                                                                                                                                                                    | #33            |
 | Composed text               | `composed_text.rs`     | Text you compose with an input method: `mono` in `text` on `ice`, in the terminal's cells, with a 1.5 px line under it and a 2 px cursor after it                                                                                                                                                                                                                    | #32            |

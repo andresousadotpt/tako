@@ -28,7 +28,7 @@ use crate::editor::system_settings::open_system_settings;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::ASK_AN_AGENT;
-use crate::parts::status_line::status_line;
+use crate::parts::status_line::{StatusNote, status_line};
 use crate::session_view::AskAnAgent;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -603,7 +603,7 @@ impl EditorView {
             .children(self.disk_banner(file, cx))
             .child(self.render_text(file, cx))
             .child(
-                status_line(place_in_the_text, note.map(SharedString::from), cx)
+                status_line(place_in_the_text, note.map(StatusNote::plain), cx)
                     .debug_selector(|| "editor-status".to_string()),
             )
     }
