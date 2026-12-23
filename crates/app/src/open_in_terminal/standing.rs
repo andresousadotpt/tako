@@ -216,6 +216,7 @@ mod tests {
             version: None,
             modes: Vec::new(),
             models: Vec::new(),
+            model_names: BTreeMap::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: cli.map(|on_path| AgentCli {

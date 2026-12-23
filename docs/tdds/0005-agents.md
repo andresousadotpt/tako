@@ -358,7 +358,9 @@ Loops and loop stages come between the arm and the session once loop files exist
 
 **Grayed-out models.** `takod` keeps the values of each agent's `model` option from its last agent session. `agent.list` puts the profile's `models` that the agent also listed in `models`, and the rest in `grayed_out_models`, each with its reason. Before an agent's first agent session, `models` is the profile's whole list.
 
-**Efforts per model.** The agent's `thought_level` option lists the efforts of its current model only. So `takod` keeps them per model: after `session/new`, and again after it sets the model. `agent.list` returns them in `efforts`, each with `model` and `efforts`, like `{model: sonnet, efforts: [low, medium, high]}`. An empty list means the model has no efforts. A model `takod` hasn't run on yet gets the profile's [`efforts`](../adrs/0003-agents.md#efforts) for it, or no row. What the agent lists replaces the profile's row. `takod` keeps the models and the efforts in memory, so a restart forgets them and goes back to the profile's.
+**Model names.** Each value of the `model` option has a `name` for people, like "Sonnet 5.5" for `sonnet`. `takod` keeps the names by model ID, and `agent.list` returns them in `model_names`. A name stays after the agent stops listing its model, so a reason can use it: "Claude Code doesn't list the model Haiku 5.5." A model with no reported name, or a blank one, shows its ID. Files and requests always hold the ID.
+
+**Efforts per model.** The agent's `thought_level` option lists the efforts of its current model only. So `takod` keeps them per model: after `session/new`, and again after it sets the model. `agent.list` returns them in `efforts`, each with `model` and `efforts`, like `{model: sonnet, efforts: [low, medium, high]}`. An empty list means the model has no efforts. A model `takod` hasn't run on yet gets the profile's [`efforts`](../adrs/0003-agents.md#efforts) for it, or no row. What the agent lists replaces the profile's row. `takod` keeps the models, their names, and the efforts in memory. A restart forgets them: the models and the efforts go back to the profile's, and each model shows its ID until the agent's next agent session.
 
 ### Pause queue
 
@@ -568,7 +570,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
 - **`shown_name`** in `agent.list` is the profile's [`shown_name`](../adrs/0003-agents.md#shown-name), or its ID when it has none. The app and the CLI look up an arm's `agent` there. `takod` puts it in the reasons and errors it writes.
-- **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `session.set_model` changes the session's model setting any time. Running arms keep theirs. `agent.list` also lists `models`, `grayed_out_models`, and `efforts`.
+- **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `session.set_model` changes the session's model setting any time. Running arms keep theirs. `agent.list` also lists `models`, `model_names`, `grayed_out_models`, and `efforts`.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
 - **`arm.start` picks the repo.** `repo` is optional: with no `repo`, the arm edits the first folder's repo. With `worktree_of`, the arm joins that arm's worktree and repo. A repo that isn't in the session gets `-32602`.
 

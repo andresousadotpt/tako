@@ -31,7 +31,7 @@ use tako_protocol::{CallError, code};
 use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
 use crate::composer;
-use crate::connection::Connection;
+use crate::connection::{Connection, note_changed_agent};
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::labels::{self, Composer};
@@ -167,6 +167,10 @@ impl SessionView {
                 cx.emit(ask.clone())
             }),
             cx.observe(&connection, |view, _, cx| view.sync(cx)),
+            cx.subscribe(&connection, |view, _, event, cx| {
+                note_changed_agent(&mut view.agents, event);
+                cx.notify();
+            }),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
             cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.subscribe(&story, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
@@ -407,7 +411,9 @@ impl SessionView {
         let session = self.session.as_ref()?;
         let connection = self.connection.read(cx);
         let info = connection.live_sessions().session(session)?.arm_info(arm)?;
-        info.model.as_ref().map(labels::model_label)
+        info.model
+            .as_ref()
+            .map(|model| labels::model_label(model, &self.agents))
     }
 
     fn model_picker(&self, info: &SessionInfo, your_model: Option<&ModelSetting>) -> Picker {
@@ -1716,6 +1722,10 @@ impl SessionView {
                     can_attach: labels::can_attach(arm, &self.agents),
                     in_the_terminal_tab: self.terminal_box.read(cx).has_a_terminal(&arm.arm, cx),
                     card_open: self.card.is_open(&arm.arm),
+                    model: arm
+                        .model
+                        .as_ref()
+                        .map(|model| labels::model_label(model, &self.agents)),
                     bounds: self.card.bounds(),
                 };
                 arm_chip::render(arm, state, view.clone(), cx)
@@ -2373,6 +2383,7 @@ mod tests {
             version: None,
             modes: Vec::new(),
             models: Vec::new(),
+            model_names: BTreeMap::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: None,

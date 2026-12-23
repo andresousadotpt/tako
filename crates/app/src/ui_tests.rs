@@ -1639,6 +1639,33 @@ fn each_card_shows_its_arms_model_effort_and_level(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_card_and_the_button_show_a_models_name_once_the_agent_reports_it(cx: &mut TestAppContext) {
+    let arms = vec![arm_on_model("claude-code-1", "sonnet", Some("low"))];
+    let harness = open_api_session(arms.clone(), cx);
+    let mut info = api_session(arms);
+    info["model"] = json!({"name": "sonnet"});
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(info));
+    cx.run_until_parked();
+    assert_eq!(model_button_label(&harness, cx).as_deref(), Some("sonnet"));
+    let mut claude = ready_agent("claude-code");
+    claude["model_names"] = json!({"sonnet": "Sonnet 5.5"});
+    harness
+        .takod
+        .notify_app(method::AGENT_CHANGED, Some(claude));
+    cx.run_until_parked();
+    assert_eq!(
+        model_button_label(&harness, cx).as_deref(),
+        Some("Sonnet 5.5")
+    );
+    assert_eq!(
+        chip_model_label(&harness, "claude-code-1", cx).as_deref(),
+        Some("Sonnet 5.5 · low · from the session")
+    );
+}
+
+#[gpui::test]
 fn the_model_button_lists_agents_models_and_efforts_and_says_why_one_is_grayed_out(
     cx: &mut TestAppContext,
 ) {

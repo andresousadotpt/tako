@@ -5,7 +5,7 @@ use agent_client_protocol_schema::v1::{ToolCallLocation, ToolCallStatus};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use tako_protocol::agent::{Agent, PermissionMode, shown_name};
+use tako_protocol::agent::{Agent, PermissionMode, model_name, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::diff::NoText;
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
@@ -424,32 +424,38 @@ pub fn keeps_mode(arm: &ArmId, mode: Option<PermissionMode>) -> String {
     }
 }
 
-pub fn model_label(model: &ArmModel) -> String {
-    let Some(name) = &model.model else {
+pub fn model_label(model: &ArmModel, agents: &[Agent]) -> String {
+    let Some(id) = &model.model else {
         return MODEL_SET_BY_AGENT.to_string();
     };
     let source = model.from.map(|from| match from {
         ModelSource::You => from.name().to_string(),
         _ => format!("from {}", from.name()),
     });
-    [Some(name.clone()), model.effort.clone(), source]
+    let name = model_name(agents, &model.agent, id).to_string();
+    [Some(name), model.effort.clone(), source]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ")
 }
 
-pub fn model_button(setting: Option<&ModelSetting>, yours: bool, agents: &[Agent]) -> String {
+pub fn model_button(
+    setting: Option<&ModelSetting>,
+    yours: bool,
+    new_arm: Option<&str>,
+    agents: &[Agent],
+) -> String {
     let Some(setting) = setting else {
         return AGENTS_DEFAULT_MODEL.to_string();
     };
+    let agent = setting.agent.as_deref();
     let head = setting
         .name
-        .clone()
-        .or_else(|| {
-            let agent = setting.agent.as_deref()?;
-            Some(shown_name(agents, agent).to_string())
-        })
+        .as_deref()
+        .map(|id| model_name(agents, agent.or(new_arm).unwrap_or_default(), id))
+        .or_else(|| Some(shown_name(agents, agent?)))
+        .map(str::to_string)
         .unwrap_or_else(|| AGENTS_DEFAULT_MODEL.to_string());
     let tail = yours.then(|| ModelSource::You.name().to_string());
     [Some(head), setting.effort.clone(), tail]
@@ -851,6 +857,7 @@ pub fn relative(path: &Path, worktree: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     use tako_protocol::agent::AgentCli;
@@ -904,6 +911,7 @@ mod tests {
             version: None,
             modes: Vec::new(),
             models: Vec::new(),
+            model_names: BTreeMap::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: attach.then(|| AgentCli {
@@ -1098,7 +1106,7 @@ mod tests {
             ),
         ];
         for (model, label) in cases {
-            assert_eq!(model_label(&model), label);
+            assert_eq!(model_label(&model, &[]), label);
         }
     }
 
@@ -1109,11 +1117,15 @@ mod tests {
             name: name.map(str::to_string),
             effort: effort.map(str::to_string),
         };
-        assert_eq!(model_button(None, false, &[]), "The agent's default model");
+        assert_eq!(
+            model_button(None, false, None, &[]),
+            "The agent's default model"
+        );
         assert_eq!(
             model_button(
                 Some(&setting("claude-code", Some("sonnet"), Some("medium"))),
                 false,
+                None,
                 &[claude_code()]
             ),
             "sonnet · medium"
@@ -1122,13 +1134,67 @@ mod tests {
             model_button(
                 Some(&setting("claude-code", None, None)),
                 true,
+                None,
                 &[claude_code()]
             ),
             "Claude Code · your default"
         );
         assert_eq!(
-            model_button(Some(&setting("mine", None, None)), false, &[claude_code()]),
+            model_button(
+                Some(&setting("mine", None, None)),
+                false,
+                None,
+                &[claude_code()]
+            ),
             "mine"
+        );
+    }
+
+    fn with_model_names() -> [Agent; 1] {
+        let names = [("sonnet".to_string(), "Sonnet 5.5".to_string())];
+        [Agent {
+            model_names: BTreeMap::from(names),
+            ..claude_code()
+        }]
+    }
+
+    #[test]
+    fn the_model_button_shows_the_models_name() {
+        let sonnet = |agent: Option<&str>| ModelSetting {
+            agent: agent.map(str::to_string),
+            name: Some("sonnet".to_string()),
+            effort: Some("medium".to_string()),
+        };
+        let agents = with_model_names();
+        let claude = Some("claude-code");
+        assert_eq!(
+            model_button(Some(&sonnet(claude)), false, None, &agents),
+            "Sonnet 5.5 · medium"
+        );
+        assert_eq!(
+            model_button(Some(&sonnet(None)), false, claude, &agents),
+            "Sonnet 5.5 · medium"
+        );
+        assert_eq!(
+            model_button(Some(&sonnet(None)), false, Some("codex"), &agents),
+            "sonnet · medium"
+        );
+    }
+
+    #[test]
+    fn the_model_label_shows_the_models_name() {
+        let model = ArmModel {
+            arm: ArmId("claude-code-1".to_string()),
+            agent: "claude-code".to_string(),
+            model: Some("sonnet".to_string()),
+            effort: Some("low".to_string()),
+            from: Some(ModelSource::Session),
+            reason: None,
+            grayed_out: Vec::new(),
+        };
+        assert_eq!(
+            model_label(&model, &with_model_names()),
+            "Sonnet 5.5 · low · from the session"
         );
     }
 

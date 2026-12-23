@@ -42,7 +42,7 @@ fn capture(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> Picture {
     }
 }
 
-fn render_selected(
+pub(super) fn render_after_drag(
     takod: Arc<FakeTakod>,
     selection: Selection,
     text: (Point<f32>, Point<f32>),
@@ -83,9 +83,9 @@ fn render_selected(
 fn selected_text_screens() {
     let folder = output_folder();
     for (mode, shown) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        let reply = render_selected(sample_takod(), Screen::session().selection, REPLY, mode);
+        let reply = render_after_drag(sample_takod(), Screen::session().selection, REPLY, mode);
         write_png(&reply, &folder.join(format!("selected-reply-{shown}.png")));
-        let message = render_selected(asked_with_a_short_log(), asked_session(), MESSAGE, mode);
+        let message = render_after_drag(asked_with_a_short_log(), asked_session(), MESSAGE, mode);
         write_png(
             &message,
             &folder.join(format!("selected-first-message-{shown}.png")),

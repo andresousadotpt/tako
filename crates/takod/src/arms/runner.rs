@@ -351,7 +351,8 @@ fn remember_models(daemon: &Arc<Daemon>, agent: &str, model: &Applied) {
     let agents = daemon.agents();
     let models_changed = agents.remember_models(agent, model.listed.clone());
     let efforts_changed = agents.remember_efforts(agent, &model.efforts);
-    if !models_changed && !efforts_changed {
+    let names_changed = agents.remember_model_names(agent, &model.names);
+    if !models_changed && !efforts_changed && !names_changed {
         return;
     }
     let daemon = Arc::clone(daemon);

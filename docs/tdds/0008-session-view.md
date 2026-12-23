@@ -380,9 +380,9 @@ A `Select` in the header, with the five modes from strictest to most open. The s
 | `model: null`                      | "Model set by the agent"                                                                                  |
 | `reason` set                       | The label, then the reason in its tooltip, like "Effort `max` isn't offered. Runs on the agent's default" |
 
-`from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. Until [model names](#open), the label shows the model's ID: "sonnet · low · from the session". An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
+`from` uses `ModelSource::name()` in [`model.rs`](../../crates/protocol/src/model.rs), so the words match the CLI and the error messages. The name is the one the agent reported in its model option, from `model_names` in `agent.list` ([TDD 0005](0005-agents.md#models)). A model with no reported name shows its ID: "sonnet · low · from the session". When a name arrives in `agent.changed`, the labels change. An arm that failed with `-32019` shows the error with the model's name, as [ADR 0016](../adrs/0016-model-settings.md) says.
 
-**The picker** is the composer's model button, like screen 36. The button shows the session's model, like "sonnet · medium". With none, it shows your default from `settings.get`, like "sonnet · your default", or "The agent's default model". It stays on after arms start.
+**The picker** is the composer's model button, like screen 36. The button shows the session's model, like "Sonnet 5.5 · medium". With none, it shows your default from `settings.get`, like "Sonnet 5.5 · your default", or "The agent's default model". It stays on after arms start.
 
 Its popover has three lists, and a pick calls `session.set_model` at once:
 
@@ -481,7 +481,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - Messages don't show images yet. See [Images in messages](#images-in-messages).
 - **Tests:**
     - **Unit, transcript:** each update type, chunks that join, a `tool_call_update` before its `tool_call`, an update that doesn't parse, and a history with your prompts.
-    - **Unit, labels and gray-out:** each row of the label table, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
+    - **Unit, labels and gray-out:** each row of the label table, a model with and without a reported name, the model picker's rows, the paused text with and without `until`, and each `header_modes` case.
     - **Unit, live sessions:** notifications that arrive while `arm.history` loads apply once, in order.
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Hovering or clicking a chip opens its context card. **Stop** sends `arm.stop`, and the card shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command. Type in one session, pick another, and check that its composer is empty, that Enter sends only the shown session's text, and that the first text is back when you return.
     - **UI, links in messages:** web and mail links open at their real address, with a click, a middle click, and the keyboard. No other link opens. Text in the message card has no links.
@@ -513,7 +513,6 @@ Each step ships on its own and leaves tako working. The last column says which i
 ## Open
 
 - **Three parts of [screen 126](../../design/previews/ship-a-feature/126-link-in-a-message.png) wait for `gpui-component`.** Version 1.0.0 has no style for a single link, so a link tako won't open is blue with a solid line, not in the text color with a dotted one. `link_tooltip` doesn't say where the link is, so the box is next to the mouse, not 6 px under the link. It also doesn't cover a link around an image, so that link has no box. #172 tracks the update of the library.
-- **Model names.** The context card and the model button should say "Sonnet 5.5", but `takod` knows `sonnet`. Should `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, they show the ID.
 - **Copy from the log.** What color is behind selected text in the log of a first message? In light, `ice_strong` hides `log_text`: the contrast is 1.03:1. It needs a mockup. Until then, you can't select text in the log.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 

@@ -296,6 +296,22 @@ fn the_agent_list_grays_out_models_the_last_agent_session_didnt_list() {
     assert_eq!(after[0].grayed_out_models[0].model, "huge");
 }
 
+#[test]
+fn the_agent_list_carries_the_model_names_the_agent_reported() {
+    let script = runs_on("small");
+    let arms = start(&[agent("fake", &script)], "", None);
+    assert!(
+        arms.app.list_agents().unwrap().agents[0]
+            .model_names
+            .is_empty()
+    );
+    let arm = start_arm(&arms, "fake", named("small"));
+    let _: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    let after = arms.app.list_agents().unwrap().agents;
+    assert_eq!(after[0].model_names["big"], "Big");
+    assert_eq!(after[0].model_names["small"], "Small");
+}
+
 fn options_with_efforts(model: &str, efforts: &[&str]) -> String {
     let choices: Vec<String> = efforts
         .iter()

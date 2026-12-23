@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
+
 use agent_client_protocol::v1::schema::{
-    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions,
+    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption,
+    SessionConfigSelectOptions,
 };
 
 pub fn model_option(options: &[SessionConfigOption]) -> Option<&SessionConfigOption> {
@@ -20,19 +23,29 @@ fn with_category<'a>(
 }
 
 pub fn values(option: &SessionConfigOption) -> Vec<String> {
+    choices(option)
+        .into_iter()
+        .map(|choice| choice.value.0.to_string())
+        .collect()
+}
+
+pub fn names(option: &SessionConfigOption) -> BTreeMap<String, String> {
+    choices(option)
+        .into_iter()
+        .filter(|choice| !choice.name.trim().is_empty())
+        .map(|choice| (choice.value.0.to_string(), choice.name.trim().to_string()))
+        .collect()
+}
+
+fn choices(option: &SessionConfigOption) -> Vec<&SessionConfigSelectOption> {
     let SessionConfigKind::Select(select) = &option.kind else {
         return Vec::new();
     };
     match &select.options {
-        SessionConfigSelectOptions::Ungrouped(options) => options
-            .iter()
-            .map(|option| option.value.0.to_string())
-            .collect(),
-        SessionConfigSelectOptions::Grouped(groups) => groups
-            .iter()
-            .flat_map(|group| &group.options)
-            .map(|option| option.value.0.to_string())
-            .collect(),
+        SessionConfigSelectOptions::Ungrouped(options) => options.iter().collect(),
+        SessionConfigSelectOptions::Grouped(groups) => {
+            groups.iter().flat_map(|group| &group.options).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -50,7 +63,7 @@ pub fn id(option: &SessionConfigOption) -> String {
 
 #[cfg(test)]
 mod tests {
-    use agent_client_protocol::v1::schema::{SessionConfigSelect, SessionConfigSelectOption};
+    use agent_client_protocol::v1::schema::SessionConfigSelect;
 
     use super::*;
 
@@ -86,5 +99,19 @@ mod tests {
         let option = option("effort", SessionConfigOptionCategory::ThoughtLevel);
         assert_eq!(values(&option), ["low", "high"]);
         assert_eq!(current_value(&option).as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn reads_the_name_of_each_value_and_skips_a_blank_one() {
+        let choices = vec![
+            SessionConfigSelectOption::new("sonnet", " Sonnet 5.5 "),
+            SessionConfigSelectOption::new("haiku", " "),
+        ];
+        let select = SessionConfigSelect::new("sonnet", choices);
+        let option = SessionConfigOption::new("model", "Model", SessionConfigKind::Select(select));
+        assert_eq!(
+            names(&option),
+            BTreeMap::from([("sonnet".to_string(), "Sonnet 5.5".to_string())])
+        );
     }
 }

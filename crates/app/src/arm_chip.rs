@@ -29,6 +29,7 @@ pub fn config_off_id(arm: &SessionArm) -> String {
 pub struct ChipState {
     pub agent: String,
     pub mode_note: Option<String>,
+    pub model: Option<String>,
     pub selected: bool,
     pub asking: bool,
     pub stopping: bool,

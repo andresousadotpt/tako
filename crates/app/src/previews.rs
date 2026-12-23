@@ -32,6 +32,7 @@ mod delete_session;
 mod diff_story;
 mod editor;
 mod message_links;
+mod model_names;
 mod no_remote;
 pub mod right_pane;
 mod start_again;

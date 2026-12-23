@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
@@ -63,6 +65,8 @@ pub struct Agent {
     pub version: Option<String>,
     pub modes: Vec<PermissionMode>,
     pub models: Vec<String>,
+    #[serde(default)]
+    pub model_names: BTreeMap<String, String>,
     pub grayed_out_models: Vec<GrayedOutModel>,
     pub efforts: Vec<ModelEfforts>,
     pub attach: Option<AgentCli>,
@@ -80,6 +84,14 @@ pub fn shown_name<'a>(agents: &'a [Agent], name: &'a str) -> &'a str {
         .iter()
         .find(|agent| agent.name == name)
         .map_or(name, |agent| &agent.shown_name)
+}
+
+pub fn model_name<'a>(agents: &'a [Agent], agent: &str, model: &'a str) -> &'a str {
+    agents
+        .iter()
+        .find(|listed| listed.name == agent)
+        .and_then(|listed| listed.model_names.get(model))
+        .map_or(model, String::as_str)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,9 +122,8 @@ impl Client {
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_agent_shows_its_shown_name_and_an_unknown_one_its_id() {
-        let claude = Agent {
+    fn claude() -> Agent {
+        Agent {
             name: "claude-code".to_string(),
             shown_name: "Claude Code".to_string(),
             source: AgentSource::Shipped,
@@ -121,12 +132,25 @@ mod tests {
             version: None,
             modes: Vec::new(),
             models: Vec::new(),
+            model_names: BTreeMap::from([("sonnet".to_string(), "Sonnet 5.5".to_string())]),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: None,
-        };
-        let agents = [claude];
+        }
+    }
+
+    #[test]
+    fn an_agent_shows_its_shown_name_and_an_unknown_one_its_id() {
+        let agents = [claude()];
         assert_eq!(shown_name(&agents, "claude-code"), "Claude Code");
         assert_eq!(shown_name(&agents, "mine"), "mine");
+    }
+
+    #[test]
+    fn a_model_shows_the_name_its_agent_reported_or_its_id() {
+        let agents = [claude()];
+        assert_eq!(model_name(&agents, "claude-code", "sonnet"), "Sonnet 5.5");
+        assert_eq!(model_name(&agents, "claude-code", "haiku"), "haiku");
+        assert_eq!(model_name(&agents, "codex", "sonnet"), "sonnet");
     }
 }

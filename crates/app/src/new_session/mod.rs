@@ -20,7 +20,7 @@ use self::folder_menu::{
     CloseMenu, FIELD_CONTEXT, FolderMenu, FolderMenuEvent, PickRow, SelectNext, SelectPrevious,
 };
 use crate::composer;
-use crate::connection::Connection;
+use crate::connection::{Connection, note_changed_agent};
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::model_picker::{self, ModelPicks, Picker};
@@ -88,6 +88,10 @@ impl NewSessionView {
         let subscriptions = vec![
             cx.observe(&connection, |view, _, cx| {
                 view.sync(cx);
+                cx.notify();
+            }),
+            cx.subscribe(&connection, |view, _, event, cx| {
+                note_changed_agent(&mut view.agents, event);
                 cx.notify();
             }),
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {

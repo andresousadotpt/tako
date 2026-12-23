@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -58,6 +59,7 @@ fn describe_with(
             version: None,
             modes: Vec::new(),
             models: Vec::new(),
+            model_names: BTreeMap::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: None,
@@ -91,6 +93,7 @@ fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent
         version,
         modes: profile.offered_modes(),
         models: Vec::new(),
+        model_names: BTreeMap::new(),
         grayed_out_models: Vec::new(),
         efforts: Vec::new(),
         attach: profile.attach.as_ref().map(|attach| cli(attach, probe.env)),

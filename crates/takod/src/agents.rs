@@ -28,7 +28,7 @@ use self::profile::{Attach, Delivery, Modes, Profile};
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
-use crate::model_settings::offer::{self, Offer};
+use crate::model_settings::offer::{self, ModelNames, Offer};
 use crate::trust::files::AgentConfig;
 
 #[derive(Debug, Default)]
@@ -56,6 +56,7 @@ pub struct Agents {
     versions: Mutex<BTreeMap<String, String>>,
     listed_models: Mutex<BTreeMap<String, Vec<String>>>,
     listed_efforts: Mutex<BTreeMap<String, BTreeMap<String, Vec<String>>>>,
+    listed_names: Mutex<BTreeMap<String, ModelNames>>,
 }
 
 impl Agents {
@@ -69,6 +70,7 @@ impl Agents {
             versions: Mutex::new(BTreeMap::new()),
             listed_models: Mutex::new(BTreeMap::new()),
             listed_efforts: Mutex::new(BTreeMap::new()),
+            listed_names: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -191,6 +193,18 @@ impl Agents {
         changed
     }
 
+    pub fn remember_model_names(&self, name: &str, listed: &ModelNames) -> bool {
+        let mut remembered = self.listed_names();
+        let known = remembered.entry(name.to_string()).or_default();
+        let before = known.clone();
+        known.extend(listed.clone());
+        *known != before
+    }
+
+    pub fn model_names(&self, name: &str) -> ModelNames {
+        self.listed_names().get(name).cloned().unwrap_or_default()
+    }
+
     pub fn attach(&self, name: &str) -> Option<Attach> {
         match self.registry().profiles.get(name)? {
             Loaded::Usable(definition) => definition.profile.attach.clone(),
@@ -254,6 +268,7 @@ impl Agents {
         let offer = self.offer(&snapshot.name, &snapshot.loaded);
         agent.models = offer.models;
         agent.grayed_out_models = offer.grayed_out;
+        agent.model_names = self.model_names(&snapshot.name);
         agent.efforts = self.efforts(&snapshot.name, &snapshot.loaded);
         self.remember_version(&agent);
         agent
@@ -298,6 +313,7 @@ impl Agents {
             &definition.profile.shown_name,
             &definition.profile.models,
             listed.as_deref(),
+            &self.model_names(name),
         )
     }
 
@@ -307,6 +323,12 @@ impl Agents {
 
     fn listed_efforts(&self) -> MutexGuard<'_, BTreeMap<String, BTreeMap<String, Vec<String>>>> {
         self.listed_efforts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn listed_names(&self) -> MutexGuard<'_, BTreeMap<String, ModelNames>> {
+        self.listed_names
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
@@ -497,6 +519,25 @@ mod tests {
                 efforts_for("big", &["low", "high"]),
                 efforts_for("small", &[])
             ]
+        );
+    }
+
+    #[test]
+    fn keeps_a_models_name_after_the_agent_drops_the_model() {
+        let profile = "name: a\nstart:\n    command: a\nmodels: [big, small]\n";
+        let (_home, agents) = agents_with(&[("a.yaml", profile)]);
+        let named = |id: &str, name: &str| ModelNames::from([(id.to_string(), name.to_string())]);
+        assert!(agents.remember_model_names("a", &named("big", "Big 2")));
+        assert!(!agents.remember_model_names("a", &named("big", "Big 2")));
+        assert!(agents.remember_model_names("a", &named("small", "Small 1")));
+        agents.remember_models("a", Some(vec!["small".to_string()]));
+        let listed = agents.describe(&agents.snapshot("a").unwrap(), &AgentEnv::default());
+        assert_eq!(listed.models, ["small"]);
+        assert_eq!(listed.model_names["small"], "Small 1");
+        assert_eq!(listed.model_names["big"], "Big 2");
+        assert_eq!(
+            listed.grayed_out_models[0].reason,
+            "a doesn't list the model Big 2."
         );
     }
 

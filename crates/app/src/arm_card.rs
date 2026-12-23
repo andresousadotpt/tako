@@ -211,7 +211,11 @@ fn arm_card(
         .relative()
         .debug_selector(move || selector)
         .occlude()
-        .child(card_heading(arm.arm.to_string(), model_line(arm, cx), cx))
+        .child(card_heading(
+            arm.arm.to_string(),
+            model_line(arm, state, cx),
+            cx,
+        ))
         .child(state_line(arm, state, cx))
         .children(state.mode_note.clone().map(|note| mode_note(arm, note, cx)))
         .children(has_buttons.then(|| {
@@ -228,13 +232,13 @@ fn arm_card(
         }))
 }
 
-fn model_line(arm: &SessionArm, cx: &App) -> AnyElement {
-    let Some(model) = arm.model.as_ref() else {
+fn model_line(arm: &SessionArm, state: &ChipState, cx: &App) -> AnyElement {
+    let (Some(model), Some(label)) = (arm.model.as_ref(), state.model.clone()) else {
         return div().into_any_element();
     };
     let id = model_id(arm);
     let selector = id.clone();
-    let line = small_note(labels::model_label(model), cx.palette().muted, cx)
+    let line = small_note(label, cx.palette().muted, cx)
         .id(SharedString::from(id))
         .debug_selector(move || selector);
     match model.reason.clone() {

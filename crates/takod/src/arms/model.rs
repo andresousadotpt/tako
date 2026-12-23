@@ -4,14 +4,15 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::model::{ArmModel, ModelEfforts};
 
 use crate::acp::client::AcpClient;
-use crate::acp::model::{current_value, effort_option, id, model_option, values};
+use crate::acp::model::{current_value, effort_option, id, model_option, names, values};
 use crate::model_settings::Resolved;
-use crate::model_settings::offer;
+use crate::model_settings::offer::{self, ModelNames};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelPlan {
     pub resolved: Option<Resolved>,
     pub profile_models: Vec<String>,
+    pub known_names: ModelNames,
 }
 
 #[derive(Debug)]
@@ -32,6 +33,7 @@ pub struct Applied {
     pub effort: Option<String>,
     pub listed: Option<Vec<String>>,
     pub efforts: Vec<ModelEfforts>,
+    pub names: ModelNames,
     reasons: Vec<String>,
 }
 
@@ -47,7 +49,12 @@ impl ModelPlan {
 
 impl Applied {
     pub fn notice(&self, arm: &ArmId, agent: &str, shown_name: &str, plan: &ModelPlan) -> ArmModel {
-        let offer = offer::split(shown_name, &plan.profile_models, self.listed.as_deref());
+        let offer = offer::split(
+            shown_name,
+            &plan.profile_models,
+            self.listed.as_deref(),
+            &self.names,
+        );
         ArmModel {
             arm: arm.clone(),
             agent: agent.to_string(),
@@ -70,12 +77,18 @@ pub async fn apply(
     let mut reasons = Vec::new();
     let mut options = options;
     let mut efforts: Vec<ModelEfforts> = model_efforts(&options).into_iter().collect();
+    let mut known_names = plan.known_names.clone();
+    known_names.extend(model_option(&options).map(names).unwrap_or_default());
     if let Step::Set { option, value } =
-        model_step(agent, plan, &options).map_err(ModelFailure::NotOffered)?
+        model_step(agent, plan, &known_names, &options).map_err(ModelFailure::NotOffered)?
     {
         options = set(client, session, &option, &value).await?;
         if current(model_option(&options)).as_deref() != Some(value.as_str()) {
-            return Err(ModelFailure::NotOffered(not_taken(agent, &value)));
+            return Err(ModelFailure::NotOffered(not_taken(
+                agent,
+                &value,
+                &known_names,
+            )));
         }
         efforts.extend(model_efforts(&options));
     }
@@ -95,6 +108,7 @@ pub async fn apply(
         effort: current(effort_option(&options)),
         listed: model_option(&options).map(values),
         efforts,
+        names: known_names,
         reasons,
     })
 }
@@ -125,6 +139,7 @@ fn current(option: Option<&SessionConfigOption>) -> Option<String> {
 fn model_step(
     agent: &str,
     plan: &ModelPlan,
+    names: &ModelNames,
     options: &[SessionConfigOption],
 ) -> Result<Step, String> {
     let Some(name) = plan.name() else {
@@ -139,7 +154,7 @@ fn model_step(
         return Ok(Step::Keep);
     };
     if !values(option).iter().any(|value| value == name) {
-        return Err(offer::not_listed(agent, name));
+        return Err(offer::not_listed(agent, name, names));
     }
     Ok(Step::Set {
         option: id(option),
@@ -173,8 +188,9 @@ fn effort_step(
     (set, None)
 }
 
-fn not_taken(agent: &str, model: &str) -> String {
-    format!("{agent} didn't switch to the model `{model}`.")
+fn not_taken(agent: &str, model: &str, names: &ModelNames) -> String {
+    let model = offer::shown(model, names);
+    format!("{agent} didn't switch to the model {model}.")
 }
 
 fn effort_fallback(agent: &str, effort: &str) -> String {
@@ -234,12 +250,18 @@ mod tests {
                 from: ModelSource::Session,
             }),
             profile_models: profile.iter().map(|model| model.to_string()).collect(),
+            known_names: ModelNames::new(),
         }
     }
 
     #[test]
     fn sets_a_model_the_agent_lists() {
-        let step = model_step("fake", &plan(Some("small"), None, &[]), &options());
+        let step = model_step(
+            "fake",
+            &plan(Some("small"), None, &[]),
+            &ModelNames::new(),
+            &options(),
+        );
         assert_eq!(
             step,
             Ok(Step::Set {
@@ -251,14 +273,25 @@ mod tests {
 
     #[test]
     fn a_model_the_agent_doesnt_list_names_the_model() {
-        let error = model_step("fake", &plan(Some("huge"), None, &[]), &options()).unwrap_err();
-        assert_eq!(error, "fake doesn't list the model `huge`.");
+        let plan = plan(Some("huge"), None, &[]);
+        let error = |names| model_step("fake", &plan, &names, &options()).unwrap_err();
+        assert_eq!(
+            error(ModelNames::new()),
+            "fake doesn't list the model `huge`."
+        );
+        let known = ModelNames::from([("huge".to_string(), "Huge 2".to_string())]);
+        assert_eq!(error(known), "fake doesn't list the model Huge 2.");
     }
 
     #[test]
     fn a_model_outside_the_profile_list_names_the_model() {
-        let error =
-            model_step("fake", &plan(Some("big"), None, &["small"]), &options()).unwrap_err();
+        let error = model_step(
+            "fake",
+            &plan(Some("big"), None, &["small"]),
+            &ModelNames::new(),
+            &options(),
+        )
+        .unwrap_err();
         assert_eq!(
             error,
             "The model `big` isn't in the models list of fake's profile."
@@ -267,13 +300,23 @@ mod tests {
 
     #[test]
     fn no_name_keeps_the_agents_model() {
-        let step = model_step("fake", &plan(None, Some("low"), &[]), &options());
+        let step = model_step(
+            "fake",
+            &plan(None, Some("low"), &[]),
+            &ModelNames::new(),
+            &options(),
+        );
         assert_eq!(step, Ok(Step::Keep));
     }
 
     #[test]
     fn an_agent_with_no_model_option_keeps_its_own() {
-        let step = model_step("fake", &plan(Some("small"), None, &[]), &[]);
+        let step = model_step(
+            "fake",
+            &plan(Some("small"), None, &[]),
+            &ModelNames::new(),
+            &[],
+        );
         assert_eq!(step, Ok(Step::Keep));
     }
 
@@ -335,6 +378,7 @@ mod tests {
             effort: Some("medium".to_string()),
             listed: Some(vec!["small".to_string()]),
             efforts: Vec::new(),
+            names: ModelNames::new(),
             reasons: vec!["One.".to_string(), "Two.".to_string()],
         };
         let plan = plan(Some("small"), None, &["big", "small"]);

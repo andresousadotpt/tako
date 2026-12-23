@@ -63,6 +63,7 @@ const YOUR_MODEL: &str = "model";
 pub enum ConnectionEvent {
     ShowSession { request: u64, session: SessionId },
     AskToRestart,
+    AgentChanged(Agent),
 }
 
 enum Attempt {
@@ -101,6 +102,15 @@ pub struct Connection {
 }
 
 impl EventEmitter<ConnectionEvent> for Connection {}
+
+pub fn note_changed_agent(agents: &mut [Agent], event: &ConnectionEvent) {
+    let ConnectionEvent::AgentChanged(changed) = event else {
+        return;
+    };
+    if let Some(agent) = agents.iter_mut().find(|agent| agent.name == changed.name) {
+        agent.clone_from(changed);
+    }
+}
 
 impl Connection {
     pub fn new(connector: Arc<dyn Connector>, cx: &mut Context<Connection>) -> Connection {
@@ -1004,6 +1014,11 @@ impl Connection {
             method::REPO_TRUST_CHANGED => {
                 if let Some(notice) = read_params::<RepoTrustNotice>(notification.params) {
                     self.note_trust_changed(notice, cx);
+                }
+            }
+            method::AGENT_CHANGED => {
+                if let Some(agent) = read_params::<Agent>(notification.params) {
+                    cx.emit(ConnectionEvent::AgentChanged(agent));
                 }
             }
             method::STOPPING => {

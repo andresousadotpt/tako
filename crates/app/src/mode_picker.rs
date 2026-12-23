@@ -164,6 +164,7 @@ impl SelectItem for ModeOption {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     use tako_protocol::agent::{AgentSource, AgentState};
@@ -221,6 +222,7 @@ mod tests {
             version: None,
             modes,
             models: Vec::new(),
+            model_names: BTreeMap::new(),
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: None,

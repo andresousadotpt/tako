@@ -974,6 +974,10 @@ fn claude_code() -> Agent {
             PermissionMode::FullAccess,
         ],
         models: vec!["sonnet".to_string(), "haiku".to_string()],
+        model_names: BTreeMap::from([
+            ("sonnet".to_string(), "Sonnet 5.5".to_string()),
+            ("haiku".to_string(), "Haiku 4.5".to_string()),
+        ]),
         grayed_out_models: vec![GrayedOutModel {
             model: "fable".to_string(),
             reason: "Claude Code doesn't list the model `fable`.".to_string(),
@@ -1008,6 +1012,7 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         version: None,
         modes: Vec::new(),
         models: Vec::new(),
+        model_names: BTreeMap::new(),
         grayed_out_models: Vec::new(),
         efforts: Vec::new(),
         attach: None,

@@ -171,6 +171,7 @@ pub fn arm_spec(
         model: ModelPlan {
             resolved: model,
             profile_models: daemon.agents().models(agent),
+            known_names: daemon.agents().model_names(agent),
         },
         plan,
         temp: daemon.config().arm_temp.join(&arm.0),

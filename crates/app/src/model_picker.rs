@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme, Disableable};
-use tako_protocol::agent::{Agent, AgentState};
+use tako_protocol::agent::{Agent, AgentState, model_name};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionArm;
 
@@ -53,7 +53,7 @@ impl Picker {
         let shown = picked.or(your_model);
         Picker {
             choices: choices(shown, agent, agents, arms),
-            label: labels::model_button(shown, picked.is_none() && shown.is_some(), agents),
+            label: labels::model_button(shown, picked.is_none() && shown.is_some(), agent, agents),
             can_clear: picked.is_some(),
             busy: false,
             is_off: false,
@@ -157,7 +157,7 @@ fn model_choices(agent: &str, picked: Option<&str>, agents: &[Agent]) -> Vec<Cho
         id: format!("model-name-{model}"),
         picked: picked == Some(model.as_str()),
         setting: setting(agent, Some(&model), None),
-        label: model,
+        label: model_name(agents, agent, &model).to_string(),
         grayed_out,
     });
     std::iter::once(default).chain(named).collect()
@@ -373,6 +373,7 @@ fn clear_row(picker: &Picker, on_pick: &OnPick, cx: &App) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     use tako_protocol::agent::AgentSource;
@@ -401,6 +402,10 @@ mod tests {
             version: None,
             modes: Vec::new(),
             models: vec!["opus".to_string(), "sonnet".to_string()],
+            model_names: BTreeMap::from([
+                ("opus".to_string(), "Opus 5.5".to_string()),
+                ("haiku".to_string(), "Haiku 4.5".to_string()),
+            ]),
             grayed_out_models: vec![GrayedOutModel {
                 model: "haiku".to_string(),
                 reason: format!("{} doesn't list haiku.", shown(name)),
@@ -484,7 +489,7 @@ mod tests {
         let choices = choices(Some(&shown), Some("claude-code"), &agents, &[]);
         assert_eq!(
             labels_of(&choices.models),
-            ["The agent's default", "opus", "sonnet", "haiku"]
+            ["The agent's default", "Opus 5.5", "sonnet", "Haiku 4.5"]
         );
         assert_eq!(picked(&choices.models), ["sonnet"]);
         assert_eq!(
