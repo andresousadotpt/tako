@@ -114,7 +114,35 @@ fn ssh_to(remote: &Path) -> String {
     format!("/bin/sh -c '{git} \"$0\"' {}", remote.display())
 }
 
+struct TestGit {
+    programs: tempfile::TempDir,
+}
+
+impl TestGit {
+    fn new() -> TestGit {
+        let git = TestGit {
+            programs: tempfile::tempdir().unwrap(),
+        };
+        let real = tako_testkit::git_with_no_settings();
+        let folder = git.programs.path().display();
+        let script = format!("PATH=\"{folder}:$PATH\" exec '{}' \"$@\"", real.display());
+        git.add("git", &script);
+        git
+    }
+
+    fn program(&self) -> PathBuf {
+        self.programs.path().join("git")
+    }
+
+    fn add(&self, name: &str, script: &str) {
+        let program = self.programs.path().join(name);
+        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 struct Setup {
+    git: TestGit,
     arms: Arms,
     viewer: Client,
     api: Repo,
@@ -129,6 +157,7 @@ impl Setup {
         let mut web = Repo::new("web", "git@gitlab.com:acme/api.git");
         let gh = FakeCli::new(Path::new(FAKE_CLI), "gh", &EVERY_CALL);
         let glab = FakeCli::with_changes(Path::new(FAKE_CLI), "glab", &EVERY_CALL, &[SECOND_ARM]);
+        let test_git = TestGit::new();
         let home = Arc::new(TempHome::new());
         let agent = FakeAgent {
             name: "writer",
@@ -139,6 +168,7 @@ impl Setup {
         let takod = TestTakod::start_shared(home, |config| {
             config.app_rule = AppRule::ThisProcess;
             config.shipped_agents = Vec::new();
+            config.git = test_git.program();
             config.gh = gh.program();
             config.glab = glab.program();
         });
@@ -153,6 +183,7 @@ impl Setup {
             repo.branch = git(&repo.worktree, &["branch", "--show-current"]);
         }
         Setup {
+            git: test_git,
             arms,
             viewer,
             api,
@@ -630,14 +661,11 @@ fn a_push_url_that_changes_after_you_looked_gets_no_push() {
     assert!(done.pull_requests.is_empty());
 }
 
-fn use_lfs(repo: &Repo, server: &str) -> PathBuf {
+fn use_lfs(setup: &Setup, repo: &Repo, server: &str) -> PathBuf {
     let log = repo.remote.path().join("lfs-calls");
-    let fake = format!("!f() {{ echo \"$*\" >> '{}'; }}; f", log.display());
-    for (name, value) in [
-        ("filter.lfs.clean", "cat"),
-        ("alias.lfs", &fake),
-        ("lfs.url", server),
-    ] {
+    let script = format!("echo \"$*\" >> '{}'", log.display());
+    setup.git.add("git-lfs", &script);
+    for (name, value) in [("filter.lfs.clean", "cat"), ("lfs.url", server)] {
         git(&repo.path(), &["config", name, value]);
     }
     fs::write(repo.worktree.join(".gitattributes"), "*.rs filter=lfs\n").unwrap();
@@ -648,7 +676,7 @@ fn use_lfs(repo: &Repo, server: &str) -> PathBuf {
 fn a_repos_own_lfs_server_shows_before_it_gets_the_files() {
     let setup = Setup::with_a_summary();
     assert_eq!(setup.row(&setup.api).lfs_server, LfsServer::None);
-    let log = use_lfs(&setup.api, "https://sam@lfs.example.com/acme/api");
+    let log = use_lfs(&setup, &setup.api, "https://sam@lfs.example.com/acme/api");
     let other = LfsServer::Other {
         place: "lfs.example.com/acme/api".to_string(),
     };
@@ -663,7 +691,7 @@ fn a_repos_own_lfs_server_shows_before_it_gets_the_files() {
 #[test]
 fn an_lfs_server_that_changes_after_you_looked_gets_no_file() {
     let setup = Setup::with_a_summary();
-    let log = use_lfs(&setup.api, "https://lfs.example.com/acme/api");
+    let log = use_lfs(&setup, &setup.api, "https://lfs.example.com/acme/api");
     let new_server = "git config lfs.url https://sam:not-a-password@files.example.com/acme/api";
     setup.turn_hooks_on(&setup.api, new_server);
     let change = setup.lfs_change_of(&setup.api);
@@ -675,7 +703,7 @@ fn an_lfs_server_that_changes_after_you_looked_gets_no_file() {
 #[test]
 fn an_lfs_server_tako_cant_tell_doesnt_stop_the_push() {
     let setup = Setup::with_a_summary();
-    let log = use_lfs(&setup.api, "somewhere");
+    let log = use_lfs(&setup, &setup.api, "somewhere");
     assert_eq!(setup.row(&setup.api).lfs_server, LfsServer::Unknown);
     let done = setup.open();
     assert_eq!(row_of(&done, &setup.api).failed, None);
@@ -685,7 +713,7 @@ fn an_lfs_server_tako_cant_tell_doesnt_stop_the_push() {
 #[test]
 fn an_lfs_server_tako_can_tell_only_now_gets_no_file() {
     let setup = Setup::with_a_summary();
-    let log = use_lfs(&setup.api, "somewhere");
+    let log = use_lfs(&setup, &setup.api, "somewhere");
     let new_server = "git config lfs.url https://lfs.example.com/acme/api";
     setup.turn_hooks_on(&setup.api, new_server);
     let change = setup.lfs_change_of(&setup.api);

@@ -19,6 +19,10 @@ pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
 pub use sample_task::{SAMPLE_TASKS, sample_task, sample_task_path};
 
+pub fn git_with_no_settings() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/git/no-settings.sh")
+}
+
 pub struct TempHome {
     folder: TempDir,
 }

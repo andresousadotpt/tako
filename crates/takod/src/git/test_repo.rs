@@ -13,7 +13,7 @@ pub struct TestRepo {
 }
 
 pub fn git() -> Git {
-    Git::new(Path::new(GIT))
+    Git::new(&tako_testkit::git_with_no_settings())
 }
 
 pub fn git_in(folder: &Path, args: &[&str]) -> String {
