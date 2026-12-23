@@ -29,7 +29,7 @@ A PTY (pseudo-terminal) is the pair of files between a terminal and its shell.
 | Screen                                                                                                                               | What it shows                                                                                         |
 | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | [1 Workspace](../../design/previews/ship-a-feature/1-workspace.png), [2 Compare](../../design/previews/ship-a-feature/2-compare.png) | A **Terminal** tab in the right pane, not selected                                                    |
-| [11 Diff story](../../design/previews/ship-a-feature/11-diff-story.png)                                                              | The same pane, with the **Terminal** tab next to **Story**                                            |
+| [11 Diff story](../../design/previews/ship-a-feature/11-diff-story.png)                                                              | The same pane, with the **Terminal** tab next to **Diff**                                             |
 | [12 Editor](../../design/previews/ship-a-feature/12-editor.png)                                                                      | The popover of **Open in terminal ⌘T**: the `tako attach` command, **Copy**, and **Open in terminal** |
 
 **The [Terminal](../../design/previews/terminal/README.md) screens show the rest:**
@@ -242,7 +242,7 @@ Two more limits:
 
 ### Where terminals live
 
-Every session screen has a **Terminal** tab in its right pane, also next to **Story**. The pane shows in every session, so you can always open a terminal.
+Every session screen has a **Terminal** tab in its right pane, next to **Diff**. The pane shows in every session, so you can always open a terminal.
 
 - **A row under the tabs** has the session's terminals, each with its repo badge and its title ([screen 68](../../design/previews/terminal/68-terminal.png)). **×** closes one. It shows on the one you see and under the pointer. When they don't all fit, an item like "2 more ⌄" opens the whole list. The one you see always stays in the row. A title longer than 200 px ends with "…".
 - **With no terminal yet,** **New terminal in sync-service** starts a shell in the session's first folder, with one click ([screen 70](../../design/previews/terminal/70-open-and-switch.png)). **Another folder ⌄** has the others. With one folder, the button isn't there.

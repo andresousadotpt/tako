@@ -17,6 +17,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Must fix, [12-editor](previews/ship-a-feature/12-editor.png).** Dictation shows words while you talk. Parakeet doesn't stream. Show recording (a waveform and the time), then "Transcribing…", then the text.
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
 - **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
+- **Should fix, screens 50, 51, 53, 55, 61–65, 67, 85–87, 96, 98–100, 107, and in [Terminal](previews/terminal/README.md) 68, 70, 72.** The right pane still has a **Story** tab and rows in boxes. Draw it like [11-diff-story](previews/ship-a-feature/11-diff-story.png): the tab says **Diff**, and the rows use the full width.
 
 ## Fix an error
 
