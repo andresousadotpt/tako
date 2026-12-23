@@ -6,8 +6,6 @@ use time::OffsetDateTime;
 use time::format_description::StaticFormatDescription;
 use time::macros::format_description;
 
-use crate::repo_id::LOCAL_HOST;
-
 pub const LOG_LINES: usize = 40;
 pub const LOG_BYTES: usize = 8 * 1024;
 
@@ -100,8 +98,8 @@ fn place(report: &ErrorReport) -> Option<String> {
 }
 
 fn short_name(repo: &RepoId) -> Option<&str> {
-    let (rest, name) = repo.0.rsplit_once('/')?;
-    (rest != LOCAL_HOST).then_some(name)
+    let (_, name) = repo.0.rsplit_once('/')?;
+    (!repo.has_no_remote()).then_some(name)
 }
 
 fn log(output: &str) -> Option<String> {

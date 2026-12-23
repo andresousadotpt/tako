@@ -459,6 +459,7 @@ The parts take plain values, like a fraction for the ring or a callback for **As
 #### Repo badge rule
 
 - **Code:** the first two letters of the repo's name, upper case. The name is the last part of the repo ID, or the folder name for a folder that isn't a repo: `sync-service` gives `SY`, `api` gives `AP`.
+- **A repo with no remote** has no name in its ID, which is `local/<commit>`. It uses its folder's name: a repo in `~/code/api` gives `AP`. With several folders, it uses the one you used last, the first in `repo.list`.
 - **Color:** one of the 8 hues, picked by a stable hash (FNV-1a) of the repo ID. The same repo has the same color on every screen and every Mac. #136 lets you pick a repo's color later.
 - **A folder's color:** its repo's color. The app finds the repo ID in `repo.list`. A folder that isn't in a repo uses the hash of its path.
 - Two repos can share a code or a color. The name next to the badge tells them apart.
@@ -530,7 +531,7 @@ GPUI renders offscreen, so tako can check a screen with no window on screen.
 - **Tests:**
     - **Unit, palette:** every pair in the [Contrast](#contrast) table passes 4.5:1, in both modes. The test reads `contrast::TEXT_PAIRS`, the list of pairs the parts use. A new pair must go on the list, and must pass. `faint` pairs are checked only against a lower bound of 2:1, as disabled text.
     - **Unit, contrast:** the ratio function gives 21 for black on white, 1 for a color on itself, and the WCAG example values.
-    - **Unit, repo badge:** `sync-service` gives `SY`. The same repo ID gives the same hue every run. Names shorter than two letters.
+    - **Unit, repo badge:** `sync-service` gives `SY`. The same repo ID gives the same hue every run. Names shorter than two letters. A repo with no remote gets the letters of its folder.
     - **Unit, components:** every `ThemeColor` field in tako's light and dark configs differs from gpui-component's default, or is on a short list of fields tako leaves alone.
     - **UI, GPUI test context:** pick Light, Dark, and Same as macOS, and check `cx.theme().background` and `cx.palette()` for each. Change macOS's appearance and check the switch. For each button kind, the toggle, the ring below and above 80%, and the error line, render it and read `window.painted_quads()`: each paints its role's color in both modes. Click **Ask an agent** and check the callback ran.
     - **UI, fonts:** set `ui_font` and `mono_font`, and check `cx.theme().font_family` and `mono_font_family`, in both modes and after a mode switch. A font that isn't installed falls back to the default.

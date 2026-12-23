@@ -1,11 +1,10 @@
 use std::path::Path;
 
 use gix_url::Scheme;
-use tako_protocol::storage::RepoId;
+use tako_protocol::storage::{LOCAL_HOST, RepoId};
 
 use crate::git::{Git, GitError};
 
-pub const LOCAL_HOST: &str = "local";
 const ORIGIN: &str = "origin";
 pub const UPSTREAM: &str = "upstream";
 

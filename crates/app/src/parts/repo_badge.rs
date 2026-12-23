@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use gpui::{App, Div, Global, ParentElement, SharedString, Styled, div, px};
 use tako_protocol::storage::{ListedRepo, RepoId};
@@ -38,18 +39,32 @@ impl BadgeSize {
     }
 }
 
-struct RepoOfFolder(HashMap<String, RepoId>);
+struct KnownRepos {
+    of_folder: HashMap<String, RepoId>,
+    newest_folder: HashMap<RepoId, String>,
+}
 
-impl Global for RepoOfFolder {}
+impl Global for KnownRepos {}
 
 pub fn use_repos(repos: &[ListedRepo], cx: &mut App) {
-    let by_folder = repos.iter().flat_map(|listed| {
+    let of_folder = repos.iter().flat_map(|listed| {
         listed
             .folders
             .iter()
-            .map(|folder| (folder.display().to_string(), listed.repo.clone()))
+            .map(|folder| (shown(folder), listed.repo.clone()))
     });
-    cx.set_global(RepoOfFolder(by_folder.collect()));
+    let newest_folder = repos.iter().filter_map(|listed| {
+        let folder = listed.folders.first()?;
+        Some((listed.repo.clone(), shown(folder)))
+    });
+    cx.set_global(KnownRepos {
+        of_folder: of_folder.collect(),
+        newest_folder: newest_folder.collect(),
+    });
+}
+
+fn shown(folder: &Path) -> String {
+    folder.display().to_string()
 }
 
 pub fn repo_name(repo_id: &str) -> &str {
@@ -69,14 +84,23 @@ pub fn code(repo_id: &str) -> String {
         .collect()
 }
 
+pub fn badge_code(repo_or_folder: &str, cx: &App) -> String {
+    let repo = RepoId(repo_or_folder.to_string());
+    let folder = cx
+        .try_global::<KnownRepos>()
+        .filter(|_| repo.has_no_remote())
+        .and_then(|known| known.newest_folder.get(&repo));
+    code(folder.map_or(repo_or_folder, |folder| folder))
+}
+
 pub fn hue(repo_id: &str) -> usize {
     (fnv1a(repo_id.as_bytes()) % BADGE_HUES as u64) as usize
 }
 
 pub fn badge_hue(repo_or_folder: &str, cx: &App) -> usize {
     let repo = cx
-        .try_global::<RepoOfFolder>()
-        .and_then(|repos| repos.0.get(repo_or_folder));
+        .try_global::<KnownRepos>()
+        .and_then(|known| known.of_folder.get(repo_or_folder));
     hue(repo.map_or(repo_or_folder, |repo| &repo.0))
 }
 
@@ -102,7 +126,7 @@ pub fn repo_badge(repo_or_folder: &str, size: BadgeSize, cx: &App) -> Div {
         .text_color(hsla(colors.text))
         .text_role(TextRole::BadgeCode, cx)
         .text_size(px(size.code_size()))
-        .child(code(repo_or_folder))
+        .child(badge_code(repo_or_folder, cx))
 }
 
 pub fn badge_chip(repo_or_folder: &str, cx: &App) -> Div {
@@ -145,16 +169,37 @@ mod tests {
     use super::*;
 
     const API: &str = "github.com/acme/api";
+    const NO_REMOTE: &str = "local/9f2c4e1";
+
+    fn listed(repo: &str, folders: &[&str]) -> ListedRepo {
+        ListedRepo {
+            repo: RepoId(repo.to_string()),
+            folders: folders.iter().map(PathBuf::from).collect(),
+        }
+    }
+
+    #[gpui::test]
+    fn a_repo_with_no_remote_has_the_letters_of_its_folder(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            use_repos(&[listed(NO_REMOTE, &["/work/web", "/old/api"])], cx);
+            assert_eq!(badge_code(NO_REMOTE, cx), "WE");
+            assert_eq!(badge_code("/work/web", cx), "WE");
+        });
+    }
+
+    #[gpui::test]
+    fn a_repo_with_a_remote_keeps_the_letters_of_its_name(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            use_repos(&[listed(API, &["/work/backend"])], cx);
+            assert_eq!(badge_code(API, cx), "AP");
+        });
+    }
 
     #[gpui::test]
     fn every_folder_of_a_repo_has_the_repos_hue(cx: &mut TestAppContext) {
         let folders = ["/work/api", "/old/api", "/copies/api"];
-        let listed = ListedRepo {
-            repo: RepoId(API.to_string()),
-            folders: folders.map(PathBuf::from).to_vec(),
-        };
         cx.update(|cx| {
-            use_repos(&[listed], cx);
+            use_repos(&[listed(API, &folders)], cx);
             assert_eq!(badge_hue(API, cx), hue(API));
             for folder in folders {
                 assert_eq!(badge_hue(folder, cx), hue(API));

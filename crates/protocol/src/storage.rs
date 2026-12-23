@@ -60,6 +60,14 @@ pub struct SettingsConflictData {
 #[serde(transparent)]
 pub struct RepoId(pub String);
 
+pub const LOCAL_HOST: &str = "local";
+
+impl RepoId {
+    pub fn has_no_remote(&self) -> bool {
+        self.0.split('/').next() == Some(LOCAL_HOST)
+    }
+}
+
 impl fmt::Display for RepoId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
@@ -153,5 +161,18 @@ impl Client {
 
     pub fn check_files(&self, folders: Vec<PathBuf>) -> Result<FileCheckResult, CallError> {
         self.call_with(method::FILE_CHECK, &FileCheckParams { folders })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repo_id_says_when_there_is_no_remote() {
+        let has_no_remote = |id: &str| RepoId(id.to_string()).has_no_remote();
+        assert!(has_no_remote("local/9f2c4e1"));
+        assert!(!has_no_remote("github.com/acme/local"));
+        assert!(!has_no_remote("local.example.com/acme/api"));
     }
 }
