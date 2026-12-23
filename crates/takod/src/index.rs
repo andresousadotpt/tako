@@ -10,7 +10,7 @@ mod report;
 mod search;
 mod store;
 mod tokenizer;
-mod walk;
+pub(crate) mod walk;
 mod worker;
 
 use std::path::PathBuf;

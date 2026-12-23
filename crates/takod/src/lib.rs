@@ -19,6 +19,7 @@ pub mod diff;
 mod diff_methods;
 mod error;
 mod file_methods;
+mod files;
 mod filevault;
 mod framing;
 mod git;

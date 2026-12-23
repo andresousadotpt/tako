@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"takod.hello","params":{"client":"cli","protocol":56,"version":"0.1.0"}}
+{"id":1,"jsonrpc":"2.0","method":"takod.hello","params":{"client":"cli","protocol":57,"version":"0.1.0"}}

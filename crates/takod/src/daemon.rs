@@ -27,6 +27,7 @@ use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::diff::cache::DiffCache;
+use crate::files::FileLists;
 use crate::git::Git;
 use crate::language_servers::LanguageServers;
 use crate::mcp::Mcp;
@@ -108,6 +109,7 @@ pub struct Daemon {
     git: Git,
     worktrees: LiveWorktrees,
     diffs: DiffCache,
+    file_lists: FileLists,
     language_servers: LanguageServers,
     pull_requests: PullRequestStore,
     terminals: Terminals,
@@ -130,6 +132,7 @@ impl Daemon {
             git: Git::new(&config.git),
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
+            file_lists: FileLists::default(),
             language_servers: LanguageServers::default(),
             pull_requests: PullRequestStore::new(&config.home),
             terminals: Terminals::default(),
@@ -178,6 +181,10 @@ impl Daemon {
 
     pub fn diffs(&self) -> &DiffCache {
         &self.diffs
+    }
+
+    pub fn file_lists(&self) -> &FileLists {
+        &self.file_lists
     }
 
     pub fn language_servers(&self) -> &LanguageServers {

@@ -99,6 +99,13 @@ impl SessionFile {
             .find(|entry| entry.repo == *repo)
             .map(|entry| entry.folder.as_path())
     }
+
+    pub fn newest_repo_of(&self, folder: &Path) -> Option<&RepoId> {
+        self.repos
+            .iter()
+            .rfind(|entry| entry.folder == folder)
+            .map(|entry| &entry.repo)
+    }
 }
 
 impl SessionFile {

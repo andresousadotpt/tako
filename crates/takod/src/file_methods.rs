@@ -1,16 +1,47 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
+use tako_protocol::file::{FileFindResult, FoundFile};
 use tako_protocol::storage::{FileCheckResult, FileError};
+use tako_protocol::types::SessionId;
 
 use crate::agents;
 use crate::daemon::Daemon;
+use crate::files;
 use crate::mcp;
 use crate::params::field;
 use crate::rules;
 use crate::syntax_themes;
+
+const FILES_FOUND: usize = 10;
+const MOST_FILES_FOUND: usize = 50;
+
+pub async fn find(daemon: Arc<Daemon>, params: Option<Value>) -> Result<FileFindResult, RpcError> {
+    let session: SessionId = field(params.as_ref(), "session")?;
+    let query: String = field(params.as_ref(), "query")?;
+    let limit: Option<usize> = field(params.as_ref(), "limit")?;
+    let limit = limit.unwrap_or(FILES_FOUND).min(MOST_FILES_FOUND);
+    let session = daemon.session_file(&session)?;
+    let listed = files::list(daemon.file_lists(), &session.folders).await;
+    let search = move || {
+        let found = files::best(&query, &listed.folders, limit);
+        let files = found.into_iter().map(|(folder, path)| FoundFile {
+            folder: folder.to_path_buf(),
+            path: PathBuf::from(path),
+            repo: session.newest_repo_of(folder).cloned(),
+        });
+        FileFindResult {
+            files: files.collect(),
+            failed: listed.failed,
+        }
+    };
+    tokio::task::spawn_blocking(search)
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))
+}
 
 pub fn check(daemon: &Daemon, params: Option<&Value>) -> Result<FileCheckResult, RpcError> {
     let folders: Vec<PathBuf> = field(params, "folders")?;

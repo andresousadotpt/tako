@@ -274,8 +274,10 @@ It reads the session files `takod` already holds, not the `folders` table. So it
 
 It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `null`, best first. It also returns `failed`, the folders it couldn't read. An unknown session gives `-32004`.
 
-- **The list.** `takod` walks each folder with the `ignore` crate, like the knowledge library, and keeps the paths in memory. So `.gitignore` counts, and hidden files like `.env` stay out.
+- **The list.** `takod` walks each folder with the `ignore` crate, like the knowledge library, and keeps the paths in memory. So `.gitignore` counts, and hidden files like `.env` stay out. It doesn't follow symlinks in the folder. It leaves out a path that isn't UTF-8, since the socket can't carry it.
 - **The first call** waits for the walk. A call more than 10 seconds after the last walk answers from the old list and starts a new walk. No file watcher.
+- **Files that match equally well:** the session's first folder first, then the shorter path, then A to Z. So `client.ts` comes before `client.test.ts`.
+- **A folder inside another folder of the session:** its files show once, under the inner folder.
 - **Memory.** 256,000 paths took 10.8 MB in the benchmark. `takod` drops a list 5 minutes after its last use, so it's gone when tako is idle.
 - **One call at a time.** The app sends the newest query when the last answer arrives, and drops an answer to an old query.
 
@@ -363,7 +365,8 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - tako gets one shortcut from macOS, and no other key you press.
     - The palette reads names and paths, never file contents. tako doesn't log or store what you type.
     - Your text goes to an agent only when you press Enter on a row that starts one.
-    - `file.find` takes a session, not a path, so it only reads folders you opened.
+    - `file.find` takes a session, not a path, so it only reads folders you opened. A symlink can't lead it out of them.
+    - A file name is text tako doesn't trust. The palette shows a control character, like a line break, as �.
 - **Tests:**
     - **Unit, search:** the order for exact, start, and fuzzy matches. Ties. Several words. No match. Text that isn't ASCII.
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.

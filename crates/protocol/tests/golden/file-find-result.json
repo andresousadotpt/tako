@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"failed":["/Users/example/repos/web"],"files":[{"folder":"/Users/example/repos/api","path":"src/sync/client.ts","repo":"github.com/acme/api"},{"folder":"/Users/example/notes","path":"clients.md","repo":null}]}}

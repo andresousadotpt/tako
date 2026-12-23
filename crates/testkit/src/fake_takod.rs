@@ -12,6 +12,7 @@ use tako_protocol::arm::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::diff::FileDiff;
+use tako_protocol::file::{FileFindParams, FileFindResult};
 use tako_protocol::language_server::{
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
@@ -318,6 +319,12 @@ impl Takod for FakeTakod {
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {
         self.answer(method::REPO_BRANCH, json!({"path": folder}), || {
             Ok(RepoBranchResult::default())
+        })
+    }
+
+    fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError> {
+        self.answer(method::FILE_FIND, json!(params), || {
+            Ok(FileFindResult::default())
         })
     }
 

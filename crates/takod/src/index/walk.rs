@@ -23,15 +23,18 @@ fn files_under(folder: &Path) -> Vec<PathBuf> {
     if !folder.is_dir() {
         return Vec::new();
     }
-    let mut files: Vec<PathBuf> = WalkBuilder::new(folder)
+    let mut files: Vec<PathBuf> = each_file(folder).collect();
+    files.sort();
+    files
+}
+
+pub fn each_file(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    WalkBuilder::new(folder)
         .follow_links(false)
         .build()
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .map(ignore::DirEntry::into_path)
-        .collect();
-    files.sort();
-    files
 }
 
 #[cfg(test)]

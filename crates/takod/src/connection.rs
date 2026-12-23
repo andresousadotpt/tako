@@ -293,6 +293,10 @@ impl Connection {
             ),
             method::REPO_LIST => self.reply(id, Ok(self.daemon.list_repos())),
             method::FILE_CHECK => self.reply(id, file_methods::check(&self.daemon, params)),
+            method::FILE_FIND => self.reply_later(
+                id,
+                file_methods::find(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::FILEVAULT_CHECK => {
                 self.reply_later(id, storage::check_filevault(Arc::clone(&self.daemon)))
             }

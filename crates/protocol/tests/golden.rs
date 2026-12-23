@@ -15,6 +15,7 @@ use tako_protocol::arm::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoText};
+use tako_protocol::file::{FileFindParams, FileFindResult, FoundFile};
 use tako_protocol::git_host::{
     GitHostCheckParams, GitHostCheckResult, GitHostSetParams, HostNotReadyData, HostType,
     NotReadyReason,
@@ -333,6 +334,35 @@ fn storage_messages() -> Vec<(&'static str, String)> {
                     (PathBuf::from("/Users/example/repos/api"), 1_784_000_000),
                     (PathBuf::from("/Users/example/work/api"), 1_783_000_000),
                 ]),
+            }),
+        ),
+        (
+            "file-find-request",
+            request(
+                method::FILE_FIND,
+                Some(value(FileFindParams {
+                    session: session(),
+                    query: "client".to_string(),
+                    limit: Some(10),
+                })),
+            ),
+        ),
+        (
+            "file-find-result",
+            result(FileFindResult {
+                files: vec![
+                    FoundFile {
+                        folder: PathBuf::from("/Users/example/repos/api"),
+                        path: PathBuf::from("src/sync/client.ts"),
+                        repo: Some(RepoId("github.com/acme/api".to_string())),
+                    },
+                    FoundFile {
+                        folder: PathBuf::from("/Users/example/notes"),
+                        path: PathBuf::from("clients.md"),
+                        repo: None,
+                    },
+                ],
+                failed: vec![PathBuf::from("/Users/example/repos/web")],
             }),
         ),
         (
