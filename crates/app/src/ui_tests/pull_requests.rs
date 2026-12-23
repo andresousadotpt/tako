@@ -17,6 +17,7 @@ mod cards;
 mod changes;
 mod hosts;
 mod merged;
+#[cfg(debug_assertions)]
 mod real_push;
 mod summary;
 
