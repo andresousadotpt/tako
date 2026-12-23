@@ -28,7 +28,7 @@ It follows these docs:
 | [6 Command palette](../../design/previews/scale/6-palette.png)        | A card over the dimmed workspace. You typed "login sometimes fails on the first try". The first row starts a new session with that text, with chips for the folder, the loop, and the learning. Under it: the same task as urgent, and related sessions, tours, and questions. A footer lists the keys |
 | [28 General](../../design/previews/repos-and-settings/28-general.png) | The setting "Open tako from any app", with a `⌥ Space` dropdown                                                                                                                                                                                                                                        |
 
-Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut. Screens 93 and 94 show the folder of a new session.
+Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scale/README.md) show the others: an empty search, actions and files, errors, `takod` down, the panel over another app, and a taken shortcut. Screens 93 and 94 show the folder of a new session. Screen 191 shows more states of the Files group.
 
 ### What exists today
 

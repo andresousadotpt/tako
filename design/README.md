@@ -32,7 +32,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 8 Notes                          | 19                                                                                                                                  | [notes](previews/notes/README.md)                                 |
 | 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92                                                                                         | [repos-and-settings](previews/repos-and-settings/README.md)       |
 | 10 Progress                      | 20                                                                                                                                  | [progress](previews/progress/README.md)                           |
-| 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111                                                                                                  | [scale](previews/scale/README.md)                                 |
+| 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111, 191                                                                                             | [scale](previews/scale/README.md)                                 |
 | 12 Terminal                      | 68–74, 127–132                                                                                                                      | [terminal](previews/terminal/README.md)                           |
 | 13 Editor                        | 75–79, 88–91, 112–121, 124, 167, 183, 190                                                                                           | [editor](previews/editor/README.md)                               |
 | 14 Repo trust                    | 134–136                                                                                                                             | [repo-trust](previews/repo-trust/README.md)                       |
@@ -231,6 +231,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 188 | [Push changes](previews/ship-a-feature/188-push-changes.png)                                             | Screens 50, 165, 166        | In light and dark. New work goes to the PRs you opened, after the same kind of card. The box is the commit message                           |
 | 189 | [No host tako can use](previews/ship-a-feature/189-no-host-to-use.png)                                   | Screens 51, 52, 166         | In light and dark. tako asks what runs a host it doesn't know. You can leave a repo out and open the other PRs                               |
 | 190 | [Language server choice: more states](previews/editor/190-language-server-choice-states.png)             | Screens 89, 183             | In light and dark. An answer you can't pick is gray and says why. When tako can't save, your answers stay in the card                        |
+| 191 | [Palette: files, more states](previews/scale/191-palette-file-states.png)                                | Screens 44, 45, 46          | The first search still runs, `takod` can't search, and the file you pick is gone                                                             |
 
 ## Brain map
 
