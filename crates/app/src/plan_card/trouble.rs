@@ -148,6 +148,23 @@ mod tests {
     }
 
     #[test]
+    fn an_error_names_what_you_tried() {
+        for (tried, words) in [
+            (Tried::AddStep { repo: None }, "add the step"),
+            (Tried::MoveStep(2), "move step 2"),
+            (Tried::SkipStep(2), "skip step 2"),
+            (Tried::RestoreStep(2), "bring back step 2"),
+            (Tried::UseSteps, "use these steps"),
+            (Tried::Go, "start the plan"),
+        ] {
+            assert_eq!(
+                text_of(&tried, RpcError::step_needs_text()).0,
+                format!("tako couldn't {words}: A step needs some text.")
+            );
+        }
+    }
+
+    #[test]
     fn a_lost_link_is_an_error_too() {
         let trouble = Trouble::of(&Tried::Go, &CallError::Closed);
         assert_eq!(
