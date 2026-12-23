@@ -3,31 +3,32 @@ use std::{io, mem, ptr};
 
 use super::Running;
 
-const RECORD_WORDS: usize = 648 / 8;
-const RECORD_BYTES: usize = RECORD_WORDS * 8;
-const START_SECONDS: usize = 0;
-const START_MICROS: usize = 8;
-const STATUS: usize = 36;
-const PARENT: usize = 560;
-const ZOMBIE: u8 = 5;
+const KINFO_PROC_WORDS: usize = 648 / 8;
+const KINFO_PROC_BYTES: usize = KINFO_PROC_WORDS * 8;
+const KP_PROC_P_STARTTIME_TV_SEC: usize = 0;
+const KP_PROC_P_STARTTIME_TV_USEC: usize = 8;
+const KP_PROC_P_STAT: usize = 36;
+const KP_EPROC_E_PPID: usize = 560;
 const MICROS_IN_A_SECOND: u64 = 1_000_000;
 
 pub fn look_up(process: u32) -> io::Result<Option<Running>> {
     let process = c_int::try_from(process).map_err(io::Error::other)?;
     match record_of(process)? {
-        Some(record) if record[STATUS] != ZOMBIE => running(&record).map(Some),
+        Some(record) if u32::from(record[KP_PROC_P_STAT]) != libc::SZOMB => {
+            running(&record).map(Some)
+        }
         _ => Ok(None),
     }
 }
 
-fn record_of(process: c_int) -> io::Result<Option<[u8; RECORD_BYTES]>> {
+fn record_of(process: c_int) -> io::Result<Option<[u8; KINFO_PROC_BYTES]>> {
     let mut name = [
         libc::CTL_KERN,
         libc::KERN_PROC,
         libc::KERN_PROC_PID,
         process,
     ];
-    let mut words = [0_u64; RECORD_WORDS];
+    let mut words = [0_u64; KINFO_PROC_WORDS];
     let mut size = mem::size_of_val(&words);
     let code = unsafe {
         libc::sysctl(
@@ -44,23 +45,23 @@ fn record_of(process: c_int) -> io::Result<Option<[u8; RECORD_BYTES]>> {
     }
     match size {
         0 => Ok(None),
-        RECORD_BYTES => Ok(Some(bytes_of(&words))),
+        KINFO_PROC_BYTES => Ok(Some(bytes_of(&words))),
         _ => Err(invalid()),
     }
 }
 
-fn bytes_of(words: &[u64; RECORD_WORDS]) -> [u8; RECORD_BYTES] {
-    let mut bytes = [0_u8; RECORD_BYTES];
+fn bytes_of(words: &[u64; KINFO_PROC_WORDS]) -> [u8; KINFO_PROC_BYTES] {
+    let mut bytes = [0_u8; KINFO_PROC_BYTES];
     for (chunk, word) in bytes.as_chunks_mut().0.iter_mut().zip(words) {
         *chunk = word.to_ne_bytes();
     }
     bytes
 }
 
-fn running(record: &[u8; RECORD_BYTES]) -> io::Result<Running> {
-    let seconds = i64::from_ne_bytes(field(record, START_SECONDS)?);
-    let micros = i32::from_ne_bytes(field(record, START_MICROS)?);
-    let parent = i32::from_ne_bytes(field(record, PARENT)?);
+fn running(record: &[u8; KINFO_PROC_BYTES]) -> io::Result<Running> {
+    let seconds = i64::from_ne_bytes(field(record, KP_PROC_P_STARTTIME_TV_SEC)?);
+    let micros = i32::from_ne_bytes(field(record, KP_PROC_P_STARTTIME_TV_USEC)?);
+    let parent = i32::from_ne_bytes(field(record, KP_EPROC_E_PPID)?);
     let seconds = u64::try_from(seconds).map_err(io::Error::other)?;
     let micros = u64::try_from(micros).map_err(io::Error::other)?;
     Ok(Running {

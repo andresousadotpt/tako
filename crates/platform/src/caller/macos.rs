@@ -19,20 +19,21 @@ use super::SocketEnd;
 
 const PATH_BYTES: usize = 4 * 1024;
 const STANDARD_STREAMS: std::ops::RangeInclusive<i32> = 0..=2;
-const SOCKET_INFO: c_int = 3;
-const SOCKET_INFO_WORDS: usize = 792 / 8;
-const OWN_END_WORD: usize = 160 / 8;
-const OTHER_END_WORD: usize = 264 / 8;
-const STATUS_BITS: u32 = 32;
-const SHARED: u32 = 1;
-const CLOSES_ON_EXEC: u32 = 1 << 1;
+const PROC_PIDFDSOCKETINFO: c_int = 3;
+const SOCKET_FDINFO_WORDS: usize = 792 / 8;
+const PFI_FI_STATUS_WORD: usize = 0;
+const PFI_FI_STATUS_SHIFT: u32 = 32;
+const PSI_SOI_SO_WORD: usize = 160 / 8;
+const PSI_PRI_UN_UNSI_CONN_SO_WORD: usize = 264 / 8;
+const PROC_FP_SHARED: u32 = 1;
+const PROC_FP_CLEXEC: u32 = 1 << 1;
 const SPARE_FILES: usize = 32;
 const LIVE_STATUS: u32 = 1 << 3;
 const HARDENED_RUNTIME: i64 = 0x1_0000;
 const DEBUGGED: i64 = 0x1000_0000;
 const NO_WAY_IN_FOR_OTHER_CODE: &str = r#"!entitlement["com.apple.security.get-task-allow"] exists and !entitlement["com.apple.security.cs.allow-dyld-environment-variables"] exists and !entitlement["com.apple.security.cs.disable-library-validation"] exists"#;
 
-type SocketInfo = [u64; SOCKET_INFO_WORDS];
+type SocketFdinfo = [u64; SOCKET_FDINFO_WORDS];
 
 unsafe extern "C" {
     fn proc_pidpath_audittoken(token: *mut [u32; 8], buffer: *mut c_void, bytes: u32) -> c_int;
@@ -136,7 +137,7 @@ pub fn has_as_standard_stream(process_id: u32, end: SocketEnd) -> io::Result<boo
         let is_socket = file.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32;
         if is_socket
             && STANDARD_STREAMS.contains(&file.proc_fd)
-            && socket_info(process_id, file.proc_fd)?[OWN_END_WORD] == end.0
+            && socket_info(process_id, file.proc_fd)?[PSI_SOI_SO_WORD] == end.0
         {
             return Ok(true);
         }
@@ -148,7 +149,7 @@ pub fn is_only_holder(process_id: u32, end: SocketEnd) -> io::Result<bool> {
     let process_id = c_int::try_from(process_id).map_err(io::Error::other)?;
     is_held_once(|| {
         let held = held_socket(process_id, end)?;
-        Ok(held.map_or(SHARED, |info| status(&info)))
+        Ok(held.map_or(PROC_FP_SHARED, |info| status(&info)))
     })
 }
 
@@ -158,17 +159,17 @@ pub fn is_own_only_holder(socket: BorrowedFd<'_>) -> io::Result<bool> {
 }
 
 fn is_held_once(look: impl Fn() -> io::Result<u32>) -> io::Result<bool> {
-    let closes_on_exec = look()? & CLOSES_ON_EXEC != 0;
-    Ok(closes_on_exec && look()? & (CLOSES_ON_EXEC | SHARED) == CLOSES_ON_EXEC)
+    let closes_on_exec = look()? & PROC_FP_CLEXEC != 0;
+    Ok(closes_on_exec && look()? & (PROC_FP_CLEXEC | PROC_FP_SHARED) == PROC_FP_CLEXEC)
 }
 
-fn held_socket(process_id: c_int, end: SocketEnd) -> io::Result<Option<SocketInfo>> {
+fn held_socket(process_id: c_int, end: SocketEnd) -> io::Result<Option<SocketFdinfo>> {
     for file in open_files(process_id)? {
         if file.proc_fdtype != libc::PROX_FDTYPE_SOCKET as u32 {
             continue;
         }
         match socket_info(process_id, file.proc_fd) {
-            Ok(info) if info[OWN_END_WORD] == end.0 => return Ok(Some(info)),
+            Ok(info) if info[PSI_SOI_SO_WORD] == end.0 => return Ok(Some(info)),
             Err(error) if !is_another_file_now(&error) => return Err(error),
             Ok(_) | Err(_) => {}
         }
@@ -180,13 +181,13 @@ fn is_another_file_now(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::EBADF | libc::ENOTSOCK))
 }
 
-fn status(info: &SocketInfo) -> u32 {
-    (info[0] >> STATUS_BITS) as u32
+fn status(info: &SocketFdinfo) -> u32 {
+    (info[PFI_FI_STATUS_WORD] >> PFI_FI_STATUS_SHIFT) as u32
 }
 
 pub fn other_end(socket: BorrowedFd<'_>) -> io::Result<u64> {
     let own_process = std::process::id() as c_int;
-    match socket_info(own_process, socket.as_raw_fd())?[OTHER_END_WORD] {
+    match socket_info(own_process, socket.as_raw_fd())?[PSI_PRI_UN_UNSI_CONN_SO_WORD] {
         0 => Err(io::Error::from(io::ErrorKind::NotConnected)),
         end => Ok(end),
     }
@@ -224,14 +225,14 @@ fn open_files(process_id: c_int) -> io::Result<Vec<libc::proc_fdinfo>> {
     }
 }
 
-fn socket_info(process_id: c_int, file: c_int) -> io::Result<SocketInfo> {
-    let mut info = [0_u64; SOCKET_INFO_WORDS];
+fn socket_info(process_id: c_int, file: c_int) -> io::Result<SocketFdinfo> {
+    let mut info = [0_u64; SOCKET_FDINFO_WORDS];
     let bytes = mem::size_of_val(&info) as c_int;
     let used = unsafe {
         libc::proc_pidfdinfo(
             process_id,
             file,
-            SOCKET_INFO,
+            PROC_PIDFDSOCKETINFO,
             info.as_mut_ptr().cast(),
             bytes,
         )
