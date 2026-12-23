@@ -9,6 +9,7 @@ use agent_client_protocol::ByteStreams;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::group::Group;
@@ -22,6 +23,7 @@ pub const STDERR_KEPT: usize = 64 * 1024;
 pub const STDERR_LINES: usize = 20;
 pub const STOP_GAP: Duration = Duration::from_secs(2);
 const GONE_WAIT: Duration = Duration::from_secs(6);
+const LAST_STDERR_WAIT: Duration = Duration::from_secs(1);
 const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGKILL];
 
 pub type AgentStreams = ByteStreams<Pipe<ChildStdin>, Pipe<ChildStdout>>;
@@ -86,11 +88,12 @@ pub fn spawn_piped(plan: &StartPlan, folder: &Path) -> io::Result<Piped> {
     let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
     let stderr = child.stderr.take().ok_or_else(|| missing("stderr"))?;
     let tail = Arc::new(Mutex::new(StderrTail::default()));
-    tokio::spawn(keep_stderr(stderr, Arc::clone(&tail)));
+    let whole_stderr = tokio::spawn(keep_stderr(stderr, Arc::clone(&tail)));
     let group = Group::led_by(leader);
     let (reached, phase) = watch::channel(Phase::Runs);
     let ended = watch.end_of(leader);
-    tokio::spawn(end_whole_group(child, ended, group.clone(), reached));
+    let held = group.clone();
+    tokio::spawn(end_whole_group(child, ended, held, whole_stderr, reached));
     Ok(Piped {
         process: AgentProcess {
             group,
@@ -136,6 +139,7 @@ async fn end_whole_group(
     mut child: Child,
     ended: impl Future<Output = Ended>,
     group: Group,
+    whole_stderr: JoinHandle<()>,
     reached: watch::Sender<Phase>,
 ) {
     let held = group.hold();
@@ -146,6 +150,7 @@ async fn end_whole_group(
     }
     drop(held);
     let _ = child.wait().await;
+    let _ = timeout(LAST_STDERR_WAIT, whole_stderr).await;
     reached.send_replace(Phase::Gone);
 }
 
@@ -238,13 +243,21 @@ mod tests {
     async fn runs_in_the_folder_and_keeps_stderr() {
         let folder = tempfile::tempdir().unwrap();
         let spawned = spawn(&shell("pwd -P >&2"), folder.path()).unwrap();
-        spawned.process.exited().await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        spawned.process.stop().await;
         let expected = folder.path().canonicalize().unwrap();
         assert_eq!(
             spawned.process.last_stderr_lines(&[]),
             expected.display().to_string()
         );
+    }
+
+    #[tokio::test]
+    async fn a_program_is_gone_only_after_its_last_words() {
+        let folder = tempfile::tempdir().unwrap();
+        let ends_before_its_last_words = "set -m; (sleep 0.3; echo 'The end.' >&2) & exit 3";
+        let spawned = spawn(&shell(ends_before_its_last_words), folder.path()).unwrap();
+        spawned.process.stop().await;
+        assert_eq!(spawned.process.last_stderr_lines(&[]), "The end.");
     }
 
     #[tokio::test]
