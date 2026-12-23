@@ -1,14 +1,20 @@
-use gpui::{App, Div, InteractiveElement, ParentElement, SharedString, Styled, div, px};
+use gpui::{
+    App, Div, InteractiveElement, ParentElement, SharedString, Stateful, Styled, Window, div, px,
+};
 
 use crate::labels;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::story_list::LineCounts;
+use crate::text_width::text_width;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 pub const HEIGHT: f32 = 36.;
 pub const ROW_HEIGHT: f32 = 32.;
 const ROW: &str = "file-row";
+const BADGE: f32 = 16.;
+pub const GAP: f32 = 8.;
+const SIDES: f32 = 32.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileNote {
@@ -16,10 +22,39 @@ pub enum FileNote {
     WorkingOnIt(String),
 }
 
-pub fn file_header(repo: &str, path: SharedString, note: Option<FileNote>, cx: &App) -> Div {
+pub fn file_header(
+    repo: &str,
+    path: SharedString,
+    pins: Vec<Stateful<Div>>,
+    note: Option<FileNote>,
+    cx: &App,
+) -> Div {
     header(repo, cx)
-        .child(path_text(path, cx))
+        .child(path_before(&pins, path, cx))
+        .children(pins)
         .children(note.map(|note| file_note(note, cx)))
+}
+
+pub fn path_before(pins: &[Stateful<Div>], path: SharedString, cx: &App) -> Div {
+    let text = path_text(path, cx);
+    if pins.is_empty() {
+        text
+    } else {
+        text.text_ellipsis_start()
+    }
+}
+
+pub fn width_with_no_pins(path: &str, note: Option<&FileNote>, window: &Window, cx: &App) -> f32 {
+    let mono = |text: String| text_width(&text, TextRole::Mono, window, cx);
+    let note = note.map(|note| match note {
+        FileNote::Counts(counts) => {
+            let added = mono(labels::added_lines(counts.added));
+            added + GAP + mono(labels::removed_lines(counts.removed))
+        }
+        FileNote::WorkingOnIt(who) => text_width(who, TextRole::Detail, window, cx),
+    });
+    let path = mono(path.to_string());
+    SIDES + BADGE + GAP + path + note.map_or(0., |note| GAP + note)
 }
 
 pub fn repo_note(repo: &str, text: SharedString, cx: &App) -> Div {

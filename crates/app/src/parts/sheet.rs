@@ -22,6 +22,7 @@ use crate::parts::key_cap::key_cap;
 use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
+use crate::parts::pin::{PinText, pin};
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
 use crate::parts::status_line::status_line;
 use crate::parts::step_mark::{StepMark, step_mark};
@@ -31,6 +32,7 @@ use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::tag::{TagKind, tag};
 use crate::parts::toggle::toggle;
 use crate::parts::unsaved_dot::unsaved_dot;
+use crate::pins::PinMark;
 use crate::story_list::LineCounts;
 use crate::story_order::Section;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -68,7 +70,7 @@ impl Render for PartsSheet {
                     .items_start()
                     .gap_8()
                     .child(badges_and_ring(cx))
-                    .child(tags_and_step_marks(cx)),
+                    .child(tags_step_marks_and_pins(cx)),
             )
             .child(cards(cx))
             .child(section(
@@ -207,7 +209,7 @@ fn badges_and_ring(cx: &App) -> Div {
     )
 }
 
-fn tags_and_step_marks(cx: &App) -> Div {
+fn tags_step_marks_and_pins(cx: &App) -> Div {
     let marks = [
         StepMark::Done,
         StepMark::DoneWithACompare,
@@ -216,11 +218,23 @@ fn tags_and_step_marks(cx: &App) -> Div {
         StepMark::Skipped,
     ];
     section(
-        "Tags and step marks",
+        "Tags, step marks, and pins",
         row()
             .child(tag("Close · 1 surprise", TagKind::Filled, cx))
             .child(tag("Gap", TagKind::Outline, cx))
-            .children(marks.map(|mark| step_mark(mark, cx))),
+            .children(marks.map(|mark| step_mark(mark, cx)))
+            .child(pin(
+                "sheet-guess".into(),
+                PinMark::RightGuess,
+                PinText::Name,
+                cx,
+            ))
+            .child(pin(
+                "sheet-surprise".into(),
+                PinMark::Surprise,
+                PinText::NameAndLineGone,
+                cx,
+            )),
         cx,
     )
 }
@@ -279,6 +293,7 @@ fn tabs_and_file_headers(cx: &App) -> Div {
             .child(file_header(
                 "sync-service",
                 "src/sync/client.ts".into(),
+                Vec::new(),
                 Some(counts.clone()),
                 cx,
             ))
@@ -286,6 +301,7 @@ fn tabs_and_file_headers(cx: &App) -> Div {
             .child(file_header(
                 "web",
                 "src/components/SyncBanner.tsx".into(),
+                Vec::new(),
                 Some(FileNote::WorkingOnIt("Writer is on it".into())),
                 cx,
             ))
@@ -329,6 +345,7 @@ fn diff_story_rows(cx: &App) -> Div {
             .child(side_effect_file_row(
                 "sync-service",
                 "src/sync/index.ts".into(),
+                Vec::new(),
                 Some(counts),
                 true,
                 cx,

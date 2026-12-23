@@ -6,6 +6,7 @@ use super::*;
 const YOUR_GUESS_IS_HERE: &str = "The Writer is done. Here is your guess next to what it did.";
 const NO_GUESS_IS_HERE: &str = "The Writer is done. Here is what it did, and why.";
 const STATES: &str = "176-compare-states";
+const LINE_GONE: &str = "180-pin-line-gone";
 
 fn compared(change: impl FnOnce(&mut Compare)) -> Scene {
     let mut task = task("compare-open", |_| {});
@@ -107,4 +108,25 @@ fn compare_states_screens() {
         ..compared(several_files)
     };
     preview_scene("176-smallest-thread", STATES, smallest);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn pin_screens() {
+    let lines_gone = |count: usize| {
+        compared(move |compare| {
+            compare.pins.truncate(count);
+            for pin in &mut compare.pins {
+                pin.text = "gone".to_string();
+            }
+        })
+    };
+    preview_scene("180-one-pin", LINE_GONE, lines_gone(1));
+    preview_scene("180-two-pins", LINE_GONE, lines_gone(2));
+    let smallest = Scene {
+        window: (1_180., 860.),
+        acts: vec![Act::Point(1_010., 105.), Act::Wait],
+        ..lines_gone(2)
+    };
+    preview_scene("180-smallest-pane", LINE_GONE, smallest);
 }

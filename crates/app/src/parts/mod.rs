@@ -16,6 +16,7 @@ pub mod line_under_a_card;
 pub mod link_box;
 pub mod menu;
 pub mod model_cell;
+pub mod pin;
 pub mod pinned;
 pub mod question;
 pub mod raised;

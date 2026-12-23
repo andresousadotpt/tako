@@ -12,8 +12,35 @@ use super::side_pane::narrow::resize;
 use super::{Harness, listed_arm, type_in_composer};
 use crate::session_view::SessionView;
 
+mod pins;
+
 const WORKTREE: &str = "/w/.worktrees/writer-1";
 const CLIENT: &str = "src/sync/client.ts";
+
+fn changed(path: &str) -> serde_json::Value {
+    json!({"worktrees": [{
+        "worktree": WORKTREE,
+        "session": "retry",
+        "repo": "github.com/example/sync-service",
+        "arms": ["writer-1"],
+        "branch": "tako/retry",
+        "base": "a",
+        "head": "b",
+        "files": [{
+            "path": path,
+            "old_path": null,
+            "status": "modified",
+            "added": 9,
+            "removed": 2,
+            "uncommitted": true,
+            "revision": 1,
+        }],
+        "more_files": 0,
+        "revision": 1,
+        "watching": "events",
+        "read_at": "2026-12-21T12:04:00Z",
+    }]})
+}
 
 fn read_view<T>(
     harness: &Harness,
@@ -199,30 +226,8 @@ fn show_more_lists_every_file(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn in_a_narrow_window_a_column_opens_the_diff_tab(cx: &mut TestAppContext) {
-    let changed = json!({"worktrees": [{
-        "worktree": WORKTREE,
-        "session": "retry",
-        "repo": "github.com/example/sync-service",
-        "arms": ["writer-1"],
-        "branch": "tako/retry",
-        "base": "a",
-        "head": "b",
-        "files": [{
-            "path": CLIENT,
-            "old_path": null,
-            "status": "modified",
-            "added": 9,
-            "removed": 2,
-            "uncommitted": true,
-            "revision": 1,
-        }],
-        "more_files": 0,
-        "revision": 1,
-        "watching": "events",
-        "read_at": "2026-12-21T12:04:00Z",
-    }]});
     let takod = takod_with(&sample_task("compare-open"), arms());
-    takod.set_reply(method::WORKTREE_WATCH, changed);
+    takod.set_reply(method::WORKTREE_WATCH, changed(CLIENT));
     let harness = open(takod, cx);
     resize(&harness, 900., cx);
     assert!(harness.is_on_screen("compare-card", cx));

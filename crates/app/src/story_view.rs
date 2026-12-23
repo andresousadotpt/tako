@@ -7,12 +7,12 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
+    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
 };
 use gpui_component::diff::{
-    Diff, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffLineRange, DiffSide,
-    DiffSpanHighlight, DiffState,
+    Diff, DiffAnnotation, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLinePosition,
+    DiffLineRange, DiffSide, DiffSpanHighlight, DiffState,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -23,7 +23,7 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::DiffStory;
-use tako_protocol::task::{self, Pin};
+use tako_protocol::task::Pin;
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
@@ -32,13 +32,15 @@ use crate::connection::Connection;
 use crate::editor::view::OpenInEditor;
 use crate::labels;
 use crate::link_state::LinkState;
-use crate::parts::file_header::{FileNote, file_header};
+use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
+use crate::parts::pin::{PinText, pin, pin_row, width_with_line_gone};
 use crate::parts::pinned::pinned_to_the_left;
-use crate::parts::story_row::{heading_row, side_effect_file_row, side_effect_row};
+use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, side_effect_row};
 use crate::parts::story_why::why_row;
+use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
-use crate::story_files::{self, ChangedRow, ChangedRows, FileContent, TextDiff};
+use crate::story_files::{self, ChangedRow, ChangedRows, FileContent, LineKind, TextDiff};
 use crate::story_list::{self, Entry, LineCounts, StoryFile, StoryList};
 use crate::story_order::{Fold, Row, StoryOrder, Told};
 use crate::theme::{TakoTheme, hsla};
@@ -59,6 +61,7 @@ pub struct StoryView {
     contents: HashMap<SharedString, ReadContent>,
     reading: HashMap<SharedString, u64>,
     rows: ChangedRows,
+    pins: Pins,
     diff: Entity<DiffState>,
     top_row: Rc<RefCell<Option<TopRow>>>,
     width: Rc<Cell<Pixels>>,
@@ -95,6 +98,12 @@ impl StoryVersion {
     fn covers(self, other: StoryVersion) -> bool {
         self.generation == other.generation && self.revision >= other.revision
     }
+}
+
+#[derive(Default)]
+struct Pins {
+    wanted: Vec<WantedPin>,
+    placed: Vec<PlacedPin>,
 }
 
 struct ReadContent {
@@ -138,6 +147,7 @@ impl StoryView {
             contents: HashMap::new(),
             reading: HashMap::new(),
             rows: ChangedRows::default(),
+            pins: Pins::default(),
             diff,
             top_row: Rc::default(),
             width: Rc::default(),
@@ -242,11 +252,14 @@ impl StoryView {
         let Some(file) = self.list.file_in(&pin.repo, &pin.path, arm).cloned() else {
             return;
         };
-        let side = match pin.side {
-            task::DiffSide::Old => DiffSide::Original,
-            task::DiffSide::New => DiffSide::Modified,
+        let placed = self.pins.placed.iter().find(|placed| {
+            placed.file == file.key && placed.wanted.pin == *pin && placed.wanted.arm == *arm
+        });
+        let line = match placed.map(|placed| &placed.place) {
+            Some(PinPlace::Line { line, .. }) => Some((line.side(), line.line())),
+            Some(PinPlace::Header) => None,
+            None => Some((story_files::view_side(pin.side), pin.line as usize)),
         };
-        let line = Some((side, pin.line as usize));
         self.scroll_to(&file.worktree, &pin.path, line, cx);
     }
 
@@ -397,6 +410,7 @@ impl StoryView {
     fn sync(&mut self, cx: &mut Context<StoryView>) {
         self.watch(cx);
         self.sync_listing(cx);
+        self.sync_pins(cx);
         let Some(session) = &self.session else {
             return;
         };
@@ -433,6 +447,30 @@ impl StoryView {
             cx.notify();
         }
         self.read_story(cx);
+    }
+
+    fn sync_pins(&mut self, cx: &mut Context<StoryView>) {
+        let task = self.info(cx).and_then(|info| info.task.as_ref());
+        let wanted = task.map(pins::pins_of).unwrap_or_default();
+        if wanted != self.pins.wanted {
+            self.pins.wanted = wanted;
+            self.place_pins();
+            cx.notify();
+        }
+    }
+
+    fn place_pins(&mut self) {
+        let place = |wanted: &WantedPin| {
+            let pin = &wanted.pin;
+            let file = self.list.file_in(&pin.repo, &pin.path, &wanted.arm)?;
+            let text = self.text(&file.key)?;
+            Some(PlacedPin {
+                wanted: wanted.clone(),
+                file: file.key.clone(),
+                place: pins::place(pin, &file.key, &text.hunks),
+            })
+        };
+        self.pins.placed = self.pins.wanted.iter().filter_map(place).collect();
     }
 
     fn shows_the_story(&self) -> bool {
@@ -585,6 +623,7 @@ impl StoryView {
         self.list = list;
         self.contents
             .retain(|key, _| self.list.place(key).is_some());
+        self.place_pins();
         self.change_order(cx);
         let shown: Vec<SharedString> = self
             .contents
@@ -662,6 +701,7 @@ impl StoryView {
             }
         }
         self.rows = ChangedRows::of(shown.into_iter());
+        self.place_pins();
         self.diff.update(cx, |diff, cx| diff.set_files(files, cx));
         self.go_to(reading, cx);
     }
@@ -725,20 +765,99 @@ impl StoryView {
         (!is_empty).then_some(FileNote::Counts(counts))
     }
 
-    fn header(&self, entry: &Entry, cx: &App) -> Div {
+    fn pins_on_the_header(
+        &self,
+        file: &StoryFile,
+        after_the_note: f32,
+        window: &Window,
+        cx: &App,
+    ) -> Vec<Stateful<Div>> {
+        let mut marks: Vec<_> = self
+            .pins
+            .placed
+            .iter()
+            .filter(|placed| placed.file == file.key && placed.place == PinPlace::Header)
+            .map(|placed| placed.wanted.mark)
+            .collect();
+        marks.sort();
+        if marks.is_empty() {
+            return Vec::new();
+        }
+        let note = self.note(file);
+        let with_no_pins =
+            width_with_no_pins(&file.changed.path, note.as_ref(), window, cx) + after_the_note;
+        let pins = marks.iter();
+        let whole_pins: f32 = pins
+            .map(|mark| GAP + width_with_line_gone(*mark, window, cx))
+            .sum();
+        let text = if with_no_pins + whole_pins <= f32::from(self.width.get()) {
+            PinText::NameAndLineGone
+        } else {
+            PinText::NameWithLineGoneOnHover
+        };
+        let marks = marks.into_iter().enumerate();
+        marks
+            .map(|(number, mark)| {
+                let id = format!("pin-header-{number}-{}", file.key);
+                pin(id.into(), mark, text, cx)
+            })
+            .collect()
+    }
+
+    fn lines_with_pins(&self) -> Vec<DiffAnnotation> {
+        let mut lines: Vec<&DiffLinePosition> = Vec::new();
+        for placed in &self.pins.placed {
+            if let PinPlace::Line { line, .. } = &placed.place
+                && !lines.contains(&line)
+            {
+                lines.push(line);
+            }
+        }
+        lines
+            .into_iter()
+            .map(|line| DiffAnnotation::line(id_of_pins_at(line), line.clone()))
+            .collect()
+    }
+
+    fn render_pins(&self, at: &DiffLinePosition, window: &Window, cx: &App) -> AnyElement {
+        let mut marks = Vec::new();
+        let mut under = LineKind::Unchanged;
+        for placed in &self.pins.placed {
+            if let PinPlace::Line { line, kind } = &placed.place
+                && line == at
+            {
+                marks.push(placed.wanted.mark);
+                under = *kind;
+            }
+        }
+        marks.sort();
+        let pins = marks.into_iter().enumerate().map(|(number, mark)| {
+            let id = format!("{}-{number}", id_of_pins_at(at));
+            pin(id.into(), mark, PinText::Name, cx)
+        });
+        pin_row(pins, under, self.width.get(), window, cx).into_any_element()
+    }
+
+    fn header(&self, entry: &Entry, window: &Window, cx: &App) -> Div {
         match entry {
             Entry::File(file) => {
                 let path = file.changed.path.clone().into();
-                file_header(&file.repo.0, path, self.note(file), cx)
+                let pins = self.pins_on_the_header(file, 0., window, cx);
+                file_header(&file.repo.0, path, pins, self.note(file), cx)
             }
             Entry::Gone(gone) => {
                 let path = labels::home_path(&gone.worktree, env::home_dir().as_deref());
-                file_header(&gone.repo.0, path.into(), None, cx)
+                file_header(&gone.repo.0, path.into(), Vec::new(), None, cx)
             }
         }
     }
 
-    fn render_row(&self, key: &SharedString, cx: &Context<StoryView>) -> AnyElement {
+    fn render_row(
+        &self,
+        key: &SharedString,
+        window: &Window,
+        cx: &Context<StoryView>,
+    ) -> AnyElement {
         let content = match self.order.row(key) {
             Some(Row::Why { number }) => {
                 let whys = self.story.told.as_ref().map_or(&[][..], |story| &story.why);
@@ -758,7 +877,7 @@ impl StoryView {
                 let row = side_effect_row(&repo.0, what.clone(), *is_open, cx);
                 self.opens_on_click(row, key, cx)
             }
-            Some(Row::Entry { entry, fold }) => self.render_entry(key, entry, *fold, cx),
+            Some(Row::Entry { entry, fold }) => self.render_entry(key, entry, *fold, window, cx),
             None => div().into_any_element(),
         };
         div()
@@ -775,6 +894,7 @@ impl StoryView {
         row: &SharedString,
         key: &SharedString,
         fold: Fold,
+        window: &Window,
         cx: &Context<StoryView>,
     ) -> AnyElement {
         let Some(entry) = self.list.entry(key) else {
@@ -783,14 +903,16 @@ impl StoryView {
         let header = match (entry, fold) {
             (Entry::Gone(_), _) | (_, Fold::AlwaysOpen) => {
                 let selector = format!("file-{key}");
-                self.header(entry, cx)
+                self.header(entry, window, cx)
                     .debug_selector(move || selector)
                     .into_any_element()
             }
             (Entry::File(file), Fold::Open | Fold::Closed) => {
                 let path = file.changed.path.clone().into();
                 let is_open = fold.shows_lines();
-                let header = side_effect_file_row(&file.repo.0, path, self.note(file), is_open, cx);
+                let pins = self.pins_on_the_header(file, GAP + ARROW_WIDTH, window, cx);
+                let note = self.note(file);
+                let header = side_effect_file_row(&file.repo.0, path, pins, note, is_open, cx);
                 self.opens_on_click(header, row, cx)
             }
         };
@@ -867,6 +989,14 @@ impl StoryView {
         };
         Some(body_of.render(body, cx))
     }
+}
+
+fn id_of_pins_at(line: &DiffLinePosition) -> SharedString {
+    let side = match line.side() {
+        DiffSide::Original => "old",
+        DiffSide::Modified => "new",
+    };
+    format!("pins-{side}-{}-{}", line.line(), line.path()).into()
 }
 
 fn source_of(entry: &Entry) -> ErrorSource {
@@ -947,6 +1077,7 @@ impl Render for StoryView {
             .map(|side| self.diff.read(cx).top_visible_line(side));
         let near = self.rows.near(tops.iter().flatten());
         let view = cx.entity();
+        let with_pins = view.clone();
         div().size_full().child(self.measure_width()).child(
             Diff::new(&self.diff)
                 .border_0()
@@ -955,10 +1086,19 @@ impl Render for StoryView {
                 .change_background(false)
                 .decorations(near.iter().map(|row| line_color(row, cx)))
                 .span_highlights(near.iter().flat_map(|row| word_colors(row, cx)))
-                .notice(move |file, _, cx| {
+                .annotations(self.lines_with_pins())
+                .render_annotation(move |annotation, window, cx| {
+                    let view = with_pins.read(cx);
+                    let line = annotation.position();
+                    line.map_or_else(
+                        || div().into_any_element(),
+                        |line| view.render_pins(line, window, cx),
+                    )
+                })
+                .notice(move |file, window, cx| {
                     let row = view.update(cx, |view, cx| {
                         view.read_what_shows(file.path(), cx);
-                        view.render_row(file.path(), cx)
+                        view.render_row(file.path(), window, cx)
                     });
                     Some(pinned_to_the_left(row))
                 }),

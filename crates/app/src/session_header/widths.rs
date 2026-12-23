@@ -1,10 +1,11 @@
-use gpui::{App, Hsla, SharedString, TextRun, Window, px};
+use gpui::{App, Window};
 
 use super::fit::{FolderWidths, ModeWidths, TerminalWidths, Widths};
 use super::folders::BarFolder;
 use crate::labels;
 use crate::open_in_terminal::labels::OPEN_IN_TERMINAL;
 use crate::open_in_terminal::{BETWEEN_THE_LABEL_AND_THE_KEYS, SHORTCUT};
+use crate::text_width::text_width;
 use crate::theme::type_scale::TextRole;
 
 const BADGE_CHIP: f32 = 24.;
@@ -34,21 +35,7 @@ struct Ruler<'a> {
 
 impl Ruler<'_> {
     fn width(&self, text: &str, role: TextRole) -> f32 {
-        let text = SharedString::from(text.to_string());
-        let run = TextRun {
-            len: text.len(),
-            font: role.font(self.cx),
-            color: Hsla::default(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let size = px(role.style().size);
-        let line = self
-            .window
-            .text_system()
-            .shape_line(text, size, &[run], None);
-        f32::from(line.width).ceil()
+        text_width(text, role, self.window, self.cx)
     }
 
     fn folder(&self, folder: &BarFolder) -> FolderWidths {

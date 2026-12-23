@@ -1,8 +1,8 @@
-use gpui::{App, Div, ParentElement, SharedString, Styled, div, px};
+use gpui::{App, Div, ParentElement, SharedString, Stateful, Styled, div, px};
 
 use crate::labels;
 use crate::parts::dropdown::CHEVRON;
-use crate::parts::file_header::{FileNote, HEIGHT, file_note, path_text};
+use crate::parts::file_header::{FileNote, HEIGHT, file_note, path_before};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::story_order::Section;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -10,7 +10,7 @@ use crate::theme::{TakoTheme, hsla};
 
 const CLOSED: &str = "›";
 pub(super) const SPACE_ABOVE_A_HEADING: f32 = 14.;
-const ARROW_WIDTH: f32 = 11.;
+pub const ARROW_WIDTH: f32 = 11.;
 
 pub fn heading_row(number: usize, section: Section, cx: &App) -> Div {
     div()
@@ -42,12 +42,14 @@ pub fn side_effect_row(repo: &str, what: SharedString, is_open: bool, cx: &App) 
 pub fn side_effect_file_row(
     repo: &str,
     path: SharedString,
+    pins: Vec<Stateful<Div>>,
     note: Option<FileNote>,
     is_open: bool,
     cx: &App,
 ) -> Div {
     row(repo, cx)
-        .child(path_text(path, cx))
+        .child(path_before(&pins, path, cx))
+        .children(pins)
         .children(note.map(|note| file_note(note, cx)))
         .child(arrow(is_open, cx))
 }

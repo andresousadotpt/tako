@@ -32,6 +32,7 @@ mod palette;
 mod parts;
 mod path_link;
 mod permission_prompt;
+mod pins;
 mod plan_card;
 #[cfg(all(test, debug_assertions))]
 mod real_takod;
@@ -53,6 +54,7 @@ mod story_view;
 mod task_controls;
 mod task_rows;
 mod terminal_tab;
+mod text_width;
 mod theme;
 mod thread_rows;
 mod tool_title;

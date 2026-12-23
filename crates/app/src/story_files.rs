@@ -28,6 +28,7 @@ pub struct DiffFailure {
 
 pub struct TextDiff {
     pub file: DiffFile,
+    pub hunks: String,
     pub rows: Vec<ChangedRow>,
     pub modes: Option<Modes>,
 }
@@ -42,6 +43,21 @@ pub struct Modes {
 pub struct ChangedRow {
     pub line: DiffLinePosition,
     pub words: Vec<Range<usize>>,
+    next_old_line: usize,
+    next_new_line: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    Removed,
+    Added,
+    Unchanged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PatchLine<'a> {
+    pub kind: LineKind,
+    pub text: &'a str,
     next_old_line: usize,
     next_new_line: usize,
 }
@@ -68,6 +84,7 @@ impl FileContent {
         match parse(key, hunks) {
             Ok(file) => FileContent::Text(Box::new(TextDiff {
                 file,
+                hunks: hunks.to_string(),
                 rows: changed_rows(key, hunks, &diff.words),
                 modes: modes_of(&diff.patch),
             })),
@@ -142,37 +159,57 @@ fn changed_rows(key: &SharedString, hunks: &str, words: &[ChangedWords]) -> Vec<
             .or_default()
             .push(word.start as usize..word.end as usize);
     }
+    patch_lines(hunks)
+        .filter_map(|line| {
+            let side = match line.kind {
+                LineKind::Removed => DiffSide::Old,
+                LineKind::Added => DiffSide::New,
+                LineKind::Unchanged => return None,
+            };
+            let number = line.number_on(side)?;
+            let side = view_side(side);
+            Some(ChangedRow {
+                line: DiffLinePosition::new(key.clone(), side, number),
+                words: words_of.remove(&(side, number)).unwrap_or_default(),
+                next_old_line: line.next_old_line,
+                next_new_line: line.next_new_line,
+            })
+        })
+        .collect()
+}
+
+pub fn patch_lines(hunks: &str) -> impl Iterator<Item = PatchLine<'_>> {
     let (mut old, mut new) = (0, 0);
-    let mut rows = Vec::new();
-    for line in hunks.lines() {
-        let (side, number) = match line.as_bytes().first() {
+    hunks.lines().filter_map(move |line| {
+        let kind = match line.as_bytes().first() {
             Some(b'@') => {
                 (old, new) = first_lines(line).unwrap_or((old, new));
-                continue;
+                return None;
             }
-            Some(b'-') => {
-                old += 1;
-                (ViewSide::Original, old - 1)
-            }
-            Some(b'+') => {
-                new += 1;
-                (ViewSide::Modified, new - 1)
-            }
-            Some(b'\\') => continue,
-            _ => {
-                old += 1;
-                new += 1;
-                continue;
-            }
+            Some(b'\\') => return None,
+            Some(b'-') => LineKind::Removed,
+            Some(b'+') => LineKind::Added,
+            _ => LineKind::Unchanged,
         };
-        rows.push(ChangedRow {
-            line: DiffLinePosition::new(key.clone(), side, number),
-            words: words_of.remove(&(side, number)).unwrap_or_default(),
+        old += usize::from(kind != LineKind::Added);
+        new += usize::from(kind != LineKind::Removed);
+        Some(PatchLine {
+            kind,
+            text: line.get(1..).unwrap_or_default(),
             next_old_line: old,
             next_new_line: new,
-        });
+        })
+    })
+}
+
+impl PatchLine<'_> {
+    pub fn number_on(&self, side: DiffSide) -> Option<usize> {
+        match (side, self.kind) {
+            (DiffSide::Old, LineKind::Added) | (DiffSide::New, LineKind::Removed) => None,
+            (DiffSide::Old, _) => Some(self.next_old_line - 1),
+            (DiffSide::New, _) => Some(self.next_new_line - 1),
+        }
     }
-    rows
 }
 
 fn first_lines(header: &str) -> Option<(usize, usize)> {
@@ -184,7 +221,7 @@ fn first_lines(header: &str) -> Option<(usize, usize)> {
     Some((first('-')?, first('+')?))
 }
 
-fn view_side(side: DiffSide) -> ViewSide {
+pub fn view_side(side: DiffSide) -> ViewSide {
     match side {
         DiffSide::Old => ViewSide::Original,
         DiffSide::New => ViewSide::Modified,

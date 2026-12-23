@@ -411,16 +411,18 @@ Its name is gray, and it doesn't run in this plan.
 - **The follow-up,** like "Why a key?", sends that text to the arm in `by` with `arm.prompt`, and selects the arm. It's off when the arm works, stopped, or is attached.
 - **"✦ Saved for practice in 2 days"** comes from `practice_due`. It counts days on your calendar: "today", "tomorrow", then "in 2 days".
 - **An error** shows under the card, in red: "tako couldn't close the compare: …". It goes away with the next thing you do on the card.
-- **Click a column,** and the diff scrolls to its first pin. In a narrow window, the **Diff** tab opens.
+- **Click a column,** and the diff scrolls to the place of its first pin. In a narrow window, the **Diff** tab opens.
 
-**Pins** sit on the right edge of a diff line, as in screen 2: "Your guess ✓" filled, "✦ Surprise" with an outline. gpui-component's `Diff` view has no slot there. So tako adds a row with no height under the line, and draws the pin up from it, over the line `[AI INFERRED]`. Step 8 tries that first. If it can't match screen 2, the step stops and asks the user.
+**Pins** sit on the right edge of a diff line, as in screen 2: "Your guess ✓" filled, "✦ Surprise" with an outline. gpui-component's `Diff` view has no slot there, only a row under a line. So a pin sits in a row of its own under its line, in the line's color. The row moves the lines below it down by 26 px, and the library draws a thin line above and below it. Two pins on one line share the row.
+
+A folded or closed compare keeps its pins, as in [screen 59](../../design/previews/ship-a-feature/59-compare-folded.png). The next task's pins replace them. A pin in a folded part of the diff shows once you open that part. "Your guess" has its ✓ only when some of the guess was right.
 
 To place a pin, `pins.rs` looks at the file in the diff now:
 
 1. The line at `line` still has the same `text`: put it there.
 2. If not, use the nearest line on that side with the same `text`.
 3. No such line: put it on the file's header, as below.
-4. The file isn't in the diff: leave the pin out. The card still says it all.
+4. The file isn't in the diff, or tako has no lines for it, like a file that's too big: leave the pin out. The card still says it all.
 
 A pin on the file's header ([screen 180](../../design/previews/ship-a-feature/180-pin-line-gone.png)):
 
@@ -438,7 +440,7 @@ A pin on the file's header ([screen 180](../../design/previews/ship-a-feature/18
 1. **A right pane** in the session view, 580 px wide in a 1440 px window, with tabs. It can show one other view in place of its tabs.
 2. **One diff per repo for the task,** in the pane's Diff tab. It names a file by worktree and path. A task has one worktree per repo, so a pin's repo ID and path name one file.
 3. **Lines by side and number:** old or new, counted from 1, with the line's text in the app's memory.
-4. **A row under a line, and a slot on a file's header,** for an element this TDD draws. The pins start from that row.
+4. **A row under a line, and a slot on a file's header,** for the pins.
 5. **A way to scroll** to a file and a line.
 6. **A signal when the diff changes,** so the pins move with it.
 7. **Deleting a session** also deletes `~/.tako/sessions/<session>/`.
@@ -569,7 +571,6 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
-- **Pins may move the code.** A row that `Diff` draws under a line pushes the lines below it down by about 19 px. Is that fine, or does a pin wait until it can sit on the line without a move?
 - **An arm that several repos turned off.** With none left, its row names only the first of these repos.
 
 What @andresousadotpt decided on 2026-12-21:
@@ -586,6 +587,7 @@ What @andresousadotpt decided on 2026-12-23:
 
 - **The Loop tab** shows only when the session has a terminal ([screens 184](../../design/previews/ship-a-feature/184-plan-terminal-open.png) and [185](../../design/previews/ship-a-feature/185-plan-terminal-open-narrow.png)).
 - **A repo that changes an arm** is named in its row ([screen 186](../../design/previews/ship-a-feature/186-loop-tab.png)).
+- **A pin may move the lines below it down,** in a row of its own.
 - **A pin whose line is gone** sits on the file's header ([screen 180](../../design/previews/ship-a-feature/180-pin-line-gone.png)).
 - **The words of each error** are the ones in [Errors](#errors).
 

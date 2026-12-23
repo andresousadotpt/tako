@@ -1,11 +1,15 @@
 use jiff::civil::Date;
 use tako_protocol::task::{Compare, CompareOutcome, Confidence};
 
+use crate::pins::PinMark;
+
 pub const SIDE_BY_SIDE: &str = "Space  side by side";
 pub const WHY_IT_MATTERS: &str = "Why it matters";
 pub const YOUR_GUESS: &str = "Your guess";
 pub const NO_IDEA: &str = "“I don't know”";
 pub const GOT_IT: &str = "Got it";
+pub const LINE_GONE: &str = "  ·  line gone";
+pub const LINE_GONE_MEANS: &str = "This line isn't in the diff anymore.";
 pub const CLOSE_THE_COMPARE: &str = "close the compare";
 
 pub fn outcome(compare: &Compare) -> String {
@@ -31,6 +35,14 @@ pub fn how_sure(compare: &Compare) -> Option<&'static str> {
         Confidence::FairlySure => "You were fairly sure",
         Confidence::Certain => "You were certain",
     })
+}
+
+pub fn pin(mark: PinMark) -> &'static str {
+    match mark {
+        PinMark::RightGuess => "Your guess ✓",
+        PinMark::WrongGuess => YOUR_GUESS,
+        PinMark::Surprise => "Surprise",
+    }
 }
 
 pub fn what_the_arm_did(name: &str) -> String {
