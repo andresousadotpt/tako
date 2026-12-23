@@ -276,9 +276,10 @@ It reads the session files `takod` already holds, not the `folders` table. So it
 | `query`   | text       | What you typed          |
 | `limit`   | number     | Default 10, at most 50  |
 
-It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `null`, best first. It also returns `failed`, the folders it couldn't read. An unknown session gives `-32004`.
+It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `null`, best first. It also returns `failed`, the folders it couldn't read, and `cut_short`, the folders with more files than it lists. An unknown session gives `-32004`.
 
 - **The list.** `takod` walks each folder with the `ignore` crate, like the knowledge library, and keeps the paths in memory. So `.gitignore` counts, and hidden files like `.env` stay out. It doesn't follow symlinks in the folder. It leaves out a path that isn't UTF-8, since the socket can't carry it.
+- **At most 500,000 files of a folder.** The walk stops there, so a session on your home folder doesn't fill the memory. The palette says that it searches only some of the files.
 - **The first call** waits for the walk. A call more than 10 seconds after the last walk answers from the old list and starts a new walk. No file watcher.
 - **Files that match equally well:** the session's first folder first, then the shorter path, then A to Z. So `client.ts` comes before `client.test.ts`.
 - **A folder inside another folder of the session:** its files show once, under the inner folder.
@@ -301,18 +302,19 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 
 ### Empty and error states
 
-| When                           | What you see                                                                                                                 |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Nothing matches                | Only the New session row, with your text                                                                                     |
-| No folder matches              | "No folder matches “mobile”" under the heading. The footer says only "Esc back"                                              |
-| No sessions and no repos yet   | The actions and pages. New session says "Pick a folder"                                                                      |
-| The first file walk still runs | "Finding files…" in the Files group. The other groups work                                                                   |
-| `file.find` fails              | "tako can't search files: " and the error, in the Files group                                                                |
-| A folder can't be read         | "tako can't read ~/code/web", under the files of the other folders                                                           |
-| A file you pick is gone        | The palette stays open and says "This file is gone"                                                                          |
-| The link to `takod` is down    | The rows tako has in memory. New session, repos, and files say "Waiting for takod…" and can't run                            |
-| `session.open` fails           | The palette stays open, with your text and the error under the field, like "tako can't open ~/code/api: the folder is gone." |
-| The shortcut isn't registered  | One line in the footer, with **Change shortcut**                                                                             |
+| When                                 | What you see                                                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nothing matches                      | Only the New session row, with your text                                                                                                                        |
+| No folder matches                    | "No folder matches “mobile”" under the heading. The footer says only "Esc back"                                                                                 |
+| No sessions and no repos yet         | The actions and pages. New session says "Pick a folder"                                                                                                         |
+| The first file walk still runs       | "Finding files…" in the Files group. The other groups work                                                                                                      |
+| `file.find` fails                    | "tako can't search files: " and the error, in the Files group                                                                                                   |
+| A folder can't be read               | "tako can't read ~/code/web", under the files of the other folders                                                                                              |
+| A folder has more than 500,000 files | "web has more than 500,000 files, so tako searches only some of them", under the files ([screen 193](../../design/previews/scale/193-palette-large-folder.png)) |
+| A file you pick is gone              | The palette stays open and says "This file is gone"                                                                                                             |
+| The link to `takod` is down          | The rows tako has in memory. New session, repos, and files say "Waiting for takod…" and can't run                                                               |
+| `session.open` fails                 | The palette stays open, with your text and the error under the field, like "tako can't open ~/code/api: the folder is gone."                                    |
+| The shortcut isn't registered        | One line in the footer, with **Change shortcut**                                                                                                                |
 
 An error in the palette is a line in `error` text. **Ask an agent** isn't on it, since these are call errors ([TDD 0010](0010-ask-an-agent.md#open)).
 
@@ -396,13 +398,14 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-One mockup waits for approval in [fixes.md](../../design/fixes.md#waiting-for-approval): [screen 193](../../design/previews/scale/193-palette-large-folder.png), for a folder with more than 500,000 files.
+No open questions.
 
-What @andresousadotpt decided on 2026-12-23, with screen 191:
+What @andresousadotpt decided on 2026-12-23, with screens 191 and 193:
 
 - **A result opens the file in your folder,** also while an arm works in its own worktree. The diff shows the arm's changes ([`takod`](#takod)).
 - **tako selects a file when you type its exact name** ([Search and rank](#search-and-rank)).
-- **tako lists at most 500,000 files of a folder.** It isn't built yet ([`takod`](#takod)).
+- **tako lists at most 500,000 files of a folder,** and says so under the files ([`takod`](#takod)).
+- **The three gray reasons for actions on code** are approved: "Open a file first", "Only in a Rust file", and "No language server is running" ([What the palette lists](#what-the-palette-lists)).
 - **Find uses and the other actions of the editor are in the palette** ([What the palette lists](#what-the-palette-lists)).
 
 What @andresousadotpt decided on 2026-12-22, with screens 93 and 94:

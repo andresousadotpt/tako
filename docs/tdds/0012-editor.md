@@ -371,6 +371,8 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 **When tako can't save your choice,** the card stays open with your answers, says why in red, and offers **Ask an agent**, **Cancel**, and **Try again**. @andresousadotpt approved both looks on 2026-12-23 ([screen 190](../../design/previews/editor/190-language-server-choice-states.png)).
 
+**Ask an agent keeps your answers.** It opens the agent's session, so the card closes. When you open the card again, your answers are still there. @andresousadotpt decided this on 2026-12-23.
+
 - **A repo starts with no choice,** so nothing runs. When tako asks, **In your folder and in worktrees** and **Never** are picked, and you confirm or change them.
 - **tako never picks arms' worktrees for the repo's own code.** It offers the choice, and says the risk next to it.
 - **The second answer can't be wider than the first.**
@@ -391,7 +393,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, `rust-project.json`, `.rust-project.json`, and `rust-analyzer.toml`, in any folder of the repo. A file that a Cargo config includes is a program file too, and so is one that it includes in turn. TypeScript has none.
 
 - **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
-- **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)).
+- **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)). When tako can't save your answer, the card must say so. That needs a mockup first, as @andresousadotpt decided on 2026-12-23.
 - **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ. It always reads them in the folder where the server runs.
 - **Git-ignored files count too,** and so does the file that a link points to.
 - **A program file that tako can't show you keeps the server off.** You can't accept it, and the choice says why: it's outside the repo, a broken link, over 64 KiB, not text, or not in the format its name stands for, like a Cargo config that isn't TOML. The same goes for a repo with more than 200 program files, or with too much text in them.
