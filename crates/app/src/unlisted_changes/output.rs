@@ -1,9 +1,9 @@
 use gpui::{
-    AnyElement, App, Bounds, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
-    ScrollEvent, ScrollHandle, Size, StatefulInteractiveElement, Styled, div, point, px, size,
+    AnyElement, App, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollEvent,
+    ScrollHandle, StatefulInteractiveElement, Styled, div, point, px,
 };
-use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 
+use crate::parts::scroll_bar::scroll_bar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -12,7 +12,6 @@ const CHARACTERS_IN_A_ROW: usize = 76;
 const LINE_HEIGHT: Pixels = px(15.);
 const BOX_HEIGHT: Pixels = px(130.);
 const SCROLL_BAR_WIDTH: Pixels = px(6.);
-const SCROLL_BAR_INSET: Pixels = px(4.);
 
 pub fn is_long(output: &str) -> bool {
     let rows = |line: &str| line.chars().count().div_ceil(CHARACTERS_IN_A_ROW).max(1);
@@ -69,7 +68,12 @@ pub fn output_box(output: String, scroll: &ScrollHandle, cx: &App) -> AnyElement
         .border_color(hsla(palette.border))
         .bg(hsla(palette.subtle))
         .child(text)
-        .child(scroll_bar(scroll, cx))
+        .child(scroll_bar(
+            "changes-output-scroll-bar",
+            scroll,
+            SCROLL_BAR_WIDTH,
+            cx,
+        ))
         .into_any_element()
 }
 
@@ -78,51 +82,6 @@ fn scroll_by(scroll: &ScrollHandle, distance: Pixels) -> bool {
     let after = (before.y + distance).clamp(-scroll.max_offset().y, px(0.));
     scroll.set_offset(point(before.x, after));
     after != before.y
-}
-
-#[derive(Clone)]
-struct InsetScroll(ScrollHandle);
-
-impl ScrollbarHandle for InsetScroll {
-    fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.0.bounds().inset(SCROLL_BAR_INSET)
-    }
-
-    fn offset(&self) -> Point<Pixels> {
-        self.0.offset()
-    }
-
-    fn set_offset(&self, offset: Point<Pixels>) {
-        self.0.set_offset(offset);
-    }
-
-    fn content_size(&self) -> Size<Pixels> {
-        let content = self.0.content_size();
-        size(content.width, content.height - SCROLL_BAR_INSET * 2.)
-    }
-}
-
-fn scroll_bar(scroll: &ScrollHandle, cx: &App) -> impl IntoElement {
-    let thumb = hsla(cx.palette().border_strong);
-    Scrollbar::vertical(&InsetScroll(scroll.clone()))
-        .id("changes-output-scroll-bar")
-        .mode(ScrollbarMode::Always)
-        .styles(|styles| {
-            let track = gpui::transparent_black();
-            styles
-                .track(|style| style.width(SCROLL_BAR_WIDTH).bg(track))
-                .track_hover(|style| style.bg(track))
-                .track_active(|style| style.bg(track))
-                .thumb(|style| {
-                    style
-                        .bg(thumb)
-                        .width(SCROLL_BAR_WIDTH)
-                        .inset(px(0.))
-                        .radius(SCROLL_BAR_WIDTH / 2.)
-                })
-                .thumb_hover(|style| style.bg(thumb))
-                .thumb_active(|style| style.bg(thumb))
-        })
 }
 
 #[cfg(test)]

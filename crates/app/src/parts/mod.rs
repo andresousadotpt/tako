@@ -26,6 +26,7 @@ pub mod question;
 pub mod radio_list;
 pub mod raised;
 pub mod repo_badge;
+pub mod scroll_bar;
 pub mod sheet;
 pub mod status_line;
 pub mod step_mark;
