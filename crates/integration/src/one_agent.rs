@@ -127,6 +127,20 @@ pub fn wrapped_agent(folder: &Path, fake_agent: &str, first: &str) -> PathBuf {
     path
 }
 
+pub fn agent_that_changes_config_as_it_ends(
+    folder: &Path,
+    fake_agent: &str,
+    changed: &str,
+) -> PathBuf {
+    let path = folder.join(WRAPPED);
+    let script = format!(
+        "#!/bin/sh\n'{fake_agent}' \"$@\"\n[ ! -e {changed}.next ] || /bin/mv {changed}.next {changed}\n"
+    );
+    fs::write(&path, script).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
 pub fn written_pid(program: &Path) -> i32 {
     let file = program.with_file_name(format!("{WRAPPED}.pid"));
     fs::read_to_string(file).unwrap().trim().parse().unwrap()

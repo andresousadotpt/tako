@@ -721,6 +721,13 @@ fn rule_messages() -> Vec<(&'static str, String)> {
             "error-not-trusted",
             error(RpcError::not_trusted(Path::new("/Users/example/repos/api"))),
         ),
+        (
+            "error-worktree-not-trusted",
+            error(RpcError::worktree_not_trusted(
+                Path::new("/Users/example/repos/api"),
+                &arm(),
+            )),
+        ),
     ]
 }
 

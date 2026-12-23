@@ -77,7 +77,7 @@ fn place(name: &str) -> TrustPlace {
     TrustPlace::Arm(arm(name))
 }
 
-fn arm_report(name: &str) -> RepoTrust {
+pub fn arm_report(name: &str) -> RepoTrust {
     RepoTrust {
         arm: Some(arm(name)),
         items: Vec::new(),
@@ -156,7 +156,7 @@ fn chip_state(harness: &Harness, name: &str, cx: &mut TestAppContext) -> Option<
         .unwrap()
 }
 
-fn detail(harness: &Harness, cx: &mut TestAppContext) -> String {
+pub fn detail(harness: &Harness, cx: &mut TestAppContext) -> String {
     harness
         .window(cx)
         .read_with(cx, |workspace, cx| {

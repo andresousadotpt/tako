@@ -1,3 +1,4 @@
+use gpui::Keystroke;
 use tako_protocol::code;
 use tako_protocol::trust::{
     ChangeKind, DiffLine, DiffRun, LineChange, RepoTrust, RepoTrustFile, TrustChange, TrustItem,
@@ -38,6 +39,7 @@ enum Step {
     PutOff,
     OpenCard,
     Pick(&'static str),
+    Press(&'static str),
 }
 
 struct Sample {
@@ -293,6 +295,14 @@ fn take(
         });
         return ask_about_the_repo(takod, cx);
     }
+    if let Step::Press(keys) = step {
+        let keys = Keystroke::parse(keys).expect("the keystroke doesn't parse");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.dispatch_keystroke(keys, cx)
+        })
+        .expect("can't press the keys");
+        return cx.run_until_parked();
+    }
     cx.update(|cx| {
         window.update(cx, |workspace, _, cx| {
             workspace.session_view().update(cx, |view, cx| match step {
@@ -306,7 +316,7 @@ fn take(
                     let file = (format!("What {CLAUDE_CODE} loads"), CHECK_HOOK.into());
                     prompt.toggle_file(file, cx)
                 }),
-                Step::Reload => {}
+                Step::Reload | Step::Press(_) => {}
             })
         })
     })
@@ -437,6 +447,23 @@ fn arm_that_cant_start_screens() {
     };
     preview_sample("136-cant-start", &with_steps(&[Step::PutOff]));
     preview_sample("136-its-prompt", &with_steps(&[]));
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn arm_whose_cli_stays_closed_screen() {
+    let mut writer = sample_arm("writer", "claude-code", false);
+    writer["has_agent_session"] = json!(true);
+    let prompt = Sample {
+        arms: reader_and(writer),
+        reports: vec![arm_report("writer", vec![hook_change()])],
+        steps: &[
+            Step::Pick("writer"),
+            Step::Press("cmd-t"),
+            Step::Press("enter"),
+        ],
+    };
+    preview_sample("not-drawn-cli-prompt", &prompt);
 }
 
 const KEYCHAIN_WARNING: &str = "Repo files can't use Keychain values.";

@@ -156,10 +156,10 @@ No Keychain value, MCP token, or arm variable is ever in it.
 
 **An arm in a terminal.** **Open in terminal** runs the command `arm.attach` gives, in the arm's worktree ([TDD 0005](0005-agents.md#attach)). `terminal.open` with `kind` `arm` starts it in `takod`, which works in this order:
 
-1. Check that the arm has an agent session with a usable ID, that it isn't working, and that you trust its repo.
+1. Check that the arm has an agent session with a usable ID, that it isn't working, and that you trust its repo and the config in its worktree.
 2. Reserve a terminal. The limit of 50 counts here too.
 3. Lock the arm. The terminal holds the lock, not a connection. So the arm stays locked after Cmd+Q, until its CLI exits.
-4. Close the arm's agent session in tako.
+4. Close the arm's agent session in tako, and check again that you trust the config.
 5. Start the CLI, with no shell in between, and save its process ID and start time in the session file.
 
 If a step fails, `takod` unlocks the arm and starts no CLI. An arm's terminal differs from a shell in four ways:
@@ -287,16 +287,17 @@ The button opens a box under it, with a row for each arm ([screen 127](../../des
 
 **When an arm can't open,** the reason takes the place of the command ([screen 130](../../design/previews/terminal/130-arm-cant-open.png)). The first that fits shows:
 
-| The arm                             | What you can do                                               |
-| ----------------------------------- | ------------------------------------------------------------- |
-| Is open in the **Terminal** tab     | **Show the terminal**                                         |
-| Is open in another terminal         | Exit the CLI there first                                      |
-| Has an agent with no CLI            | Nothing                                                       |
-| Works now                           | Wait for the turn to end, or cancel it                        |
-| Has a CLI that isn't on your `PATH` | Install the agent, or change your `PATH`                      |
-| Has a prompt that waits             | Wait until tako sends it                                      |
-| Has no agent session yet            | Prompt it in tako                                             |
-| Works in a repo you haven't trusted | **Review** opens the [trust prompt](0006-gates.md#repo-trust) |
+| The arm                                                | What you can do                                                                                                                                            |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is open in the **Terminal** tab                        | **Show the terminal**                                                                                                                                      |
+| Is open in another terminal                            | Exit the CLI there first                                                                                                                                   |
+| Has an agent with no CLI                               | Nothing                                                                                                                                                    |
+| Works now                                              | Wait for the turn to end, or cancel it                                                                                                                     |
+| Has a CLI that isn't on your `PATH`                    | Install the agent, or change your `PATH`                                                                                                                   |
+| Has a prompt that waits                                | Wait until tako sends it                                                                                                                                   |
+| Has no agent session yet                               | Prompt it in tako                                                                                                                                          |
+| Works in a repo you haven't trusted                    | **Review** opens the [trust prompt](0006-gates.md#repo-trust)                                                                                              |
+| Has config in its worktree that isn't what you trusted | **Review** opens the [prompt for the arm](0006-gates.md#the-arms-worktree) ([screen 136](../../design/previews/repo-trust/136-arm-config-not-trusted.png)) |
 
 **The rows** of arms that can't open are gray, with a short reason. An arm in the **Terminal** tab isn't gray, because its row leads there. After 8 rows, the list scrolls.
 

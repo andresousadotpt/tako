@@ -2,10 +2,10 @@ use std::path::PathBuf;
 
 use tako_app::live_sessions::LiveSession;
 use tako_protocol::arm::ArmId;
-use tako_protocol::session::ArmState;
+use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::trust::{ArmConfig, TrustPlace};
 
-use super::question::{ArmQuestion, Question};
+use super::question::{ArmQuestion, Question, UntilYouTrust};
 use super::reports::{TrustReports, file_name, needs_your_answer};
 use super::round::Round;
 use crate::labels;
@@ -66,7 +66,7 @@ impl Scene<'_> {
             arm: Some(ArmQuestion {
                 arm: shown.clone(),
                 agent: (self.agent_of)(shown),
-                has_failed: self.live?.arm_info(shown)?.state == ArmState::Failed,
+                until_you_trust: until_you_trust(self.live?.arm_info(shown)?),
                 progress: self.round.progress(),
                 next: waiting.into_iter().filter(|arm| arm != shown).collect(),
             }),
@@ -136,6 +136,16 @@ impl Answer {
             Answer::Review(_) => labels::REVIEW,
             Answer::StartAgain(_) => labels::START_AGAIN,
         }
+    }
+}
+
+fn until_you_trust(arm: &SessionArm) -> UntilYouTrust {
+    if !needs_your_answer(arm) {
+        UntilYouTrust::CliStaysClosed
+    } else if arm.state == ArmState::Failed {
+        UntilYouTrust::DoesntStart
+    } else {
+        UntilYouTrust::WorksWithoutIt
     }
 }
 

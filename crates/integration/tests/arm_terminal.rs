@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tako_integration::arms::{Arms, rpc_error};
-use tako_integration::one_agent::{LOADS, NEW, OneAgent, TURN, listed_arm};
+use tako_integration::one_agent::{
+    LOADS, NEW, OneAgent, TURN, agent_that_changes_config_as_it_ends, listed_arm,
+};
 use tako_integration::terminals::{SIZE, wait_until};
 use tako_integration::{TestTakod, next_notification_named};
 use tako_platform::pty::{Pty, PtyCommand, StartAs};
@@ -29,6 +31,7 @@ use takod::app_check::AppRule;
 use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const SETTINGS_FILE: &str = ".claude/settings.json";
 const LONG_TURN: &str = "    - expect: session/prompt\n    - wait_for_cancel\n";
 const WAITS: &str = "while [ ! -e end ]; do /bin/sleep 0.05; done; exit 3";
 const IGNORES_SIGNALS: &str = "trap '' HUP TERM; echo $$ > pid; while :; do /bin/sleep 0.1; done";
@@ -46,15 +49,19 @@ impl Setup {
     }
 
     fn with_turn(script: &str, turn: &str) -> Setup {
+        Setup::with_agent(Path::new(FAKE_AGENT), script, turn)
+    }
+
+    fn with_agent(fake_agent: &Path, script: &str, turn: &str) -> Setup {
         let cli = tempfile::tempdir().unwrap();
         let program = cli.path().join("agent-cli.sh");
         fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
         let agent = OneAgent::with_profile(
-            Path::new(FAKE_AGENT),
+            fake_agent,
             &format!("{LOADS}{NEW}{turn}"),
             &format!(
-                "attach: {} --resume {{session}}\nrepo_config: [.claude/settings.json]\n",
+                "attach: {} --resume {{session}}\nrepo_config: [{SETTINGS_FILE}]\n",
                 program.display()
             ),
         );
@@ -329,6 +336,39 @@ fn an_arm_in_a_repo_you_dont_trust_doesnt_open() {
     app.set_repo_trust(looked.folder.as_path(), &looked.digest)
         .unwrap();
     setup.open();
+}
+
+fn assert_opens_after_you_trust_the_worktree(setup: &Setup) {
+    let refused = setup.refused();
+    assert_eq!(refused.code, code::NOT_TRUSTED);
+    let data: NotTrustedData = refused.data_as().unwrap();
+    assert_eq!(data.arm.as_ref(), Some(&setup.arm));
+    let app = &setup.arms.app;
+    let report = app.get_repo_trust(&setup.arm).unwrap();
+    app.set_repo_trust(&setup.arm, &report.digest).unwrap();
+    setup.open();
+}
+
+fn write_settings(setup: &Setup, name: &str) {
+    let settings = setup.file(name);
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(settings, "{\"model\": \"sonnet\"}\n").unwrap();
+}
+
+#[test]
+fn an_arm_whose_worktree_changed_doesnt_open() {
+    let setup = Setup::new("exit 0");
+    write_settings(&setup, SETTINGS_FILE);
+    assert_opens_after_you_trust_the_worktree(&setup);
+}
+
+#[test]
+fn an_arm_whose_worktree_changes_as_its_agent_ends_doesnt_open() {
+    let folder = tempfile::tempdir().unwrap();
+    let agent = agent_that_changes_config_as_it_ends(folder.path(), FAKE_AGENT, SETTINGS_FILE);
+    let setup = Setup::with_agent(&agent, "exit 0", TURN);
+    write_settings(&setup, &format!("{SETTINGS_FILE}.next"));
+    assert_opens_after_you_trust_the_worktree(&setup);
 }
 
 #[test]

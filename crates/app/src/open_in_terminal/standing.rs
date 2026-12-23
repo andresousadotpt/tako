@@ -27,16 +27,53 @@ pub enum WhyNot {
     NotTrusted(RepoTrust),
 }
 
+#[derive(Debug, Default)]
+pub struct Untrusted {
+    repos: BTreeMap<RepoId, RepoTrust>,
+    worktrees: BTreeMap<ArmId, RepoTrust>,
+}
+
 pub struct Known<'a> {
     pub agents: &'a [Agent],
     pub terminals: &'a [ListedTerminal],
-    pub untrusted: &'a BTreeMap<RepoId, RepoTrust>,
+    pub untrusted: &'a Untrusted,
 }
 
 pub enum AgentsCli<'a> {
     Unknown,
     None,
     Known(&'a AgentCli),
+}
+
+impl Untrusted {
+    pub fn note(&mut self, report: RepoTrust) {
+        match (report.arm.clone(), report.repo.clone()) {
+            (Some(arm), _) if report.state.needs_an_answer() => {
+                self.worktrees.insert(arm, report);
+            }
+            (Some(arm), _) => {
+                self.worktrees.remove(&arm);
+            }
+            (None, Some(repo)) if report.state.needs_an_answer() => {
+                self.repos.insert(repo, report);
+            }
+            (None, _) => self.repos.retain(|_, known| known.folder != report.folder),
+        }
+    }
+
+    pub fn note_refusal(&mut self, arm: &SessionArm, report: RepoTrust) {
+        if report.arm.is_some() {
+            self.worktrees.insert(arm.arm.clone(), report);
+        } else {
+            self.repos.insert(arm.repo.clone(), report);
+        }
+    }
+
+    fn of(&self, arm: &SessionArm) -> Option<&RepoTrust> {
+        self.repos
+            .get(&arm.repo)
+            .or_else(|| self.worktrees.get(&arm.arm))
+    }
 }
 
 impl Known<'_> {
@@ -71,7 +108,7 @@ impl Known<'_> {
         if !arm.has_agent_session {
             return Some(WhyNot::NotPrompted);
         }
-        let report = self.untrusted.get(&arm.repo)?;
+        let report = self.untrusted.of(arm)?;
         Some(WhyNot::NotTrusted(report.clone()))
     }
 }
@@ -110,7 +147,10 @@ impl WhyNot {
             }
             WhyNot::PromptWaits => labels::a_prompt_waits_for(&arm.arm),
             WhyNot::NotPrompted => labels::has_no_agent_session(&arm.arm),
-            WhyNot::NotTrusted(report) => labels::isnt_trusted(&report.folder),
+            WhyNot::NotTrusted(report) => match &report.arm {
+                Some(arm) => labels::worktree_isnt_trusted(arm),
+                None => labels::isnt_trusted(&report.folder),
+            },
         }
     }
 }
@@ -206,8 +246,8 @@ mod tests {
         }
     }
 
-    fn untrusted() -> BTreeMap<RepoId, RepoTrust> {
-        let report = RepoTrust {
+    fn report() -> RepoTrust {
+        RepoTrust {
             folder: PathBuf::from("/Users/example/repos/api"),
             repo: Some(repo()),
             state: TrustState::Untrusted,
@@ -215,8 +255,13 @@ mod tests {
             items: Vec::new(),
             changes: Vec::new(),
             arm: None,
-        };
-        BTreeMap::from([(repo(), report)])
+        }
+    }
+
+    fn untrusted() -> Untrusted {
+        let mut untrusted = Untrusted::default();
+        untrusted.note(report());
+        untrusted
     }
 
     fn detail(arm: &SessionArm, agents: &[Agent], known_untrusted: bool) -> String {
@@ -226,7 +271,7 @@ mod tests {
             untrusted: &if known_untrusted {
                 untrusted()
             } else {
-                BTreeMap::new()
+                Untrusted::default()
             },
         };
         known.standing(arm).detail(arm, agents)
@@ -269,6 +314,35 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_worktree_shows_after_its_repo_is_trusted() {
+        let in_worktree = RepoTrust {
+            state: TrustState::Changed,
+            arm: Some(arm().arm),
+            ..report()
+        };
+        let mut untrusted = untrusted();
+        untrusted.note(in_worktree.clone());
+        let trusted = |report: RepoTrust| RepoTrust {
+            state: TrustState::Trusted,
+            ..report
+        };
+        assert_eq!(untrusted.of(&arm()), Some(&report()));
+        untrusted.note(trusted(report()));
+        assert_eq!(untrusted.of(&arm()), Some(&in_worktree));
+        let other = SessionArm {
+            arm: ArmId("reader".to_string()),
+            ..arm()
+        };
+        assert_eq!(untrusted.of(&other), None);
+        assert_eq!(
+            WhyNot::NotTrusted(in_worktree.clone()).reason(&arm(), &[]),
+            "The config in writer's worktree isn't what you trusted. It can run commands in the CLI, so review it first."
+        );
+        untrusted.note(trusted(in_worktree));
+        assert_eq!(untrusted.of(&arm()), None);
+    }
+
+    #[test]
     fn an_open_arm_shows_where_its_cli_runs() {
         let attached = SessionArm {
             state: ArmState::Attached,
@@ -278,7 +352,7 @@ mod tests {
             Known {
                 agents: &agents(Some(true)),
                 terminals,
-                untrusted: &BTreeMap::new(),
+                untrusted: &Untrusted::default(),
             }
             .standing(&attached)
         };

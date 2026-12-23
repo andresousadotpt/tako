@@ -117,6 +117,17 @@ impl RpcError {
             arm: None,
         })
     }
+
+    pub fn worktree_not_trusted(folder: &Path, arm: &ArmId) -> RpcError {
+        RpcError::new(
+            code::NOT_TRUSTED,
+            format!("The config in {arm}'s worktree isn't what you trusted."),
+        )
+        .with_data(NotTrustedData {
+            folder: folder.to_path_buf(),
+            arm: Some(arm.clone()),
+        })
+    }
 }
 
 impl Client {

@@ -8,6 +8,7 @@ use tako::{Cli, EXIT_FAILED, EXIT_OK, attach_notice};
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, script_path, write_agents};
 use tako_integration::git::repo_with_readme;
+use tako_integration::one_agent::agent_that_changes_config_as_it_ends;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmId, ArmStarted, ArmTurnEnded};
 use tako_protocol::attach::ArmBusyData;
@@ -22,6 +23,8 @@ use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const AGENT: &str = "fake";
+const SETTINGS_FILE: &str = ".claude/settings.json";
+const OTHER_SETTINGS: &str = "{\"model\": \"sonnet\"}\n";
 
 const ONE_TURN_THEN_CLOSE: &str = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } }\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n    - expect: session/close\n";
 
@@ -69,6 +72,7 @@ fn start_with(
     repo_files: &[(&str, &str)],
 ) -> Attachable {
     let folders = tempfile::tempdir().unwrap();
+    let agent = agent_that_changes_config_as_it_ends(folders.path(), FAKE_AGENT, SETTINGS_FILE);
     let (program, record) = recording_cli(folders.path());
     let attach_lines = match attach_fields {
         Some(fields) => format!(
@@ -90,7 +94,7 @@ fn start_with(
         script,
         extra: &extra,
     }];
-    write_agents(home.path(), Path::new(FAKE_AGENT), &agents);
+    write_agents(home.path(), &agent, &agents);
     let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
     let arms = Arms::open(takod, &[repo.path()]);
     let arm = arms.start(AGENT, "Fix the bug");
@@ -201,7 +205,7 @@ fn a_trusted_repo_opens_the_cli_with_the_trusted_args_and_the_note() {
 }
 
 fn with_agent_settings() -> Attachable {
-    let settings = [(".claude/settings.json", "{}\n")];
+    let settings = [(SETTINGS_FILE, "{}\n")];
     let attachable = start_with(
         ONE_TURN_THEN_CLOSE,
         Some(TRUST_FIELDS),
@@ -230,6 +234,37 @@ fn assert_refused_until_you_trust_it(attachable: &Attachable) {
     assert!(printed.errors.contains(&why), "{}", printed.errors);
     assert!(!attachable.record.exists());
     assert_eq!(state_of(attachable), ArmState::Running);
+}
+
+fn write_in_the_worktree(attachable: &Attachable, path: &str) {
+    let path = attachable.worktree.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, OTHER_SETTINGS).unwrap();
+}
+
+fn assert_refused_until_you_trust_the_worktree(attachable: &Attachable) {
+    let printed = tako_attach(attachable);
+    assert_eq!(printed.code, EXIT_FAILED);
+    assert_eq!(printed.output, "");
+    let why = format!(
+        "The config in {}'s worktree isn't what you trusted. It can run commands in the CLI, so review it first. Open the session in tako to do that.",
+        attachable.arm
+    );
+    assert!(printed.errors.contains(&why), "{}", printed.errors);
+    assert!(!attachable.record.exists());
+}
+
+fn trust_the_worktree(attachable: &Attachable) {
+    let app = &attachable.arms.app;
+    let report = app.get_repo_trust(&attachable.arm).unwrap();
+    assert_eq!(report.state, TrustState::Changed);
+    app.set_repo_trust(&attachable.arm, &report.digest).unwrap();
+}
+
+fn assert_opens(attachable: &Attachable) {
+    let printed = tako_attach(attachable);
+    assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
+    assert!(attachable.record.exists());
 }
 
 fn assert_opens_no_arm(attachable: &Attachable, name: &str, why: &str, listed: &[&ArmId]) {
@@ -290,16 +325,46 @@ fn a_repo_you_dont_trust_keeps_the_arm_running_in_tako() {
 fn a_repo_whose_config_changed_needs_your_trust_again() {
     let attachable = with_agent_settings();
     trust(&attachable);
-    fs::write(
-        attachable.repo.path().join(".claude/settings.json"),
-        "{\"model\": \"sonnet\"}\n",
-    )
-    .unwrap();
+    fs::write(attachable.repo.path().join(SETTINGS_FILE), OTHER_SETTINGS).unwrap();
     attachable.arms.next_where(|notification| {
         notification.method == method::REPO_TRUST_CHANGED
             && params::<RepoTrustNotice>(notification).state == TrustState::Changed
     });
     assert_refused_until_you_trust_it(&attachable);
+}
+
+#[test]
+fn a_changed_worktree_keeps_the_arm_running_in_tako() {
+    let attachable = with_agent_settings();
+    trust(&attachable);
+    write_in_the_worktree(&attachable, SETTINGS_FILE);
+    let cli = attachable.arms.takod.connect_as(ClientKind::Cli);
+    let refused = rpc_error(cli.attach_arm(&attachable.arm));
+    assert_eq!(refused.code, code::NOT_TRUSTED);
+    let data: NotTrustedData = refused.data_as().unwrap();
+    assert_eq!(data.folder, attachable.repo.path());
+    assert_eq!(data.arm.as_ref(), Some(&attachable.arm));
+    assert_refused_until_you_trust_the_worktree(&attachable);
+    assert_eq!(state_of(&attachable), ArmState::Running);
+    trust_the_worktree(&attachable);
+    assert_opens(&attachable);
+}
+
+#[test]
+fn a_worktree_that_changes_as_the_agent_session_closes_keeps_the_arm_in_tako() {
+    let attachable = with_agent_settings();
+    trust(&attachable);
+    write_in_the_worktree(&attachable, &format!("{SETTINGS_FILE}.next"));
+    assert_refused_until_you_trust_the_worktree(&attachable);
+    assert!(attachable.worktree.join(SETTINGS_FILE).exists());
+    assert_eq!(state_of(&attachable), ArmState::Stopped);
+    let script = script_path(attachable.arms.takod.home(), AGENT);
+    fs::write(script, loads_the_session(&attachable.worktree)).unwrap();
+    let app = &attachable.arms.app;
+    app.prompt_arm(&attachable.arm, "Go on").unwrap();
+    assert_eq!(turn_ended(&attachable).stop_reason, "end_turn");
+    trust_the_worktree(&attachable);
+    assert_opens(&attachable);
 }
 
 #[test]

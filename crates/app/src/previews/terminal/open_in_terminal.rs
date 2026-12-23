@@ -9,6 +9,7 @@ use super::*;
 const OPEN_AN_ARM: &str = "terminal/127-open-in-terminal.png";
 const IN_ITS_CLI: &str = "terminal/128-arm-in-its-cli.png";
 const CANT_OPEN: &str = "terminal/130-arm-cant-open.png";
+const WORKTREE_NOT_TRUSTED: &str = "repo-trust/136-arm-config-not-trusted.png";
 const AFTER_THE_CLICK: &str = "terminal/131-after-the-click.png";
 const CLI_ENDS: &str = "terminal/132-cli-ends.png";
 const AGENT_CLI: &str = "terminal/72-agent-cli.png";
@@ -98,6 +99,19 @@ fn with_an_untrusted_repo(takod: &FakeTakod) {
         items: Vec::new(),
         changes: Vec::new(),
         arm: None,
+    });
+}
+
+fn with_a_changed_worktree(takod: &FakeTakod) {
+    with_four_arms(takod);
+    takod.set_repo_trust_report(RepoTrust {
+        folder: sample_folder("sync-service"),
+        repo: Some(RepoId("github.com/example/sync-service".to_string())),
+        state: TrustState::Changed,
+        digest: "3f1c".to_string(),
+        items: Vec::new(),
+        changes: Vec::new(),
+        arm: Some(ArmId("writer".to_string())),
     });
 }
 
@@ -195,6 +209,14 @@ fn open_in_terminal_screens() {
 fn arm_that_cant_open_screens() {
     let untrusted = box_setup(with_an_untrusted_repo);
     preview_box("130-not-trusted", CANT_OPEN, (LEFT, 148.), 377., &untrusted);
+    let changed = box_setup(with_a_changed_worktree);
+    preview_box(
+        "136-open-in-terminal",
+        WORKTREE_NOT_TRUSTED,
+        (LEFT, 148.),
+        377.,
+        &changed,
+    );
     let not_prompted = Setup {
         act: |stage| {
             open_the_box(stage);

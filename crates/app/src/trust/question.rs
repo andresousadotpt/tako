@@ -21,9 +21,16 @@ pub struct Question {
 pub struct ArmQuestion {
     pub arm: ArmId,
     pub agent: String,
-    pub has_failed: bool,
+    pub until_you_trust: UntilYouTrust,
     pub progress: Option<Progress>,
     pub next: Vec<ArmId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UntilYouTrust {
+    WorksWithoutIt,
+    DoesntStart,
+    CliStaysClosed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +77,9 @@ impl Question {
     }
 
     pub fn starts_an_arm(&self) -> bool {
-        self.arm.as_ref().is_some_and(|arm| arm.has_failed)
+        self.arm
+            .as_ref()
+            .is_some_and(|arm| arm.until_you_trust == UntilYouTrust::DoesntStart)
     }
 
     pub fn title(&self) -> String {
@@ -159,10 +168,14 @@ impl Question {
 impl ArmQuestion {
     fn body(&self) -> String {
         let ArmQuestion { arm, agent, .. } = self;
-        let until_then = if self.has_failed {
-            format!("{agent} can't skip it, so {arm} hasn't started.")
-        } else {
-            format!("{arm} works without it until you trust it.")
+        let until_then = match self.until_you_trust {
+            UntilYouTrust::WorksWithoutIt => format!("{arm} works without it until you trust it."),
+            UntilYouTrust::DoesntStart => {
+                format!("{agent} can't skip it, so {arm} hasn't started.")
+            }
+            UntilYouTrust::CliStaysClosed => {
+                format!("{arm}'s CLI doesn't open until you trust it.")
+            }
         };
         format!("It isn't the config you trusted in the repo. {until_then}")
     }
@@ -171,12 +184,19 @@ impl ArmQuestion {
         let arm = &self.arm;
         let next: Vec<String> = self.next.iter().map(ArmId::to_string).collect();
         let then = match next.as_slice() {
-            [] if self.has_failed => format!("Not now leaves {arm} stopped."),
-            [] => "Not now keeps the config off there.".to_string(),
+            [] => self.after_not_now(),
             [only] => format!("{only} is next."),
             several => format!("{} are next.", labels::listed(several)),
         };
         format!("Your answer counts only in {arm}'s worktree. {then}")
+    }
+
+    fn after_not_now(&self) -> String {
+        match self.until_you_trust {
+            UntilYouTrust::WorksWithoutIt => "Not now keeps the config off there.".to_string(),
+            UntilYouTrust::DoesntStart => format!("Not now leaves {} stopped.", self.arm),
+            UntilYouTrust::CliStaysClosed => "Not now keeps the CLI closed.".to_string(),
+        }
     }
 }
 
@@ -314,7 +334,7 @@ mod tests {
         }
     }
 
-    fn arm_question(has_failed: bool, next: &[&str]) -> Question {
+    fn arm_question(until_you_trust: UntilYouTrust, next: &[&str]) -> Question {
         let mut asked = question(TrustState::Changed, Vec::new(), Vec::new());
         let arm = ArmId("writer-1".to_string());
         Arc::make_mut(&mut asked.asked.report).arm = Some(arm.clone());
@@ -322,7 +342,7 @@ mod tests {
             arm: Some(ArmQuestion {
                 arm,
                 agent: "Acme Agent".to_string(),
-                has_failed,
+                until_you_trust,
                 progress: None,
                 next: next.iter().map(|name| ArmId(name.to_string())).collect(),
             }),
@@ -411,7 +431,7 @@ mod tests {
 
     #[test]
     fn an_arm_that_works_says_it_works_without_the_config() {
-        let asked = arm_question(false, &[]);
+        let asked = arm_question(UntilYouTrust::WorksWithoutIt, &[]);
         assert_eq!(asked.title(), "Trust the config in writer-1's worktree?");
         assert_eq!(
             asked.body(),
@@ -425,7 +445,7 @@ mod tests {
 
     #[test]
     fn an_arm_that_cant_skip_the_config_starts_after_trust() {
-        let asked = arm_question(true, &[]);
+        let asked = arm_question(UntilYouTrust::DoesntStart, &[]);
         assert_eq!(
             asked.body(),
             "It isn't the config you trusted in the repo. Acme Agent can't skip it, so writer-1 hasn't started."
@@ -438,8 +458,22 @@ mod tests {
     }
 
     #[test]
+    fn an_arm_that_keeps_its_config_says_its_cli_stays_closed() {
+        let asked = arm_question(UntilYouTrust::CliStaysClosed, &[]);
+        assert_eq!(
+            asked.body(),
+            "It isn't the config you trusted in the repo. writer-1's CLI doesn't open until you trust it."
+        );
+        assert_eq!(
+            asked.detail(),
+            "Your answer counts only in writer-1's worktree. Not now keeps the CLI closed."
+        );
+        assert_eq!(asked.trust_label(), "Trust");
+    }
+
+    #[test]
     fn the_detail_names_the_arms_that_wait_next() {
-        let detail = |next: &[&str]| arm_question(false, next).detail();
+        let detail = |next: &[&str]| arm_question(UntilYouTrust::WorksWithoutIt, next).detail();
         let answer = "Your answer counts only in writer-1's worktree.";
         assert_eq!(detail(&["tester-1"]), format!("{answer} tester-1 is next."));
         assert_eq!(

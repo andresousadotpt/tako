@@ -641,8 +641,8 @@ impl Connection {
         self.call(cx, move |takod| takod.get_repo_trust(&place))
     }
 
-    pub fn ask_about_trust(&mut self, report: RepoTrust, cx: &mut Context<Connection>) {
-        self.trust.ask(report);
+    pub fn ask_before_the_cli_opens(&mut self, report: RepoTrust, cx: &mut Context<Connection>) {
+        self.trust.ask_before_the_cli_opens(report);
         cx.notify();
     }
 

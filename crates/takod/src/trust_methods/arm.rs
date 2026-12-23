@@ -46,6 +46,19 @@ pub async fn fit_plan(
     }
 }
 
+pub async fn refuse_a_changed_worktree(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
+    let (_, record) = arm_record(daemon, arm)?;
+    let is_gone = refuse_a_missing_worktree(&record.worktree).is_err();
+    if is_gone {
+        return Ok(());
+    }
+    let place = placed(daemon, arm)?;
+    if check_and_keep(daemon, &place).await? {
+        return Ok(());
+    }
+    Err(RpcError::worktree_not_trusted(&place.folder, arm))
+}
+
 fn with_worktree(folders: &[PathBuf], worktree: &Path) -> Vec<PathBuf> {
     [folders, &[worktree.to_path_buf()]].concat()
 }
@@ -183,7 +196,7 @@ fn notice(arm: &ArmId, place: &ArmPlace, state: TrustState) -> RepoTrustNotice {
     }
 }
 
-async fn check_and_keep(daemon: &Arc<Daemon>, place: &ArmPlace) -> Result<bool, Failure> {
+async fn check_and_keep(daemon: &Arc<Daemon>, place: &ArmPlace) -> Result<bool, RpcError> {
     let changing = Arc::clone(daemon);
     let place = place.clone();
     let passes = in_background(move || {
@@ -196,7 +209,7 @@ async fn check_and_keep(daemon: &Arc<Daemon>, place: &ArmPlace) -> Result<bool, 
             looked.passes()
         })
     });
-    Ok(passes.await?)
+    passes.await
 }
 
 async fn look(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(ArmPlace, Look), RpcError> {

@@ -64,6 +64,12 @@ pub fn isnt_trusted(folder: &Path) -> String {
     )
 }
 
+pub fn worktree_isnt_trusted(arm: &ArmId) -> String {
+    format!(
+        "The config in {arm}'s worktree isn't what you trusted. It can run commands in the CLI, so review it first."
+    )
+}
+
 pub fn has_no_agent_session(arm: &ArmId) -> String {
     format!("{arm} has no agent session yet. Prompt it in tako first.")
 }

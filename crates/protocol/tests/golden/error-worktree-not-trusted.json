@@ -1,0 +1,1 @@
+{"error":{"code":-32015,"data":{"arm":"claude-code-1","folder":"/Users/example/repos/api"},"message":"The config in claude-code-1's worktree isn't what you trusted."},"id":1,"jsonrpc":"2.0"}

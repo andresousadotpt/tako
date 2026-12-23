@@ -137,7 +137,7 @@ pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcErr
     let (file, record) = arm_record(daemon, arm)?;
     let env = daemon.agents().env().await;
     let command = attach_command(daemon, &record.agent, &env)?;
-    refuse_an_untrusted_repo(daemon, &file, &record).await?;
+    refuse_untrusted_config(daemon, &file, &record).await?;
     refuse_at_work(daemon, arm)?;
     saved_agent_session(daemon, arm)?;
     Ok(ReadyArm {
@@ -148,12 +148,14 @@ pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcErr
 }
 
 pub async fn close_agent_session(
-    daemon: &Daemon,
+    daemon: &Arc<Daemon>,
     ready: ReadyArm,
 ) -> Result<ArmAttachResult, RpcError> {
     let arm = &ready.record.arm;
     refuse_waiting_prompts(daemon, arm)?;
     stop_runner(daemon, arm).await?;
+    let (file, record) = arm_record(daemon, arm)?;
+    refuse_untrusted_config(daemon, &file, &record).await?;
     refuse_waiting_prompts(daemon, arm)?;
     let session = FilledIn {
         agent_session: saved_agent_session(daemon, arm)?,
@@ -242,6 +244,15 @@ fn attach_command(daemon: &Daemon, agent: &str, env: &AgentEnv) -> Result<Attach
 
 fn words_of(template: &str) -> Vec<String> {
     template.split_whitespace().map(str::to_string).collect()
+}
+
+async fn refuse_untrusted_config(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    record: &ArmRecord,
+) -> Result<(), RpcError> {
+    refuse_an_untrusted_repo(daemon, file, record).await?;
+    trust_methods::arm::refuse_a_changed_worktree(daemon, &record.arm).await
 }
 
 async fn refuse_an_untrusted_repo(

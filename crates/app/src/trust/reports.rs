@@ -16,10 +16,20 @@ pub struct Asked {
     pub report: Arc<RepoTrust>,
     pub changed_while_open: Option<Vec<String>>,
     is_put_off: bool,
+    holds_the_cli: bool,
 }
 
 impl TrustReports {
     pub fn ask(&mut self, report: RepoTrust) {
+        let holds_the_cli = self.holds_the_cli(&report.place());
+        self.show(report, holds_the_cli);
+    }
+
+    pub fn ask_before_the_cli_opens(&mut self, report: RepoTrust) {
+        self.show(report, true);
+    }
+
+    fn show(&mut self, report: RepoTrust, holds_the_cli: bool) {
         let place = report.place();
         if !report.state.needs_an_answer() {
             self.forget(&place);
@@ -32,6 +42,7 @@ impl TrustReports {
             report: Arc::new(report),
             changed_while_open,
             is_put_off: false,
+            holds_the_cli,
         };
         self.asked.insert(place, asked);
     }
@@ -43,6 +54,7 @@ impl TrustReports {
     pub fn put_off(&mut self, place: &TrustPlace) {
         if let Some(asked) = self.asked.get_mut(place) {
             asked.is_put_off = true;
+            asked.holds_the_cli = false;
             asked.changed_while_open = None;
         }
     }
@@ -71,6 +83,12 @@ impl TrustReports {
         self.asked.get(place).is_some_and(|asked| asked.is_put_off)
     }
 
+    fn holds_the_cli(&self, place: &TrustPlace) -> bool {
+        self.asked
+            .get(place)
+            .is_some_and(|asked| asked.holds_the_cli)
+    }
+
     pub fn open_folder(&self, folders: &[PathBuf]) -> Option<&Asked> {
         folders
             .iter()
@@ -87,7 +105,7 @@ impl TrustReports {
     pub fn waiting_arms(&self, info: &SessionInfo) -> Vec<ArmId> {
         info.arms
             .iter()
-            .filter(|arm| needs_your_answer(arm))
+            .filter(|arm| needs_your_answer(arm) || self.holds_the_cli(&TrustPlace::from(&arm.arm)))
             .filter(|arm| self.open(&TrustPlace::from(&arm.arm)).is_some())
             .map(|arm| arm.arm.clone())
             .collect()
@@ -106,10 +124,12 @@ impl TrustReports {
         let mut missing = Vec::new();
         for arm in &info.arms {
             let place = TrustPlace::from(&arm.arm);
-            if !needs_your_answer(arm) {
+            if needs_your_answer(arm) {
+                if !self.has(&place) {
+                    missing.push(place);
+                }
+            } else if !self.holds_the_cli(&place) {
                 self.forget(&place);
-            } else if !self.has(&place) {
-                missing.push(place);
             }
         }
         missing

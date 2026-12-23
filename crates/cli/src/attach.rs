@@ -1,6 +1,5 @@
 use std::ffi::OsString;
 use std::io;
-use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
 
 use tako_protocol::agent::{Agent, shown_name};
@@ -44,8 +43,11 @@ pub fn notice(agent: &str) -> String {
 }
 
 fn refusal(error: CallError) -> Failure {
-    match untrusted_folder(&error) {
-        Some(folder) => Failure::new(format!(
+    match not_trusted(&error) {
+        Some(NotTrustedData { arm: Some(arm), .. }) => Failure::new(format!(
+            "The config in {arm}'s worktree isn't what you trusted. It can run commands in the CLI, so review it first. Open the session in tako to do that."
+        )),
+        Some(NotTrustedData { folder, arm: None }) => Failure::new(format!(
             "{} isn't trusted in tako. Its files can run commands in the CLI, so review the repo first. Open the session in tako to do that.",
             folder.display()
         )),
@@ -53,11 +55,9 @@ fn refusal(error: CallError) -> Failure {
     }
 }
 
-fn untrusted_folder(error: &CallError) -> Option<PathBuf> {
+fn not_trusted(error: &CallError) -> Option<NotTrustedData> {
     match error {
-        CallError::Rpc(error) if error.code == code::NOT_TRUSTED => {
-            error.data_as::<NotTrustedData>().map(|data| data.folder)
-        }
+        CallError::Rpc(error) if error.code == code::NOT_TRUSTED => error.data_as(),
         _ => None,
     }
 }

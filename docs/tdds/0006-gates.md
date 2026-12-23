@@ -428,7 +428,7 @@ An agent loads its own config from the repo, like Claude Code's `.claude/setting
 
 When an agent starts, or its CLI opens, tako also checks the agent's config in the arm's worktree. If it isn't what you trusted, tako asks you first. You decided the rule, this plan, and its screens on 2026-12-22.
 
-**Built:** the check when an arm starts or comes back, and the prompt for an arm. **Not built yet:** the check in `arm.attach`, with its line in `tako attach` and its state in **Open in terminal**, and bot runs.
+**Built:** the check when an arm starts or comes back, the prompt for an arm, and the check in `arm.attach`, with its line in `tako attach` and its state in **Open in terminal**. **Not built yet:** bot runs.
 
 **What tako compares.** Only the paths in the `repo_config` of the agent that starts, read in the worktree. The same reader, the same `blake3` hashes, and the same rules for files that aren't plain as in the session folder. tako's own files stay out: tako never reads them from a worktree.
 
@@ -482,7 +482,7 @@ A process that tako starts in its own home, like an MCP server's sign-in, reads 
 - **The arm starts with the profile's `untrusted`,** as in a session folder you haven't trusted.
 - **An agent with no `untrusted` doesn't start** until you trust the config, since it can't skip it. The arm gets `arm.failed` with `-32015`. The same goes for a session folder you haven't trusted. Both shipped profiles have the field.
 
-`{folder}` stands for the worktree's real path too. Codex looks up trust by the folder first and by the repo after, so it finds the worktree. For Claude Code that also leaves out the project's `CLAUDE.md` and skills. `arm.attach` always refuses with `-32015`, and the arm stays in tako. If the second check refuses, the agent session is already closed, so `takod` unlocks the arm and the next prompt brings it back.
+`{folder}` stands for the worktree's real path too. Codex looks up trust by the folder first and by the repo after, so it finds the worktree. For Claude Code that also leaves out the project's `CLAUDE.md` and skills. `arm.attach` always refuses with `-32015`, and the arm stays in tako. If the second check refuses, the agent session is already closed, so `takod` unlocks the arm and the next prompt brings it back. Both checks look at the arm's repo first, then at its worktree. A worktree that's gone has no config, so there the CLI's own start fails.
 
 If the arm's own repo isn't `trusted`, tako asks about the repo first, and the worktree's check waits for the next start. Another session folder that isn't `trusted` doesn't stop the check. `{folder}` stands for every session folder that isn't `trusted`, and for the worktree when it doesn't pass or its repo isn't `trusted`.
 
@@ -493,6 +493,7 @@ If the arm's own repo isn't `trusted`, tako asks about the repo first, and the w
 - **The same content in another new worktree** passes there through rule 3. In a worktree where an arm made the change, tako asks.
 - **A file that changes while the prompt is open** gets `-32014`, and the prompt reloads.
 - **An arm that already runs** keeps `untrusted` until it starts again, as in the session folder. A banner offers **Start again**. An arm that couldn't start gets **Trust and start**.
+- **An arm that keeps its config** can still have a worktree that changed after it started. The arm goes on, but its CLI doesn't open. **Review** in **Open in terminal** opens the prompt, which says "writer's CLI doesn't open until you trust it." **Not now** leaves the arm as it is, with no banner.
 
 **Interfaces.**
 
@@ -520,10 +521,17 @@ It runs on a blocking thread. Attach reads twice.
 | [135](../../design/previews/repo-trust/135-trust-arm-config.png)       | The prompt for an arm's worktree: which arm, and a file that's new, changed, or gone. Several arms that wait: you answer one at a time. "config off" on an arm that runs without its config |
 | [136](../../design/previews/repo-trust/136-arm-config-not-trusted.png) | An arm that can't start, with **Review**. **Open in terminal** and `tako attach` for an arm whose config isn't trusted                                                                      |
 
+**Four states with no drawing are approved as built,** on 2026-12-23:
+
+- The red box for an arm that can't start because its repo isn't trusted. The banner's **Review** stays too.
+- The lines about links.
+- The warnings for Keychain values and files over 1 MiB.
+- The prompt for an arm whose CLI doesn't open.
+
 **Tests.**
 
 - **Unit:** every row of the table above. The record moves `new` to `files`. The history keeps 20. A worktree with no record.
-- **Socket,** with the fake agent: a changed setting in the worktree gives `untrusted` on `session/new`, `session/load`, and `session/resume`, and not after **Trust** and a new start. The same after a `takod` restart and with `worktree_of`. `arm.attach` refuses, then opens after **Trust**. **Trust** for an arm leaves `trust.yaml` as it was. An old `digest` gets `-32014`.
+- **Socket,** with the fake agent: a changed setting in the worktree gives `untrusted` on `session/new`, `session/load`, and `session/resume`, and not after **Trust** and a new start. The same after a `takod` restart and with `worktree_of`. `arm.attach` and `terminal.open` refuse, then open after **Trust**. The same when the worktree changes while the agent session closes. **Trust** for an arm leaves `trust.yaml` as it was. An old `digest` gets `-32014`.
 - **UI:** each new screen, next to its mockup.
 
 ### Keychain values

@@ -3,7 +3,6 @@ pub mod standing;
 mod view;
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -19,13 +18,12 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::rule::NotTrustedData;
 use tako_protocol::session::{SessionArm, SessionInfo};
-use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::{CantStartShellData, MAX_TERMINALS, TooManyTerminalsData};
 use tako_protocol::trust::{RepoTrust, TrustPlace};
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
-use self::standing::{Known, Standing, WhyNot, terminal_of};
+use self::standing::{Known, Standing, Untrusted, WhyNot, terminal_of};
 pub use self::view::header_button;
 use crate::connection::Connection;
 use crate::session_view::AskAnAgent;
@@ -34,6 +32,7 @@ use crate::terminal_tab::TerminalTab;
 const COPIED_SHOWS_FOR: Duration = Duration::from_secs(2);
 
 pub struct ShowTerminal(pub TerminalKey);
+pub struct ReviewTrust(pub TrustPlace);
 
 struct OpenBox {
     picked: Option<ArmId>,
@@ -60,7 +59,7 @@ pub struct TerminalBox {
     open: Option<OpenBox>,
     opening: Option<ArmId>,
     refused: Option<(ArmId, Refusal)>,
-    untrusted: BTreeMap<RepoId, RepoTrust>,
+    untrusted: Untrusted,
     ask_error: Option<String>,
     copied: Option<Copied>,
     button_place: Rc<Cell<Bounds<Pixels>>>,
@@ -68,6 +67,7 @@ pub struct TerminalBox {
 }
 
 impl EventEmitter<ShowTerminal> for TerminalBox {}
+impl EventEmitter<ReviewTrust> for TerminalBox {}
 impl EventEmitter<AskAnAgent> for TerminalBox {}
 
 impl TerminalBox {
@@ -84,7 +84,7 @@ impl TerminalBox {
             open: None,
             opening: None,
             refused: None,
-            untrusted: BTreeMap::new(),
+            untrusted: Untrusted::default(),
             ask_error: None,
             copied: None,
             button_place: Rc::default(),
@@ -105,7 +105,7 @@ impl TerminalBox {
         self.copied = None;
         self.refused = None;
         self.ask_error = None;
-        self.untrusted.clear();
+        self.untrusted = Untrusted::default();
         cx.notify();
     }
 
@@ -155,14 +155,10 @@ impl TerminalBox {
         self.connection
             .update(cx, |connection, cx| connection.list_agents(cx))
             .detach();
-        let folders = self
-            .info(cx)
-            .map(|info| info.folders.clone())
-            .unwrap_or_default();
-        for folder in folders {
-            let checking = self.connection.update(cx, |connection, cx| {
-                connection.repo_trust(TrustPlace::Folder(folder), cx)
-            });
+        for place in self.places_to_check(cx) {
+            let checking = self
+                .connection
+                .update(cx, |connection, cx| connection.repo_trust(place, cx));
             let session = self.session.clone();
             cx.spawn(async move |this, cx| {
                 let checked = checking.await;
@@ -179,16 +175,17 @@ impl TerminalBox {
         }
     }
 
-    fn note_trust(&mut self, report: RepoTrust, cx: &mut Context<TerminalBox>) {
-        let Some(repo) = report.repo.clone() else {
-            return;
+    fn places_to_check(&self, cx: &App) -> Vec<TrustPlace> {
+        let Some(info) = self.info(cx) else {
+            return Vec::new();
         };
-        if report.state.needs_an_answer() {
-            self.untrusted.insert(repo, report);
-        } else {
-            self.untrusted
-                .retain(|_, known| known.folder != report.folder);
-        }
+        let folders = info.folders.iter().cloned().map(TrustPlace::Folder);
+        let arms = info.arms.iter().map(|arm| TrustPlace::from(&arm.arm));
+        folders.chain(arms).collect()
+    }
+
+    fn note_trust(&mut self, report: RepoTrust, cx: &mut Context<TerminalBox>) {
+        self.untrusted.note(report);
         cx.notify();
     }
 
@@ -341,17 +338,19 @@ impl TerminalBox {
         data: NotTrustedData,
         cx: &mut Context<TerminalBox>,
     ) {
-        let checking = self.connection.update(cx, |connection, cx| {
-            connection.repo_trust(TrustPlace::Folder(data.folder), cx)
-        });
+        let place = data
+            .arm
+            .map_or(TrustPlace::Folder(data.folder), TrustPlace::Arm);
+        let checking = self
+            .connection
+            .update(cx, |connection, cx| connection.repo_trust(place, cx));
         cx.spawn(async move |this, cx| {
             let checked = checking.await;
             this.update(cx, |this, cx| {
                 let shown = this.arms(cx).iter().find(|one| one.arm == arm);
-                let repo = shown.map(|arm| arm.repo.clone());
-                match (checked, repo) {
-                    (Ok(report), Some(repo)) if report.state.needs_an_answer() => {
-                        this.untrusted.insert(repo, report);
+                match (checked, shown.cloned()) {
+                    (Ok(report), Some(shown)) if report.state.needs_an_answer() => {
+                        this.untrusted.note_refusal(&shown, report);
                         cx.notify();
                     }
                     (Err(error), Some(_)) => {
@@ -396,8 +395,11 @@ impl TerminalBox {
 
     fn review(&mut self, report: RepoTrust, window: &mut Window, cx: &mut Context<TerminalBox>) {
         self.close(window, cx);
-        self.connection
-            .update(cx, |connection, cx| connection.ask_about_trust(report, cx));
+        let place = report.place();
+        self.connection.update(cx, |connection, cx| {
+            connection.ask_before_the_cli_opens(report, cx)
+        });
+        cx.emit(ReviewTrust(place));
     }
 
     fn copy(&mut self, cx: &mut Context<TerminalBox>) {

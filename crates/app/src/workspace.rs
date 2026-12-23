@@ -24,7 +24,7 @@ use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
 use crate::link_state::{BannerAction, LinkState};
 use crate::new_session::{NewSessionView, StartTask};
-use crate::open_in_terminal::ShowTerminal;
+use crate::open_in_terminal::{ReviewTrust, ShowTerminal};
 use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
@@ -117,6 +117,11 @@ impl Workspace {
                     workspace.leave(Leaving::EditorForAnArm(shown.0.clone()), window, cx)
                 },
             ),
+            cx.subscribe(&terminal_box, |workspace, _, review: &ReviewTrust, cx| {
+                workspace
+                    .session_view
+                    .update(cx, |view, cx| view.review_trust(review.0.clone(), cx))
+            }),
             cx.subscribe_in(
                 &new_session_view,
                 window,

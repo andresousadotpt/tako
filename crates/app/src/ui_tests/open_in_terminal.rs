@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use gpui::{ClipboardItem, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
+use tako_protocol::arm::ArmId;
 use tako_protocol::error::RpcError;
 use tako_protocol::method;
 use tako_protocol::storage::RepoId;
@@ -10,7 +11,7 @@ use tako_protocol::trust::{RepoTrust, TrustState};
 use tako_protocol::types::Status;
 use tako_testkit::FakeTakod;
 
-use super::trust::trust_report;
+use super::trust::{arm_report, detail, trust_report};
 use super::{
     API_FOLDER, Harness, api_session, listed_arm, open_api_session_with, ready_agent, session,
     shell_status, type_in_composer,
@@ -22,6 +23,7 @@ const OPEN: &str = "terminal-box-button";
 const OFF: &str = "terminal-box-button-off";
 const COMMAND: &str = "attach-command";
 const COPY: &str = "copy-attach-command";
+const TRUST_PROMPT: &str = "trust-prompt";
 const COPIED: &str = "copied-attach-command";
 
 fn prompted_arm(name: &str) -> Value {
@@ -281,6 +283,60 @@ fn review_opens_the_trust_prompt_of_the_arms_repo(cx: &mut TestAppContext) {
     assert!(!harness.is_on_screen(BOX, cx));
     assert!(harness.is_on_screen("trust-prompt", cx));
     assert!(opened_arms(&harness).is_empty());
+}
+
+fn review_the_writer(harness: &Harness, cx: &mut TestAppContext) {
+    harness.click(BUTTON, cx);
+    harness.click("open-in-terminal-writer", cx);
+    assert!(harness.is_on_screen("why-it-cant-open", cx));
+    assert!(!harness.is_on_screen(COMMAND, cx));
+    harness.click(OPEN, cx);
+    assert!(!harness.is_on_screen(BOX, cx));
+}
+
+#[gpui::test]
+fn review_opens_the_question_about_the_arms_worktree(cx: &mut TestAppContext) {
+    let harness = open_with(vec![prompted_arm("reader"), prompted_arm("writer")], cx);
+    harness.takod.set_repo_trust_report(arm_report("writer"));
+    review_the_writer(&harness, cx);
+    assert_eq!(
+        detail(&harness, cx),
+        "Your answer counts only in writer's worktree. Not now keeps the CLI closed."
+    );
+    change(
+        &harness,
+        vec![prompted_arm("reader"), prompted_arm("writer")],
+        &[],
+        cx,
+    );
+    assert!(harness.is_on_screen(TRUST_PROMPT, cx));
+    harness.click("not-now-button", cx);
+    assert!(!harness.is_on_screen(TRUST_PROMPT, cx));
+    assert!(!harness.is_on_screen("trust-banner", cx));
+
+    review_the_writer(&harness, cx);
+    harness.click("trust-button", cx);
+    assert!(!harness.is_on_screen(TRUST_PROMPT, cx));
+    assert_eq!(harness.takod.trust_writes().len(), 1);
+    assert!(harness.takod.sent(method::ARM_START_AGAIN).is_empty());
+    assert!(opened_arms(&harness).is_empty());
+}
+
+#[gpui::test]
+fn a_worktree_that_changed_since_the_box_opened_shows_review(cx: &mut TestAppContext) {
+    let harness = open_with(vec![prompted_arm("writer")], cx);
+    harness.click(BUTTON, cx);
+    harness.takod.set_repo_trust_report(arm_report("writer"));
+    harness.takod.fail_with(
+        method::TERMINAL_OPEN,
+        RpcError::worktree_not_trusted(
+            std::path::Path::new(API_FOLDER),
+            &ArmId("writer".to_string()),
+        ),
+    );
+    harness.click(OPEN, cx);
+    assert!(harness.is_on_screen("why-it-cant-open", cx));
+    assert!(!harness.is_on_screen(COMMAND, cx));
 }
 
 #[gpui::test]
