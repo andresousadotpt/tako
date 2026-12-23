@@ -290,22 +290,23 @@ The `story` module orders a change ([TDD 0011](../docs/tdds/0011-git.md#the-diff
 
 The `rules` module holds the [permission rules](../docs/adrs/0013-permission-modes.md#rules) and matches an action against them ([TDD 0006](../docs/tdds/0006-gates.md#rules)). Only `load.rs`, `repo.rs`, and `write.rs` read or write files.
 
-| File         | Job                                                                                                                |
-| ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `rule.rs`    | Parse one rule into its type: `run`, `edit`, `read`, `fetch`, or `mcp`                                             |
-| `shell.rs`   | The shell splitter: split on `&&`, `;`, `\|`, and the rest, drop wrappers like `timeout`, and say when it gives up |
-| `scope.rs`   | Merge the shipped, global, and repo scopes. `drop` works only in the global file                                   |
-| `shipped.rs` | The shipped deny rules from [ADR 0014](../docs/adrs/0014-trust-sandbox.md#only-takod-pushes)                       |
-| `paths.rs`   | Expand a path rule from your home, as written, or from each root. Resolve symlinks in a request's path             |
-| `set.rs`     | Compile the merged rules once, then decide: deny, then ask, then allow                                             |
-| `action.rs`  | One action from a request: a command, an edit, a read, a fetch, an MCP tool, a mode change, or unknown             |
-| `git.rs`     | Drop git's own options before its command, so a deny or ask rule matches `git -C . push`. Allow rules don't use it |
-| `nested.rs`  | Take a line the splitter gave up on apart: a quoted text or a `$(…)` becomes one word and a line of its own        |
-| `load.rs`    | Read the global rules from `settings.yaml` and each repo's `.tako/permissions.yaml`, and cache the compiled set    |
-| `repo.rs`    | Read the rules file of each `trusted` folder, and update the trust record when tako writes a rule there            |
-| `write.rs`   | Add or remove one rule in a rule list, and in a repo's `.tako/permissions.yaml`, with comments kept                |
-| `check.rs`   | Check `settings.yaml` and each folder's `.tako/permissions.yaml` for `tako check`, trusted or not                  |
-| `suggest.rs` | The rules **Always allow** offers: one per action no allow rule covers yet, like `run(npm test *)`                 |
+| File                 | Job                                                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `rule.rs`            | Parse one rule into its type: `run`, `edit`, `read`, `fetch`, or `mcp`                                               |
+| `shell.rs`           | The shell splitter: split on `&&`, `;`, `\|`, and the rest, drop wrappers like `timeout`, and say when it gives up   |
+| `shell/tokenizer.rs` | Read a line into commands and words: quotes, escapes, separators, and redirects. It gives up on a redirect to a file |
+| `scope.rs`           | Merge the shipped, global, and repo scopes. `drop` works only in the global file                                     |
+| `shipped.rs`         | The shipped deny rules from [ADR 0014](../docs/adrs/0014-trust-sandbox.md#only-takod-pushes)                         |
+| `paths.rs`           | Expand a path rule from your home, as written, or from each root. Resolve symlinks in a request's path               |
+| `set.rs`             | Compile the merged rules once, then decide: deny, then ask, then allow                                               |
+| `action.rs`          | One action from a request: a command, an edit, a read, a fetch, an MCP tool, a mode change, or unknown               |
+| `git.rs`             | Drop git's own options before its command, so a deny or ask rule matches `git -C . push`. Allow rules don't use it   |
+| `nested.rs`          | Take a line the splitter gave up on apart: a quoted text or a `$(…)` becomes one word and a line of its own          |
+| `load.rs`            | Read the global rules from `settings.yaml` and each repo's `.tako/permissions.yaml`, and cache the compiled set      |
+| `repo.rs`            | Read the rules file of each `trusted` folder, and update the trust record when tako writes a rule there              |
+| `write.rs`           | Add or remove one rule in a rule list, and in a repo's `.tako/permissions.yaml`, with comments kept                  |
+| `check.rs`           | Check `settings.yaml` and each folder's `.tako/permissions.yaml` for `tako check`, trusted or not                    |
+| `suggest.rs`         | The rules **Always allow** offers: one per action no allow rule covers yet, like `run(npm test *)`                   |
 
 - **Fail closed.** A command the splitter gives up on matches no allow rule. A deny rule that doesn't parse makes every action of its type ask.
 - **Tests.** Unit tests cover each rule type, the shell table in TDD 0006, scope merge, and the shipped rules. [integration/tests/rules.rs](integration/tests/rules.rs) runs the fake agent's `ask_permission` through a profile with `requests`, in each mode. [integration/tests/e2e.rs](integration/tests/e2e.rs) answers prompts from a global and a repo rule in a whole session through the `takod` program.

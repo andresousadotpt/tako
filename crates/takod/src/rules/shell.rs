@@ -1,5 +1,6 @@
-use std::iter::Peekable;
-use std::str::Chars;
+mod tokenizer;
+
+use self::tokenizer::tokenize;
 
 const WRAPPERS: [&str; 8] = [
     "timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin", "noglob",
@@ -7,7 +8,6 @@ const WRAPPERS: [&str; 8] = [
 const SHELLS: [&str; 3] = ["bash", "zsh", "sh"];
 const GIVE_UP_PROGRAMS: [&str; 2] = ["eval", "xargs"];
 const FIND_RUNS: [&str; 4] = ["-exec", "-execdir", "-ok", "-okdir"];
-const NULL_DEVICE: &str = "/dev/null";
 pub const LOOSE_BREAKS: &str = "$()`'\"{}<>;|&\\";
 
 pub type Command = Vec<String>;
@@ -167,173 +167,6 @@ fn shell_script(command: &[String]) -> Result<Option<String>, GaveUp> {
         [script] => Ok(Some(script.clone())),
         _ => Err(GaveUp),
     }
-}
-
-fn tokenize(line: &str) -> Result<Vec<Command>, GaveUp> {
-    let mut tokenizer = Tokenizer::default();
-    let mut characters = line.chars().peekable();
-    while let Some(character) = characters.next() {
-        tokenizer.take(character, &mut characters)?;
-    }
-    Ok(tokenizer.finish())
-}
-
-#[derive(Default)]
-struct Tokenizer {
-    commands: Vec<Command>,
-    words: Command,
-    word: String,
-    in_word: bool,
-}
-
-impl Tokenizer {
-    fn take(&mut self, character: char, rest: &mut Peekable<Chars>) -> Result<(), GaveUp> {
-        match character {
-            ' ' | '\t' => self.end_word(),
-            '\n' | ';' => self.end_command(),
-            '|' => {
-                rest.next_if(|next| matches!(next, '|' | '&'));
-                self.end_command();
-            }
-            '&' if rest.peek() == Some(&'>') => self.redirect(rest)?,
-            '&' => {
-                rest.next_if_eq(&'&');
-                self.end_command();
-            }
-            '>' | '<' => self.redirect_from(character, rest)?,
-            '\'' => self.single_quoted(rest)?,
-            '"' => self.double_quoted(rest)?,
-            '\\' => self.escaped(rest),
-            '$' if matches!(rest.peek(), Some('(' | '{')) => return Err(GaveUp),
-            '`' | '(' | ')' => return Err(GaveUp),
-            '{' | '}' | '#' if !self.in_word => return Err(GaveUp),
-            other => self.push(other),
-        }
-        Ok(())
-    }
-
-    fn push(&mut self, character: char) {
-        self.word.push(character);
-        self.in_word = true;
-    }
-
-    fn end_word(&mut self) {
-        if self.in_word {
-            self.words.push(std::mem::take(&mut self.word));
-            self.in_word = false;
-        }
-    }
-
-    fn end_command(&mut self) {
-        self.end_word();
-        if !self.words.is_empty() {
-            self.commands.push(std::mem::take(&mut self.words));
-        }
-    }
-
-    fn finish(mut self) -> Vec<Command> {
-        self.end_command();
-        self.commands
-    }
-
-    fn single_quoted(&mut self, rest: &mut Peekable<Chars>) -> Result<(), GaveUp> {
-        self.in_word = true;
-        loop {
-            match rest.next() {
-                Some('\'') => return Ok(()),
-                Some(character) => self.word.push(character),
-                None => return Err(GaveUp),
-            }
-        }
-    }
-
-    fn double_quoted(&mut self, rest: &mut Peekable<Chars>) -> Result<(), GaveUp> {
-        self.in_word = true;
-        loop {
-            match rest.next() {
-                Some('"') => return Ok(()),
-                Some('`') | None => return Err(GaveUp),
-                Some('$') if matches!(rest.peek(), Some('(' | '{')) => return Err(GaveUp),
-                Some('\\') => match rest.next() {
-                    Some(escaped @ ('"' | '\\' | '$' | '`')) => self.word.push(escaped),
-                    Some('\n') => {}
-                    Some(other) => {
-                        self.word.push('\\');
-                        self.word.push(other);
-                    }
-                    None => return Err(GaveUp),
-                },
-                Some(character) => self.word.push(character),
-            }
-        }
-    }
-
-    fn escaped(&mut self, rest: &mut Peekable<Chars>) {
-        match rest.next() {
-            Some('\n') | None => {}
-            Some(character) => self.push(character),
-        }
-    }
-
-    fn redirect_from(&mut self, first: char, rest: &mut Peekable<Chars>) -> Result<(), GaveUp> {
-        let is_fd = self.in_word && self.word.chars().all(|digit| digit.is_ascii_digit());
-        if is_fd {
-            self.word.clear();
-            self.in_word = false;
-        } else {
-            self.end_word();
-        }
-        match (first, rest.peek()) {
-            ('<', _) | (_, Some('(')) => Err(GaveUp),
-            ('>', Some('&')) => {
-                rest.next();
-                self.redirect_to_fd(rest)
-            }
-            _ => {
-                rest.next_if_eq(&'>');
-                self.redirect_to_file(rest)
-            }
-        }
-    }
-
-    fn redirect(&mut self, rest: &mut Peekable<Chars>) -> Result<(), GaveUp> {
-        self.end_word();
-        rest.next();
-        rest.next_if_eq(&'>');
-        self.redirect_to_file(rest)
-    }
-
-    fn redirect_to_fd(&mut self, rest: &mut Peekable<Chars>) -> Result<(), GaveUp> {
-        let target = target_word(rest);
-        let is_fd = !target.is_empty() && target.chars().all(|digit| digit.is_ascii_digit());
-        if is_fd || target == "-" || target == NULL_DEVICE {
-            Ok(())
-        } else {
-            Err(GaveUp)
-        }
-    }
-
-    fn redirect_to_file(&mut self, rest: &mut Peekable<Chars>) -> Result<(), GaveUp> {
-        if target_word(rest) == NULL_DEVICE {
-            Ok(())
-        } else {
-            Err(GaveUp)
-        }
-    }
-}
-
-fn target_word(rest: &mut Peekable<Chars>) -> String {
-    while rest
-        .next_if(|character| *character == ' ' || *character == '\t')
-        .is_some()
-    {}
-    let mut target = String::new();
-    while let Some(character) =
-        rest.next_if(|character| !character.is_whitespace() && !";|&<>()".contains(*character))
-    {
-        target.push(character);
-    }
-    target
 }
 
 #[cfg(test)]
