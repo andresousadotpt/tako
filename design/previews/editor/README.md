@@ -24,3 +24,5 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 20. [124-markdown-file.png](124-markdown-file.png): a Markdown file in the right pane and expanded, in light and dark
 21. [167-language-server-no-repo.png](167-language-server-no-repo.png): the status line when the folder has no repo ID, so tako can't keep your choice
 22. [167-language-server-no-repo-dark.png](167-language-server-no-repo-dark.png): the same in dark
+23. [183-language-server-repo-program.png](183-language-server-repo-program.png): a Cargo setting that runs a program from the repo, so the server is off until you allow the repo's own code
+24. [183-language-server-repo-program-dark.png](183-language-server-repo-program-dark.png): the same in dark

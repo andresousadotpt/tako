@@ -11,6 +11,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Should fix.** Use glossary names: **Learn**, not "Full learning". **Ship**, not "Ship mode". The profile name is **Claude Code**, not "Claude".
 - **Should fix.** American spelling: "colors", "practice".
 - **Should fix.** Use one tako version and one agent version on every screen.
+- **Should fix.** A session's top bar shows the mode picker, and **Stop all** while an arm works. Draw it like [187-top-bar-no-room](previews/ship-a-feature/187-top-bar-no-room.png). In a narrow window, **Open in terminal** is an icon: screens 105, 106, 114, 115, 139, 146, 155, 173, and 174.
 
 ## Ship a feature
 
@@ -43,6 +44,12 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). The us
 - **Should fix, [22-schedules](previews/delegate-to-a-bot/22-schedules.png).** Add a run missed during sleep: "Ran at 08:14. The Mac was asleep at 03:00".
 - **Should fix, [7-bots](previews/delegate-to-a-bot/7-bots.png).** Each bot shows its permission mode and "Sandbox". A bot that reads issues or email can't pick Auto review or Full access. Its report lists what tako blocked, with **Allow and run again**. See [0014](../docs/adrs/0014-trust-sandbox.md).
 - **Should fix, [26-bots-empty](previews/onboarding/26-bots-empty.png).** "Morning inbox" needs an email MCP server. Say so on the idea.
+
+## Editor
+
+- **Should fix, [89-language-server-choice](previews/editor/89-language-server-choice.png), and in [Repos and settings](previews/repos-and-settings/README.md) 92.** Two choices of "Run the repo's own code" have new text, like [183-language-server-repo-program](previews/editor/183-language-server-repo-program.png):
+    - **Never:** "No build scripts, proc macros, cargo check, or programs from the repo. The editor misses most Rust errors."
+    - **In your folder:** "build.rs, proc macros, and programs from the repo on each load, and cargo check on save. They run with your rights."
 
 ## Repos and settings
 

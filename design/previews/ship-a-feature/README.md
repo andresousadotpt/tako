@@ -97,3 +97,15 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 93. [179-plan-no-steps-dark.png](179-plan-no-steps-dark.png): edge case: the same in dark
 94. [180-pin-line-gone.png](180-pin-line-gone.png): edge case: a pin whose line is gone from the diff
 95. [180-pin-line-gone-dark.png](180-pin-line-gone-dark.png): edge case: the same in dark
+96. [181-push-large-files.png](181-push-large-files.png): edge case: a push whose large files go to another server
+97. [181-push-large-files-dark.png](181-push-large-files-dark.png): edge case: the same in dark
+98. [182-protection-off-with-summary.png](182-protection-off-with-summary.png): edge case: the summary box when System Integrity Protection is off
+99. [182-protection-off-with-summary-dark.png](182-protection-off-with-summary-dark.png): edge case: the same in dark
+100. [184-plan-terminal-open.png](184-plan-terminal-open.png): edge case: a plan that waits, with a terminal open
+101. [184-plan-terminal-open-dark.png](184-plan-terminal-open-dark.png): edge case: the same in dark
+102. [185-plan-terminal-open-narrow.png](185-plan-terminal-open-narrow.png): edge case: a narrow window, with a plan that waits and a terminal open
+103. [185-plan-terminal-open-narrow-dark.png](185-plan-terminal-open-narrow-dark.png): edge case: the same in dark
+104. [186-loop-tab.png](186-loop-tab.png): edge case: the **Loop** tab, an arm that two repos swap, and an arm that a repo turned off
+105. [186-loop-tab-dark.png](186-loop-tab-dark.png): edge case: the same in dark
+106. [187-top-bar-no-room.png](187-top-bar-no-room.png): edge case: what the top bar shows when it runs out of room
+107. [187-top-bar-no-room-dark.png](187-top-bar-no-room-dark.png): edge case: the same in dark
