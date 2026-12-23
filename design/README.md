@@ -23,7 +23,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | 0 Shared                         | Sidebar, colors, patterns                                                                                                  | [shared](previews/shared/README.md)                               |
 | 1 Onboarding                     | 21, 25, 26; below: 27                                                                                                      | [onboarding](previews/onboarding/README.md)                       |
-| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–107, 109, 110, 122, 123, 125, 126, 133, 137–139, 164–166, 168–177 | [ship-a-feature](previews/ship-a-feature/README.md)               |
+| 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–107, 109, 110, 122, 123, 125, 126, 133, 137–139, 164–166, 168–178 | [ship-a-feature](previews/ship-a-feature/README.md)               |
 | 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84, 108, 163                                                                             | [fix-an-error](previews/fix-an-error/README.md)                   |
 | 4 Learn a new codebase           | 4, 3                                                                                                                       | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
 | 5 Practice and learning sessions | 16, 17                                                                                                                     | [practice-and-learning](previews/practice-and-learning/README.md) |
@@ -218,6 +218,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 175 | [A plan in the smallest window with two panes](previews/ship-a-feature/175-plan-smallest-two-panes.png)  | Screen 10                   | In light and dark. The model goes under the arm's name                                                                                       |
 | 176 | [A compare: more states](previews/ship-a-feature/176-compare-states.png)                                 | Screens 2, 59, 60           | In light and dark. Several files are a list. A ✓ marks each part you got right, and a ✦ each surprise                                        |
 | 177 | [A push that tako can't check](previews/ship-a-feature/177-push-place-and-protection.png)                | Screens 164, 165            | In light and dark. More than one push URL, macOS protection that's off, and a push URL that changed after you looked                         |
+| 178 | [One prompt for several repos](previews/ship-a-feature/178-one-prompt-two-repos.png)                     | Screens 137, 138, 168       | In light and dark. Your prompt shows once, with a badge per repo. From 4 repos, the badges have a line of their own                          |
 
 ## Brain map
 
