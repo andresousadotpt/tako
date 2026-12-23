@@ -1,0 +1,342 @@
+use std::time::Duration;
+
+use gpui::{Modifiers, MouseMoveEvent, PlatformInput, point};
+use tako_protocol::RpcError;
+use tako_protocol::git_host::NotReadyReason;
+use tako_protocol::pull_request::PullRequests;
+
+use self::states::*;
+use super::right_pane::*;
+use super::*;
+use crate::connection::Connection;
+use crate::side_pane::Tab;
+
+pub mod states;
+
+const LARGE_FILES_LINE: f32 = 610.;
+const TOOLTIP_DELAY: Duration = Duration::from_secs(1);
+
+struct Shot {
+    name: &'static str,
+    mockup: &'static str,
+    state: fn() -> PullRequests,
+    then: fn(&Stage, &mut HeadlessAppContext),
+}
+
+struct Stage {
+    takod: Arc<FakeTakod>,
+    window: WindowHandle<Workspace>,
+}
+
+impl Stage {
+    fn change(
+        &self,
+        cx: &mut HeadlessAppContext,
+        change: impl FnOnce(&mut Connection, &mut gpui::Context<Connection>),
+    ) {
+        cx.update(|cx| shell::connection(cx).update(cx, change));
+        cx.run_until_parked();
+    }
+
+    fn review(&self, cx: &mut HeadlessAppContext) {
+        self.change(cx, |connection, cx| {
+            connection.review_the_push(session(), cx)
+        });
+    }
+
+    fn hear(&self, state: &PullRequests, cx: &mut HeadlessAppContext) {
+        self.takod.set_pull_requests(state.clone());
+        let state = serde_json::to_value(state).expect("the state is JSON");
+        self.takod
+            .notify_app(method::PULL_REQUEST_CHANGED, Some(state));
+        cx.run_until_parked();
+    }
+
+    fn refuse(&self, error: RpcError, cx: &mut HeadlessAppContext) {
+        self.review(cx);
+        self.takod.fail_with(method::PULL_REQUEST_OPEN, error);
+        self.change(cx, |connection, cx| {
+            let flow = connection.push_flow(&session());
+            let shown = flow.and_then(|flow| flow.draft()).expect("a draft shows");
+            connection.push_and_open(session(), shown, cx);
+        });
+    }
+}
+
+fn render(mode: ThemeMode, shot: &Shot) -> Picture {
+    let mut cx = headless_app();
+    let takod = three_repos();
+    takod.set_settings_file(appearance_setting(mode));
+    takod.set_pull_requests((shot.state)());
+    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod.clone(), true));
+    cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
+    cx.run_until_parked();
+    let window = cx
+        .open_window(size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT)), |window, cx| {
+            let connection = shell::connection(cx);
+            cx.new(|cx| Workspace::new(connection, window, cx))
+        })
+        .expect("can't open the headless window");
+    cx.run_until_parked();
+    cx.update(|cx| {
+        window.update(cx, |workspace, _, cx| {
+            workspace.select(Selection::Session(session()), cx);
+            let pane = workspace.session_view().read(cx).side_pane().clone();
+            pane.update(cx, |pane, cx| pane.pick(Tab::Story, cx));
+        })
+    })
+    .expect("can't select in the window");
+    cx.run_until_parked();
+    let picture = |cx: &mut HeadlessAppContext| {
+        cx.capture_screenshot(window.into())
+            .expect("can't render the window")
+    };
+    picture(&mut cx);
+    (shot.then)(&Stage { takod, window }, &mut cx);
+    picture(&mut cx);
+    cx.run_until_parked();
+    let image = picture(&mut cx);
+    Picture {
+        width: image.width(),
+        height: image.height(),
+        pixels: image.into_raw(),
+    }
+}
+
+fn preview(shots: &[Shot]) {
+    let folder = output_folder();
+    for shot in shots {
+        let light = render(ThemeMode::Light, shot);
+        let dark = render(ThemeMode::Dark, shot);
+        let name = shot.name;
+        write_png(&light, &folder.join(format!("{name}-light.png")));
+        write_png(&dark, &folder.join(format!("{name}-dark.png")));
+        let mockup = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(MOCKUPS)
+            .join(format!("ship-a-feature/{}.png", shot.mockup));
+        write_png(
+            &side_by_side(&read_png(&mockup), &half_size(&light)),
+            &folder.join(format!("{name}-side-by-side.png")),
+        );
+    }
+}
+
+fn review(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+}
+
+fn nothing_more(_: &Stage, _: &mut HeadlessAppContext) {}
+
+fn turn_protection_off(stage: &Stage, cx: &mut HeadlessAppContext) {
+    let refused = RpcError::system_protection_is_off_for_pushes();
+    stage.takod.fail_with(method::PULL_REQUEST_EDIT, refused);
+    let worktree = sample_worktree_folder(WEB);
+    stage.review(cx);
+    stage.change(cx, |connection, cx| {
+        connection.include_in_the_push(session(), worktree, true, cx);
+    });
+}
+
+fn point_at_the_large_files(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+    cx.capture_screenshot(stage.window.into())
+        .expect("can't render the window");
+    let on_the_line = PlatformInput::MouseMove(MouseMoveEvent {
+        position: point(px(460.), px(LARGE_FILES_LINE)),
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    cx.update(|cx| {
+        stage.window.update(cx, |_, window, cx| {
+            window.dispatch_event(on_the_line, cx);
+        })
+    })
+    .expect("can't move the pointer");
+    cx.advance_clock(TOOLTIP_DELAY);
+    cx.run_until_parked();
+}
+
+fn an_arm_works(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+    let started = json!({"arm": "writer"});
+    stage
+        .takod
+        .notify_app(method::ARM_TURN_STARTED, Some(started));
+    cx.run_until_parked();
+}
+
+fn the_changes_are_newer(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+    stage.hear(&newer_changes(), cx);
+}
+
+fn no_gh(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.refuse(not_ready(NotReadyReason::CliMissing), cx);
+}
+
+fn signed_out(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.refuse(not_ready(NotReadyReason::SignedOut), cx);
+}
+
+fn possible_secret(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.refuse(one_possible_secret(), cx);
+}
+
+fn several_possible_secrets(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.refuse(three_possible_secrets(), cx);
+}
+
+type Then = fn(&Stage, &mut HeadlessAppContext);
+
+fn shot(name: &'static str, mockup: &'static str, state: fn() -> PullRequests, then: Then) -> Shot {
+    Shot {
+        name,
+        mockup,
+        state,
+        then,
+    }
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn pull_request_summary_and_order() {
+    preview(&[
+        shot("11-summary", "11-diff-story", sample, nothing_more),
+        shot(
+            "107-pull-requests-open",
+            "107-worktree-submodule-commits",
+            all_open,
+            nothing_more,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn review_card_screens() {
+    const STATES: &str = "165-review-card-states";
+    preview(&[
+        shot("50-review-card", "50-review-card", sample, review),
+        shot(
+            "164-another-project",
+            "164-review-card-another-project",
+            to_another_project,
+            review,
+        ),
+        shot("165-no-summary", STATES, no_summary, review),
+        shot("165-no-repo-checked", STATES, no_repo_is_checked, review),
+        shot("165-an-arm-works", STATES, sample, an_arm_works),
+        shot("165-another-branch", STATES, on_another_branch, review),
+        shot("165-newer-changes", STATES, sample, the_changes_are_newer),
+        shot("165-another-host", STATES, to_another_host, review),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn push_place_and_protection_screens() {
+    const PLACE: &str = "177-push-place-and-protection";
+    const LARGE_FILES: &str = "181-push-large-files";
+    const PROTECTION: &str = "182-protection-off-with-summary";
+    preview(&[
+        shot("177-several-push-urls", PLACE, several_push_urls, review),
+        shot(
+            "177-push-url-changed",
+            PLACE,
+            push_url_changed,
+            nothing_more,
+        ),
+        shot("177-review-again", PLACE, to_a_new_push_url, review),
+        shot(
+            "181-large-files",
+            LARGE_FILES,
+            large_files,
+            point_at_the_large_files,
+        ),
+        shot(
+            "181-server-unknown",
+            LARGE_FILES,
+            large_files_somewhere,
+            point_at_the_large_files,
+        ),
+        shot(
+            "181-server-changed",
+            LARGE_FILES,
+            large_files_server_changed,
+            nothing_more,
+        ),
+        shot(
+            "181-review-again",
+            LARGE_FILES,
+            large_files_at_a_new_server,
+            review,
+        ),
+        shot(
+            "182-no-summary",
+            PROTECTION,
+            no_summary,
+            turn_protection_off,
+        ),
+        shot(
+            "182-with-a-summary",
+            PROTECTION,
+            sample,
+            turn_protection_off,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn push_stopped_screens() {
+    const STOPPED: &str = "166-push-stopped";
+    preview(&[
+        shot("51-no-gh", "51-no-gh", sample, no_gh),
+        shot("52-gh-signed-out", "52-gh-signed-out", sample, signed_out),
+        shot(
+            "54-possible-secret",
+            "54-possible-secret",
+            sample,
+            possible_secret,
+        ),
+        shot(
+            "61-push-rejected",
+            "61-push-rejected",
+            push_rejected,
+            nothing_more,
+        ),
+        shot(
+            "62-second-pr-fails",
+            "62-second-pr-fails",
+            second_pr_fails,
+            nothing_more,
+        ),
+        shot("166-while-it-runs", STOPPED, pushing, nothing_more),
+        shot(
+            "166-changed",
+            STOPPED,
+            changed_before_the_commit,
+            nothing_more,
+        ),
+        shot("166-commit-fails", STOPPED, commit_fails, nothing_more),
+        shot(
+            "166-secret-in-commit",
+            STOPPED,
+            secret_in_the_new_commit,
+            nothing_more,
+        ),
+        shot(
+            "166-several-secrets",
+            STOPPED,
+            sample,
+            several_possible_secrets,
+        ),
+        shot("166-not-linked", STOPPED, cant_link, nothing_more),
+        shot(
+            "166-cant-read-the-url",
+            STOPPED,
+            cant_read_the_url,
+            nothing_more,
+        ),
+    ]);
+}

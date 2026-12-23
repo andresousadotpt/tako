@@ -1,12 +1,12 @@
 use super::right_pane::*;
 use super::*;
 
-const TEST: &str = "src/sync/client.test.ts";
-const CLIENT: &str = "src/sync/client.ts";
+pub(super) const TEST: &str = "src/sync/client.test.ts";
+pub(super) const CLIENT: &str = "src/sync/client.ts";
 const INDEX: &str = "src/sync/index.ts";
-const MOCK: &str = "src/sync/mock.ts";
+pub(super) const MOCK: &str = "src/sync/mock.ts";
 const BANNER_TEST: &str = "src/components/SyncBanner.test.tsx";
-const BANNER: &str = "src/components/SyncBanner.tsx";
+pub(super) const BANNER: &str = "src/components/SyncBanner.tsx";
 const TEXTS: &str = "src/i18n/en.json";
 
 const NARROWEST_WITH_A_PANE: f32 = 1_181.;
@@ -65,7 +65,7 @@ fn with_lines(patch: &str, above: usize, more: usize) -> String {
         .replace("{more}", &"+\n".repeat(more))
 }
 
-fn sync_files() -> Value {
+pub(super) fn sync_files() -> Value {
     json!([
         sample_changed_file(TEST, 42, 0),
         sample_changed_file(CLIENT, 2, 1),
@@ -74,7 +74,7 @@ fn sync_files() -> Value {
     ])
 }
 
-fn web_files() -> Value {
+pub(super) fn web_files() -> Value {
     json!([
         sample_changed_file(BANNER_TEST, 18, 0),
         sample_changed_file(BANNER, 4, 1),
@@ -82,7 +82,7 @@ fn web_files() -> Value {
     ])
 }
 
-fn at_rest(worktrees: &[Value]) -> Arc<FakeTakod> {
+pub(super) fn at_rest(worktrees: &[Value]) -> Arc<FakeTakod> {
     let takod = with_worktrees(worktrees);
     let repo = |name: &str| {
         json!({
@@ -127,7 +127,7 @@ fn both_repos() -> Arc<FakeTakod> {
     ])
 }
 
-fn entry(repo: &str, what: Option<&str>, paths: &[&str]) -> Value {
+pub(super) fn entry(repo: &str, what: Option<&str>, paths: &[&str]) -> Value {
     json!({
         "repo": format!("github.com/acme/{repo}"),
         "worktree": sample_worktree_folder(repo),
@@ -157,7 +157,7 @@ fn from_the_prompt(text: &str) -> Vec<Value> {
     vec![json!({"text": text, "repo": null, "from": "prompt"})]
 }
 
-fn tell(
+pub(super) fn tell(
     takod: Arc<FakeTakod>,
     why: Vec<Value>,
     main: Vec<Value>,

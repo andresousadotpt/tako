@@ -1,0 +1,360 @@
+use tako_protocol::RpcError;
+use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
+use tako_protocol::pull_request::{
+    CantOpenData, CantOpenReason, DraftRepo, FailedStep, FailedStepReason, LfsServer,
+    PossibleSecret, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
+};
+use tako_testkit::{sample_failed_step, sample_opened, sample_pull_requests, sample_secret};
+
+use crate::previews::diff_story::{
+    BANNER, CLIENT, MOCK, TEST, at_rest, entry, sync_files, tell, web_files,
+};
+use crate::previews::right_pane::*;
+use crate::previews::*;
+
+pub const API: usize = 0;
+pub const SYNC_SERVICE: usize = 1;
+pub const WEB_APP: usize = 2;
+
+pub fn session() -> SessionId {
+    SessionId(SAMPLE_SESSION.to_string())
+}
+
+pub fn sample() -> PullRequests {
+    sample_pull_requests(SAMPLE_SESSION, sample_worktree_folder)
+}
+
+pub fn session_in_mode(mode: &str) -> Value {
+    let repo = |name: &str| {
+        json!({
+            "repo": format!("github.com/acme/{name}"),
+            "folder": sample_folder(name),
+        })
+    };
+    json!({
+        "session": SAMPLE_SESSION,
+        "folders": [sample_folder(SYNC), sample_folder(WEB), sample_folder("api")],
+        "repos": [repo(SYNC), repo(WEB), repo("api")],
+        "mode": mode,
+        "model": null,
+        "arms": [sample_arm("writer", "codex", false)],
+    })
+}
+
+pub fn three_repos() -> Arc<FakeTakod> {
+    const ROUTE: &str = "routes/sync.ts";
+    let api_files = json!([sample_changed_file(ROUTE, 6, 1)]);
+    let takod = at_rest(&[
+        sample_worktree("api", "writer", &api_files),
+        sample_worktree(SYNC, "tester", &sync_files()),
+        sample_worktree(WEB, "writer", &web_files()),
+    ]);
+    takod.set_reply(method::SESSION_GET, session_in_mode("ask"));
+    let why = json!({
+        "text": "Writes failed on flaky Wi-Fi, and a retry by hand sent some of them twice.",
+        "repo": null,
+        "from": "prompt",
+    });
+    let reads = "routes/sync.ts reads the Idempotency-Key header";
+    let side_effects = vec![
+        entry("api", Some(reads), &[ROUTE]),
+        entry(WEB, Some("SyncBanner shows “Retrying…”"), &[BANNER]),
+        entry(SYNC, Some("4 new tests, 1 changed mock"), &[TEST, MOCK]),
+    ];
+    tell(
+        takod,
+        vec![why],
+        vec![entry(SYNC, None, &[CLIENT])],
+        side_effects,
+    )
+}
+
+fn failed(repo: usize, failed: FailedStep) -> PullRequests {
+    let mut state = sample();
+    state.draft.repos[repo].failed = Some(failed);
+    state
+}
+
+pub fn no_summary() -> PullRequests {
+    let mut state = sample();
+    state.draft.summary = String::new();
+    state
+}
+
+pub fn no_repo_is_checked() -> PullRequests {
+    let mut state = sample();
+    for repo in &mut state.draft.repos {
+        repo.included = false;
+    }
+    state
+}
+
+pub fn on_another_branch() -> PullRequests {
+    let mut state = sample();
+    state.draft.repos[SYNC_SERVICE].on_other_branch = true;
+    state
+}
+
+pub fn several_push_urls() -> PullRequests {
+    let mut state = sample();
+    state.draft.repos[SYNC_SERVICE].several_push_urls = true;
+    state
+}
+
+pub fn to_another_project() -> PullRequests {
+    let mut state = sample();
+    let place = "github.com/your-name/sync-service".to_string();
+    state.draft.repos[SYNC_SERVICE].push_to = Some(place);
+    state
+}
+
+pub fn to_another_host() -> PullRequests {
+    let mut state = sample();
+    state.draft.repos[WEB_APP].push_to = Some("git.example.com/acme/web".to_string());
+    state
+}
+
+pub fn newer_changes() -> PullRequests {
+    let mut state = sample();
+    state.draft.revision += 1;
+    let sync = &mut state.draft.repos[SYNC_SERVICE];
+    sync.worktree_revision += 1;
+    sync.files_to_commit.push("src/sync/queue.ts".to_string());
+    state
+}
+
+fn half_pushed() -> PullRequests {
+    let mut state = sample();
+    for repo in &mut state.draft.repos {
+        repo.files_to_commit.clear();
+    }
+    state.draft.repos[API].is_pushed = true;
+    state
+}
+
+pub fn to_a_new_push_url() -> PullRequests {
+    let mut state = half_pushed();
+    let place = "git.example.com/acme/sync-service".to_string();
+    state.draft.repos[SYNC_SERVICE].push_to = Some(place);
+    state
+}
+
+fn with_large_files(mut state: PullRequests, server: LfsServer) -> PullRequests {
+    state.draft.repos[SYNC_SERVICE].lfs_server = server;
+    state
+}
+
+fn at(place: &str) -> LfsServer {
+    LfsServer::Other {
+        place: place.to_string(),
+    }
+}
+
+pub fn large_files() -> PullRequests {
+    let mut state = with_large_files(sample(), at("lfs.example.com/acme/sync-service"));
+    state.draft.repos[SYNC_SERVICE].own_commits = Some(0);
+    state
+}
+
+pub fn large_files_somewhere() -> PullRequests {
+    let mut state = with_large_files(sample(), LfsServer::Unknown);
+    state.draft.repos[SYNC_SERVICE].own_commits = Some(0);
+    state
+}
+
+pub fn large_files_at_a_new_server() -> PullRequests {
+    with_large_files(half_pushed(), at("files.example.com/acme/sync-service"))
+}
+
+fn place_changed(place: PushPlace, you_saw: &str, now: &str) -> PullRequests {
+    let mut state = half_pushed();
+    let mut step = sample_failed_step(SendStep::Push, FailedStepReason::Changed, "");
+    step.push_change = Some(Box::new(PushChange {
+        place,
+        you_saw: Some(you_saw.to_string()),
+        now: vec![now.to_string()],
+    }));
+    state.draft.repos[SYNC_SERVICE].failed = Some(step);
+    state
+}
+
+pub fn push_url_changed() -> PullRequests {
+    place_changed(
+        PushPlace::PushUrl,
+        "github.com/acme/sync-service",
+        "git.example.com/acme/sync-service",
+    )
+}
+
+pub fn large_files_server_changed() -> PullRequests {
+    place_changed(
+        PushPlace::LfsServer,
+        "lfs.example.com/acme/sync-service",
+        "files.example.com/acme/sync-service",
+    )
+}
+
+pub fn not_ready(reason: NotReadyReason) -> RpcError {
+    RpcError::host_not_ready(HostNotReadyData {
+        reason,
+        repo: None,
+        host: Some("github.com".to_string()),
+        host_type: Some(HostType::Github),
+        base_remote: None,
+        remotes: Vec::new(),
+        output: None,
+    })
+}
+
+fn refused_for(secrets: Vec<PossibleSecret>) -> RpcError {
+    RpcError::cant_open(CantOpenData {
+        secrets,
+        ..CantOpenData::because(CantOpenReason::Secret)
+    })
+}
+
+fn secret_in(repo: &DraftRepo, path: &str, line: u32, text: &str) -> PossibleSecret {
+    PossibleSecret {
+        path: path.to_string(),
+        line,
+        text: text.to_string(),
+        ..sample_secret(repo, path)
+    }
+}
+
+pub fn one_possible_secret() -> RpcError {
+    let secret = sample_secret(&sample().draft.repos[SYNC_SERVICE], "one");
+    refused_for(vec![secret])
+}
+
+pub fn three_possible_secrets() -> RpcError {
+    let repos = sample().draft.repos;
+    let mut key = secret_in(
+        &repos[SYNC_SERVICE],
+        "src/sync/config.ts",
+        3,
+        "const key = '[REDACTED]'",
+    );
+    key.commit = Some("8b04e7d1c2".to_string());
+    let header = "headers: { Authorization: '[REDACTED]' }";
+    let secrets = vec![
+        sample_secret(&repos[SYNC_SERVICE], "one"),
+        key,
+        secret_in(&repos[WEB_APP], "src/lib/api.ts", 9, header),
+    ];
+    refused_for(secrets)
+}
+
+fn done(repo: &DraftRepo, done: SendStep) -> RepoProgress {
+    RepoProgress {
+        worktree: repo.worktree.clone(),
+        doing: None,
+        done: Some(done),
+    }
+}
+
+pub fn pushing() -> PullRequests {
+    let mut state = half_pushed();
+    state.sending = true;
+    let repos = &state.draft.repos;
+    state.progress = vec![
+        done(&repos[API], SendStep::Push),
+        RepoProgress {
+            doing: Some(SendStep::Push),
+            ..done(&repos[SYNC_SERVICE], SendStep::Commit)
+        },
+        done(&repos[WEB_APP], SendStep::Commit),
+    ];
+    state
+}
+
+pub fn changed_before_the_commit() -> PullRequests {
+    let step = sample_failed_step(SendStep::Commit, FailedStepReason::Changed, "");
+    let mut state = failed(SYNC_SERVICE, step);
+    state.progress = vec![done(&state.draft.repos[API], SendStep::Commit)];
+    state
+}
+
+pub fn commit_fails() -> PullRequests {
+    let output = "error: gpg failed to sign the data\nfatal: failed to write commit object";
+    let step = sample_failed_step(SendStep::Commit, FailedStepReason::Command, output);
+    failed(
+        SYNC_SERVICE,
+        FailedStep {
+            command: Some("git commit".to_string()),
+            ..step
+        },
+    )
+}
+
+pub fn secret_in_the_new_commit() -> PullRequests {
+    let mut secret = sample_secret(&sample().draft.repos[SYNC_SERVICE], "one");
+    secret.commit = Some("3f2a91c0d4".to_string());
+    let step = sample_failed_step(SendStep::Commit, FailedStepReason::Secret, "");
+    failed(
+        SYNC_SERVICE,
+        FailedStep {
+            secrets: vec![secret],
+            ..step
+        },
+    )
+}
+
+pub fn push_rejected() -> PullRequests {
+    let output = "! [rejected] tako/retry (non-fast-forward)";
+    let step = sample_failed_step(SendStep::Push, FailedStepReason::Rejected, output);
+    let mut state = half_pushed();
+    state.draft.repos[SYNC_SERVICE].failed = Some(FailedStep {
+        command: Some("git push origin tako/retry".to_string()),
+        ..step
+    });
+    state
+}
+
+fn all_pushed(numbers: &[u64]) -> PullRequests {
+    let mut state = half_pushed();
+    for repo in &mut state.draft.repos {
+        repo.is_pushed = true;
+    }
+    let repos = state.draft.repos.iter().zip(numbers);
+    state.pull_requests = repos
+        .map(|(repo, number)| sample_opened(repo, *number))
+        .collect();
+    state
+}
+
+pub fn second_pr_fails() -> PullRequests {
+    let mut state = all_pushed(&[212]);
+    let step = sample_failed_step(
+        SendStep::Open,
+        FailedStepReason::Command,
+        "gh: HTTP 502: Bad Gateway",
+    );
+    state.draft.repos[SYNC_SERVICE].failed = Some(step);
+    state
+}
+
+fn links_are_missing(output: &str, command: Option<&str>) -> PullRequests {
+    let mut state = all_pushed(&[212, 88, 431]);
+    let step = sample_failed_step(SendStep::Link, FailedStepReason::Command, output);
+    state.draft.repos[SYNC_SERVICE].failed = Some(FailedStep {
+        command: command.map(str::to_string),
+        ..step
+    });
+    state
+}
+
+pub fn cant_link() -> PullRequests {
+    links_are_missing("gh: HTTP 502: Bad Gateway", Some("gh api"))
+}
+
+pub fn cant_read_the_url() -> PullRequests {
+    let url = "https://github.com/acme/sync-service/changes/88";
+    let mut state = links_are_missing(url, None);
+    state.pull_requests[SYNC_SERVICE].url = url.to_string();
+    state
+}
+
+pub fn all_open() -> PullRequests {
+    all_pushed(&[212, 88, 431])
+}

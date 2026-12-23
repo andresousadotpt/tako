@@ -35,6 +35,7 @@ mod message_links;
 mod model_names;
 mod no_remote;
 mod plan;
+pub mod pull_requests;
 pub mod right_pane;
 mod start_again;
 mod terminal;
