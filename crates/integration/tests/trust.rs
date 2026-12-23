@@ -333,6 +333,43 @@ fn a_changed_file_behind_a_link_to_a_folder_asks_again() {
     assert_eq!(asked.state, TrustState::Changed);
 }
 
+fn link(target: &Path, link: &Path) {
+    let _ = fs::remove_file(link);
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[test]
+fn a_link_out_of_the_repo_asks_again_when_a_link_on_its_way_changes() {
+    let shared = tempfile::tempdir().unwrap();
+    let shared = shared.path().canonicalize().unwrap();
+    let (first, second) = (shared.join("first"), shared.join("second"));
+    for folder in [&first, &second] {
+        write_file(folder, "review/SKILL.md", "Review the diff.");
+    }
+    let extra = "repo_config: [.claude/skills]\n";
+    let trusting = open_repo_with_profile(extra, |repo| {
+        fs::create_dir_all(repo.join(".claude")).unwrap();
+        link(&first, &repo.join("vendor"));
+        link(Path::new("../vendor"), &repo.join(".claude/skills"));
+    });
+    trusting.next_notice(method::REPO_TRUST_ASKED);
+    let report = trusting.arms.app.get_repo_trust(trusting.folder()).unwrap();
+    assert_eq!(report.items.len(), 1);
+    assert_eq!(report.items[0].path, PathBuf::from(".claude/skills"));
+    assert_eq!(report.items[0].lines, [first.display().to_string()]);
+    assert!(report.items[0].warnings[0].contains("can't see changes there"));
+    trusting.trust();
+
+    link(&second, &trusting.folder().join("vendor"));
+    let asked = trusting.next_notice(method::REPO_TRUST_ASKED);
+    assert_eq!(asked.state, TrustState::Changed);
+    let report = trusting.arms.app.get_repo_trust(trusting.folder()).unwrap();
+    assert_eq!(
+        report.changes[0].lines[0].text,
+        second.display().to_string()
+    );
+}
+
 #[test]
 fn a_changed_claude_code_hook_script_asks_again() {
     let extra =

@@ -442,6 +442,10 @@ fn arm_that_cant_start_screens() {
 const KEYCHAIN_WARNING: &str = "Repo files can't use Keychain values.";
 const TOO_BIG_WARNING: &str =
     "This file is over 1 MiB, so tako can't show it. When it changes, tako asks again.";
+const LINK_WARNING: &str =
+    "This link points outside the repo. The agent may follow it, but tako can't see changes there.";
+const BROKEN_LINK_WARNING: &str =
+    "This link is broken. The agent may follow it later, but tako can't see changes there.";
 
 fn warned(item: TrustItem, warning: &str) -> TrustItem {
     TrustItem {
@@ -459,12 +463,28 @@ fn trust_warning_screens() {
         "docs: npx -y docs-mcp --key ${keychain:docs-key}",
     );
     let words = item(".claude/skills/spelling/words.txt", Some(CLAUDE_CODE), "");
+    let linked = item(
+        ".claude/skills/review",
+        Some(CLAUDE_CODE),
+        "~/shared/skills/review",
+    );
+    let broken = item(
+        ".claude/skills/release",
+        Some(CLAUDE_CODE),
+        "../../shared/release",
+    );
     let files = vec![
         warned(server, KEYCHAIN_WARNING),
         warned(words, TOO_BIG_WARNING),
     ];
-    let sample = about_the_repo(folder_report(files, Vec::new()), &[]);
-    preview_sample("not-drawn-warning-files", &sample);
+    let links = vec![
+        warned(linked, LINK_WARNING),
+        warned(broken, BROKEN_LINK_WARNING),
+    ];
+    for (name, items) in [("files", files), ("links", links)] {
+        let sample = about_the_repo(folder_report(items, Vec::new()), &[]);
+        preview_sample(&format!("not-drawn-warning-{name}"), &sample);
+    }
 }
 
 #[test]

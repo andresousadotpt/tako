@@ -26,10 +26,7 @@ pub fn item(file: &ConfigFile) -> TrustItem {
         Content::Text(bytes) if files::is_tako_path(&file.path) => {
             text_summary(&file.path, &String::from_utf8_lossy(bytes))
         }
-        Content::Text(bytes) => (String::from_utf8_lossy(bytes).into_owned(), Vec::new()),
-        Content::Big { .. } | Content::Ignored(_) | Content::Unreadable(_) => {
-            (String::new(), Vec::new())
-        }
+        _ => (change::text_of(file).unwrap_or_default(), Vec::new()),
     };
     warnings.extend(change::warning(file));
     let lines = shown::lines(&text);
@@ -288,9 +285,9 @@ mod tests {
     fn says_why_a_file_is_ignored() {
         let found = item(&ConfigFile {
             path: ".tako/evil.yaml".to_string(),
-            content: Content::Ignored(Ignored::LinkOutside),
+            content: Content::Ignored(Ignored::NotAFile),
             agents: Vec::new(),
         });
-        assert_eq!(found.warnings, [Ignored::LinkOutside.reason()]);
+        assert_eq!(found.warnings, [Ignored::NotAFile.reason()]);
     }
 }

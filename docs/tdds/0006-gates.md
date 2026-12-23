@@ -377,16 +377,29 @@ files:
 
 **Files that aren't plain.** An agent follows links, so tako does too, as far as it's safe:
 
-| What                                                                                   | What tako does                                                                                         |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| A symlink to a file or folder in the repo, like `.claude/skills` → `../.agents/skills` | Reads it like a file or folder at the link's path. The watcher also matches changes in the real folder |
-| A symlink that points outside the repo                                                 | Not followed. The prompt lists it, and tako ignores it even after trust                                |
-| A symlink to a folder that holds it, or that links back to a folder tako is in         | Not followed again. The prompt lists it with "tako doesn't follow it again"                            |
-| A file over 1 MiB                                                                      | Hashed in full, in parts, so a change asks again. The prompt says it's too big to show                 |
-| More than 1 GiB in the repo's config, all files together                               | tako stops and can't check the rest. The repo stays untrusted, like a file tako can't read             |
-| A FIFO, socket, or device                                                              | Not read                                                                                               |
-| More than 10,000 files and folders in the repo's config, all paths together            | tako stops and can't check the rest. The repo stays untrusted, like a file tako can't read             |
-| A name that isn't UTF-8                                                                | Can't be named in the prompt. The repo stays untrusted                                                 |
+| What                                                                                   | What tako does                                                                                                                    |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| A symlink to a file or folder in the repo, like `.claude/skills` → `../.agents/skills` | Reads it like a file or folder at the link's path. The watcher also matches changes in the real folder                            |
+| A symlink that points outside the repo                                                 | tako hashes where it leads, not what's behind it. The prompt shows the place. See [Links out of the repo](#links-out-of-the-repo) |
+| A symlink to a folder that holds it, or that links back to a folder tako is in         | Not followed again. The prompt lists it with "tako doesn't follow it again"                                                       |
+| A file over 1 MiB                                                                      | Hashed in full, in parts, so a change asks again. The prompt says it's too big to show                                            |
+| More than 1 GiB in the repo's config, all files together                               | tako stops and can't check the rest. The repo stays untrusted, like a file tako can't read                                        |
+| A FIFO, socket, or device                                                              | Not read                                                                                                                          |
+| More than 10,000 files and folders in the repo's config, all paths together            | tako stops and can't check the rest. The repo stays untrusted, like a file tako can't read                                        |
+| A name that isn't UTF-8                                                                | Can't be named in the prompt. The repo stays untrusted                                                                            |
+
+#### Links out of the repo
+
+You decided this on 2026-12-23. It holds in a session folder and in an arm's worktree:
+
+- **The hash** covers the target as the link holds it, and the real path it leads to. So a new target asks again, and so does a change in a link on the way. A broken link has its own marker, with its target.
+- **The prompt** shows the real path, with your home as `~`. A broken link shows the target it holds. Characters with no look of their own show as symbols, like in a file's text.
+- **What's behind it** isn't read, hashed, or watched. For an agent's config, the prompt says so: "This link points outside the repo. The agent may follow it, but tako can't see changes there." A broken link says "This link is broken. The agent may follow it later, but tako can't see changes there." For tako's own files, the prompt says "tako ignores it".
+- **A folder on the way** can be the link, like `.claude` for `.claude/skills`. Then the prompt lists that folder.
+- **The watcher** also matches the links on the way that are in the repo. A change in a link outside the repo counts at the next check.
+- **A relative link** can lead to another place from an arm's worktree. Then tako asks there too.
+
+A repo with such a link asks once more.
 
 #### The agent's own repo config
 
@@ -796,7 +809,7 @@ New error codes, after TDD 0005's:
     - **Unit, rules:** table tests for every rule type, bad rules, and the path bases. Scope merge: a repo allow can't lift a global deny. Every row of the [shell table](#shell-commands), plus wrappers, quotes, each of git's options, and each construct the splitter gives up on.
     - **Unit, requests:** JSON fixtures of real requests from both shipped adapters, read through their `requests`. A request with no match is unknown.
     - **Unit, gate:** each mode, for a session and a bot. Option IDs by `kind`, with and without `reject_once`. A bot never gets `Ask`. A refusal names its rule.
-    - **Unit, trust:** hashes, the digest, each state, a symlink out of the repo, a symlink to a folder in the repo, a link loop, the 10,000 limit, a FIFO, a file over 1 MiB that changes, the 1 GiB limit, the diff. Each profile's `repo_config` files, named by agent, and a change in one.
+    - **Unit, trust:** hashes, the digest, each state, a symlink out of the repo with a new target, a changed link on its way, or no target, a symlink to a folder in the repo, a link loop, the 10,000 limit, a FIFO, a file over 1 MiB that changes, the 1 GiB limit, the diff. Each profile's `repo_config` files, named by agent, and a change in one.
     - **Unit, Keychain values:** `fill` with the [memory secret store](0004-tests.md#memory-secret-store): global file, repo file, a symlink from the home to a repo, a missing secret.
     - **Unit, sandbox:** the policy for a Claude Code bot and a `use_own` bot, with `protect` and `except`. The rendered profile against a golden file. A path with `"`, `)`, and `.` stays a parameter. The wrapped command of a `use_own` bot's stdio server. A watched key that changed pauses the bot. A profile with no `sandbox.on` and `Missing` refuses the bot.
     - **Socket:** the [fake agent](0004-tests.md#fake-agent) sends `ask_permission` with `kind: execute` and `rawInput.command`, through a fake profile with `requests`. `npm test` gets `allow_once` with no `permission.asked`. `git push` gets `reject_once`. `cargo fmt` gets `permission.asked`. **Always allow** writes the rule to `settings.yaml` and to `.tako/permissions.yaml` in a temp repo. A temp repo with a stdio server: `session/new` holds no servers until `repo_trust.set`. A changed file sends `repo_trust.asked` with a diff. A temp repo with only `.claude/settings.json` in the fake profile's `repo_config`: the prompt, `untrusted` until trust, and a change asks again. The same with each shipped profile's `untrusted`: Claude Code's `_meta` and Codex's `CODEX_CONFIG` reach the fake agent until trust, and not after. A temp repo with `.claude/skills` linked to `../.agents/skills`: a change to a skill asks again. A temp repo with a script in `.claude/hooks/`, and Claude Code's shipped `repo_config`: the prompt shows the script, and a change asks again. A temp repo with no config: no prompt and no `untrusted`.

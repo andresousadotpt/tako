@@ -1,3 +1,4 @@
+use std::env;
 use std::path::PathBuf;
 
 use tako_protocol::trust::{ChangeKind, LineChange, TrustChange};
@@ -41,14 +42,16 @@ pub fn warning(file: &ConfigFile) -> Option<String> {
     match &file.content {
         Content::Text(_) => None,
         Content::Big { .. } => Some(TOO_BIG_TO_SHOW.to_string()),
+        Content::OutsideLink(link) => Some(link.warning(!file.agents.is_empty()).to_string()),
         Content::Ignored(ignored) => Some(ignored.reason().to_string()),
         Content::Unreadable(error) => Some(format!("tako can't read it: {error}")),
     }
 }
 
-fn text_of(file: &ConfigFile) -> Option<String> {
+pub fn text_of(file: &ConfigFile) -> Option<String> {
     match &file.content {
         Content::Text(bytes) => Some(text(bytes)),
+        Content::OutsideLink(link) => Some(link.shown_target(env::home_dir().as_deref())),
         Content::Big { .. } | Content::Ignored(_) | Content::Unreadable(_) => None,
     }
 }

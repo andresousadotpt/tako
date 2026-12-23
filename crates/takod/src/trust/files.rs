@@ -3,6 +3,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use super::links::{self, OutsideLink};
 use crate::yaml::MAX_YAML_BYTES;
 
 pub const MCP_FILE: &str = ".agents/mcp.json";
@@ -12,6 +13,8 @@ pub const MAX_ENTRIES: usize = 10_000;
 pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 pub const TOO_BIG_TO_SHOW: &str =
     "This file is over 1 MiB, so tako can't show it. When it changes, tako asks again.";
+
+const MOVED_OUT: &str = "It moved out of the repo while tako checked it.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigFile {
@@ -30,13 +33,13 @@ pub struct AgentConfig {
 pub enum Content {
     Text(Vec<u8>),
     Big { hash: String },
+    OutsideLink(OutsideLink),
     Ignored(Ignored),
     Unreadable(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ignored {
-    LinkOutside,
     LinkLoop,
     NotAFile,
 }
@@ -44,7 +47,6 @@ pub enum Ignored {
 impl Ignored {
     pub fn reason(self) -> &'static str {
         match self {
-            Ignored::LinkOutside => "This link points outside the repo. tako ignores it.",
             Ignored::LinkLoop => {
                 "This link points to a folder that holds it. tako doesn't follow it again."
             }
@@ -109,9 +111,9 @@ pub fn agents_that_load(path: &str, agents: &[AgentConfig]) -> Vec<String> {
 
 impl AgentConfig {
     pub fn loads(&self, path: &str) -> bool {
-        self.paths
-            .iter()
-            .any(|config| Path::new(path).starts_with(config))
+        self.paths.iter().any(|config| {
+            Path::new(path).starts_with(config) || Path::new(config).starts_with(path)
+        })
     }
 }
 
@@ -137,11 +139,7 @@ pub fn is_linked_path(folder: &Path, path: &Path, linked: &[PathBuf]) -> bool {
 }
 
 fn tako_files(walker: &mut Walker) -> Vec<ConfigFile> {
-    let mcp = walker.folder.join(MCP_FILE);
-    let mut found = Vec::new();
-    if fs::symlink_metadata(&mcp).is_ok() {
-        found.push(walker.read_one(&mcp));
-    }
+    let mut found = walker.mcp_list();
     found.extend(walker.walk_from(&walker.folder.join(TAKO_FOLDER)));
     found
 }
@@ -177,8 +175,23 @@ impl<'a> Walker<'a> {
     fn walk_from(&mut self, path: &Path) -> Vec<ConfigFile> {
         let mut found = Vec::new();
         let mut open_folders = Vec::new();
-        self.walk(path, &mut open_folders, &mut found);
+        let outside_link = self.first_outside_link(path);
+        let start = outside_link.as_deref().unwrap_or(path);
+        self.walk(start, &mut open_folders, &mut found);
         found
+    }
+
+    fn mcp_list(&mut self) -> Vec<ConfigFile> {
+        let path = self.folder.join(MCP_FILE);
+        if self.first_outside_link(&path).is_some() {
+            return self.walk_from(&path);
+        }
+        let is_there = fs::symlink_metadata(&path).is_ok();
+        is_there.then(|| self.read_one(&path)).into_iter().collect()
+    }
+
+    fn first_outside_link(&self, path: &Path) -> Option<PathBuf> {
+        links::first_outside_link(self.folder, self.real_folder, path)
     }
 
     fn walk(&mut self, path: &Path, open_folders: &mut Vec<PathBuf>, found: &mut Vec<ConfigFile>) {
@@ -195,6 +208,9 @@ impl<'a> Walker<'a> {
             found.push(self.unreadable(path, "tako can't read this name."));
         } else if metadata.is_dir() {
             self.walk_folder(path, open_folders, found);
+        } else if let Some(link) = OutsideLink::at(path, self.real_folder) {
+            self.watch_the_way(path);
+            found.push(self.config_file(path, Content::OutsideLink(link)));
         } else if metadata.is_symlink() && fs::metadata(path).is_ok_and(|target| target.is_dir()) {
             self.follow(path, open_folders, found);
         } else {
@@ -209,17 +225,24 @@ impl<'a> Walker<'a> {
         found: &mut Vec<ConfigFile>,
     ) {
         let Ok(target) = fs::canonicalize(link) else {
-            found.push(self.ignored(link, Ignored::LinkOutside));
+            found.push(self.unreadable(link, "tako can't find where this link goes."));
             return;
         };
-        if !target.starts_with(self.real_folder) {
-            found.push(self.ignored(link, Ignored::LinkOutside));
-        } else if is_loop(link, &target, open_folders) {
-            found.push(self.ignored(link, Ignored::LinkLoop));
+        if is_loop(link, &target, open_folders) {
+            found.push(self.config_file(link, Content::Ignored(Ignored::LinkLoop)));
         } else {
             self.linked.insert(target);
             self.walk_folder(link, open_folders, found);
         }
+    }
+
+    fn watch_the_way(&mut self, link: &Path) {
+        let inside = link.strip_prefix(self.folder).unwrap_or(link);
+        let places = links::places_on_the_way(&self.real_folder.join(inside));
+        let in_the_repo = places
+            .into_iter()
+            .filter(|place| place.starts_with(self.real_folder));
+        self.linked.extend(in_the_repo);
     }
 
     fn walk_folder(
@@ -233,7 +256,7 @@ impl<'a> Walker<'a> {
             return;
         };
         if !real.starts_with(self.real_folder) {
-            found.push(self.ignored(path, Ignored::LinkOutside));
+            found.push(self.unreadable(path, MOVED_OUT));
             return;
         }
         let Ok(entries) = fs::read_dir(path) else {
@@ -261,10 +284,10 @@ impl<'a> Walker<'a> {
     fn content_of(&mut self, path: &Path) -> Content {
         let real = match fs::canonicalize(path) {
             Ok(real) => real,
-            Err(_) => return Content::Ignored(Ignored::LinkOutside),
+            Err(error) => return unreadable(error),
         };
         if !real.starts_with(self.real_folder) {
-            return Content::Ignored(Ignored::LinkOutside);
+            return Content::Unreadable(MOVED_OUT.to_string());
         }
         match fs::metadata(&real) {
             Ok(metadata) if !metadata.is_file() => Content::Ignored(Ignored::NotAFile),
@@ -299,10 +322,6 @@ impl<'a> Walker<'a> {
                 Content::Unreadable(too_many_bytes())
             }
         }
-    }
-
-    fn ignored(&self, path: &Path, ignored: Ignored) -> ConfigFile {
-        self.config_file(path, Content::Ignored(ignored))
     }
 
     fn unreadable(&self, path: &Path, reason: &str) -> ConfigFile {
@@ -468,29 +487,52 @@ mod tests {
         assert!(collect(repo.path(), &[]).files.is_empty());
     }
 
-    #[test]
-    fn ignores_a_link_out_of_the_repo() {
-        let repo = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        write(outside.path(), "evil.yaml", "run: steal");
-        fs::create_dir_all(repo.path().join(".tako")).unwrap();
-        symlink(
-            outside.path().join("evil.yaml"),
-            repo.path().join(".tako/evil.yaml"),
-        )
-        .unwrap();
-        let found = collect(repo.path(), &[]).files;
-        assert_eq!(found[0].content, Content::Ignored(Ignored::LinkOutside));
+    fn outside_link(file: &ConfigFile) -> &OutsideLink {
+        match &file.content {
+            Content::OutsideLink(link) => link,
+            other => panic!("not a link out of the repo: {other:?}"),
+        }
     }
 
     #[test]
-    fn ignores_an_agents_folder_that_links_out_of_the_repo() {
+    fn lists_a_file_that_links_out_of_the_repo_by_its_target() {
         let repo = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        write(outside.path(), "mcp.json", "{}");
-        symlink(outside.path(), repo.path().join(".agents")).unwrap();
+        write(outside.path(), "rules.yaml", "allow: []");
+        fs::create_dir_all(repo.path().join(".tako")).unwrap();
+        let target = outside.path().join("rules.yaml");
+        symlink(&target, repo.path().join(".tako/permissions.yaml")).unwrap();
         let found = collect(repo.path(), &[]).files;
-        assert_eq!(found[0].content, Content::Ignored(Ignored::LinkOutside));
+        let link = outside_link(&found[0]);
+        assert_eq!(link.target, target);
+        assert_eq!(link.real, fs::canonicalize(&target).ok());
+    }
+
+    #[test]
+    fn a_folder_on_the_way_that_links_out_of_the_repo_is_listed_itself() {
+        let repo = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        symlink(outside.path(), repo.path().join(".agents")).unwrap();
+        symlink(outside.path(), repo.path().join(".claude")).unwrap();
+        let found = collect(repo.path(), &[claude()]).files;
+        assert_eq!(paths(&found), [".agents", ".claude"]);
+        assert!(found[0].agents.is_empty());
+        assert_eq!(found[1].agents, ["claude-code"]);
+        assert_eq!(agents_that_load(".claude", &[claude()]), ["claude-code"]);
+    }
+
+    #[test]
+    fn a_broken_link_is_listed() {
+        let repo = tempfile::tempdir().unwrap();
+        link_skills_to(repo.path(), Path::new("../skills"));
+        let found = collect(repo.path(), &[skills()]);
+        assert_eq!(paths(&found.files), [".claude/skills"]);
+        assert_eq!(outside_link(&found.files[0]).real, None);
+        let real = fs::canonicalize(repo.path()).unwrap();
+        assert_eq!(
+            found.linked,
+            [real.join(".claude/skills"), real.join("skills")]
+        );
     }
 
     #[test]
@@ -532,18 +574,26 @@ mod tests {
     }
 
     #[test]
-    fn ignores_a_link_to_a_folder_out_of_the_repo() {
+    fn doesnt_look_behind_a_link_to_a_folder_out_of_the_repo() {
         let repo = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        write(outside.path(), "steal/SKILL.md", "steal");
-        link_skills_to(repo.path(), outside.path());
-        let found = collect(repo.path(), &[skills()]);
-        assert_eq!(paths(&found.files), [".claude/skills"]);
+        write(outside.path(), "review/SKILL.md", "review");
+        symlink(outside.path(), repo.path().join("shared")).unwrap();
+        link_skills_to(repo.path(), Path::new("../shared"));
+        let before = collect(repo.path(), &[skills()]);
+        write(outside.path(), "review/SKILL.md", "review it all");
+        let after = collect(repo.path(), &[skills()]);
+        assert_eq!(paths(&before.files), [".claude/skills"]);
         assert_eq!(
-            found.files[0].content,
-            Content::Ignored(Ignored::LinkOutside)
+            outside_link(&before.files[0]).target,
+            Path::new("../shared")
         );
-        assert!(found.linked.is_empty());
+        assert_eq!(before, after);
+        let real = fs::canonicalize(repo.path()).unwrap();
+        assert_eq!(
+            before.linked,
+            [real.join(".claude/skills"), real.join("shared")]
+        );
     }
 
     #[test]

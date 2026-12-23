@@ -42,6 +42,12 @@ fn write(folder: &Path, path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+fn link(target: &Path, link: &Path) {
+    let _ = fs::remove_file(link);
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
 fn off() -> Value {
     json!({ "fake": { "trustWorkspace": false } })
 }
@@ -210,6 +216,37 @@ fn the_prompt_shows_what_changed_in_the_worktree() {
             (LineChange::Added, "npm run format -- src"),
         ]
     );
+}
+
+#[test]
+fn a_link_out_of_the_worktree_asks_when_it_leads_somewhere_else() {
+    let shared = tempfile::tempdir().unwrap();
+    let shared = shared.path().canonicalize().unwrap();
+    let hooks = Path::new(".claude/hooks");
+    let agent =
+        OneAgent::with_profile(Path::new(FAKE_AGENT), &format!("{LOADS}{NEW}{TURN}"), SKIPS);
+    link(&shared.join("first"), &agent.repo.path().join(hooks));
+    commit(agent.repo.path(), "NOTES.md", "Hooks are shared.\n");
+    let arms = agent.open();
+    let session = Session { agent, arms };
+    session.trust_repo();
+
+    let (writer, worktree) = session.start();
+    assert_eq!(session.config_of(&writer), ArmConfig::On);
+    link(&shared.join("second"), &worktree.join(hooks));
+    let reviewer = session.join(&writer);
+    session.asked(&reviewer);
+    let report = session.arms.app.get_repo_trust(&reviewer).unwrap();
+    let change = &report.changes[0];
+    assert_eq!(
+        (change.path.as_path(), change.kind),
+        (hooks, ChangeKind::Changed)
+    );
+    assert_eq!(
+        change.lines[0].text,
+        shared.join("second").display().to_string()
+    );
+    assert!(change.warnings[0].starts_with("This link is broken."));
 }
 
 #[test]

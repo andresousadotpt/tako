@@ -88,6 +88,14 @@ impl FirstLines {
     }
 }
 
+pub fn visible(line: &str) -> String {
+    let mut shown = String::new();
+    for char in line.chars() {
+        push_visible(&mut shown, char);
+    }
+    shown
+}
+
 fn broken(line: &str) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut piece = String::new();

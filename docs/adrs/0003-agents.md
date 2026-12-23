@@ -319,7 +319,7 @@ An agent whose profile has no `untrusted` doesn't start on config you haven't tr
 
 #### Repo config
 
-`repo_config` lists the paths, relative to the repo, of the files and folders the agent loads as its own config. [Repo trust](0014-trust-sandbox.md#repo-trust) hashes them with tako's own files, shows them in the prompt under the agent's name, and asks again when one changes. A folder covers every file in it, and a link to a folder in the repo covers the files behind it. A path that leaves the repo, like `../x` or `/etc/hosts`, breaks the profile.
+`repo_config` lists the paths, relative to the repo, of the files and folders the agent loads as its own config. [Repo trust](0014-trust-sandbox.md#repo-trust) hashes them with tako's own files, shows them in the prompt under the agent's name, and asks again when one changes. A folder covers every file in it, and a link to a folder in the repo covers the files behind it. A link out of the repo covers only [where it leads](../tdds/0006-gates.md#links-out-of-the-repo). A path that leaves the repo, like `../x` or `/etc/hosts`, breaks the profile.
 
 List only files that run or allow something: settings, hooks, hook scripts, MCP lists, rules, skills, commands, and subagents. Leave out instruction files, like `CLAUDE.md` and `AGENTS.md`: the agent reads them as guidance, and they don't run code. A repo with none of these files and no tako files needs no trust, so the agent loads them without `untrusted`.
 
@@ -404,6 +404,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-23:** You decided how repo trust covers a link in `repo_config` that points outside the repo: tako hashes where the link leads, shows it in the prompt, and asks again when it changes. It doesn't read what's behind it. A repo with such a link asks once more. See [TDD 0006](../tdds/0006-gates.md#links-out-of-the-repo).
 - **2026-12-22:** You decided that an agent with no [`untrusted`](#untrusted) doesn't start in a repo you haven't trusted either. So the session folder and the arm's worktree follow the same rule.
 - **2026-12-22:** You decided that tako also checks an agent's `repo_config` in the arm's worktree when the agent starts or its CLI opens, and asks you first if it isn't what you trusted. Until you answer, the arm starts with [`untrusted`](#untrusted). An agent with no `untrusted` doesn't start. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
 - **2026-12-22:** You decided that repo trust also covers Claude Code's hook scripts, the files in `.claude/hooks/`. A repo that has them asks once more. See [Repo config](#repo-config).

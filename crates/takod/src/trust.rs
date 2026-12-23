@@ -4,6 +4,7 @@ pub mod diff;
 pub mod digest;
 pub mod files;
 pub mod history;
+pub mod links;
 pub mod record;
 pub mod shown;
 pub mod summary;

@@ -15,6 +15,7 @@ pub fn content_hash(content: &Content) -> String {
     match content {
         Content::Text(bytes) => bytes_hash(bytes),
         Content::Big { hash } => hash.clone(),
+        Content::OutsideLink(link) => link.hash(),
         Content::Ignored(ignored) => bytes_hash(ignored_marker(*ignored).as_bytes()),
         Content::Unreadable(_) => bytes_hash(b"unreadable"),
     }
@@ -37,7 +38,6 @@ pub fn digest(hashes: &Hashes) -> String {
 
 fn ignored_marker(ignored: Ignored) -> &'static str {
     match ignored {
-        Ignored::LinkOutside => "ignored: link outside",
         Ignored::LinkLoop => "ignored: link loop",
         Ignored::NotAFile => "ignored: not a file",
     }
