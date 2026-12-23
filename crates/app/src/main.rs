@@ -45,6 +45,7 @@ mod session_status;
 mod session_view;
 mod sessions;
 mod shell;
+mod shortcut;
 mod side_pane;
 mod sidebar;
 mod story_body;
@@ -89,6 +90,7 @@ use tako_trace::Output;
 
 use crate::connector::{SocketConnector, start_policy};
 use crate::launch::{Launch, StartMeasure};
+use crate::shortcut::host::Mac;
 
 fn main() -> ExitCode {
     let _trace = tako_trace::init("tako-app", Output::Stderr);
@@ -113,7 +115,7 @@ fn main() -> ExitCode {
     let app = application().with_assets(assets::source());
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
-        theme::syntax::read_yours_from(home, cx);
+        theme::syntax::read_yours_from(home.clone(), cx);
         if let Some(delay) = launch.quit_after {
             quit_after(delay, cx);
         }
@@ -132,7 +134,11 @@ fn main() -> ExitCode {
             None if launch.background => {
                 shell::start_in_background(connector, Rc::new(|cx: &mut App| cx.quit()), cx)
             }
-            None => shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx),
+            None => {
+                let mac = Mac::new(cx);
+                shortcut::start(mac, home, cx);
+                shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx);
+            }
         }
         shell::ask_before_macos_quits_tako(cx);
         if let Err(error) = tray::add(cx) {

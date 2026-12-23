@@ -20,6 +20,7 @@ use crate::workspace::Selection;
 
 mod files;
 mod folders;
+mod panel;
 
 fn press(harness: &Harness, keys: &str, cx: &mut TestAppContext) {
     let window = harness.window(cx);

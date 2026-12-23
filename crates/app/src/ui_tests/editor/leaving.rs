@@ -1,6 +1,8 @@
 use tako_protocol::{RpcError, code};
 
 use super::*;
+use crate::shortcut::fake::FakeHost;
+use crate::ui_tests::shortcut::{give_tako_shortcuts, press_the_shortcut, use_another_app};
 
 fn quit(repo: &Repo, cx: &mut TestAppContext) {
     repo.press("cmd-q", cx);
@@ -66,6 +68,23 @@ fn quitting_lists_every_unsaved_file_and_saves_them(cx: &mut TestAppContext) {
     assert_eq!(repo.on_disk("lib/net.ts"), "one\nmine two\nthree\n");
     assert_eq!(repo.on_disk("lib/time.ts"), "mine sleep\n");
     assert_eq!(repo.harness.quits.get(), 1);
+}
+
+#[gpui::test]
+fn quitting_from_the_panel_asks_about_unsaved_files(cx: &mut TestAppContext) {
+    let host = std::rc::Rc::new(FakeHost::default());
+    give_tako_shortcuts(&host, cx);
+    let repo = with_unsaved_text(cx);
+    use_another_app(&repo.harness, cx);
+    press_the_shortcut(&host, cx);
+    let panel = cx
+        .update(|cx| crate::shell::panel(cx))
+        .expect("the panel isn't open");
+    cx.simulate_keystrokes(panel.into(), "cmd-q");
+    cx.run_until_parked();
+    assert_eq!(repo.asks_about(cx), ["lib/net.ts"]);
+    assert_eq!(repo.harness.quits.get(), 0);
+    assert!(cx.update(|cx| crate::shell::panel(cx)).is_none());
 }
 
 #[gpui::test]

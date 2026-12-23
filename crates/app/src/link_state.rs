@@ -37,6 +37,13 @@ impl BannerAction {
 }
 
 impl LinkState {
+    pub fn takod_cant_answer(self) -> bool {
+        !matches!(
+            self,
+            LinkState::Connecting | LinkState::Connected | LinkState::Reconnecting
+        )
+    }
+
     pub fn banner(self) -> Option<Banner> {
         let (message, action) = match self {
             LinkState::Connecting | LinkState::Connected | LinkState::WaitingForRestartAnswer => {

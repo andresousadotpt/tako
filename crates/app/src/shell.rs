@@ -16,9 +16,12 @@ use crate::connection::{Connection, ConnectionEvent};
 use crate::connector::Connector;
 use crate::editor::question::Leaving;
 use crate::install_cli::{self, InstallError, Installed};
+use crate::palette::panel::{self, PalettePanel};
 use crate::palette::registry::{PaletteAction, When};
+use crate::palette::rows::ListedAction;
+use crate::palette::view::PaletteEvent;
 use crate::workspace::{Selection, Workspace};
-use crate::{actions, appearance, bundle, menus, theme};
+use crate::{actions, appearance, bundle, menus, shortcut, theme};
 
 const OK: &str = "OK";
 const SMALLEST_WIDTH: f32 = 900.;
@@ -59,7 +62,14 @@ pub type QuitApp = Rc<dyn Fn(&mut App)>;
 struct Shell {
     connection: Entity<Connection>,
     window: Option<WindowHandle<Workspace>>,
+    panel: Panel,
     quit: QuitApp,
+}
+
+enum Panel {
+    Closed,
+    Opening,
+    Open(WindowHandle<PalettePanel>),
 }
 
 impl Global for Shell {}
@@ -92,6 +102,7 @@ pub fn set_up(connector: Arc<dyn Connector>, quit: QuitApp, cx: &mut App) {
     cx.set_global(Shell {
         connection,
         window: None,
+        panel: Panel::Closed,
         quit,
     });
 }
@@ -111,18 +122,132 @@ pub fn show_window(cx: &mut App) {
 }
 
 pub fn toggle_palette(cx: &mut App) {
-    cx.defer(|cx| match window(cx) {
-        Some(window) => toggle_palette_in(window, cx),
-        None => {
-            let opening = open_window(cx);
-            cx.spawn(async move |cx| {
-                if let Some(window) = opening.await {
-                    cx.update(|cx| toggle_palette_in(window, cx));
-                }
-            })
-            .detach();
+    cx.defer(|cx| {
+        if take_the_panel_away(cx) {
+            return;
+        }
+        match window(cx) {
+            Some(window) => toggle_palette_in(window, cx),
+            None => {
+                let opening = open_window(cx);
+                cx.spawn(async move |cx| {
+                    if let Some(window) = opening.await {
+                        cx.update(|cx| toggle_palette_in(window, cx));
+                    }
+                })
+                .detach();
+            }
         }
     });
+}
+
+pub fn shortcut_pressed(cx: &mut App) {
+    cx.defer(|cx| {
+        if take_the_panel_away(cx) {
+            return;
+        }
+        match window(cx).filter(|window| is_in_front(*window, cx)) {
+            Some(window) => toggle_palette_in(window, cx),
+            None => open_the_panel(cx),
+        }
+    });
+}
+
+fn is_in_front(window: WindowHandle<Workspace>, cx: &App) -> bool {
+    cx.active_window() == Some(window.into())
+}
+
+fn open_the_panel(cx: &mut App) {
+    if matches!(cx.global::<Shell>().panel, Panel::Opening) {
+        return;
+    }
+    appearance::follow_macos(cx);
+    let connection = connection(cx);
+    let on_screen = window(cx).and_then(|window| Some(window.read(cx).ok()?.on_screen()));
+    let opening = cx.open_window(panel::window_options(cx), move |window, cx| {
+        cx.new(|cx| PalettePanel::new(connection, on_screen, window, cx))
+    });
+    cx.global_mut::<Shell>().panel = Panel::Opening;
+    cx.spawn(async move |cx| {
+        let panel = match opening.await {
+            Ok(panel) => Panel::Open(panel),
+            Err(error) => {
+                eprintln!("tako-app: can't open the command palette: {error}");
+                Panel::Closed
+            }
+        };
+        cx.update(|cx| cx.global_mut::<Shell>().panel = panel);
+    })
+    .detach();
+}
+
+pub fn close_the_panel(cx: &mut App) {
+    cx.defer(|cx| {
+        take_the_panel_away(cx);
+    });
+}
+
+#[cfg(test)]
+pub fn panel(cx: &App) -> Option<WindowHandle<PalettePanel>> {
+    match cx.global::<Shell>().panel {
+        Panel::Open(panel) => Some(panel),
+        Panel::Closed | Panel::Opening => None,
+    }
+}
+
+fn take_the_panel_away(cx: &mut App) -> bool {
+    let Panel::Open(panel) = cx.global::<Shell>().panel else {
+        return false;
+    };
+    cx.global_mut::<Shell>().panel = Panel::Closed;
+    panel
+        .update(cx, |_, window, _| window.remove_window())
+        .is_ok()
+}
+
+pub fn run_from_the_panel(event: PaletteEvent, cx: &mut App) {
+    cx.defer(move |cx| {
+        take_the_panel_away(cx);
+        match event {
+            PaletteEvent::Closed => {}
+            PaletteEvent::ChangeShortcut => shortcut::change(cx),
+            PaletteEvent::RunAction(ListedAction(entry)) => run_action(entry, cx),
+            event => run_in_the_window(event, cx),
+        }
+    });
+}
+
+fn run_action(entry: &'static PaletteAction, cx: &mut App) {
+    let action = (entry.action)();
+    if actions::run_with_no_window(action.as_ref(), cx) {
+        return;
+    }
+    let closes_the_window = action.partial_eq(&CloseWindow);
+    let event = PaletteEvent::RunAction(ListedAction(entry));
+    match window(cx) {
+        Some(window) if closes_the_window => run_in(window, &event, cx),
+        None if closes_the_window => {}
+        _ => run_in_the_window(event, cx),
+    }
+}
+
+fn run_in_the_window(event: PaletteEvent, cx: &mut App) {
+    let window = main_window(cx);
+    cx.spawn(async move |cx| {
+        if let Some(window) = window.await {
+            activate(window, cx);
+            cx.update(|cx| run_in(window, &event, cx));
+        }
+    })
+    .detach();
+}
+
+fn run_in(window: WindowHandle<Workspace>, event: &PaletteEvent, cx: &mut App) {
+    window
+        .update(cx, |workspace, window, cx| {
+            workspace.run_from_the_panel(event, window, cx)
+        })
+        .ok();
 }
 
 fn toggle_palette_in(window: WindowHandle<Workspace>, cx: &mut App) {
@@ -155,15 +280,18 @@ pub fn ask_before_macos_quits_tako(cx: &mut App) {
 }
 
 fn leave(leaving: Leaving, with_no_window: fn(&mut App), cx: &mut App) {
-    cx.defer(move |cx| match window(cx) {
-        Some(window) => {
-            window
-                .update(cx, |workspace, window, cx| {
-                    workspace.leave(leaving, window, cx)
-                })
-                .ok();
+    cx.defer(move |cx| {
+        take_the_panel_away(cx);
+        match window(cx) {
+            Some(window) => {
+                window
+                    .update(cx, |workspace, window, cx| {
+                        workspace.leave(leaving, window, cx)
+                    })
+                    .ok();
+            }
+            None => with_no_window(cx),
         }
-        None => with_no_window(cx),
     });
 }
 

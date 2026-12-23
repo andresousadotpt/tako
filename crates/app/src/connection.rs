@@ -60,6 +60,7 @@ use crate::menus;
 use crate::parts::repo_badge;
 use crate::pull_requests::flow::PushFlow;
 use crate::retry::RetryPlan;
+use crate::shortcut;
 use crate::theme::syntax::{self, Picked};
 use crate::theme::{
     self,
@@ -941,6 +942,7 @@ impl Connection {
         theme::choose_fonts(Fonts::from_settings(values), cx);
         self.loading_syntax_themes = syntax::load(Picked::from_settings(values), cx);
         menus::set(cx);
+        shortcut::use_setting(values.get(shortcut::SETTING), cx);
         self.appearance_shown = shown;
         self.your_model = values
             .get(YOUR_MODEL)
@@ -1105,7 +1107,7 @@ impl Connection {
             }
             method::SETTINGS_CHANGED => {
                 if read_params::<SettingsChanged>(notification.params)
-                    .is_some_and(|changed| touches_theme(&changed))
+                    .is_some_and(|changed| touches_the_app(&changed))
                 {
                     self.load_settings(cx);
                 }
@@ -1209,6 +1211,9 @@ impl Connection {
 
     fn set_state(&mut self, state: LinkState, cx: &mut Context<Connection>) {
         self.state = state;
+        if state.takod_cant_answer() {
+            shortcut::use_the_default_until_settings_arrive(cx);
+        }
         cx.notify();
     }
 }
@@ -1254,18 +1259,19 @@ async fn keep_trying(
     }
 }
 
-const THEME_SETTINGS: [&str; 4] = [
+const SETTINGS_THE_APP_USES: [&str; 5] = [
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,
     syntax_themes::SETTING,
+    shortcut::SETTING,
 ];
 
-fn touches_theme(changed: &SettingsChanged) -> bool {
+fn touches_the_app(changed: &SettingsChanged) -> bool {
     changed.keys.is_empty()
         || changed.keys.iter().any(|key| {
             key.first()
-                .is_some_and(|name| THEME_SETTINGS.contains(&name.as_str()))
+                .is_some_and(|name| SETTINGS_THE_APP_USES.contains(&name.as_str()))
         })
 }
 

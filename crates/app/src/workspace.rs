@@ -33,13 +33,13 @@ use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::PickedFile;
-use crate::palette::view::{PaletteEvent, PaletteView};
+use crate::palette::view::{OnScreen, PaletteEvent, PaletteView, Place};
 use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
-use crate::{appearance, labels, main_area, shell};
+use crate::{appearance, labels, main_area, shell, shortcut};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Selection {
@@ -399,10 +399,9 @@ impl Workspace {
         let terminal = pane.read(cx).terminal().clone();
         terminal.update(cx, |tab, cx| tab.close_menu(window, cx));
         let had_focus = window.focused(cx);
-        let shown = self.selection.clone();
         let connection = self.connection.clone();
-        let session_view = self.session_view.clone();
-        let view = cx.new(|cx| PaletteView::new(connection, session_view, shown, window, cx));
+        let on_screen = Some(self.on_screen());
+        let view = cx.new(|cx| PaletteView::new(connection, on_screen, Place::Overlay, window, cx));
         let events = cx.subscribe_in(&view, window, |workspace, _, event, window, cx| {
             workspace.on_palette_event(event, window, cx)
         });
@@ -414,6 +413,13 @@ impl Workspace {
         cx.notify();
     }
 
+    pub fn on_screen(&self) -> OnScreen {
+        OnScreen {
+            selection: self.selection.clone(),
+            session_view: self.session_view.clone(),
+        }
+    }
+
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let Some(palette) = self.palette.take() else {
             return;
@@ -423,6 +429,18 @@ impl Workspace {
             .unwrap_or_else(|| self.focus_handle.clone())
             .focus(window, cx);
         cx.notify();
+    }
+
+    pub fn run_from_the_panel(
+        &mut self,
+        event: &PaletteEvent,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let runs_an_action = matches!(event, PaletteEvent::RunAction(_));
+        if !(runs_an_action && self.has_a_question(cx)) {
+            self.on_palette_event(event, window, cx);
+        }
     }
 
     fn on_palette_event(
@@ -441,6 +459,8 @@ impl Workspace {
         }
         match event {
             PaletteEvent::Closed => {}
+            PaletteEvent::ChangeShortcut => shortcut::change(cx),
+            PaletteEvent::PickTaskFolder { text } => self.pick_task_folder(text, window, cx),
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
             PaletteEvent::OpenFile(PickedFile { session, path }) => {
@@ -464,6 +484,16 @@ impl Workspace {
             PaletteEvent::OpenSession(session) => {
                 self.go_to(Selection::Session(session.clone()), window, cx)
             }
+        }
+    }
+
+    fn pick_task_folder(&mut self, text: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.open_palette(window, cx);
+        if let Some(palette) = &self.palette {
+            palette.view.update(cx, |palette, cx| {
+                palette.type_text(text, window, cx);
+                palette.pick_task_folder(cx);
+            });
         }
     }
 
@@ -689,6 +719,7 @@ impl Workspace {
         }
         self.close_palette(window, cx);
         window.activate_window();
+        cx.activate(true);
         self.save_question.update(cx, |question, cx| {
             question.ask(leaving, unsaved, window, cx)
         });

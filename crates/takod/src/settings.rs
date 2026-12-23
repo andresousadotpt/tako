@@ -197,6 +197,12 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_off_is_false_for_the_app() {
+        let (_folder, store) = store_with("open_from_any_app: off\n");
+        assert_eq!(store.snapshot().values, json!({"open_from_any_app": false}));
+    }
+
+    #[test]
     fn a_missing_file_has_no_settings() {
         let folder = tempfile::tempdir().unwrap();
         let mut store = SettingsStore::new(folder.path().join("settings.yaml"));

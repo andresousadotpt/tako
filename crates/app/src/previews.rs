@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext, HeadlessAppContext, Render, WindowHandle, px, size};
+use gpui::{AnyWindowHandle, AppContext, HeadlessAppContext, Render, WindowHandle, px, size};
 use gpui_component::ThemeMode;
 
 use std::rc::Rc;
@@ -24,6 +24,9 @@ use crate::pages::Page;
 use crate::parts::sheet::{self, PartsSheet};
 use crate::session_view::Target;
 use crate::shell;
+use crate::shortcut;
+use crate::shortcut::fake::FakeHost;
+use crate::shortcut::host::Refusal;
 use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
@@ -34,6 +37,7 @@ mod editor;
 mod message_links;
 mod model_names;
 mod no_remote;
+mod palette_shortcut;
 mod plan;
 pub mod pull_requests;
 pub mod right_pane;
@@ -80,14 +84,7 @@ fn render<V: Render + 'static>(
         .open_window(size(px(width), px(height)), |_, cx| cx.new(|_| build()))
         .expect("can't open the headless window");
     cx.run_until_parked();
-    let image = cx
-        .capture_screenshot(window.into())
-        .expect("can't render the window");
-    Picture {
-        width: image.width(),
-        height: image.height(),
-        pixels: image.into_raw(),
-    }
+    picture_of(&mut cx, window.into())
 }
 
 fn read_png(path: &Path) -> Picture {
@@ -179,18 +176,21 @@ fn preview<V: Render + 'static>(
     height: f32,
     build: impl Fn() -> V + Clone + 'static,
 ) {
-    let folder = output_folder();
     let light = render(ThemeMode::Light, width, height, build.clone());
     let dark = render(ThemeMode::Dark, width, height, build);
-    write_png(&light, &folder.join(format!("{name}-light.png")));
-    write_png(&dark, &folder.join(format!("{name}-dark.png")));
+    write_pictures(name, mockup, &light, &dark, &output_folder());
+}
+
+fn write_pictures(name: &str, mockup: &str, light: &Picture, dark: &Picture, folder: &Path) {
+    write_png(light, &folder.join(format!("{name}-light.png")));
+    write_png(dark, &folder.join(format!("{name}-dark.png")));
     let mockup = read_png(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(MOCKUPS)
             .join(mockup),
     );
     write_png(
-        &side_by_side(&mockup, &half_size(&light)),
+        &side_by_side(&mockup, &half_size(light)),
         &folder.join(format!("{name}-side-by-side.png")),
     );
 }
@@ -473,6 +473,7 @@ enum PaletteState {
     TakodDown,
     ListsFolders(&'static str),
     PickedTheFolder(&'static str),
+    ShortcutRefused(Refusal),
 }
 
 impl Screen {
@@ -514,6 +515,11 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
     takod.set_settings_file(appearance_setting(mode));
     let fake = Arc::new(FakeConnector::new(takod.clone(), true));
     let connector: Arc<dyn Connector> = fake.clone();
+    if let PaletteState::ShortcutRefused(refusal) = palette_state {
+        let host = Rc::new(FakeHost::default());
+        host.refuses.set(Some(refusal));
+        cx.update(|cx| shortcut::start(host, "/Users/example/.tako".into(), cx));
+    }
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
@@ -643,8 +649,12 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
             cx.run_until_parked();
         }
     }
+    picture_of(&mut cx, window.into())
+}
+
+fn picture_of(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> Picture {
     let image = cx
-        .capture_screenshot(window.into())
+        .capture_screenshot(window)
         .expect("can't render the window");
     Picture {
         width: image.width(),

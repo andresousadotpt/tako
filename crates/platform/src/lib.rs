@@ -11,6 +11,12 @@ pub mod pty;
 pub mod quit_event;
 pub mod running;
 pub mod sandbox;
+#[cfg(target_os = "macos")]
+pub mod screen;
 pub mod secrets;
+#[cfg(target_os = "macos")]
+pub mod shown_once;
 pub mod system;
 pub mod system_protection;
+#[cfg(target_os = "macos")]
+pub mod window_shadow;

@@ -91,6 +91,24 @@ pub fn register(cx: &mut App) {
     cx.on_action(|_: &UseDarkAppearance, cx| use_appearance(Appearance::Dark, cx));
 }
 
+pub fn run_with_no_window(action: &dyn Action, cx: &mut App) -> bool {
+    let action = action.as_any();
+    if action.is::<Quit>() {
+        shell::quit(cx);
+    } else if action.is::<StopAllAndQuit>() {
+        shell::stop_all_and_quit(cx);
+    } else if action.is::<UseSameAppearanceAsMacOs>() {
+        use_appearance(Appearance::SameAsMacOs, cx);
+    } else if action.is::<UseLightAppearance>() {
+        use_appearance(Appearance::Light, cx);
+    } else if action.is::<UseDarkAppearance>() {
+        use_appearance(Appearance::Dark, cx);
+    } else {
+        return false;
+    }
+    true
+}
+
 fn free_the_key_of_text_search(cx: &mut App) {
     let replace = Unbind(Replace.name().into());
     cx.bind_keys([KeyBinding::new("cmd-shift-f", replace, Some("Input"))]);

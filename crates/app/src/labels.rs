@@ -1,3 +1,4 @@
+use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -129,6 +130,20 @@ pub const PICK_HINT: &str = "↵ pick";
 pub const PICK_A_FOLDER_HINT: &str = "↵ pick a folder";
 pub const BACK_HINT: &str = "Esc back";
 pub const TAB_TO_CHANGE: &str = "Tab to change";
+pub const CHANGE_SHORTCUT: &str = "Change shortcut";
+
+pub fn now_opens_tako(shortcut: &impl fmt::Display) -> String {
+    format!("{shortcut} now opens tako.")
+}
+
+pub fn another_app_uses(shortcut: &impl fmt::Display) -> String {
+    format!("Another app uses {shortcut}.")
+}
+
+pub fn macos_refused(shortcut: &impl fmt::Display) -> String {
+    format!("macOS refused {shortcut}.")
+}
+
 pub const FOLDERS_PLACEHOLDER: &str = "Search your folders…";
 pub const WHAT_ARE_WE_WORKING_ON: &str = "What are we working on?";
 pub const NO_FOLDER_YET: &str =

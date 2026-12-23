@@ -25,6 +25,7 @@ use crate::link_state::LinkState;
 use crate::pages::Page;
 use crate::palette::files::{Answer, FileQuery, FileSearch};
 use crate::palette::list::RowScroll;
+use crate::palette::panel;
 use crate::palette::registry::{Now, When};
 use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
 use crate::palette::rows::{
@@ -34,6 +35,7 @@ use crate::parts::button::shortcut_hint;
 use crate::parts::key_cap::key_cap;
 use crate::session_status;
 use crate::session_view::SessionView;
+use crate::shortcut;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::workspace::Selection;
@@ -63,6 +65,10 @@ const KEY_CONTEXT: &str = "CommandPalette";
 const FIELD_CONTEXT: Option<&str> = Some("CommandPalette > Input");
 const WORKSPACE_CONTEXT: &str = "Workspace";
 
+pub fn tallest_card() -> Pixels {
+    BORDER * 2. + FIELD_HEIGHT + ERROR_HEIGHT + LIST_PADDING * 2. + LIST_ROOM + FOOTER_HEIGHT
+}
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPrevious, FIELD_CONTEXT),
@@ -81,6 +87,28 @@ pub enum PaletteEvent {
     OpenSession(SessionId),
     OpenFile(PickedFile),
     StartTask { session: SessionId, prompt: String },
+    PickTaskFolder { text: String },
+    ChangeShortcut,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Overlay,
+    Panel,
+}
+
+impl Place {
+    fn room_above(self) -> Pixels {
+        match self {
+            Place::Overlay => TOP,
+            Place::Panel => panel::ABOVE,
+        }
+    }
+}
+
+pub struct OnScreen {
+    pub selection: Selection,
+    pub session_view: Entity<SessionView>,
 }
 
 #[derive(Clone)]
@@ -98,7 +126,8 @@ struct FolderList {
 
 pub struct PaletteView {
     connection: Entity<Connection>,
-    session_view: Entity<SessionView>,
+    place: Place,
+    session_view: Option<Entity<SessionView>>,
     session: Option<SessionId>,
     on_new_session_page: bool,
     field: Entity<InputState>,
@@ -113,6 +142,7 @@ pub struct PaletteView {
     files: FileSearch,
     enter_waits: Option<Task<()>>,
     you_picked_the_row: bool,
+    says_what_opens_tako: bool,
     scroll: RowScroll,
     _subscriptions: Vec<Subscription>,
 }
@@ -122,8 +152,8 @@ impl EventEmitter<PaletteEvent> for PaletteView {}
 impl PaletteView {
     pub fn new(
         connection: Entity<Connection>,
-        session_view: Entity<SessionView>,
-        shown: Selection,
+        on_screen: Option<OnScreen>,
+        place: Place,
         window: &mut Window,
         cx: &mut Context<PaletteView>,
     ) -> PaletteView {
@@ -138,13 +168,17 @@ impl PaletteView {
                 }
             }),
         ];
-        let on_new_session_page = shown == Selection::Home;
-        let session = match shown {
-            Selection::Session(session) => Some(session),
-            Selection::Home | Selection::Page(_) => None,
+        let (selection, session_view) = on_screen
+            .map(|shown| (shown.selection, shown.session_view))
+            .unzip();
+        let on_new_session_page = selection == Some(Selection::Home);
+        let session = match selection {
+            Some(Selection::Session(session)) => Some(session),
+            Some(Selection::Home | Selection::Page(_)) | None => None,
         };
         let mut palette = PaletteView {
             connection,
+            place,
             session_view,
             session,
             on_new_session_page,
@@ -160,6 +194,7 @@ impl PaletteView {
             files: FileSearch::default(),
             enter_waits: None,
             you_picked_the_row: false,
+            says_what_opens_tako: shortcut::say_once_what_opens_tako(cx),
             scroll: RowScroll::default(),
             _subscriptions: subscriptions,
         };
@@ -279,11 +314,17 @@ impl PaletteView {
     }
 
     fn now(&self, cx: &App) -> Now {
-        let session_view = self.session_view.read(cx);
-        Now {
+        let anywhere = Now {
             linked: self.linked(cx),
             on_new_session_page: self.on_new_session_page,
             session_open: self.session.is_some(),
+            ..Now::default()
+        };
+        let Some(session_view) = &self.session_view else {
+            return anywhere;
+        };
+        let session_view = session_view.read(cx);
+        Now {
             has_an_arm: session_view.has_an_arm(cx),
             arm_running: session_view.has_a_running_arm(cx),
             arm_works: self
@@ -293,6 +334,7 @@ impl PaletteView {
             modes: session_view.offered_modes(),
             why_no_mode: session_view.why_a_mode_isnt_offered(cx),
             open_code: session_view.open_code(cx),
+            ..anywhere
         }
     }
 
@@ -585,8 +627,13 @@ impl PaletteView {
         }));
     }
 
-    fn pick_task_folder(&mut self, cx: &mut Context<PaletteView>) {
+    pub fn pick_task_folder(&mut self, cx: &mut Context<PaletteView>) {
         if self.opening.is_some() {
+            return;
+        }
+        if self.place == Place::Panel {
+            let text = self.field.read(cx).value().to_string();
+            cx.emit(PaletteEvent::PickTaskFolder { text });
             return;
         }
         let picking = cx.prompt_for_paths(PathPromptOptions {
@@ -696,7 +743,9 @@ impl PaletteView {
             })
             .collect();
         let error = self.error.as_ref().map_or(px(0.), |_| ERROR_HEIGHT);
-        let taken = TOP + FIELD_HEIGHT + error + LIST_PADDING * 2. + FOOTER_HEIGHT + BELOW_THE_CARD;
+        let above = self.place.room_above();
+        let taken =
+            above + FIELD_HEIGHT + error + LIST_PADDING * 2. + FOOTER_HEIGHT + BELOW_THE_CARD;
         let free = window.viewport_size().height - taken;
         self.scroll
             .fit(heights, free.clamp(HEADING_HEIGHT + ROW_HEIGHT, LIST_ROOM));
@@ -855,6 +904,21 @@ impl PaletteView {
                     .into_iter()
                     .map(|hint| shortcut_hint(hint, cx)),
             )
+            .children(
+                self.shortcut_note(cx)
+                    .map(|note| render_shortcut_note(note, cx)),
+            )
+    }
+
+    pub fn shortcut_note(&self, cx: &App) -> Option<String> {
+        shortcut::why_it_doesnt_work(cx).or_else(|| {
+            let opens_tako = shortcut::what_opens_tako(cx);
+            opens_tako.filter(|_| self.says_what_opens_tako)
+        })
+    }
+
+    pub fn is_starting_something(&self) -> bool {
+        self.opening.is_some() || self.enter_waits.is_some()
     }
 
     pub fn footer_hints(&self) -> Vec<&'static str> {
@@ -868,6 +932,28 @@ impl PaletteView {
             .chain(picks_folders.then_some(labels::BACK_HINT))
             .collect()
     }
+}
+
+fn render_shortcut_note(note: String, cx: &Context<PaletteView>) -> impl IntoElement {
+    div()
+        .debug_selector(|| "palette-shortcut-note".to_string())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .ml_auto()
+        .child(shortcut_hint(note, cx))
+        .child(
+            div()
+                .id("change-shortcut")
+                .debug_selector(|| "change-shortcut".to_string())
+                .role(Role::Link)
+                .cursor_pointer()
+                .text_role(TextRole::Section, cx)
+                .text_color(hsla(cx.palette().tako_blue_text))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(PaletteEvent::ChangeShortcut)))
+                .child(labels::CHANGE_SHORTCUT),
+        )
 }
 
 fn enter_hint(pick: &Pick) -> &'static str {

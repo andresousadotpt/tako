@@ -90,7 +90,7 @@ One view, two places to show it. The app ranks what it holds in memory. `takod` 
 
 ### The global shortcut
 
-**How it registers.** `shortcut.rs` makes one `GlobalHotKeyManager` on the main thread when the app starts, and registers ⌥ Space. The crate calls macOS's `RegisterEventHotKey`. Its event handler sends to a channel, and a GPUI task reads it, like `tray.rs` does for menu clicks. Only key down counts.
+**How it registers.** `shortcut.rs` makes one `GlobalHotKeyManager` on the main thread when the app starts. It registers ⌥ Space when your settings arrive, so `off` or your own shortcut never takes ⌥ Space first. With `takod` down, it registers the default. The crate calls macOS's `RegisterEventHotKey`. Its event handler sends to a channel, and a GPUI task reads it, like `tray.rs` does for menu clicks. Only key down counts.
 
 **Permission.** None. The crate reads the keyboard through an event tap for media keys alone, and only that would need one `[AI INFERRED]`. With `RegisterEventHotKey`, macOS tells tako about this one shortcut and no other key.
 
@@ -100,7 +100,7 @@ One view, two places to show it. The app ranks what it holds in memory. `takod` 
 open_from_any_app: alt-space
 ```
 
-It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`, tako drops the old shortcut and registers the new one. A value tako can't read counts as the default, and goes to the log. Settings › General gets the row in [#12](https://github.com/andresousadotpt/tako/issues/12).
+It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. YAML reads a bare `off` as `false`, and both turn it off. A media key and `fn` don't work: a media key would need a permission. A letter is the key at that place on a US keyboard, so another layout can have another letter there `[AI INFERRED]`. On `settings.changed`, tako drops the old shortcut and registers the new one. A value tako can't read counts as the default, and goes to the log. Settings › General gets the row in [#12](https://github.com/andresousadotpt/tako/issues/12).
 
 **What ⌥ Space does:**
 
@@ -115,21 +115,39 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 **When another app holds ⌥ Space.** This is common: it's the default in Raycast, and in ChatGPT's Mac app.
 
 - `global-hotkey` asks for the shortcut as **exclusive**: no other app gets the key while tako holds it.
-- If macOS refuses, tako gets `AlreadyRegistered`. ⌘K still works. The palette's footer says "Another app uses ⌥ Space. **Change shortcut**". The link opens Settings › General, or `settings.yaml` until #12. tako tries again on each start and each change of the setting.
-- If macOS accepts, tako may take the key from the other app with no warning. Apple's header says two different things here: one part says any earlier registration gives an error, another says only an exclusive one does. Step 6 tests it with a real app that holds ⌥ Space.
+- If the other app's shortcut is exclusive too, macOS refuses tako's, and tako gets `AlreadyRegistered`. ⌘K still works. The palette's footer says "Another app uses ⌥ Space. **Change shortcut**". The link opens Settings › General, or `settings.yaml` until #12. tako tries again on each start and each change of the setting.
+- If the other app's shortcut is a normal one, macOS accepts both, and tako can't tell. Apple's header says that an exclusive shortcut keeps the key from normal ones, so tako should get the key `[AI INFERRED]`.
 
-**Shortcuts with only ⌥.** macOS 15.0 refused them with error -9868. An Apple engineer said macOS 15.2 allows them again, and a report to Apple says only sandboxed apps were hit. tako isn't an App Sandbox app ([ADR 0008](../adrs/0008-release.md)), so ⌥ Space should work on every macOS tako supports `[AI INFERRED]`. Any other error shows "macOS refused ⌥ Space. **Change shortcut**".
+A small program that held ⌥ Space showed this on macOS 26.5.1, on 2026-12-23:
+
+| Registered first | Registered second | macOS's answer to the second         |
+| ---------------- | ----------------- | ------------------------------------ |
+| Normal           | Normal            | Accepted                             |
+| Normal           | Exclusive         | Accepted                             |
+| Exclusive        | Normal            | Accepted                             |
+| Exclusive        | Exclusive         | Refused, -9878 (`AlreadyRegistered`) |
+
+When the first program ended, macOS accepted the shortcut again. tako itself gave the same answers with that program started first. The test didn't press the key, and it didn't use Raycast or ChatGPT.
+
+**Shortcuts with only ⌥.** macOS 15.0 refused them with error -9868. An Apple engineer said macOS 15.2 allows them again, and a report to Apple says only sandboxed apps were hit. tako isn't an App Sandbox app ([ADR 0008](../adrs/0008-release.md)), so ⌥ Space should work on every macOS tako supports `[AI INFERRED]`. On macOS 26.5.1 it registers, and the same call from a program in a sandbox got -9868. Any other error shows "macOS refused ⌥ Space. **Change shortcut**".
 
 **What you lose.** ⌥ Space types a non-breaking space in most apps. While tako holds it, it doesn't `[AI INFERRED]`.
 
-**One tako at a time.** Measure runs and tests never register it. With two copies of tako running, the second gets `AlreadyRegistered`.
+**The first time.** The first palette you open after tako gets the shortcut says "⌥ Space now opens tako. **Change shortcut**" in its footer, once. The app keeps that in macOS's user defaults, because only `takod` writes in `~/.tako`.
+
+**One tako at a time.** Measure runs, `--background`, and tests never register it, and `make check-speed` turns it off in its own home. With two copies of tako running, the second gets `AlreadyRegistered`.
 
 ### Overlay and panel
 
 - **Overlay.** `Workspace` draws the view over itself: 600 px wide, 150 px from the top, on the `dim` color of [TDD 0009](0009-theme.md#color-roles). It doesn't use gpui-component's `Dialog`, which needs its `Root` view. Closing it gives the focus back to what had it, so a half-written prompt stays.
-- **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. It closes on Esc, on ⌥ Space, and when it loses the focus. It's a new view each time, so it always opens empty.
-- **Enter in the panel** closes it. If the row needs the main window, tako opens or shows that window, brings tako to the front, and runs the row there.
-- **A click outside the card** closes the overlay. It doesn't reach what's below.
+- **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. The card is centered, 150 px from the top of the screen. tako turns off the shadow macOS adds, because it draws a box around the clear part. It's a new view each time, so it always opens empty.
+- **What closes the panel:** Esc, ⌥ Space, ⌘K, Cmd+W, a click outside the card, and losing the focus. If you leave while a task starts, the panel stays until the task has started, so an error isn't lost.
+- **Enter in the panel** closes it. If the row needs the main window, tako opens or shows that window, brings tako to the front, and runs the row there. Quit, Stop all and quit, and the appearance actions need no window.
+- **Close window in the panel** closes the main window and leaves the other app in front. With no window open, it does nothing.
+- **Pick a folder in the panel:** macOS's folder picker opens from the main window, with your text in its palette.
+- **A question in the main window,** like the one about unsaved files, comes first. An action you pick in the panel then only shows that window.
+- **Cmd+Q in the panel** quits tako. With unsaved files, tako comes to the front and asks first.
+- **A click outside the card** closes the overlay too. It doesn't reach what's below.
 - **⌘K works everywhere in the app,** also in the composer. A second ⌘K closes the palette. View › **Command palette** and the magnifier next to "tako" in the sidebar open it too.
 
 ### What the palette lists
@@ -380,11 +398,20 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 - **Tests:**
     - **Unit, search:** the order for exact, start, and fuzzy matches. Ties. Several words. No match. Text that isn't ASCII.
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
-    - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
+    - **Unit, shortcut:** `alt-space`, `off`, YAML's `false`, a key alone, a media key, and a bad value.
     - **Socket:** `repo.list` with two folders of one repo, with the cache deleted, and with `last_used` for a folder outside a repo. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
     - **Unit, file lists:** the limit, with a small one that the test sets. A folder with exactly that many files isn't cut short.
     - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Enter opens a file, also in a session that isn't on screen. A fast Enter waits for the files. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. A gray action says why, and **Add a folder** works on the New session page. Every `tako` action is in the registry or left out by name.
+    - **UI, with a fake shortcut:** in another app the panel opens, and in tako the overlay does. Each way to close the panel. Rows that need the main window, and rows that don't. The two refusals, the first-time text, and a changed setting.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
+
+**What ran on a real Mac on 2026-12-23,** with a debug build that opened the panel by itself:
+
+- The panel opened over another app, with the main window closed and with it open. The other app stayed in front, and the panel had the keyboard 36 to 82 ms after the call, in four runs.
+- A row that needs the main window brought tako to the front.
+- macOS's own shadow drew a box around the card. It's gone since tako turns it off.
+
+**Not run yet:** a real press of ⌥ Space, a full-screen app, a second screen, typing in the other app after Esc, Cmd+Q, and Raycast or ChatGPT next to tako.
 
 ## Plan
 
@@ -403,7 +430,8 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-No open questions.
+- **Close window with no window open.** The row shows in the panel and does nothing. Should it hide, or show in gray with a reason? No drawing shows either.
+- **Another app with a normal shortcut.** macOS doesn't tell tako, so no text can warn you. Is the first-time text enough?
 
 What @andresousadotpt decided on 2026-12-23, with screens 191 and 193:
 

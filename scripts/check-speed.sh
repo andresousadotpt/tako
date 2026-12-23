@@ -98,6 +98,7 @@ check_typing() {
 start_takod() {
     local bin=$1
     mkdir -p "$TAKO_HOME" "$SAMPLE_FOLDER"
+    echo "open_from_any_app: off" >"$TAKO_HOME/settings.yaml"
     "$bin/takod" &
     takod_pid=$!
     for _ in $(seq 100); do

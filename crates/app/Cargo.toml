@@ -29,6 +29,7 @@ agent-client-protocol-schema.workspace = true
 blake3.workspace = true
 editor-lsp-types.workspace = true
 futures.workspace = true
+global-hotkey.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true
 gpui-component = { workspace = true, features = [
