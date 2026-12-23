@@ -13,10 +13,12 @@ use tako_protocol::arm::ArmTurnEnded;
 use tako_protocol::mcp_server::{
     DeliveryState, McpScope, McpServerAddParams, McpServerList, McpServerRemoveParams,
 };
+use tako_protocol::storage::FileError;
 use tako_protocol::trust::{RepoTrustNotice, TrustState};
 use tako_protocol::{code, method};
 use tako_testkit::{MemorySecretStore, TempHome, sample};
 
+const IGNORED_LINK: &str = "This link points outside the repo. tako ignores it.";
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const SKIPS_REPO_CONFIG: &str = "untrusted: { meta: { fake.trustWorkspace: false } }\n";
 const TAKO_CLI: &str = env!("CARGO_BIN_EXE_tako-cli");
@@ -392,6 +394,53 @@ fn a_repo_server_cant_hold_a_keychain_value() {
     let refused = rpc_error(setup.arms.app.add_mcp_server(&params));
     assert_eq!(refused.code, code::INVALID_PARAMS);
     assert!(!setup.folder().join(".agents/mcp.json").exists());
+}
+
+fn move_out_of_the_repo(setup: &Setup, moved: &str) -> tempfile::TempDir {
+    let outside = tempfile::tempdir().unwrap();
+    let (from, to) = (setup.folder().join(moved), outside.path().join("moved"));
+    fs::rename(&from, &to).unwrap();
+    std::os::unix::fs::symlink(&to, &from).unwrap();
+    outside
+}
+
+fn tako_ignores_repo_servers_behind_a_link(moved: &str) {
+    let servers = json!({ "api": stdio(FAKE_AGENT, &["api"]) });
+    let setup = start(json!({}), Some(servers), "");
+    let outside = move_out_of_the_repo(&setup, moved);
+    setup.trust();
+    assert!(setup.servers_of_next_arm().is_empty());
+    let app = &setup.arms.app;
+    let list = app.list_mcp_servers(Some(&setup.arms.session)).unwrap();
+    assert!(list.servers.iter().all(|row| row.scope != McpScope::Repo));
+    assert_eq!(list.broken[0].message, IGNORED_LINK);
+
+    let refused = rpc_error(app.add_mcp_server(&McpServerAddParams {
+        scope: McpScope::Repo,
+        folder: Some(setup.folder().to_path_buf()),
+        name: "docs".to_string(),
+        server: stdio(FAKE_AGENT, &["docs"]),
+    }));
+    assert_eq!(refused.code, code::MCP_FILE_BROKEN);
+    let why: FileError = refused.data_as().unwrap();
+    assert_eq!(why.message, IGNORED_LINK);
+    assert!(outside.path().join("moved").exists());
+    assert!(setup.folder().join(moved).is_symlink());
+    assert!(
+        !fs::read_to_string(setup.folder().join(".agents/mcp.json"))
+            .unwrap()
+            .contains("docs")
+    );
+}
+
+#[test]
+fn tako_ignores_a_server_list_that_links_out_of_the_repo() {
+    tako_ignores_repo_servers_behind_a_link(".agents/mcp.json");
+}
+
+#[test]
+fn tako_ignores_a_server_list_in_a_folder_that_links_out_of_the_repo() {
+    tako_ignores_repo_servers_behind_a_link(".agents");
 }
 
 #[test]

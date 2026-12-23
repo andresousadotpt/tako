@@ -191,7 +191,8 @@ impl<'a> Walker<'a> {
     }
 
     fn first_outside_link(&self, path: &Path) -> Option<PathBuf> {
-        links::first_outside_link(self.folder, self.real_folder, path)
+        let (place, _) = links::first_outside_link(self.folder, self.real_folder, path)?;
+        Some(place)
     }
 
     fn walk(&mut self, path: &Path, open_folders: &mut Vec<PathBuf>, found: &mut Vec<ConfigFile>) {

@@ -64,13 +64,23 @@ impl OutsideLink {
     }
 }
 
-pub fn first_outside_link(folder: &Path, real_folder: &Path, path: &Path) -> Option<PathBuf> {
+pub fn first_outside_link(
+    folder: &Path,
+    real_folder: &Path,
+    path: &Path,
+) -> Option<(PathBuf, OutsideLink)> {
     let inside = path.strip_prefix(folder).ok()?;
     let mut reached = folder.to_path_buf();
     inside.components().find_map(|part| {
         reached.push(part);
-        OutsideLink::at(&reached, real_folder).map(|_| reached.clone())
+        OutsideLink::at(&reached, real_folder).map(|link| (reached.clone(), link))
     })
+}
+
+pub fn why_tako_ignores(folder: &Path, file: &Path) -> Option<&'static str> {
+    let real_folder = fs::canonicalize(folder).ok()?;
+    let (_, link) = first_outside_link(folder, &real_folder, file)?;
+    Some(link.warning(false))
 }
 
 pub fn places_on_the_way(link: &Path) -> Vec<PathBuf> {
@@ -225,11 +235,28 @@ mod tests {
     fn finds_the_link_that_a_path_goes_through() {
         let folders = folders();
         relink(&folders.shared, &folders.repo.join("config"));
-        let first =
-            |path: &str| first_outside_link(&folders.repo, &folders.repo, &folders.repo.join(path));
+        let first = |path: &str| {
+            first_outside_link(&folders.repo, &folders.repo, &folders.repo.join(path))
+                .map(|(place, _)| place)
+        };
         assert_eq!(first("config/skills"), Some(folders.repo.join("config")));
         assert_eq!(first("config/missing"), Some(folders.repo.join("config")));
         assert_eq!(first("src/config"), None);
+    }
+
+    #[test]
+    fn tako_ignores_its_own_file_when_a_link_on_the_way_leaves_the_repo() {
+        let folders = folders();
+        fs::create_dir(folders.repo.join("ours")).unwrap();
+        relink(Path::new("ours"), &folders.repo.join(".agents"));
+        let list = folders.repo.join(".agents/mcp.json");
+        assert_eq!(why_tako_ignores(&folders.repo, &list), None);
+        relink(&folders.shared, &folders.repo.join(".agents"));
+        let why = why_tako_ignores(&folders.repo, &list).unwrap();
+        assert_eq!(why, "This link points outside the repo. tako ignores it.");
+        relink(Path::new("../missing"), &folders.repo.join(".agents"));
+        let why = why_tako_ignores(&folders.repo, &list).unwrap();
+        assert_eq!(why, "This link is broken. tako ignores it.");
     }
 
     #[test]

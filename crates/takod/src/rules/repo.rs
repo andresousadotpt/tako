@@ -8,6 +8,7 @@ use tako_protocol::trust::TrustState;
 use super::write::RepoEdit;
 use crate::daemon::Daemon;
 use crate::trust::files::{ConfigFile, Content};
+use crate::trust::links::why_tako_ignores;
 use crate::trust::record;
 use crate::yaml;
 
@@ -17,6 +18,7 @@ pub const RULES_FILE: [&str; 2] = [".tako", "permissions.yaml"];
 pub struct RepoRules {
     pub file: PathBuf,
     pub bytes: Option<Vec<u8>>,
+    pub ignored: Option<&'static str>,
 }
 
 pub fn trusted_folders(daemon: &Daemon, folders: &[PathBuf]) -> Vec<PathBuf> {
@@ -72,8 +74,13 @@ pub fn read(daemon: &Daemon, folders: &[PathBuf]) -> Vec<RepoRules> {
         .iter()
         .map(|folder| {
             let file = rules_file(folder);
-            let bytes = read_bytes(&file);
-            RepoRules { file, bytes }
+            let ignored = why_tako_ignores(folder, &file);
+            let bytes = ignored.is_none().then(|| read_bytes(&file)).flatten();
+            RepoRules {
+                file,
+                bytes,
+                ignored,
+            }
         })
         .collect()
 }

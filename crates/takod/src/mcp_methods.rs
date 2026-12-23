@@ -219,6 +219,10 @@ fn apply(
     place: &Place,
     plan: impl FnOnce(&Path) -> Result<Planned, RpcError>,
 ) -> Result<(), RpcError> {
+    if let Some(folder) = &place.folder {
+        list::refuse_a_link_out_of_the_repo(folder, &place.file)
+            .map_err(RpcError::mcp_file_broken)?;
+    }
     let planned = plan(&place.file)?;
     let saved = record_and_save(daemon, place, &planned.edit);
     if saved.is_err() {

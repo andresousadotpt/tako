@@ -10,6 +10,7 @@ use super::load::PERMISSIONS_KEY;
 use super::repo;
 use super::scope::{self, Broken, Source};
 use crate::file_methods::error_at;
+use crate::trust::links::why_tako_ignores;
 use crate::{layout, settings, yaml};
 
 pub fn check(home: &Path, folders: &[PathBuf], found: &mut FileCheckResult) {
@@ -21,6 +22,11 @@ pub fn check(home: &Path, folders: &[PathBuf], found: &mut FileCheckResult) {
     }
     for folder in folders {
         let file = repo::rules_file(folder);
+        if let Some(why) = why_tako_ignores(folder, &file) {
+            found.errors.push(yaml::file_error(&file, why));
+            found.checked.push(file);
+            continue;
+        }
         if let Some(lists) = read(&file, parse_rules_file, found) {
             sources.push(source(RuleScope::Repo, file, lists));
         }
@@ -91,6 +97,20 @@ mod tests {
         let mut found = FileCheckResult::default();
         check(home.path(), &[repo.path().to_path_buf()], &mut found);
         found
+    }
+
+    #[test]
+    fn says_that_tako_ignores_a_rule_file_that_links_out_of_the_repo() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(home.path(), repo.path().join(".tako")).unwrap();
+        let mut found = FileCheckResult::default();
+        check(home.path(), &[repo.path().to_path_buf()], &mut found);
+        assert_eq!(found.checked, [repo::rules_file(repo.path())]);
+        assert_eq!(
+            found.errors[0].message,
+            "This link points outside the repo. tako ignores it."
+        );
     }
 
     #[test]

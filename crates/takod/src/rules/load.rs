@@ -64,6 +64,16 @@ fn merge(daemon: &Daemon, global: &Value, repos: &[RepoRules]) -> Merged {
     ];
     let mut unreadable = Vec::new();
     for rules in repos {
+        if let Some(why) = rules.ignored {
+            unreadable.push(Broken {
+                scope: RuleScope::Repo,
+                list: None,
+                text: String::new(),
+                file: Some(rules.file.clone()),
+                message: why.to_string(),
+            });
+            continue;
+        }
         match repo::lists(rules) {
             Ok(lists) => sources.push(Source {
                 scope: RuleScope::Repo,

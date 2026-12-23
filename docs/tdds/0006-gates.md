@@ -394,10 +394,11 @@ You decided this on 2026-12-23. It holds in a session folder and in an arm's wor
 
 - **The hash** covers the target as the link holds it, and the real path it leads to. So a new target asks again, and so does a change in a link on the way. A broken link has its own marker, with its target.
 - **The prompt** shows the real path, with your home as `~`. A broken link shows the target it holds. Characters with no look of their own show as symbols, like in a file's text.
-- **What's behind it** isn't read, hashed, or watched. For an agent's config, the prompt says so: "This link points outside the repo. The agent may follow it, but tako can't see changes there." A broken link says "This link is broken. The agent may follow it later, but tako can't see changes there." For tako's own files, the prompt says "tako ignores it".
+- **What's behind it** isn't read, hashed, or watched. For an agent's config, the prompt says so: "This link points outside the repo. The agent may follow it, but tako can't see changes there." A broken link says "This link is broken. The agent may follow it later, but tako can't see changes there."
+- **tako's own files,** like `.agents/mcp.json` and `.tako/permissions.yaml`, don't count when they link out of the repo, not even after trust. The prompt says "tako ignores it", and so do the server list, the rule list, and the file check. Adding a server or a rule there fails with the same text. All of them use the prompt's own check.
 - **A folder on the way** can be the link, like `.claude` for `.claude/skills`. Then the prompt lists that folder.
 - **The watcher** also matches the links on the way that are in the repo. A change in a link outside the repo counts at the next check.
-- **A relative link** can lead to another place from an arm's worktree. Then tako asks there too.
+- **A relative link** out of the repo leads to another place from each arm's worktree. So tako asks in each one.
 
 A repo with such a link asks once more.
 

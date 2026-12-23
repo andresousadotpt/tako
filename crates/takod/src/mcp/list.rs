@@ -10,6 +10,7 @@ use tako_protocol::storage::FileError;
 use super::SERVER_NAME;
 use crate::secrets::fill::{CLOSING, OPENING};
 use crate::trust::files::MCP_FILE as REPO_FILE;
+use crate::trust::links::why_tako_ignores;
 
 pub const SERVERS_KEY: &str = "mcpServers";
 pub const UNTRUSTED: &str = "Trust this repo to send its servers.";
@@ -41,6 +42,7 @@ pub struct Server {
 pub struct Source {
     pub scope: McpScope,
     pub file: PathBuf,
+    pub folder: Option<PathBuf>,
     pub trusted: bool,
 }
 
@@ -88,6 +90,7 @@ impl Source {
         Source {
             scope: McpScope::Global,
             file: home.join(crate::layout::MCP_FILE),
+            folder: None,
             trusted: true,
         }
     }
@@ -96,6 +99,7 @@ impl Source {
         Source {
             scope: McpScope::Repo,
             file: folder.join(REPO_FILE),
+            folder: Some(folder.to_path_buf()),
             trusted,
         }
     }
@@ -127,7 +131,17 @@ pub fn read_all(sources: &[Source]) -> ServerList {
     list
 }
 
+pub fn refuse_a_link_out_of_the_repo(folder: &Path, file: &Path) -> Result<(), FileError> {
+    match why_tako_ignores(folder, file) {
+        Some(why) => Err(plain_error(file, why)),
+        None => Ok(()),
+    }
+}
+
 fn read_source(source: &Source) -> Result<Vec<Server>, FileError> {
+    if let Some(folder) = &source.folder {
+        refuse_a_link_out_of_the_repo(folder, &source.file)?;
+    }
     let text = match fs::read_to_string(&source.file) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

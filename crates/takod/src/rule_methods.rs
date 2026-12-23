@@ -17,6 +17,7 @@ use crate::rules::repo;
 use crate::rules::rule::{self, Rule};
 use crate::rules::scope::{Broken, Listed};
 use crate::rules::write::{self, Change, RepoEdit, WriteError};
+use crate::trust::links::why_tako_ignores;
 use crate::trust_methods;
 
 pub fn list(daemon: &Daemon, params: Option<&Value>) -> Result<PermissionRuleListResult, RpcError> {
@@ -93,6 +94,9 @@ fn change_repo(
     }
     let folder = repo_folder(params.folder.as_deref())?;
     let file = repo::rules_file(&folder);
+    if let Some(why) = why_tako_ignores(&folder, &file) {
+        return Err(write_error(WriteError::Broken(why.to_string()), rule));
+    }
     let edit = write::edit_repo_file(&file, params.list, rule, change)
         .map_err(|error| write_error(error, rule))?;
     record_own_write(daemon, &folder, &edit)?;

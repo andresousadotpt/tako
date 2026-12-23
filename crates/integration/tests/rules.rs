@@ -23,6 +23,8 @@ const MODES: &str = "modes:\n    option: mode\n    read_only: { value: plan }\n 
 
 const DENY_HANDSHAKE: &str = "    - expect: initialize\n    - expect:\n          method: session/new\n          params: { _meta: { claudeCode: { options: { disallowedTools: [\"Bash(git push *)\", \"Bash(gh *)\", \"Bash(glab *)\", \"Bash(security *)\", \"Bash(curl *)\"] } } } }\n          reply:\n              configOptions:\n                  - { id: mode, name: Mode, type: select, currentValue: default, options: [{ value: bypassPermissions, name: Full }] }\n    - expect:\n          method: session/set_config_option\n          params: { configId: mode, value: bypassPermissions }\n";
 
+const IGNORED_LINK: &str = "This link points outside the repo. tako ignores it.";
+
 const CARGO_FMT_ALLOWED: &str = "allow:\n    - run(cargo fmt *)\n";
 
 const CARGO_FMT_DENIED: &str = "deny:\n    - run(cargo fmt *)\n";
@@ -429,6 +431,52 @@ fn always_allow_in_a_repo_you_dont_trust_is_refused() {
     assert_eq!(rpc_error(refused).code, code::NOT_TRUSTED);
     let written = fs::read_to_string(arms.repo.path().join(".tako/permissions.yaml")).unwrap();
     assert_eq!(written, CARGO_FMT_ALLOWED);
+}
+
+fn tako_ignores_repo_rules_behind_a_link(moved: &str) {
+    let asks = [
+        ask("npm", "npm test", "allow_once"),
+        ask("fmt", "cargo fmt", "allow_once"),
+    ];
+    let arms = start_with_repo_rules(
+        &script(&plain_handshake(), &asks),
+        REQUESTS,
+        NPM_TEST_ALLOWED,
+        Some(CARGO_FMT_ALLOWED),
+    );
+    let outside = tempfile::tempdir().unwrap();
+    let (link, target) = (arms.repo.path().join(moved), outside.path().join("moved"));
+    fs::rename(&link, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let report = arms.app.get_repo_trust(arms.repo.path()).unwrap();
+    arms.app
+        .set_repo_trust(arms.repo.path(), &report.digest)
+        .unwrap();
+    let arm = arms.start("fake", "Format");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    assert_eq!(asked.tool_call["toolCallId"], "fmt");
+
+    let refused = rpc_error(arms.app.add_permission_rule(&rule_change(
+        RuleScope::Repo,
+        Some(arms.repo.path().to_path_buf()),
+        "run(cargo check *)",
+    )));
+    assert!(refused.message.contains(IGNORED_LINK));
+    assert!(link.is_symlink());
+    let rules = fs::read_to_string(arms.repo.path().join(".tako/permissions.yaml")).unwrap();
+    assert_eq!(rules, CARGO_FMT_ALLOWED);
+    let listed = arms.app.list_permission_rules(Some(&arms.session)).unwrap();
+    assert_eq!(listed.errors[0].message, IGNORED_LINK);
+}
+
+#[test]
+fn tako_ignores_a_rule_file_that_links_out_of_the_repo() {
+    tako_ignores_repo_rules_behind_a_link(".tako/permissions.yaml");
+}
+
+#[test]
+fn tako_ignores_a_rule_file_in_a_folder_that_links_out_of_the_repo() {
+    tako_ignores_repo_rules_behind_a_link(".tako");
 }
 
 #[test]
