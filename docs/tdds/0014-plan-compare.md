@@ -419,8 +419,13 @@ To place a pin, `pins.rs` looks at the file in the diff now:
 
 1. The line at `line` still has the same `text`: put it there.
 2. If not, use the nearest line on that side with the same `text`.
-3. No such line: put it on the file's header.
+3. No such line: put it on the file's header, as below.
 4. The file isn't in the diff: leave the pin out. The card still says it all.
+
+A pin on the file's header ([screen 180](../../design/previews/ship-a-feature/180-pin-line-gone.png)):
+
+- **Its place** is left of the counts, or of "Writer is on it". Your guess comes first.
+- **It says "· line gone"** after its name. With little room, both pins drop that part, and pointing at one shows "This line isn't in the diff anymore." Only after that, the path is cut at its start.
 
 ### The sidebar
 
