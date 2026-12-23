@@ -220,7 +220,7 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 | `add_rule`          | `permission_rule.add` |
 | `ask_about_error`   | `error.ask`           |
 
-The three `task.*` calls are for the plan view and the compare view ([TDD 0014](0014-plan-compare.md#interfaces)). Nothing on screen uses them yet.
+The three `task.*` calls are for the plan view and the compare view ([TDD 0014](0014-plan-compare.md#interfaces)). The plan card uses the first two.
 
 `list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 
@@ -251,11 +251,12 @@ It follows design screen 1, without the plan and the guess. [TDD 0014](0014-plan
 A session with no arms shows screen 8's empty state instead of the thread: the logo, "What are we working on?", and the composer in the middle ([screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png)). [TDD 0009](0009-theme.md#the-plan-for-131) has the sizes and colors. When the session has a first message about an error, it shows screen 23 instead ([TDD 0010](0010-ask-an-agent.md#the-composer)).
 
 - **Top bar.** The session ID, one folder chip per folder, **+ Folder**, the mode picker, and **Stop all**. Its empty space drags the window.
+- **The task.** A session with a task shows it first: your prompt, the loop line, and the plan card ([TDD 0014](0014-plan-compare.md#the-plan-view)). It comes before the transcript, and in place of the empty state.
 - **Arms row.** One arm chip per arm, in start order, right after the last message of the thread. It scrolls with the thread. It hides when the session has no arms. Click a chip to show its transcript. **+ Arm** points the composer at a new arm.
 - **Arm chip.** A pill with the state dot, the arm's name, and its repo badge. A chip with an open prompt gets a second dot, so you see that another arm needs you. The selected chip has an `active` border. The file and the context ring come with token use (#50).
 - **Context card.** Opens under a chip when you hover it, or when you click it. It closes when the pointer leaves the chip and the card. It shows the arm's name, its model label, its state, the mode note, and **Cancel** during a turn, **Stop**, and **Attach**. Its context rows come with token use (#50).
 - **Transcript.** A `MessageScroller` that follows the end while you're at the end, and stays put when you scroll up. Text renders as Markdown. Thoughts fold closed. A tool call is one line with its status icon, and opens to show its content.
-- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the context card, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. An error from `takod` shows under the composer, and your text stays.
+- **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the context card, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. While a plan waits for you, it sends to the arm that wrote the plan, and ⌘↵ in an empty composer is **Go**. An error from `takod` shows under the composer, and your text stays.
 - **Unsent text.** Each session keeps its own. Pick another session, and the composer shows that session's unsent text, or nothing. Sending clears it. The app keeps it in memory only, so it's gone when you close the window or quit.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
 - **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new Claude Code arm".

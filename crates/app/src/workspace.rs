@@ -799,7 +799,7 @@ impl Render for Workspace {
         let connection = self.connection.read(cx);
         let deletes = self.delete_session.read(cx);
         let sessions = deletes.with_deleting(connection.sessions().to_vec());
-        let lines = session_status::lines(connection);
+        let lines = session_status::lines(connection, cx);
         let arms = connection.status().arms;
         let banner = connection.state().banner();
         let theme = cx.theme();

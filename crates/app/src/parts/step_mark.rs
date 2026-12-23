@@ -5,7 +5,8 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const SIZE: f32 = 10.;
-const RING: f32 = 3.;
+const THICK_RING: f32 = 3.;
+const THIN_RING: f32 = 1.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepMark {
@@ -13,6 +14,7 @@ pub enum StepMark {
     DoneWithACompare,
     Running,
     Waiting,
+    Skipped,
 }
 
 pub fn step_mark(mark: StepMark, cx: &App) -> Div {
@@ -25,8 +27,9 @@ pub fn step_mark(mark: StepMark, cx: &App) -> Div {
             .text_color(hsla(palette.success))
             .child("✓"),
         StepMark::DoneWithACompare => circle().bg(hsla(palette.success)),
-        StepMark::Running => ring(palette.tako_blue),
-        StepMark::Waiting => ring(palette.border_strong),
+        StepMark::Running => ring(THICK_RING, palette.tako_blue),
+        StepMark::Waiting => ring(THIN_RING, palette.border_strong),
+        StepMark::Skipped => dash(palette.muted),
     }
 }
 
@@ -34,6 +37,10 @@ fn circle() -> Div {
     div().flex_none().size(px(SIZE)).rounded_full()
 }
 
-fn ring(color: Color) -> Div {
-    circle().border(px(RING)).border_color(hsla(color))
+fn ring(thickness: f32, color: Color) -> Div {
+    circle().border(px(thickness)).border_color(hsla(color))
+}
+
+fn dash(color: Color) -> Div {
+    div().flex_none().w(px(SIZE)).h(px(1.5)).bg(hsla(color))
 }

@@ -1,27 +1,254 @@
-use tako_protocol::task::{Compare, StepState, Task};
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::{
+    Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, Stakes, Step, StepChange, StepSize,
+    StepState, Task,
+};
 
-use crate::parts::repo_badge::repo_name;
+pub type NameOfRepo<'a> = &'a dyn Fn(&RepoId) -> String;
 
 pub const PLAN_WAITING: &str = "Plan waiting for you";
 pub const COMPARE_READY: &str = "Compare ready";
 
-pub fn compare_ready(task: &Task) -> String {
-    match working_on(task) {
+pub const PLAN: &str = "Plan";
+pub const WAITING_FOR_YOU: &str = "Waiting for you";
+pub const EASIEST_FIRST: &str = "easiest step first";
+pub const HOW_TO_CHANGE_THE_PLAN: &str = "Drag to reorder. Click a step to edit it.";
+pub const ADD_A_STEP: &str = "+ Step";
+pub const GO: &str = "Go  ⌘↵";
+pub const SKIP: &str = "Skip";
+pub const UNDO: &str = "Undo";
+pub const SKIPPED_BY_YOU: &str = "skipped by you  ·";
+pub const EVERY_STEP_IS_SKIPPED: &str = "Every step is skipped. Undo one, or add a step.";
+pub const ADD_YOUR_OWN: &str = "Want steps anyway? Add your own.";
+pub const STOPPED: &str = "Stopped";
+pub const USE_THESE_STEPS: &str = "Use these steps";
+pub const TRY_AGAIN: &str = "Try again";
+pub const STEP_STARTED: &str =
+    "That step already started. You can still change the steps after it.";
+pub const PLAN_CHANGED: &str =
+    "The plan changed after you looked at it. Look again, then press Go.";
+pub const GO_OR_ADD_A_STEP: &str = "Press Go to start, or add a step above.";
+pub const ENTER_SAVES: &str = "Enter saves. Esc cancels.";
+pub const ALL_REPOS: &str = "All repos";
+pub const CHANGE: &str = "Change";
+pub const TAKO_FOUND: &str = "tako found";
+pub const CHANGE_THE_PLAN: &str = "Tell tako what to change in the plan…";
+pub const LOW_STAKES: &str = "Low stakes";
+pub const HIGH_STAKES: &str = "High stakes";
+
+const SPLITTER: &str = "Splitter";
+const AUTO: &str = "auto";
+const WRITE_STAGE: &str = "Write";
+
+pub fn written_by(plan: &Plan, has_no_steps: bool) -> String {
+    match &plan.by {
+        Some(author) if has_no_steps => format!("by the {}", author.name),
+        Some(author) => format!("by the {} · {EASIEST_FIRST}", author.name),
+        None if has_no_steps => "no steps".to_string(),
+        None => "by you".to_string(),
+    }
+}
+
+fn writer(plan: &Plan) -> &str {
+    plan.by.as_ref().map_or(SPLITTER, |by| by.name.as_str())
+}
+
+pub fn is_writing(plan: &Plan) -> String {
+    format!(
+        "The {} is writing the plan. You can change it when it's done.",
+        writer(plan)
+    )
+}
+
+pub fn stopped_early(plan: &Plan) -> String {
+    let before = if plan.steps.is_empty() {
+        "before it wrote a step"
+    } else {
+        "before the plan was done"
+    };
+    format!("The {} stopped {before}.", writer(plan))
+}
+
+pub fn steps_so_far(plan: &Plan) -> Option<String> {
+    let count = plan.steps.len();
+    (count > 0).then(|| format!("{count} {} so far", steps(count)))
+}
+
+pub fn runs_without_steps(plan: &Plan) -> String {
+    let no_steps = format!("This task runs without the {SPLITTER}, so the plan has no steps.");
+    match first_to_write(plan) {
+        Some(arm) => format!("{no_steps} The {arm} starts when you press Go."),
+        None => no_steps,
+    }
+}
+
+fn first_to_write(plan: &Plan) -> Option<&str> {
+    plan.arms
+        .iter()
+        .find(|arm| arm.off.is_none() && arm.stage == WRITE_STAGE)
+        .map(|arm| arm.name.as_str())
+}
+
+pub fn arm_has_stopped(name: &str) -> String {
+    format!("The {name} has stopped. Change the plan above, then press Go.")
+}
+
+pub fn tako_couldnt(what: &str, why: &str) -> String {
+    format!("tako couldn't {what}: {why}")
+}
+
+pub fn repo_is_gone(name: &str) -> String {
+    format!("{name} isn't in this session anymore. Pick another repo.")
+}
+
+fn steps(count: usize) -> &'static str {
+    if count == 1 { "step" } else { "steps" }
+}
+
+pub fn order_of_repos(plan: &Plan, name_of: NameOfRepo<'_>) -> String {
+    let count = plan.steps.len();
+    let skipped = count - steps_to_run(plan).count();
+    let counted = if skipped == 0 {
+        format!("{count} {}", steps(count))
+    } else {
+        format!("{count} {}, {skipped} skipped", steps(count))
+    };
+    let repos = plan.repo_order();
+    let names: Vec<String> = repos.iter().map(name_of).collect();
+    match names.as_slice() {
+        [] => counted,
+        [only] => format!("{counted} · {only}"),
+        [first, others @ ..] => {
+            format!("{counted} · {first} first, then {}", others.join(", then "))
+        }
+    }
+}
+
+pub fn progress(plan: &Plan) -> String {
+    let done = steps_to_run(plan)
+        .filter(|step| step.state == StepState::Done)
+        .count();
+    format!("{done} of {}", steps_to_run(plan).count())
+}
+
+fn steps_to_run(plan: &Plan) -> impl Iterator<Item = &Step> {
+    plan.steps
+        .iter()
+        .filter(|step| step.state != StepState::Skipped)
+}
+
+pub fn step_note(step: &Step) -> &'static str {
+    match (step.changed, step.size) {
+        (Some(StepChange::Added), _) => "added by you",
+        (Some(StepChange::Edited), _) => "edited by you",
+        (Some(StepChange::MovedUp), _) => "moved up by you",
+        (Some(StepChange::MovedDown), _) => "moved down by you",
+        (None, Some(StepSize::Small)) => "small",
+        (None, Some(StepSize::Medium)) => "medium",
+        (None, Some(StepSize::Large)) => "large",
+        (None, None) => "",
+    }
+}
+
+pub fn new_step(repo: Option<&str>) -> String {
+    let place = repo.unwrap_or("every repo");
+    format!("New step for {place}. {ENTER_SAVES}")
+}
+
+pub fn loop_name(name: &str) -> String {
+    format!("{} loop", capitalized(name))
+}
+
+pub fn why_this_loop(choice: &LoopChoice, name_of: NameOfRepo<'_>) -> String {
+    let used = used_level(choice);
+    let from = match used.map(|level| (level.from, level.repo.as_ref())) {
+        Some((LoopSource::Repo, Some(repo))) => {
+            format!("from {}'s settings.", name_of(repo))
+        }
+        Some((LoopSource::Repo, None)) => "from the repo's settings.".to_string(),
+        Some((LoopSource::Task, _)) => "picked for this task.".to_string(),
+        Some((LoopSource::Session, _)) => "picked for this session.".to_string(),
+        Some((LoopSource::You, _)) if is_auto(used) => "picked by Auto.".to_string(),
+        Some((LoopSource::You, _)) | None => "from your settings.".to_string(),
+    };
+    format!("{from} /{} changes it for this task.", another_loop(choice))
+}
+
+fn is_auto(level: Option<&LoopLevel>) -> bool {
+    level.is_some_and(|level| level.name.as_deref() == Some(AUTO))
+}
+
+pub fn used_level(choice: &LoopChoice) -> Option<&LoopLevel> {
+    choice.levels.iter().find(|level| level.name.is_some())
+}
+
+fn another_loop(choice: &LoopChoice) -> &'static str {
+    if choice.runs == "debug" {
+        "feature"
+    } else {
+        "debug"
+    }
+}
+
+pub fn intent(found: &Found) -> &'static str {
+    match found.intent {
+        Intent::Feature => "Feature",
+        Intent::Debug => "Debug",
+        Intent::Research => "Research",
+        Intent::Learning => "Learning",
+        Intent::Explore => "Explore",
+        Intent::Refactor => "Refactor",
+        Intent::Urgent => "Urgent",
+    }
+}
+
+pub fn area(found: &Found) -> &str {
+    found.area.as_deref().unwrap_or("whole repo")
+}
+
+pub fn how_known(found: &Found) -> &'static str {
+    if found.known {
+        "you know it"
+    } else {
+        "new area"
+    }
+}
+
+pub fn stakes(stakes: Stakes) -> &'static str {
+    match stakes {
+        Stakes::Low => LOW_STAKES,
+        Stakes::High => HIGH_STAKES,
+    }
+}
+
+pub fn what_stakes_mean(stakes: Stakes) -> &'static str {
+    match stakes {
+        Stakes::Low => "Nothing here is on the stakes list",
+        Stakes::High => "Explain back comes before you approve",
+    }
+}
+
+fn capitalized(name: &str) -> String {
+    let mut letters = name.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
+}
+
+pub fn compare_ready(task: &Task, name_of: NameOfRepo<'_>) -> String {
+    match working_on(task, name_of) {
         Some(working) => format!("{COMPARE_READY} · {working}"),
         None => COMPARE_READY.to_string(),
     }
 }
 
-fn working_on(task: &Task) -> Option<String> {
+fn working_on(task: &Task, name_of: NameOfRepo<'_>) -> Option<String> {
     let open = task.compares.iter().rev().find(|listed| listed.is_open())?;
     let steps = &task.plan.as_ref()?.steps;
     let running = steps.iter().find(|step| step.state == StepState::Running)?;
     let repo = running.repo.as_ref()?;
-    Some(arm_on_repo(open, &repo.0))
-}
-
-fn arm_on_repo(compare: &Compare, repo: &str) -> String {
-    format!("{} on {}", compare.by.name, repo_name(repo))
+    Some(format!("{} on {}", open.by.name, name_of(repo)))
 }
 
 #[cfg(test)]
@@ -29,11 +256,181 @@ mod tests {
     use tako_testkit::sample_task;
 
     use super::*;
+    use crate::parts::repo_badge::repo_name;
+
+    fn plan(name: &str) -> Plan {
+        sample_task(name).plan.unwrap()
+    }
+
+    fn name_of(repo: &RepoId) -> String {
+        repo_name(&repo.0).to_string()
+    }
+
+    fn repo(name: &str) -> Option<RepoId> {
+        Some(RepoId(format!("github.com/example/{name}")))
+    }
+
+    #[test]
+    fn a_waiting_plan_says_who_wrote_it() {
+        let mut plan = plan("plan-waiting");
+        assert_eq!(
+            written_by(&plan, false),
+            "by the Splitter · easiest step first"
+        );
+        assert_eq!(written_by(&plan, true), "by the Splitter");
+        plan.by = None;
+        assert_eq!(written_by(&plan, false), "by you");
+        assert_eq!(written_by(&plan, true), "no steps");
+    }
+
+    #[test]
+    fn a_plan_that_isnt_done_says_what_its_arm_does() {
+        let mut plan = plan("plan-waiting");
+        assert_eq!(
+            is_writing(&plan),
+            "The Splitter is writing the plan. You can change it when it's done."
+        );
+        assert_eq!(steps_so_far(&plan).unwrap(), "4 steps so far");
+        assert_eq!(
+            stopped_early(&plan),
+            "The Splitter stopped before the plan was done."
+        );
+        plan.steps.truncate(1);
+        assert_eq!(steps_so_far(&plan).unwrap(), "1 step so far");
+        plan.steps.clear();
+        assert_eq!(steps_so_far(&plan), None);
+        assert_eq!(
+            stopped_early(&plan),
+            "The Splitter stopped before it wrote a step."
+        );
+    }
+
+    #[test]
+    fn a_plan_with_no_steps_names_the_arm_that_starts() {
+        let mut plan = plan("plan-waiting");
+        plan.steps.clear();
+        assert_eq!(
+            runs_without_steps(&plan),
+            "This task runs without the Splitter, so the plan has no steps. The Writer starts when you press Go."
+        );
+        plan.arms.retain(|arm| arm.stage != WRITE_STAGE);
+        assert_eq!(
+            runs_without_steps(&plan),
+            "This task runs without the Splitter, so the plan has no steps."
+        );
+    }
+
+    #[test]
+    fn a_running_plan_says_which_repo_comes_first() {
+        let mut plan = plan("plan-running");
+        assert_eq!(
+            order_of_repos(&plan, &name_of),
+            "4 steps · sync-service first, then web"
+        );
+        plan.steps[1].repo = repo("api");
+        assert_eq!(
+            order_of_repos(&plan, &name_of),
+            "4 steps · sync-service first, then api, then web"
+        );
+        plan.steps.truncate(1);
+        assert_eq!(order_of_repos(&plan, &name_of), "1 step · sync-service");
+        plan.steps[0].repo = None;
+        assert_eq!(order_of_repos(&plan, &name_of), "1 step");
+    }
+
+    #[test]
+    fn a_skipped_step_doesnt_count() {
+        let mut plan = plan("plan-running");
+        assert_eq!(progress(&plan), "2 of 4");
+        plan.steps[3].state = StepState::Skipped;
+        assert_eq!(progress(&plan), "2 of 3");
+        assert_eq!(
+            order_of_repos(&plan, &name_of),
+            "4 steps, 1 skipped · sync-service"
+        );
+    }
+
+    #[test]
+    fn a_step_you_changed_says_so_in_place_of_its_size() {
+        let mut step = plan("plan-waiting").steps.remove(0);
+        assert_eq!(step_note(&step), "small");
+        let changes = [
+            (StepChange::Added, "added by you"),
+            (StepChange::Edited, "edited by you"),
+            (StepChange::MovedUp, "moved up by you"),
+            (StepChange::MovedDown, "moved down by you"),
+        ];
+        for (change, expected) in changes {
+            step.changed = Some(change);
+            assert_eq!(step_note(&step), expected);
+        }
+    }
+
+    #[test]
+    fn a_new_step_names_its_repo() {
+        assert_eq!(
+            new_step(Some("api")),
+            "New step for api. Enter saves. Esc cancels."
+        );
+        assert_eq!(
+            new_step(None),
+            "New step for every repo. Enter saves. Esc cancels."
+        );
+    }
+
+    #[test]
+    fn the_loop_line_says_which_level_chose_the_loop() {
+        let mut choice = plan("plan-waiting").loop_choice;
+        assert_eq!(loop_name(&choice.runs), "Feature loop");
+        assert_eq!(
+            why_this_loop(&choice, &name_of),
+            "from sync-service's settings. /debug changes it for this task."
+        );
+        choice.runs = "debug".to_string();
+        choice.levels[0].name = Some("debug".to_string());
+        assert_eq!(
+            why_this_loop(&choice, &name_of),
+            "picked for this task. /feature changes it for this task."
+        );
+    }
+
+    #[test]
+    fn a_loop_you_didnt_set_comes_from_auto_or_your_settings() {
+        let mut choice = plan("plan-waiting").loop_choice;
+        choice.levels[2].name = None;
+        let why = |choice: &LoopChoice| {
+            why_this_loop(choice, &name_of)
+                .split(". ")
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(why(&choice), "picked by Auto");
+        choice.levels[3].name = Some("feature".to_string());
+        assert_eq!(why(&choice), "from your settings");
+        choice.levels[1].name = Some("feature".to_string());
+        assert_eq!(why(&choice), "picked for this session");
+    }
+
+    #[test]
+    fn the_found_row_names_the_area_and_if_you_know_it() {
+        let mut found = plan("plan-waiting").found;
+        assert_eq!((area(&found), how_known(&found)), ("src/sync/", "new area"));
+        found.area = None;
+        found.known = true;
+        assert_eq!(
+            (area(&found), how_known(&found)),
+            ("whole repo", "you know it")
+        );
+    }
 
     #[test]
     fn a_compare_says_where_its_arm_works_now() {
         let task = sample_task("compare-open");
-        assert_eq!(compare_ready(&task), "Compare ready · Writer on web");
+        assert_eq!(
+            compare_ready(&task, &name_of),
+            "Compare ready · Writer on web"
+        );
     }
 
     #[test]
@@ -42,6 +439,6 @@ mod tests {
         for step in &mut task.plan.as_mut().unwrap().steps {
             step.state = StepState::Done;
         }
-        assert_eq!(compare_ready(&task), "Compare ready");
+        assert_eq!(compare_ready(&task, &name_of), "Compare ready");
     }
 }

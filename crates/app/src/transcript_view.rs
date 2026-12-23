@@ -286,7 +286,7 @@ fn tool_content(links: &PathLinks, place: usize, content: &ToolContent, cx: &App
     }
 }
 
-fn you(text: String, cx: &App) -> AnyElement {
+pub fn you(text: String, cx: &App) -> AnyElement {
     div()
         .flex()
         .justify_end()

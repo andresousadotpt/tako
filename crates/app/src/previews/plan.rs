@@ -1,0 +1,466 @@
+use gpui::{
+    KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, PlatformInput, Point, point,
+};
+use tako_protocol::RpcError;
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::{
+    Found, LoopSource, Plan, PlanChangedReason, PlanState, Step, StepId, StepSize, StepState, Task,
+};
+use tako_testkit::sample_task;
+
+use super::*;
+use crate::task_controls::TaskControls;
+
+const SYNC: &str = "sync-service";
+const WEB: &str = "web";
+const API: &str = "api";
+const PLAN_SESSION: &str = SAMPLE_SESSION;
+const HANDLE: f32 = 315.;
+const ROW_2: f32 = 286.;
+const ROW_3: f32 = 322.;
+const ROW_4: f32 = 358.;
+const EDIT_STEP_3: Act = Act::Click(450., ROW_3);
+
+fn repo(name: &str) -> Option<RepoId> {
+    Some(RepoId(format!("github.com/acme/{name}")))
+}
+
+fn step(number: usize, repo_name: Option<&str>, text: &str, size: StepSize) -> Step {
+    Step {
+        step: StepId(format!("s{number}")),
+        text: text.to_string(),
+        repo: repo_name.and_then(repo),
+        size: Some(size),
+        state: StepState::Waiting,
+        changed: None,
+    }
+}
+
+fn four_steps() -> Vec<Step> {
+    vec![
+        step(1, Some(SYNC), "Wrap push() in withRetry()", StepSize::Small),
+        step(
+            2,
+            Some(WEB),
+            "Show “Retrying…” in SyncBanner",
+            StepSize::Small,
+        ),
+        step(
+            3,
+            Some(SYNC),
+            "Send an idempotency key so a write lands once",
+            StepSize::Medium,
+        ),
+        step(
+            4,
+            None,
+            "Tests in every repo, then the Reviewer checks",
+            StepSize::Medium,
+        ),
+    ]
+}
+
+fn five_steps() -> Vec<Step> {
+    let mut steps = four_steps();
+    steps[3].step = StepId("s5".to_string());
+    let accept = "Accept the idempotency key in POST /sync";
+    steps.insert(3, step(4, Some(API), accept, StepSize::Small));
+    steps
+}
+
+fn with_repos_of_acme(mut task: Task) -> Task {
+    let to_acme = |repo: &mut RepoId| repo.0 = repo.0.replace("example", "acme");
+    let plan = task.plan.as_mut().expect("the sample has a plan");
+    for step in &mut plan.steps {
+        step.repo.iter_mut().for_each(to_acme);
+    }
+    for arm in &mut plan.arms {
+        arm.repos.iter_mut().for_each(to_acme);
+        for swap in &mut arm.swaps {
+            to_acme(&mut swap.repo);
+        }
+    }
+    for level in &mut plan.loop_choice.levels {
+        level.repo.iter_mut().for_each(to_acme);
+    }
+    task
+}
+
+fn task(sample: &str, change: impl FnOnce(&mut Plan)) -> Task {
+    let mut task = with_repos_of_acme(sample_task(sample));
+    change(task.plan.as_mut().expect("the sample has a plan"));
+    task
+}
+
+fn waiting(steps: Vec<Step>) -> Task {
+    task("plan-waiting", |plan| plan.steps = steps)
+}
+
+fn after_go(change: impl FnOnce(&mut Vec<Step>)) -> Task {
+    task("plan-running", |plan| {
+        let mut last = plan.steps[3].clone();
+        last.step = StepId("s5".to_string());
+        last.repo = repo(SYNC);
+        last.text = "Add the retry to the README".to_string();
+        plan.steps.push(last);
+        change(&mut plan.steps);
+    })
+}
+
+fn no_splitter() -> Task {
+    task("plan-waiting", |plan| {
+        plan.steps.clear();
+        plan.by = None;
+        plan.found = Found {
+            known: true,
+            ..plan.found.clone()
+        };
+        for level in &mut plan.loop_choice.levels {
+            if level.from == LoopSource::Repo {
+                level.name = None;
+            }
+        }
+        plan.arms.retain(|arm| arm.stage == "Write");
+        for arm in &mut plan.arms {
+            arm.repos.truncate(1);
+        }
+    })
+}
+
+fn takod_with(task: &Task, arms: Value) -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let repos: Vec<Value> = [SYNC, WEB, API]
+        .iter()
+        .map(|name| json!({"folder": sample_folder(name), "repo": repo(name)}))
+        .collect();
+    takod.set_reply(
+        method::SESSION_GET,
+        json!({
+            "session": PLAN_SESSION,
+            "folders": [sample_folder(SYNC), sample_folder(WEB), sample_folder(API)],
+            "repos": repos,
+            "mode": "ask",
+            "model": {"agent": "claude-code", "name": "Sonnet 5.5", "effort": "medium"},
+            "arms": arms,
+            "task": task,
+        }),
+    );
+    takod
+}
+
+pub(super) fn while_arms_work() -> Arc<FakeTakod> {
+    let arms = json!([
+        sample_arm("reader", "claude-code", false),
+        sample_arm("writer", "codex", true),
+        sample_arm("tester", "claude-code", false),
+    ]);
+    takod_with(&task("plan-running", |_| {}), arms)
+}
+
+fn splitter() -> Value {
+    json!([sample_arm("splitter-1", "claude-code", false)])
+}
+
+fn all_controls() -> TaskControls {
+    TaskControls {
+        pick_another_loop: Some(Rc::new(|_, _, _| {})),
+        pick_stakes: Some(Rc::new(|_, _, _| {})),
+        try_again: Some(Rc::new(|_, _, _| {})),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Act {
+    Click(f32, f32),
+    Point(f32, f32),
+    Hold(f32, f32),
+    DragTo(f32, f32),
+    Press(&'static str),
+}
+
+impl Act {
+    fn events(self) -> Vec<PlatformInput> {
+        match self {
+            Act::Click(x, y) => {
+                let position = point(px(x), px(y));
+                vec![
+                    move_to(x, y, None),
+                    press_at(position),
+                    release_at(position),
+                ]
+            }
+            Act::Point(x, y) => vec![move_to(x, y, None)],
+            Act::Hold(x, y) => {
+                let held = Some(MouseButton::Left);
+                vec![
+                    press_at(point(px(x), px(y))),
+                    move_to(x + 2., y + 2., held),
+                    move_to(x + 3., y + 3., held),
+                ]
+            }
+            Act::Press(key) => vec![key_down(key)],
+            Act::DragTo(x, y) => vec![move_to(x, y, Some(MouseButton::Left))],
+        }
+    }
+}
+
+fn move_to(x: f32, y: f32, pressed_button: Option<MouseButton>) -> PlatformInput {
+    PlatformInput::MouseMove(MouseMoveEvent {
+        position: point(px(x), px(y)),
+        pressed_button,
+        modifiers: Modifiers::none(),
+    })
+}
+
+fn key_down(key: &'static str) -> PlatformInput {
+    PlatformInput::KeyDown(KeyDownEvent {
+        keystroke: Keystroke::parse(key).expect("a key"),
+        is_held: false,
+        prefer_character_input: false,
+    })
+}
+
+fn press_at(position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseDown(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    })
+}
+
+fn release_at(position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseUp(MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    })
+}
+
+struct Scene {
+    window: (f32, f32),
+    task: Task,
+    arms: Value,
+    refusal: Option<(&'static str, RpcError)>,
+    acts: Vec<Act>,
+}
+
+impl Scene {
+    fn of(task: Task) -> Scene {
+        Scene {
+            window: (SCREEN_WIDTH, SCREEN_HEIGHT),
+            task,
+            arms: splitter(),
+            refusal: None,
+            acts: Vec::new(),
+        }
+    }
+
+    fn with(mut self, acts: &[Act]) -> Scene {
+        self.acts = acts.to_vec();
+        self
+    }
+
+    fn refusing(mut self, method: &'static str, error: RpcError) -> Scene {
+        self.refusal = Some((method, error));
+        self
+    }
+}
+
+fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
+    let mut cx = headless_app();
+    let takod = takod_with(&scene.task, scene.arms.clone());
+    takod.set_reply(method::ARM_HISTORY, json!({"updates": []}));
+    takod.set_settings_file(appearance_setting(mode));
+    if let Some((method, error)) = &scene.refusal {
+        takod.fail_with(method, error.clone());
+    }
+    let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
+    cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
+    cx.run_until_parked();
+    let (width, height) = scene.window;
+    let window = cx
+        .open_window(size(px(width), px(height)), |window, cx| {
+            let connection = shell::connection(cx);
+            cx.new(|cx| Workspace::new(connection, window, cx))
+        })
+        .expect("can't open the headless window");
+    cx.run_until_parked();
+    cx.update(|cx| {
+        window.update(cx, |workspace, _, cx| {
+            workspace.select(Screen::session().selection, cx);
+            workspace
+                .session_view()
+                .update(cx, |view, cx| view.connect_the_task(all_controls(), cx));
+        })
+    })
+    .expect("can't select in the window");
+    cx.run_until_parked();
+    for event in scene.acts.iter().flat_map(|act| act.events()) {
+        cx.capture_screenshot(window.into())
+            .expect("can't render the window");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.dispatch_event(event, cx)
+        })
+        .expect("can't send the event to the window");
+        cx.run_until_parked();
+    }
+    let image = cx
+        .capture_screenshot(window.into())
+        .expect("can't render the window");
+    Picture {
+        width: image.width(),
+        height: image.height(),
+        pixels: image.into_raw(),
+    }
+}
+
+fn preview_scene(name: &str, mockup: &str, scene: Scene) {
+    let folder = output_folder();
+    let light = render_scene(ThemeMode::Light, &scene);
+    let dark = render_scene(ThemeMode::Dark, &scene);
+    write_png(&light, &folder.join(format!("{name}-light.png")));
+    write_png(&dark, &folder.join(format!("{name}-dark.png")));
+    let mockup = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(MOCKUPS)
+        .join(format!("ship-a-feature/{mockup}.png"));
+    if mockup.exists() {
+        write_png(
+            &side_by_side(&read_png(&mockup), &half_size(&light)),
+            &folder.join(format!("{name}-side-by-side.png")),
+        );
+    }
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn plan_screens() {
+    preview_scene("10-plan", "10-plan", Scene::of(waiting(five_steps())));
+    let mut one_skipped = five_steps();
+    one_skipped[1].state = StepState::Skipped;
+    let over_the_third = [Act::Point(500., ROW_3)];
+    preview_scene(
+        "56-plan-skipped-step",
+        "56-plan-skipped-step",
+        Scene::of(waiting(one_skipped)).with(&over_the_third),
+    );
+    preview_scene(
+        "57-plan-edit-step",
+        "57-plan-edit-step",
+        Scene::of(waiting(five_steps())).with(&[EDIT_STEP_3, Act::Click(364., 328.)]),
+    );
+    preview_scene(
+        "58-plan-found",
+        "58-plan-found",
+        Scene::of(waiting(five_steps())).with(&[Act::Click(637., 169.)]),
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn unfinished_plan_screens() {
+    let unfinished = |state, count| {
+        task("plan-waiting", |plan| {
+            plan.state = state;
+            plan.steps = four_steps();
+            plan.steps.truncate(count);
+        })
+    };
+    for (name, state, count) in [
+        ("169-writing", PlanState::Writing, 3),
+        ("169-writing-with-no-step", PlanState::Writing, 0),
+        ("169-stopped", PlanState::Stopped, 3),
+        ("169-stopped-with-no-step", PlanState::Stopped, 0),
+    ] {
+        let scene = Scene::of(unfinished(state, count));
+        preview_scene(name, "169-plan-being-written", scene);
+    }
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn more_waiting_plan_screens() {
+    let mut skipped = five_steps();
+    for step in &mut skipped {
+        step.state = StepState::Skipped;
+    }
+    let mockup = "170-plan-waiting-states";
+    preview_scene(
+        "170-every-step-skipped",
+        mockup,
+        Scene::of(waiting(skipped)),
+    );
+    let plan = || Scene::of(waiting(five_steps()));
+    let drag = [Act::Hold(HANDLE, ROW_3), Act::DragTo(332., ROW_2 - 4.)];
+    preview_scene("170-dragging", mockup, plan().with(&drag));
+    let changed = RpcError::plan_changed(PlanChangedReason::Revision);
+    let go = [Act::Click(776., 437.)];
+    preview_scene(
+        "170-plan-changed",
+        mockup,
+        plan().refusing(method::TASK_START, changed).with(&go),
+    );
+    let gone = RpcError::repo_not_in_session(&repo(API).expect("a repo"));
+    let save = [Act::Click(450., ROW_4), Act::Press("enter")];
+    preview_scene(
+        "170-not-saved",
+        mockup,
+        plan().refusing(method::TASK_CHANGE_PLAN, gone).with(&save),
+    );
+    let add = [Act::Click(703., 437.)];
+    preview_scene("170-new-step", mockup, plan().with(&add));
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn plan_after_go_screens() {
+    let mockup = "171-plan-after-go";
+    let plan = || Scene::of(after_go(|_| {}));
+    preview_scene(
+        "171-after-go",
+        mockup,
+        plan().with(&[Act::Point(500., 264.)]),
+    );
+    let drag = [
+        Act::Point(312., 288.),
+        Act::Hold(312., 288.),
+        Act::DragTo(332., 260.),
+    ];
+    preview_scene("171-dragging", mockup, plan().with(&drag));
+    let started = RpcError::plan_changed(PlanChangedReason::StepStarted);
+    let skip = [Act::Point(500., 264.), Act::Click(805., 264.)];
+    preview_scene(
+        "171-already-started",
+        mockup,
+        plan()
+            .refusing(method::TASK_CHANGE_PLAN, started)
+            .with(&skip),
+    );
+    let skipped = after_go(|steps| steps[4].state = StepState::Skipped);
+    preview_scene("171-skipped-step", mockup, Scene::of(skipped));
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn no_steps_screens() {
+    let scene = Scene {
+        arms: json!([]),
+        ..Scene::of(no_splitter())
+    };
+    preview_scene("179-no-steps", "179-plan-no-steps", scene);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn plan_composer_off_screens() {
+    let mut stopped = sample_arm("splitter-1", "claude-code", false);
+    stopped["state"] = json!("stopped");
+    let scene = Scene {
+        arms: json!([stopped]),
+        ..Scene::of(waiting(five_steps()))
+    };
+    preview_scene("172-plan-composer-off", "172-plan-composer-off", scene);
+}

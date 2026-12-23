@@ -30,6 +30,7 @@ use tako_protocol::storage::{
 };
 use tako_protocol::story::DiffStory;
 use tako_protocol::syntax_themes;
+use tako_protocol::task::{PlanChange, TaskId};
 use tako_protocol::terminal::{TerminalChanged, TerminalColors};
 use tako_protocol::trust::{
     RepoTrust, RepoTrustFile, RepoTrustFileParams, RepoTrustNotice, TrustPlace,
@@ -401,6 +402,26 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.stop_arm(&arm))
+    }
+
+    pub fn change_plan(
+        &mut self,
+        session: SessionId,
+        task: TaskId,
+        change: PlanChange,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.change_plan(&session, &task, &change))
+    }
+
+    pub fn start_task(
+        &mut self,
+        session: SessionId,
+        task: TaskId,
+        revision: u32,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.start_task(&session, &task, revision))
     }
 
     pub fn start_arm_again(&mut self, arm: ArmId, cx: &mut Context<Connection>) {

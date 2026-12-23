@@ -38,7 +38,13 @@ The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53
 
 [Screen 18](../../design/previews/fix-an-error/18-debug.png) uses the compare card for a hypothesis. #45 builds that screen. The shape here fits it.
 
-Screens 56 to 60 in [Ship a feature across repos](../../design/previews/ship-a-feature/README.md) show the rest: a skipped step, a step you edit, what tako found, a folded compare, and a gap.
+[Ship a feature across repos](../../design/previews/ship-a-feature/README.md) has the rest:
+
+- **56 to 60:** a skipped step, a step you edit, what tako found, a folded compare, and a gap.
+- **169 to 172:** a plan an arm writes, a plan that stopped, a step you drag, errors, the plan after **Go**, and a composer that's off.
+- **173 to 175:** the plan and the loop panel in a narrow window.
+- **176:** more states of the compare card.
+- **179 and 180:** a plan with no steps, and a pin whose line is gone.
 
 ### What exists today
 
@@ -96,19 +102,22 @@ A **task** is one piece of work in a session: your prompt, its **plan**, and its
 
 ### Parts
 
-| Part                      | Where                                                              | Job                                                                                     |
-| ------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| Task types                | `crates/protocol/src/task.rs`                                      | `Task`, `Plan`, `Step`, `Compare`, the params, and `Compare::outcome`                   |
-| Change rules              | `crates/takod/src/tasks/change.rs`                                 | Apply one change to a plan, or refuse it. Pure                                          |
-| Task store                | `crates/takod/src/tasks.rs`, `tasks/file.rs`, `tasks/redaction.rs` | Keep each session's newest task. Redact it, write its file, and tell the app            |
-| Methods                   | `crates/takod/src/task_methods.rs`                                 | `task.change_plan`, `task.start`, `task.close_compare`                                  |
-| Live task                 | `crates/app/src/live_sessions.rs`                                  | The task of each session the app opened                                                 |
-| Plan card                 | `crates/app/src/plan_card.rs`                                      | The two looks of the plan: waiting and running                                          |
-| Loop panel                | `crates/app/src/loop_panel.rs`                                     | Which loop runs, and its arms with their models. In the right pane while the plan waits |
-| Compare card              | `crates/app/src/compare_card.rs`                                   | The outcome, the reason, the two columns, and the buttons                               |
-| Pins                      | `crates/app/src/pins.rs`                                           | Find the diff line each pin sits on. Pure                                               |
-| Labels                    | `crates/app/src/labels.rs`                                         | Every text built from the data, like "sync-service first, then web". Pure               |
-| Tag, step mark, All badge | `crates/app/src/parts/`                                            | Three new [shared parts](0009-theme.md#shared-parts)                                    |
+| Part                                                 | Where                                                              | Job                                                                                                    |
+| ---------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Task types                                           | `crates/protocol/src/task.rs`                                      | `Task`, `Plan`, `Step`, `Compare`, the params, and `Compare::outcome`                                  |
+| Change rules                                         | `crates/takod/src/tasks/change.rs`                                 | Apply one change to a plan, or refuse it. Pure                                                         |
+| Task store                                           | `crates/takod/src/tasks.rs`, `tasks/file.rs`, `tasks/redaction.rs` | Keep each session's newest task. Redact it, write its file, and tell the app                           |
+| Methods                                              | `crates/takod/src/task_methods.rs`                                 | `task.change_plan`, `task.start`, `task.close_compare`                                                 |
+| Live task                                            | `crates/app/src/live_sessions.rs`                                  | The task of each session the app opened                                                                |
+| Task rows                                            | `crates/app/src/task_rows.rs`, `thread_rows.rs`                    | Which rows of a task the thread shows, and in what order. `thread_rows` puts the arm's rows after them |
+| Loop line                                            | `crates/app/src/loop_line.rs`                                      | Which loop runs, why, and what tako found                                                              |
+| Plan card                                            | `crates/app/src/plan_card.rs`, `plan_card/`                        | The plan in each state, and every change to it. `order.rs` and `trouble.rs` are pure                   |
+| Task controls                                        | `crates/app/src/task_controls.rs`                                  | The callbacks of [controls that wait for later issues](#until-the-loops-come)                          |
+| Loop panel                                           | `crates/app/src/loop_panel.rs`                                     | Which loop runs, and its arms with their models. In the right pane while the plan waits                |
+| Compare card                                         | `crates/app/src/compare_card.rs`                                   | The outcome, the reason, the two columns, and the buttons                                              |
+| Pins                                                 | `crates/app/src/pins.rs`                                           | Find the diff line each pin sits on. Pure                                                              |
+| Labels                                               | `crates/app/src/labels/task.rs`                                    | Every text built from the data, like "sync-service first, then web". Pure                              |
+| Tag, step mark, All badge, drag handle, working mark | `crates/app/src/parts/`                                            | New [shared parts](0009-theme.md#shared-parts)                                                         |
 
 The cards aren't shared parts: only the session view uses them.
 
@@ -316,27 +325,50 @@ The diff story needs the order of the repos ([TDD 0011](0011-git.md#across-repos
 
 The task's rows come first in the thread: your prompt, the loop line, and the plan card. Then come the selected arm's transcript, the arm chips, and the compare card. With no arm yet, the thread shows only the task's rows, in place of "What are we working on?".
 
-**The loop line,** like screen 10: "**Feature loop** from sync-service's settings. /debug changes it for this task." Under it, what tako found: "Feature · `src/sync/` · new area · low stakes".
+**The loop line,** like screen 10: "**Feature loop** from sync-service's settings. /debug changes it for this task." It names the level that chose the loop:
+
+| Level   | Text                            |
+| ------- | ------------------------------- |
+| Task    | "picked for this task."         |
+| Session | "picked for this session."      |
+| Repo    | "from sync-service's settings." |
+| You     | "from your settings."           |
+| Auto    | "picked by Auto."               |
+
+Under it, "tako found" and three chips, like [screen 58](../../design/previews/ship-a-feature/58-plan-found.png): the intent, the area with "new area" or "you know it", and the stakes. The loop line shows only while the plan waits for you.
 
 **The card while the plan waits:**
 
-- **Head:** "Plan", "by the Splitter · easiest step first", and "Waiting for you" in `soon`.
-- **A step:** the drag handle, its number, the repo badge, the text, and its size. After a change of yours, it says what you did in place of the size: "moved up by you".
+- **Head:** "Plan", "by the Splitter · easiest step first", and "Waiting for you" in `soon`. With no arm in `by`, it says "by you".
+- **A step:** the drag handle, its number, the repo badge, the text, and its size. After a change of yours, it says what you did in place of the size: "moved up by you", "moved down by you", "edited by you", or "added by you".
 - **Reorder:** drag a step by its handle. A line shows where it lands. The card keeps the dropped order until `task.changed`.
-- **Edit:** click a step. Its text becomes a field, and its badge a dropdown of the session's repos and "All". Enter saves, Esc cancels.
-- **Add:** **+ Step** opens an empty field after the step with the focus, or at the end: "New step for api. You're editing it."
+- **Edit:** click a step. Its text becomes a field, and its badge a dropdown of the session's repos and "All repos". Enter saves, Esc cancels.
+- **Add:** **+ Step** opens an empty field after the step with the focus, or at the end. It has the repo of the step before it: "New step for api. Enter saves. Esc cancels.", or "New step for every repo."
 - **Skip:** hover or focus a step, and **Skip** shows on the right. A skipped step stays in its place, crossed out, with "skipped by you · **Undo**".
-- **Go** sits in the card's foot and in the top bar. With every step skipped, it's off, with "Every step is skipped. Restore one, or add a step."
-- **Keyboard:** Tab reaches each step. ⌥↑ and ⌥↓ move it, Enter edits it, ⌫ skips or restores it. ⌘↵ is **Go** when the composer is empty. With text in it, ⌘↵ sends the text, as today.
-- **The composer** says "Tell tako what to change in the plan…". It sends to the arm in `by`, with `arm.prompt`. With no such arm, or a stopped one, it's off, with "Change the plan above, then press Go."
+- **Go** sits in the card's foot and in the top bar. With every step skipped, it's off, with "Every step is skipped. Undo one, or add a step."
+- **Keyboard:** Tab and ⇧Tab go through the steps. ⇧Tab in the composer goes to the last one. ⌥↑ and ⌥↓ move a step, Enter edits it, ⌫ skips or restores it. ⌘↵ is **Go** when the composer is empty. With text in it, ⌘↵ sends the text, as today.
+- **The composer** says "Tell tako what to change in the plan…". It sends to the arm in `by`, with `arm.prompt`. When that arm has stopped, the composer is off: "The Splitter has stopped. Change the plan above, then press Go." ([screen 172](../../design/previews/ship-a-feature/172-plan-composer-off.png)). With no such arm: "Press Go to start, or add a step above."
+
+**A change that fails** shows one line under the card, until your next change ([screen 170](../../design/previews/ship-a-feature/170-plan-waiting-states.png)). It's `soon` when you only need to look again, and `error` when tako couldn't do it. See [Errors](#errors).
+
+**A plan with no steps,** like [screen 179](../../design/previews/ship-a-feature/179-plan-no-steps.png). It waits for you with no arm in `by`, because the loop runs without the Splitter:
+
+- **The head** says "no steps", and the card says "This task runs without the Splitter, so the plan has no steps. The Writer starts when you press Go." It names the first arm of the Write stage that isn't off.
+- **The foot** says "Want steps anyway? Add your own." **Go** works.
+- **Your first step** makes it a normal plan, "by you".
+- **After Go,** the thread shows no plan card.
+
+It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should have written them, so **Go** is off.
 
 **The card after Go,** like screens 1 and 2:
 
-- **Head:** "Plan", "4 steps · sync-service first, then web" from `Plan::repo_order`, and "2 of 4": done steps, out of the steps that aren't skipped.
+- **Head:** "Plan", "4 steps · sync-service first, then web" from `Plan::repo_order`, and "2 of 4": done steps, out of the steps that aren't skipped. With skipped steps: "5 steps, 1 skipped · sync-service first, then web".
 - **A step:** its mark, a small repo badge, and the text. The running step is in `label`, the others in `body` and `muted`.
-- **A step that hasn't started** gets the handle and **Skip** on hover, so you can still change what comes next.
+- **A step that hasn't started** changes on hover or focus, like [screen 171](../../design/previews/ship-a-feature/171-plan-after-go.png). The handle takes the place of its mark, and **Skip** shows on the right. Nothing else moves. You drag, edit, and skip it as before **Go**.
 
-**While an arm writes it,** the card shows the steps so far, and "The Splitter is writing the plan…" in place of the foot. If that arm fails or stops, it says "The Splitter stopped before the plan was done."
+**While an arm writes it,** the card shows the steps so far, with no handles ([screen 169](../../design/previews/ship-a-feature/169-plan-being-written.png)). The head says "3 steps so far", and the foot "The Splitter is writing the plan. You can change it when it's done." **Go** in the top bar is off.
+
+**When that arm stops,** the head says "Stopped", and the foot "The Splitter stopped before the plan was done." with **Use these steps** and **Try again**. With no step yet, it says "The Splitter stopped before it wrote a step.", with **+ Step** in place of **Use these steps**.
 
 **The loop panel** fills the right pane while the plan waits, like screen 10. It has two tables: which loop runs, with the used level marked, and the arms this loop runs, each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). **Pick another loop** and **Undo** take a callback that #43 and #47 connect. After **Go**, the pane goes back to its tabs.
 
@@ -389,21 +421,29 @@ The build works on sample data that goes the real way, through `takod`:
 - **UI tests and `make previews`** give the same samples to `FakeTakod`.
 - **By hand:** put a session file and a sample in a `TAKO_HOME` folder, and run `takod` and the app on it. **Go** approves the plan, and nothing starts.
 
+Some controls need a call that no issue has built yet. Until then, the app shows their text without the control, or leaves the button out. The previews give them a callback, so they match the mockups.
+
+| Control                              | In the app until then | Connected by |
+| ------------------------------------ | --------------------- | ------------ |
+| **Change** in the loop line          | Not there             | #43          |
+| The intent, the area, and the stakes | Chips with no menu    | #47          |
+| **Try again** in a stopped plan      | Not there             | #43          |
+
 ### Look
 
 From `design/mockups.figcraft`, frames 10, 1, and 2. Sizes in px.
 
-| Part                 | Size and roles                                                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Plan card            | Radius 10, `raised`, `border`. Head and foot on `subtle`, padding 10 14                                                                                      |
-| Step that waits      | 36 high, padding 10 14 10 10, gap 10. Handle and number in `muted`, text in `body`, size in `small` `muted`                                                  |
-| Step you drag        | `active` border, radius 6, the card shadow. Handle, number, and note in `tako_blue_text`                                                                     |
-| Step you edit        | On `ice`, padding 10 14 12 50. The field has an `active` border                                                                                              |
-| Step after **Go**    | 16 high, 8 between. Mark 10, repo badge 14                                                                                                                   |
-| Loop panel           | Padding 28, 14 between. Tables like the plan card, rows 29 and 36. The used level on `ice` in `tako_blue_text`                                               |
-| Compare card         | Radius 12, `raised`, `border`. Head on `ice`, padding 12 16. Columns on `subtle`, padding 10 12, 8 between. Foot on `subtle`                                 |
-| Tag (new part)       | Padding 3 8, full radius. Filled: `tako_blue_text` on `ice_strong`. Outline: `tako_blue_text` on `background`, with a `tako_blue` border                     |
-| Step mark (new part) | Done: ✓ in `success`, or a `success` dot while its compare is open. Running: a `tako_blue` ring. Waiting: a `border_strong` ring. Skipped: a dash in `muted` |
+| Part                 | Size and roles                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan card            | Radius 10, `raised`, `border`. Head and foot on `subtle`, padding 10 14                                                                                              |
+| Step that waits      | 36 high, padding 10 14 10 10, gap 10. Handle and number in `muted`, text in `body`, size in `small` `muted`. On `subtle` when you point at it                        |
+| Step you drag        | `active` border, radius 6, the card shadow. Handle and number in `tako_blue_text`. Its old place fades. The line where it lands: 2 high in `active`, with a 7 px dot |
+| Step you edit        | On `ice`, padding 10 14 12 50. The field has an `active` border                                                                                                      |
+| Step after **Go**    | 24 high, no gap. Mark 10, repo badge 14. On `fill` with radius 5 when you point at it                                                                                |
+| Loop panel           | Padding 28, 14 between. Tables like the plan card, rows 29 and 36. The used level on `ice` in `tako_blue_text`                                                       |
+| Compare card         | Radius 12, `raised`, `border`. Head on `ice`, padding 12 16. Columns on `subtle`, padding 10 12, 8 between. Foot on `subtle`                                         |
+| Tag (new part)       | Padding 3 8, full radius. Filled: `tako_blue_text` on `ice_strong`. Outline: `tako_blue_text` on `background`, with a `tako_blue` border                             |
+| Step mark (new part) | Done: ✓ in `success`, or a `success` dot while its compare is open. Running: a `tako_blue` ring. Waiting: a `border_strong` ring. Skipped: a dash in `muted`         |
 
 These text pairs are new on `contrast::TEXT_PAIRS`. All pass AA:
 
@@ -425,14 +465,14 @@ These text pairs are new on `contrast::TEXT_PAIRS`. All pass AA:
 
 ### Errors
 
-| What fails                                 | What you see                                                                      |
-| ------------------------------------------ | --------------------------------------------------------------------------------- |
-| `-32023`, `step_started`                   | Under the card: "This step already started." The card shows the plan as it is now |
-| `-32023`, `revision` or `state`, on **Go** | "The plan changed. Look again, then press Go."                                    |
-| `-32004`, `-32602`, or any other error     | Under the card, with the message. A field you edit stays open, with your text     |
-| `takod` can't write the task file          | The change holds until `takod` restarts. `takod` logs it, as for a session file   |
-| A task file doesn't parse                  | The session shows no task. `takod` logs it, and leaves the file alone             |
-| The link to `takod` drops                  | The banner. After a reconnect, `session.get` brings the task again                |
+| What fails                             | What you see                                                                                                                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-32023`, `step_started`               | "That step already started. You can still change the steps after it." The card shows the plan as it is now                                                                          |
+| `-32023`, `revision` or `state`        | "The plan changed after you looked at it. Look again, then press Go."                                                                                                               |
+| `-32004`, `-32602`, or any other error | "tako couldn't save step 4: api isn't in this session anymore. Pick another repo." Other errors show their own message after the colon. A field you edit stays open, with your text |
+| `takod` can't write the task file      | The change holds until `takod` restarts. `takod` logs it, as for a session file                                                                                                     |
+| A task file doesn't parse              | The session shows no task. `takod` logs it, and leaves the file alone                                                                                                               |
+| The link to `takod` drops              | The banner. After a reconnect, `session.get` brings the task again                                                                                                                  |
 
 ## Options
 
@@ -482,7 +522,7 @@ Each step ships on its own and leaves tako working. All of it is #41.
 | 2    | **`takod`.** The task types, the store, the change rules, the methods, `waits_for`, and the sample files. Unit, golden, and socket tests. No screen changes                                                                                                                                                                                                                                                                                                                                                                                     |
 | 3    | **Trait, fake, and sidebar.** The new calls on `Takod` and `FakeTakod`, the task in `LiveSession`, and "Plan waiting for you" and "Compare ready" in the sidebar                                                                                                                                                                                                                                                                                                                                                                                |
 | 4    | **Shared parts.** The tag, the step mark, and the "All" badge, on the parts sheet and in TDD 0009's table. The new contrast pairs                                                                                                                                                                                                                                                                                                                                                                                                               |
-| 5    | **Plan card.** Both looks, every change, and **Go**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 5    | **Plan card,** with the loop line. Every state, every change, and **Go**                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 6    | **Loop panel,** in the right pane                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 7    | **Compare card**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 8    | **Pins.** Needs the diff view from TDD 0011 (#37). If that's late, this step waits, and the steps around it don't                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -490,7 +530,9 @@ Each step ships on its own and leaves tako working. All of it is #41.
 
 ## Open
 
-None. What @andresousadotpt decided on 2026-12-21:
+- **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
+
+What @andresousadotpt decided on 2026-12-21:
 
 - **Go holds only the arms that write.** The arms that only read, like the Reader and the Splitter, start at once. #83 writes it into the loop files. The shape works either way: a plan can wait, be approved, and wait again.
 - **Changes to arms and models also go through `task.change_plan`,** so there's one way to change a plan.

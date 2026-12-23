@@ -86,11 +86,18 @@ pub fn code(repo_id: &str) -> String {
 
 pub fn badge_code(repo_or_folder: &str, cx: &App) -> String {
     let repo = RepoId(repo_or_folder.to_string());
-    let folder = cx
-        .try_global::<KnownRepos>()
+    code(folder_with_no_remote(&repo, cx).unwrap_or(repo_or_folder))
+}
+
+pub fn name_of_repo(repo: &RepoId, cx: &App) -> String {
+    repo_name(folder_with_no_remote(repo, cx).unwrap_or(&repo.0)).to_string()
+}
+
+fn folder_with_no_remote<'a>(repo: &RepoId, cx: &'a App) -> Option<&'a str> {
+    cx.try_global::<KnownRepos>()
         .filter(|_| repo.has_no_remote())
-        .and_then(|known| known.newest_folder.get(&repo));
-    code(folder.map_or(repo_or_folder, |folder| folder))
+        .and_then(|known| known.newest_folder.get(repo))
+        .map(String::as_str)
 }
 
 pub fn hue(repo_id: &str) -> usize {
@@ -129,9 +136,12 @@ pub fn repo_badge(repo_or_folder: &str, size: BadgeSize, cx: &App) -> Div {
         .child(badge_code(repo_or_folder, cx))
 }
 
-pub fn all_repos_badge(cx: &App) -> Div {
+pub fn all_repos_badge(size: BadgeSize, cx: &App) -> Div {
     div()
+        .flex()
         .flex_none()
+        .justify_center()
+        .w(px(size.side()))
         .text_role(TextRole::BadgeCode, cx)
         .text_size(px(9.))
         .line_height(px(11.))
@@ -194,6 +204,7 @@ mod tests {
             use_repos(&[listed(NO_REMOTE, &["/work/web", "/old/api"])], cx);
             assert_eq!(badge_code(NO_REMOTE, cx), "WE");
             assert_eq!(badge_code("/work/web", cx), "WE");
+            assert_eq!(name_of_repo(&RepoId(NO_REMOTE.to_string()), cx), "web");
         });
     }
 
@@ -202,6 +213,7 @@ mod tests {
         cx.update(|cx| {
             use_repos(&[listed(API, &["/work/backend"])], cx);
             assert_eq!(badge_code(API, cx), "AP");
+            assert_eq!(name_of_repo(&RepoId(API.to_string()), cx), "api");
         });
     }
 

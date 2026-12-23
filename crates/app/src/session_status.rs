@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 
+use gpui::App;
 use tako_app::live_sessions::LiveSession;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::labels::task::NameOfRepo;
 use crate::link_state::arms_working;
+use crate::parts::repo_badge::name_of_repo;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -21,11 +24,11 @@ pub struct StatusLine {
     pub text: String,
 }
 
-pub fn lines(connection: &Connection) -> BTreeMap<SessionId, StatusLine> {
+pub fn lines(connection: &Connection, cx: &App) -> BTreeMap<SessionId, StatusLine> {
     connection
         .sessions()
         .iter()
-        .filter_map(|summary| Some((summary.session.clone(), line(summary, connection)?)))
+        .filter_map(|summary| Some((summary.session.clone(), line(summary, connection, cx)?)))
         .collect()
 }
 
@@ -37,7 +40,7 @@ pub fn asking_lines(connection: &Connection) -> BTreeMap<SessionId, String> {
         .collect()
 }
 
-fn line(summary: &SessionSummary, connection: &Connection) -> Option<StatusLine> {
+fn line(summary: &SessionSummary, connection: &Connection, cx: &App) -> Option<StatusLine> {
     if let Some(text) = asking(summary, connection) {
         return Some(StatusLine {
             tone: Tone::Asking,
@@ -45,15 +48,19 @@ fn line(summary: &SessionSummary, connection: &Connection) -> Option<StatusLine>
         });
     }
     let live = connection.live_sessions().session(&summary.session);
-    task_line(summary, live).or_else(|| arms_line(live?))
+    task_line(summary, live, &|repo| name_of_repo(repo, cx)).or_else(|| arms_line(live?))
 }
 
-fn task_line(summary: &SessionSummary, live: Option<&LiveSession>) -> Option<StatusLine> {
+fn task_line(
+    summary: &SessionSummary,
+    live: Option<&LiveSession>,
+    name_of: NameOfRepo<'_>,
+) -> Option<StatusLine> {
     let text = match summary.waits_for? {
         WaitsFor::Plan => labels::task::PLAN_WAITING.to_string(),
         WaitsFor::Compare => live.and_then(|live| live.info().task.as_ref()).map_or_else(
             || labels::task::COMPARE_READY.to_string(),
-            labels::task::compare_ready,
+            |task| labels::task::compare_ready(task, name_of),
         ),
         WaitsFor::Permission | WaitsFor::Failed => return None,
     };
@@ -111,6 +118,11 @@ mod tests {
     use tako_testkit::sample_task;
 
     use super::*;
+    use crate::parts::repo_badge::repo_name;
+
+    fn name_of(repo: &RepoId) -> String {
+        repo_name(&repo.0).to_string()
+    }
 
     fn arm(name: &str, state: ArmState, in_turn: bool) -> SessionArm {
         SessionArm {
@@ -174,27 +186,30 @@ mod tests {
 
     #[test]
     fn a_plan_that_waits_says_so_before_you_open_its_session() {
-        let line = task_line(&waiting_for(WaitsFor::Plan), None);
+        let line = task_line(&waiting_for(WaitsFor::Plan), None, &name_of);
         assert_eq!(line, blue("Plan waiting for you"));
     }
 
     #[test]
     fn a_compare_says_who_works_now_once_you_open_its_session() {
         let summary = waiting_for(WaitsFor::Compare);
-        assert_eq!(task_line(&summary, None), blue("Compare ready"));
+        assert_eq!(task_line(&summary, None, &name_of), blue("Compare ready"));
         let mut live = session_with(Vec::new());
         let mut info = live.session(&api()).unwrap().info().clone();
         info.task = Some(sample_task("compare-open"));
         live.apply_session(info);
         assert_eq!(
-            task_line(&summary, live.session(&api())),
+            task_line(&summary, live.session(&api()), &name_of),
             blue("Compare ready · Writer on web")
         );
     }
 
     #[test]
     fn a_failed_arm_has_no_line_of_a_task() {
-        assert_eq!(task_line(&waiting_for(WaitsFor::Failed), None), None);
+        assert_eq!(
+            task_line(&waiting_for(WaitsFor::Failed), None, &name_of),
+            None
+        );
     }
 
     #[test]

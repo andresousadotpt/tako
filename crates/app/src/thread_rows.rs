@@ -1,0 +1,38 @@
+use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, WeakEntity, div, px};
+
+use crate::session_view::SessionView;
+use crate::task_rows::{TaskRow, TaskRows};
+use crate::transcript_view::{Rows, you};
+
+pub struct ThreadRows {
+    pub view: WeakEntity<SessionView>,
+    pub task: TaskRows,
+    pub arm: Option<Rows>,
+}
+
+impl ThreadRows {
+    pub fn render(&self, place: usize, cx: &mut App) -> AnyElement {
+        let gap = if place == 0 { px(0.) } else { self.task.gap() };
+        if let Some(row) = self.task.first.get(place) {
+            return div()
+                .pt(gap)
+                .children(self.task_row(row, cx))
+                .into_any_element();
+        }
+        let index = place - self.task.first.len();
+        let arm_row = self.arm.as_ref().map(|rows| rows.render(index, cx));
+        if index > 0 {
+            return arm_row.unwrap_or_else(|| div().into_any_element());
+        }
+        div().pt(gap).children(arm_row).into_any_element()
+    }
+
+    fn task_row(&self, row: &TaskRow, cx: &App) -> Option<AnyElement> {
+        let view = self.view.upgrade()?;
+        match row {
+            TaskRow::Prompt(text) => Some(you(text.clone(), cx)),
+            TaskRow::Loop => view.read(cx).loop_line(cx),
+            TaskRow::Plan => Some(view.read(cx).plan_card().clone().into_any_element()),
+        }
+    }
+}

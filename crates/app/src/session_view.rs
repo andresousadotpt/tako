@@ -5,9 +5,9 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Anchor, AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render,
+    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Pixels, Point, Render,
     StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window,
-    div, px,
+    actions, div, px,
 };
 use gpui_base::ElementExt;
 use gpui_component::Size;
@@ -24,6 +24,7 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
 use tako_protocol::rule::{PermissionRuleChangeParams, RuleList, RuleScope};
 use tako_protocol::session::{ArmState, SessionInfo};
+use tako_protocol::task::{Plan, PlanState, Task as TaskOfYours};
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
@@ -36,6 +37,7 @@ use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
+use crate::loop_line;
 use crate::main_area;
 use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
@@ -46,10 +48,15 @@ use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
+use crate::plan_card::foot::go_button;
+use crate::plan_card::{FocusNext, FocusPrevious, PlanCard};
 use crate::session_header::{self, StopAll};
 use crate::side_pane::{Place, SidePane};
+use crate::task_controls::TaskControls;
+use crate::task_rows::TaskRows;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+use crate::thread_rows::ThreadRows;
 use crate::transcript_view::{ROW_GAP, Rows};
 use crate::trust::banner;
 use crate::trust::prompt::TrustPrompt;
@@ -59,6 +66,7 @@ use crate::trust::stage::{self, Answer, Scene, Stage};
 pub const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
 const NARROW_WINDOW: f32 = 1_180.;
+const KEY_CONTEXT: &str = "SessionView";
 const BELOW_THE_COMPOSER: Pixels = px(32.);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +75,7 @@ pub enum Target {
     NewArm,
 }
 
-#[derive(PartialEq)]
+#[derive(Default, PartialEq)]
 struct Tail {
     entries: usize,
     waits: bool,
@@ -76,15 +84,24 @@ struct Tail {
     arms: Vec<ArmId>,
 }
 
+enum Listener {
+    Writer(ArmId),
+    Nobody(String),
+}
+
 struct Shown {
-    arm: ArmId,
+    arm: Option<ArmId>,
+    task: Option<TaskOfYours>,
+    task_rows: TaskRows,
     rows: usize,
     revision: u64,
     tail: Tail,
 }
 
 struct RowsNow {
-    arm: ArmId,
+    arm: Option<ArmId>,
+    task: Option<TaskOfYours>,
+    task_rows: TaskRows,
     rows: usize,
     revision: u64,
     changed: Vec<usize>,
@@ -105,6 +122,8 @@ pub struct SessionView {
     side_pane: Entity<SidePane>,
     terminal_box: Entity<TerminalBox>,
     editor: Entity<EditorView>,
+    plan_card: Entity<PlanCard>,
+    task_controls: TaskControls,
     session: Option<SessionId>,
     loaded: Option<(SessionId, u64)>,
     load_error: Option<String>,
@@ -143,6 +162,12 @@ pub struct SessionView {
     _subscriptions: Vec<Subscription>,
 }
 
+actions!(session, [StartPlan]);
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("cmd-enter", StartPlan, Some(KEY_CONTEXT))]);
+}
+
 type StartingArm = Task<Result<ArmStartResult, CallError>>;
 
 impl SessionView {
@@ -161,7 +186,9 @@ impl SessionView {
         let terminal = side_pane.read(cx).terminal().clone();
         let terminal_box = cx.new(|cx| TerminalBox::new(connection.clone(), terminal.clone(), cx));
         let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
+        let plan_card = cx.new(|_| PlanCard::new(connection.clone()));
         let subscriptions = vec![
+            cx.observe(&plan_card, |view, _, cx| view.remeasure_the_task(cx)),
             cx.observe(&terminal_box, |_, _, cx| cx.notify()),
             cx.subscribe(&terminal_box, |_, _, ask: &AskAnAgent, cx| {
                 cx.emit(ask.clone())
@@ -182,8 +209,12 @@ impl SessionView {
             ),
             cx.subscribe(&terminal, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    view.send(window, cx);
+                if let InputEvent::PressEnter {
+                    shift: false,
+                    secondary,
+                } = event
+                {
+                    view.enter_pressed(*secondary, window, cx);
                 }
             }),
             cx.subscribe(&mode_select, |view, _, event, cx| {
@@ -198,6 +229,8 @@ impl SessionView {
             side_pane,
             terminal_box,
             editor,
+            plan_card,
+            task_controls: TaskControls::default(),
             session: None,
             loaded: None,
             load_error: None,
@@ -240,12 +273,102 @@ impl SessionView {
     pub fn leave(&mut self, cx: &mut Context<SessionView>) {
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
         self.editor.update(cx, |editor, cx| editor.show(None, cx));
+        self.plan_card.update(cx, |card, cx| card.show(None, cx));
         self.terminal_box
             .update(cx, |terminal_box, cx| terminal_box.show_session(None, cx));
     }
 
     pub fn editor(&self) -> &Entity<EditorView> {
         &self.editor
+    }
+
+    pub fn plan_card(&self) -> &Entity<PlanCard> {
+        &self.plan_card
+    }
+
+    #[cfg(test)]
+    pub fn connect_the_task(&mut self, controls: TaskControls, cx: &mut Context<SessionView>) {
+        self.task_controls = controls.clone();
+        self.plan_card
+            .update(cx, |card, cx| card.connect(controls, cx));
+        cx.notify();
+    }
+
+    pub fn loop_line(&self, cx: &App) -> Option<AnyElement> {
+        Some(loop_line::render(self.plan(cx)?, &self.task_controls, cx))
+    }
+
+    fn task<'a>(&self, cx: &'a App) -> Option<&'a TaskOfYours> {
+        self.live(cx)?.info().task.as_ref()
+    }
+
+    fn plan<'a>(&self, cx: &'a App) -> Option<&'a Plan> {
+        self.task(cx)?.plan.as_ref()
+    }
+
+    fn listener(&self, cx: &App) -> Option<Listener> {
+        let waiting = self
+            .plan(cx)
+            .filter(|plan| plan.state == PlanState::Waiting)?;
+        let Some(by) = &waiting.by else {
+            return Some(Listener::Nobody(labels::task::GO_OR_ADD_A_STEP.to_string()));
+        };
+        let runs = self
+            .live(cx)
+            .and_then(|live| live.arm_info(&by.arm))
+            .is_some_and(|info| info.state.is_live());
+        Some(if runs {
+            Listener::Writer(by.arm.clone())
+        } else {
+            Listener::Nobody(labels::task::arm_has_stopped(&by.name))
+        })
+    }
+
+    fn composer_target(&self, cx: &App) -> Option<Target> {
+        match self.listener(cx) {
+            Some(Listener::Writer(arm)) => Some(Target::Arm(arm)),
+            Some(Listener::Nobody(_)) => None,
+            None => Some(self.target(cx)),
+        }
+    }
+
+    fn plan_waits(&self, cx: &App) -> bool {
+        self.plan(cx)
+            .is_some_and(|plan| plan.state == PlanState::Waiting)
+    }
+
+    fn remeasure_the_task(&mut self, cx: &mut Context<SessionView>) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let rows = 0..shown.task_rows.first.len();
+        self.scroller
+            .update(cx, |scroller, cx| scroller.remeasure_items(rows, cx));
+        cx.notify();
+    }
+
+    fn enter_pressed(
+        &mut self,
+        with_command: bool,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let is_empty = self.composer.read(cx).value().trim().is_empty();
+        let nothing_to_send = is_empty || self.composer_target(cx).is_none();
+        if with_command && nothing_to_send && self.plan_waits(cx) {
+            self.plan_card.update(cx, |card, cx| card.go(cx));
+        } else {
+            self.send(window, cx);
+        }
+    }
+
+    fn start_the_plan(
+        &mut self,
+        _: &StartPlan,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        self.enter_pressed(true, window, cx);
     }
 
     pub fn open_file(
@@ -273,6 +396,8 @@ impl SessionView {
             .update(cx, |pane, cx| pane.show(Some(session.clone()), cx));
         self.editor
             .update(cx, |editor, cx| editor.show(Some(session.clone()), cx));
+        self.plan_card
+            .update(cx, |card, cx| card.show(Some(session.clone()), cx));
         self.terminal_box.update(cx, |terminal_box, cx| {
             terminal_box.show_session(Some(session.clone()), cx)
         });
@@ -1033,8 +1158,13 @@ impl SessionView {
         if !self.open_entries.remove(&index) {
             self.open_entries.insert(index);
         }
+        let before = self
+            .shown
+            .as_ref()
+            .map_or(0, |shown| shown.task_rows.first.len());
+        let row = before + index;
         self.scroller.update(cx, |scroller, cx| {
-            scroller.remeasure_items(index..index + 1, cx);
+            scroller.remeasure_items(row..row + 1, cx);
         });
         cx.notify();
     }
@@ -1191,6 +1321,8 @@ impl SessionView {
     fn sync_scroller(&mut self, cx: &mut Context<SessionView>) {
         let Some(RowsNow {
             arm,
+            task,
+            task_rows,
             rows,
             revision,
             changed,
@@ -1200,16 +1332,24 @@ impl SessionView {
             self.shown = None;
             return;
         };
-        let grows = self
-            .shown
-            .as_ref()
-            .filter(|shown| shown.arm == arm && rows >= shown.rows && revision >= shown.revision);
+        let first = task_rows.first.len();
+        let grows = self.shown.as_ref().filter(|shown| {
+            shown.arm == arm
+                && shown.task_rows.first.len() == first
+                && rows >= shown.rows
+                && revision >= shown.revision
+        });
         match grows {
             Some(shown) => {
                 let before = shown.rows;
-                let moved_tail = (shown.tail != tail).then_some(shown.tail.entries..before);
+                let moved_tail = (shown.tail != tail).then_some(first + shown.tail.entries..before);
+                let has_a_new_task = shown.task != task;
                 self.scroller.update(cx, |scroller, cx| {
-                    for index in changed.into_iter().filter(|index| *index < before) {
+                    if has_a_new_task {
+                        scroller.remeasure_items(0..first, cx);
+                    }
+                    let changed = changed.into_iter().map(|index| first + index);
+                    for index in changed.filter(|index| *index < before) {
                         scroller.remeasure_items(index..index + 1, cx);
                     }
                     if let Some(moved_tail) = moved_tail.filter(|tail| !tail.is_empty()) {
@@ -1230,6 +1370,8 @@ impl SessionView {
         }
         self.shown = Some(Shown {
             arm,
+            task,
+            task_rows,
             rows,
             revision,
             tail,
@@ -1237,10 +1379,21 @@ impl SessionView {
     }
 
     fn rows_now(&self, cx: &Context<SessionView>) -> Option<RowsNow> {
-        let Target::Arm(arm) = self.target(cx) else {
-            return None;
-        };
         let session = self.live(cx)?;
+        let task = session.info().task.clone();
+        let task_rows = TaskRows::of(task.as_ref());
+        let Target::Arm(arm) = self.target(cx) else {
+            let shows_the_task = task.is_some() && session.info().arms.is_empty();
+            return shows_the_task.then(|| RowsNow {
+                arm: None,
+                rows: task_rows.first.len(),
+                task,
+                task_rows,
+                revision: 0,
+                changed: Vec::new(),
+                tail: Tail::default(),
+            });
+        };
         let live = session.arm(&arm)?;
         if live.history() != History::Loaded {
             return None;
@@ -1258,13 +1411,16 @@ impl SessionView {
                 .map(|arm| arm.arm.clone())
                 .collect(),
         };
-        let rows = tail.entries
+        let rows = task_rows.first.len()
+            + tail.entries
             + usize::from(tail.waits)
             + tail.endings.len()
             + usize::from(!tail.arms.is_empty());
         let seen = self.shown.as_ref().map_or(0, |shown| shown.revision);
         Some(RowsNow {
-            arm,
+            arm: Some(arm),
+            task,
+            task_rows,
             rows,
             revision: transcript.revision(),
             changed: transcript.changed_since(seen).collect(),
@@ -1322,7 +1478,9 @@ impl SessionView {
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         self.sync_unsent(window, cx);
-        let target = self.target(cx);
+        let Some(target) = self.composer_target(cx) else {
+            return;
+        };
         let typed = self.composer.read(cx).value().trim().to_string();
         let prompt = match self.first_message(&target, cx) {
             Some(message) => message_card::prompt(message, &typed),
@@ -1529,7 +1687,7 @@ impl SessionView {
     }
 
     fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<SessionView>) {
-        let Target::Arm(arm) = self.target(cx) else {
+        let Some(Target::Arm(arm)) = self.composer_target(cx) else {
             return;
         };
         let in_turn = self
@@ -1685,6 +1843,16 @@ impl SessionView {
                     cx,
                 )
             }))
+            .children(self.go_in_the_top_bar(cx).map(|is_on| {
+                go_button("go-in-the-top-bar", is_on, cx).on_click(
+                    cx.listener(|view, _, _, cx| view.plan_card.update(cx, |card, cx| card.go(cx))),
+                )
+            }))
+    }
+
+    fn go_in_the_top_bar(&self, cx: &App) -> Option<bool> {
+        let card = self.plan_card.read(cx);
+        (card.state(cx)? != PlanState::Approved).then(|| card.has_something_to_run(cx))
     }
 
     pub fn arms_row(&self, view: WeakEntity<SessionView>, cx: &App) -> Option<AnyElement> {
@@ -1771,7 +1939,15 @@ impl SessionView {
             session: info.session.clone(),
             arm: arm.clone(),
         };
-        let rows = Rc::new(rows);
+        self.scrolling_thread(Some(rows), cx)
+    }
+
+    fn scrolling_thread(&self, arm: Option<Rows>, cx: &Context<SessionView>) -> AnyElement {
+        let rows = Rc::new(ThreadRows {
+            view: cx.entity().downgrade(),
+            task: TaskRows::of(self.task(cx)),
+            arm,
+        });
         div()
             .debug_selector(|| "transcript".to_string())
             .flex_1()
@@ -1796,11 +1972,12 @@ impl SessionView {
         cx: &mut Context<SessionView>,
     ) -> impl IntoElement {
         let (placeholder, note, state) = self.composer_state(target, cx);
+        let anchor = self.menu_anchor(target, cx);
         let picker = self
             .live(cx)
             .map(|live| self.model_picker(live.info(), self.connection.read(cx).your_model()))
             .map(|picker| Picker {
-                is_off: state == Composer::InItsCli,
+                is_off: state.is_read_only(),
                 ..picker
             });
         if self.placeholder != placeholder {
@@ -1821,8 +1998,8 @@ impl SessionView {
             input
         };
         let palette = cx.palette();
-        let is_in_its_cli = state == Composer::InItsCli;
-        let border = if is_in_its_cli {
+        let is_read_only = state.is_read_only();
+        let border = if state == Composer::InItsCli {
             hsla(palette.border_strong)
         } else if asks {
             hsla(palette.tako_blue)
@@ -1832,7 +2009,11 @@ impl SessionView {
             hsla(palette.border)
         };
         let subtle = hsla(palette.subtle);
-        let off_in_its_cli = hsla(palette.fill);
+        let send_is_off = if state == Composer::InItsCli {
+            palette.fill
+        } else {
+            palette.border
+        };
         let can_send = state.can_send() && !self.sending;
         let on_send = {
             let view = cx.entity().downgrade();
@@ -1854,7 +2035,7 @@ impl SessionView {
             .child(
                 composer::card(border, cx)
                     .when(asks, |card| card.min_h_0())
-                    .when(is_in_its_cli, |card| card.bg(subtle).shadow_none())
+                    .when(is_read_only, |card| card.bg(subtle).shadow_none())
                     .children(self.prompt_cards(target, cx))
                     .child(
                         composer::body()
@@ -1872,12 +2053,12 @@ impl SessionView {
                                     .items_center()
                                     .gap_2()
                                     .children(picker.map(|picker| {
-                                        model_picker::render(picker, menu_anchor(target), picks, cx)
+                                        model_picker::render(picker, anchor, picks, cx)
                                     }))
                                     .child(composer::note(note, cx))
                                     .child(
                                         composer::send_button(can_send, on_send, cx)
-                                            .when(is_in_its_cli, |send| send.bg(off_in_its_cli)),
+                                            .when(is_read_only, |send| send.bg(hsla(send_is_off))),
                                     ),
                             ),
                     ),
@@ -1993,6 +2174,10 @@ impl SessionView {
         cx: &mut Context<SessionView>,
     ) -> AnyElement {
         match (info, target) {
+            (Some(info), Target::NewArm) if info.arms.is_empty() && info.task.is_some() => {
+                let thread = self.scrolling_thread(None, cx);
+                self.thread_layout(thread, false, target, window, cx)
+            }
             (Some(info), Target::NewArm) => self.new_arm_layout(info, target, window, cx),
             (Some(info), Target::Arm(arm)) => {
                 let thread = self.thread(arm, info, cx);
@@ -2104,6 +2289,14 @@ impl SessionView {
             .into_any_element()
     }
 
+    fn menu_anchor(&self, target: &Target, cx: &App) -> Anchor {
+        if *target == Target::NewArm && self.task(cx).is_none() {
+            Anchor::TopLeft
+        } else {
+            Anchor::BottomLeft
+        }
+    }
+
     fn has_no_arms(&self, cx: &App) -> bool {
         self.live(cx)
             .is_some_and(|live| live.info().arms.is_empty())
@@ -2200,6 +2393,27 @@ impl SessionView {
         target: &Target,
         cx: &Context<SessionView>,
     ) -> (String, String, Composer) {
+        match self.listener(cx) {
+            Some(Listener::Nobody(why)) => return (why, String::new(), Composer::WaitsForGo),
+            Some(Listener::Writer(arm)) => {
+                let (placeholder, note, state) = self.composer_state_of(&Target::Arm(arm), cx);
+                let placeholder = if state == Composer::InItsCli {
+                    placeholder
+                } else {
+                    labels::task::CHANGE_THE_PLAN.to_string()
+                };
+                return (placeholder, note, state);
+            }
+            None => {}
+        }
+        self.composer_state_of(target, cx)
+    }
+
+    fn composer_state_of(
+        &self,
+        target: &Target,
+        cx: &Context<SessionView>,
+    ) -> (String, String, Composer) {
         match target {
             Target::Arm(arm) => {
                 let state = self
@@ -2260,6 +2474,10 @@ impl Render for SessionView {
         div()
             .id("session-view")
             .debug_selector(|| "session-view".to_string())
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(SessionView::start_the_plan))
+            .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
+            .on_action(|_: &FocusPrevious, window, cx| window.focus_prev(cx))
             .flex()
             .flex_col()
             .flex_1()
@@ -2347,13 +2565,6 @@ fn running_arms(info: &SessionInfo) -> Vec<ArmId> {
         .filter(|arm| arm.state == ArmState::Running)
         .map(|arm| arm.arm.clone())
         .collect()
-}
-
-fn menu_anchor(target: &Target) -> Anchor {
-    match target {
-        Target::NewArm => Anchor::TopLeft,
-        Target::Arm(_) => Anchor::BottomLeft,
-    }
 }
 
 fn line(text: String, cx: &Context<SessionView>) -> AnyElement {

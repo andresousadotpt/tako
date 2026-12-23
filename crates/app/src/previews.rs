@@ -34,6 +34,7 @@ mod editor;
 mod message_links;
 mod model_names;
 mod no_remote;
+mod plan;
 pub mod right_pane;
 mod start_again;
 mod terminal;
@@ -698,6 +699,7 @@ fn workspace_screen() {
         "1-workspace",
         "ship-a-feature/1-workspace.png",
         Screen {
+            takod: plan::while_arms_work,
             card: Some("writer"),
             ..Screen::session()
         },

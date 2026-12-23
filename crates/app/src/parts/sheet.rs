@@ -200,7 +200,7 @@ fn badges_and_ring(cx: &App) -> Div {
             ))
             .child(folder_chip("web", None, cx))
             .child(badge_chip("web", cx))
-            .child(all_repos_badge(cx))
+            .child(all_repos_badge(BadgeSize::Medium, cx))
             .child(context_ring(0.42, cx))
             .child(context_ring(0.86, cx)),
         cx,
@@ -213,6 +213,7 @@ fn tags_and_step_marks(cx: &App) -> Div {
         StepMark::DoneWithACompare,
         StepMark::Running,
         StepMark::Waiting,
+        StepMark::Skipped,
     ];
     section(
         "Tags and step marks",

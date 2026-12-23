@@ -4,7 +4,7 @@ use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
 use crate::palette::view as palette_view;
-use crate::{editor, menus, new_session, shell, terminal_tab};
+use crate::{editor, menus, new_session, plan_card, session_view, shell, terminal_tab};
 
 const OUTSIDE_THE_EDITOR: &str = "Workspace && !FileEditor";
 
@@ -57,6 +57,8 @@ pub fn register(cx: &mut App) {
     free_the_key_of_text_search(cx);
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);
+    plan_card::bind_keys(cx);
+    session_view::bind_keys(cx);
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
     cx.on_action(|_: &Quit, cx| shell::quit(cx));
     cx.on_action(|_: &StopAllAndQuit, cx| shell::stop_all_and_quit(cx));

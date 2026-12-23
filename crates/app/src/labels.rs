@@ -571,6 +571,7 @@ pub enum Composer {
     Free,
     InTurn,
     InItsCli,
+    WaitsForGo,
     Off(&'static str),
 }
 
@@ -586,7 +587,7 @@ impl Composer {
 
     pub fn note(self) -> &'static str {
         match self {
-            Composer::Free | Composer::InItsCli => "",
+            Composer::Free | Composer::InItsCli | Composer::WaitsForGo => "",
             Composer::InTurn => CANCEL_HINT,
             Composer::Off(reason) => reason,
         }
@@ -597,7 +598,7 @@ impl Composer {
     }
 
     pub fn is_read_only(self) -> bool {
-        self == Composer::InItsCli
+        matches!(self, Composer::InItsCli | Composer::WaitsForGo)
     }
 
     pub fn can_send(self) -> bool {
