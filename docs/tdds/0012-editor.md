@@ -367,7 +367,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 | **In your folder**                  | Rust: `build.rs`, proc macros, programs from the repo, and `cargo check` on save. TypeScript: content mappers. They run with your rights, on each load, like a `cargo build` does |
 | **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words           |
 
-**An answer you can't pick:** the repo's own code can't run where the server doesn't run. A click on such an answer does nothing, and it looks like the others. [Screen 190](../../design/previews/editor/190-language-server-choice-states.png) draws it in gray, and draws a choice that tako can't save. It waits for approval in [fixes.md](../../design/fixes.md#waiting-for-approval).
+**An answer you can't pick:** the repo's own code can't run where the server doesn't run. A click on such an answer does nothing, and it looks like the others. [Screen 190](../../design/previews/editor/190-language-server-choice-states.png) draws it in gray, and draws a choice that tako can't save. @andresousadotpt approved it on 2026-12-23. It isn't built yet.
 
 - **A repo starts with no choice,** so nothing runs. When tako asks, **In your folder and in worktrees** and **Never** are picked, and you confirm or change them.
 - **tako never picks arms' worktrees for the repo's own code.** It offers the choice, and says the risk next to it.

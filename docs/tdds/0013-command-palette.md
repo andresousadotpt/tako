@@ -393,7 +393,16 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-None. @andresousadotpt answered each question on 2026-12-21 and 2026-12-22.
+This needs a mockup before a step can build it:
+
+- **A folder with more than 500,000 files.** tako stops there, and the Files group says that the list isn't complete.
+
+What @andresousadotpt decided on 2026-12-23, with screen 191:
+
+- **A result opens the file in your folder,** also while an arm works in its own worktree. The diff shows the arm's changes ([`takod`](#takod)).
+- **tako selects a file when you type its exact name.** It isn't built yet ([Search and rank](#search-and-rank)).
+- **tako lists at most 500,000 files of a folder.** It isn't built yet ([`takod`](#takod)).
+- **Find uses and the other actions of the editor go in the palette next** ([TDD 0015](0015-code-intelligence.md#keys)).
 
 What @andresousadotpt decided on 2026-12-22, with screens 93 and 94:
 

@@ -5,16 +5,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
-## Waiting for approval
-
-Nobody builds these drawings until @andresousadotpt approves them.
-
-| #   | Screen                                                                                                                                                              | Plan                                                     |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 188 | [Push changes](previews/ship-a-feature/188-push-changes.png), [in dark](previews/ship-a-feature/188-push-changes-dark.png)                                          | [#39](https://github.com/andresousadotpt/tako/issues/39) |
-| 189 | [No host tako can use](previews/ship-a-feature/189-no-host-to-use.png), [in dark](previews/ship-a-feature/189-no-host-to-use-dark.png)                              | [#39](https://github.com/andresousadotpt/tako/issues/39) |
-| 190 | [Language server choice: more states](previews/editor/190-language-server-choice-states.png), [in dark](previews/editor/190-language-server-choice-states-dark.png) | [#34](https://github.com/andresousadotpt/tako/issues/34) |
-
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).

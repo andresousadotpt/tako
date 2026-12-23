@@ -199,7 +199,7 @@ These stay out for now. tako adds one when you miss it:
 
 ### Keys
 
-These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the palette, except the ones of step 2, like **Find uses**. They aren't in it yet.
+These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. Every action is also in the palette. The ones of step 2, like **Find uses**, aren't in it yet. @andresousadotpt decided on 2026-12-23 that they go in next.
 
 | Key  | Action              | Key     | Action                       |
 | ---- | ------------------- | ------- | ---------------------------- |
@@ -242,6 +242,8 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 | The definition itself | tako finds its uses, like ⇧F12 |
 
 On the definition, one use opens at once. Several show in the [list of places](../../design/previews/code-intelligence/140-find-uses.png), without the definition. With none, the list says "No uses found".
+
+**The hover card on the definition** shows only **Find uses**, since F12 finds the uses there. @andresousadotpt decided this on 2026-12-23. It isn't built yet.
 
 VS Code and Zed do the same by default. VS Code finds the uses when the definition is the place you're at ([source][vscode-alternative]). Zed finds them when there is no definition to go to ([settings][zed-settings]).
 
