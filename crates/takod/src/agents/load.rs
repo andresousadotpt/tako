@@ -260,6 +260,22 @@ mod tests {
     }
 
     #[test]
+    fn every_shipped_lock_installs_the_package_with_the_agents_version() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        for (name, loaded) in &profiles {
+            let definition = definition(loaded);
+            let Start::Npm(npm) = &definition.profile.start else {
+                continue;
+            };
+            let place = npm.agent_version.as_ref().unwrap();
+            let lock: serde_json::Value =
+                serde_json::from_slice(definition.lock.as_ref().unwrap()).unwrap();
+            let package = format!("node_modules/{}", place.package);
+            assert!(lock["packages"].get(&package).is_some(), "{name}");
+        }
+    }
+
+    #[test]
     fn every_shipped_profile_has_a_shown_name() {
         let profiles = load(home_with(&[]).path(), &SHIPPED);
         let shown: Vec<&str> = profiles

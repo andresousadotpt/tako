@@ -143,6 +143,17 @@ fn bin_path<'a>(fields: &'a Value, bare: &str) -> Option<&'a str> {
     }
 }
 
+pub fn agent_version(home: &Path, npm: &NpmStart) -> Option<String> {
+    let place = npm.agent_version.as_ref()?;
+    let file = install_folder(home, npm)
+        .join("node_modules")
+        .join(&place.package)
+        .join(PACKAGE_FILE);
+    let fields: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+    let version = fields.pointer(&place.pointer)?.as_str()?.trim();
+    (!version.is_empty()).then(|| version.to_string())
+}
+
 pub fn bare_name(adapter: &str) -> &str {
     adapter.rsplit('/').next().unwrap_or(adapter)
 }
@@ -179,6 +190,7 @@ pub mod tests {
     use std::sync::Mutex;
 
     use super::*;
+    use crate::agents::profile::AgentVersion;
 
     pub const TARBALL: &[u8] = b"a tarball fixture";
 
@@ -236,7 +248,27 @@ pub mod tests {
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect(),
+            agent_version: None,
         }
+    }
+
+    #[test]
+    fn reads_the_agents_own_version_from_its_package() {
+        let (home, mut npm) = fetched(&FakeInstaller::serving(TARBALL));
+        assert_eq!(agent_version(home.path(), &npm), None);
+        npm.agent_version = Some(AgentVersion {
+            package: "@acme/agent".to_string(),
+            pointer: "/agentVersion".to_string(),
+        });
+        assert_eq!(agent_version(home.path(), &npm), None);
+        let package = install_folder(home.path(), &npm).join("node_modules/@acme/agent");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(
+            package.join(PACKAGE_FILE),
+            r#"{"version": "0.3.1", "agentVersion": "2.1.0"}"#,
+        )
+        .unwrap();
+        assert_eq!(agent_version(home.path(), &npm).as_deref(), Some("2.1.0"));
     }
 
     fn fetched(installer: &FakeInstaller) -> (tempfile::TempDir, NpmStart) {

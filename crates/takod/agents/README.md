@@ -28,4 +28,5 @@ The [agent profiles](../../../docs/adrs/0003-agents.md#agent-profiles) that tako
     ```
 
 3. Copy `package-lock.json` over the lockfile here, and set `version` and `sha256` in the profile.
-4. Update the version in ADR 0019 and ADR 0003.
+4. Check that `agent_version` in the profile still points at the agent's own version.
+5. Update the version in ADR 0019 and ADR 0003.

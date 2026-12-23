@@ -33,6 +33,9 @@ start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1
     sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
+    agent_version:
+        package: "@anthropic-ai/claude-agent-sdk"
+        pointer: /claudeCodeVersion
 attach: claude --resume {session}
 attach_note: Claude Code may ask once per repo whether you trust it. Pick Yes.
 mcp_add: claude mcp add --scope user {name} -- {command}
@@ -174,6 +177,9 @@ start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1
     sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
+    agent_version:
+        package: "@anthropic-ai/claude-agent-sdk"
+        pointer: /claudeCodeVersion
 ---
 start:
     command: gemini
@@ -181,14 +187,17 @@ start:
     version: 0.74.1
 ```
 
-| Field     | Form    | What it holds                                                                                                                      |
-| --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `adapter` | npm     | The npm package                                                                                                                    |
-| `version` | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                     |
-| `sha256`  | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start |
-| `command` | command | A program name, found on `PATH`, or an absolute path                                                                               |
-| `args`    | command | Its arguments                                                                                                                      |
-| `pty`     | command | `true` for an agent with no ACP. tako runs its terminal UI in a PTY. See [TDD 0005](../tdds/0005-agents.md#pty-arms)               |
+| Field           | Form    | What it holds                                                                                                                      |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `adapter`       | npm     | The npm package                                                                                                                    |
+| `version`       | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                     |
+| `sha256`        | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start |
+| `agent_version` | npm     | Where the installed files hold the agent's own version: an npm `package`, and a JSON `pointer` into its `package.json`. Optional   |
+| `command`       | command | A program name, found on `PATH`, or an absolute path                                                                               |
+| `args`          | command | Its arguments                                                                                                                      |
+| `pty`           | command | `true` for an agent with no ACP. tako runs its terminal UI in a PTY. See [TDD 0005](../tdds/0005-agents.md#pty-arms)               |
+
+**Two versions.** An npm adapter has its own version, like `claude-agent-acp` 0.118.1. The agent it runs has another, like Claude Code 2.1.347. ACP's `initialize` answer names only the adapter's. So `agent_version` points at the package that holds the agent's: `claudeCodeVersion` in `@anthropic-ai/claude-agent-sdk`, and `version` in `@openai/codex`.
 
 #### Efforts
 

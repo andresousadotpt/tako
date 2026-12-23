@@ -140,6 +140,9 @@ start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1
     sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
+    agent_version:
+        package: "@anthropic-ai/claude-agent-sdk"
+        pointer: /claudeCodeVersion
 ---
 start:
     command: gemini
@@ -152,15 +155,16 @@ start:
     sha256: "..."
 ```
 
-| Field     | Form    | What it holds                                                                                                                      |
-| --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `adapter` | npm     | The npm package                                                                                                                    |
-| `version` | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                     |
-| `sha256`  | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start |
-| `lock`    | npm     | A `package-lock.json` that pins every dependency. Shipped profiles ship one next to the profile. Optional for yours                |
-| `command` | command | A program name, found on `PATH`, or an absolute path                                                                               |
-| `args`    | command | Its arguments                                                                                                                      |
-| `pty`     | command | `true` for an agent with no ACP. See [PTY arms](#pty-arms)                                                                         |
+| Field           | Form    | What it holds                                                                                                                      |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `adapter`       | npm     | The npm package                                                                                                                    |
+| `version`       | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                     |
+| `sha256`        | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start |
+| `agent_version` | npm     | Where the installed files hold the agent's own version: an npm `package`, and a JSON `pointer` into its `package.json`. Optional   |
+| `lock`          | npm     | A `package-lock.json` that pins every dependency. Shipped profiles ship one next to the profile. Optional for yours                |
+| `command`       | command | A program name, found on `PATH`, or an absolute path                                                                               |
+| `args`          | command | Its arguments                                                                                                                      |
+| `pty`           | command | `true` for an agent with no ACP. See [PTY arms](#pty-arms)                                                                         |
 
 The fake agent's test profile uses the command form with `sha256`, so the same check runs in tests.
 
@@ -569,6 +573,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 - **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` is the profile's CLI: its `command`, whether it's `on_path`, and its `note`. It's `null` when the profile has no `attach`. See [TDD 0008](0008-session-view.md#what-takod-adds).
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
+- **`version`** in `agent.list` is the adapter's for an npm adapter, and the agent's for a command.
 - **`shown_name`** in `agent.list` is the profile's [`shown_name`](../adrs/0003-agents.md#shown-name), or its ID when it has none. The app and the CLI look up an arm's `agent` there. `takod` puts it in the reasons and errors it writes.
 - **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `session.set_model` changes the session's model setting any time. Running arms keep theirs. `agent.list` also lists `models`, `model_names`, `grayed_out_models`, and `efforts`.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.

@@ -24,7 +24,7 @@ use tokio::sync::watch;
 use self::env::AgentEnv;
 use self::load::{Loaded, Profiles};
 use self::manifest::HashCache;
-use self::profile::{Attach, Delivery, Modes, Profile};
+use self::profile::{Attach, Delivery, Modes, Profile, Start};
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
@@ -270,7 +270,7 @@ impl Agents {
         agent.grayed_out_models = offer.grayed_out;
         agent.model_names = self.model_names(&snapshot.name);
         agent.efforts = self.efforts(&snapshot.name, &snapshot.loaded);
-        self.remember_version(&agent);
+        self.remember_version(&agent, &snapshot.loaded);
         agent
     }
 
@@ -278,10 +278,17 @@ impl Agents {
         self.versions().get(name).cloned()
     }
 
-    fn remember_version(&self, agent: &Agent) {
+    fn remember_version(&self, agent: &Agent, loaded: &Loaded) {
+        let own_version = match loaded {
+            Loaded::Usable(definition) => match &definition.profile.start {
+                Start::Npm(npm) => adapter::agent_version(&self.home, npm),
+                Start::Command(_) => agent.version.clone(),
+            },
+            Loaded::Broken { .. } => None,
+        };
         let mut versions = self.versions();
-        match &agent.version {
-            Some(version) => versions.insert(agent.name.clone(), version.clone()),
+        match own_version {
+            Some(version) => versions.insert(agent.name.clone(), version),
             None => versions.remove(&agent.name),
         };
     }

@@ -59,6 +59,14 @@ pub struct NpmStart {
     pub adapter: String,
     pub version: String,
     pub sha256: String,
+    pub agent_version: Option<AgentVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentVersion {
+    pub package: String,
+    pub pointer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,6 +231,7 @@ struct StartFields {
     args: Vec<String>,
     version: Option<String>,
     sha256: Option<String>,
+    agent_version: Option<AgentVersion>,
     #[serde(default)]
     pty: bool,
 }
@@ -399,6 +408,9 @@ fn check_name(name: &str) -> Result<(), String> {
 fn start_form(fields: StartFields) -> Result<Start, String> {
     match (fields.adapter.clone(), fields.command.clone()) {
         (Some(adapter), None) => npm_start(adapter, fields),
+        (None, Some(_)) if fields.agent_version.is_some() => {
+            Err("agent_version works only with adapter, not with command.".to_string())
+        }
         (None, Some(command)) => Ok(Start::Command(CommandStart {
             command,
             args: fields.args,
@@ -423,11 +435,27 @@ fn npm_start(adapter: String, fields: StartFields) -> Result<Start, String> {
         .ok_or("An adapter needs sha256: its npm tarball's checksum.")?;
     check_package(&adapter)?;
     check_version(&version)?;
+    if let Some(agent_version) = &fields.agent_version {
+        check_agent_version(agent_version)?;
+    }
     Ok(Start::Npm(NpmStart {
         adapter,
         version,
         sha256: checked_sha256(sha256)?,
+        agent_version: fields.agent_version,
     }))
+}
+
+fn check_agent_version(agent_version: &AgentVersion) -> Result<(), String> {
+    check_package(&agent_version.package)?;
+    if agent_version.pointer.starts_with('/') {
+        Ok(())
+    } else {
+        Err(format!(
+            "agent_version holds the pointer {:?}. A JSON Pointer starts with /, like /version.",
+            agent_version.pointer
+        ))
+    }
 }
 
 fn checked_sha256(sha256: String) -> Result<String, String> {
@@ -441,18 +469,18 @@ fn checked_sha256(sha256: String) -> Result<String, String> {
     }
 }
 
-fn check_package(adapter: &str) -> Result<(), String> {
-    let bare = match adapter.strip_prefix('@') {
+fn check_package(package: &str) -> Result<(), String> {
+    let bare = match package.strip_prefix('@') {
         Some(scoped) => scoped
             .split_once('/')
             .and_then(|(scope, name)| is_package_part(scope).then_some(name)),
-        None => Some(adapter),
+        None => Some(package),
     };
     if bare.is_some_and(is_package_part) {
         Ok(())
     } else {
         Err(format!(
-            "The adapter {adapter:?} isn't an npm package name, like @scope/name."
+            "{package:?} isn't an npm package name, like @scope/name."
         ))
     }
 }
@@ -515,8 +543,37 @@ mod tests {
                 adapter: "@agentclientprotocol/claude-agent-acp".to_string(),
                 version: "0.118.1".to_string(),
                 sha256: SHA.to_string(),
+                agent_version: None,
             })
         );
+    }
+
+    #[test]
+    fn reads_where_the_agents_own_version_is() {
+        let field = |value: &str| format!("{}    agent_version: {value}\n", npm_profile());
+        let profile = parsed(&field("{ package: \"@acme/agent\", pointer: /version }"));
+        let Start::Npm(npm) = profile.start else {
+            panic!("not the npm form");
+        };
+        assert_eq!(
+            npm.agent_version,
+            Some(AgentVersion {
+                package: "@acme/agent".to_string(),
+                pointer: "/version".to_string(),
+            })
+        );
+        for (bad, reason) in [
+            ("{ package: ../agent, pointer: /version }", "npm package"),
+            ("{ package: agent, pointer: version }", "JSON Pointer"),
+        ] {
+            assert!(error(&field(bad)).message.contains(reason), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_command_takes_no_agent_version() {
+        let text = "name: a\nstart:\n    command: a\n    agent_version: { package: a, pointer: /version }\n";
+        assert!(error(text).message.contains("only with adapter"));
     }
 
     #[test]
@@ -834,6 +891,7 @@ mod tests {
                 adapter: "@agentclientprotocol/claude-agent-acp".to_string(),
                 version: "1.0.0-beta.2".to_string(),
                 sha256: SHA.to_string(),
+                agent_version: None,
             })
         );
     }

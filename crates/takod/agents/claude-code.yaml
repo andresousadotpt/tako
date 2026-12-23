@@ -4,6 +4,9 @@ start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1
     sha256: a10882f537929c6dd27214d4a6791ef3c5a7b663c3f4e1ac8c072780c44332f9
+    agent_version:
+        package: "@anthropic-ai/claude-agent-sdk"
+        pointer: /claudeCodeVersion
 lock: claude-code.lock.json
 attach: claude --resume {session}
 attach_note: Claude Code may ask once per repo whether you trust it. Pick Yes.
