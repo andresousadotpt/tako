@@ -28,6 +28,7 @@ use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::diff::cache::DiffCache;
 use crate::git::Git;
+use crate::language_servers::LanguageServers;
 use crate::mcp::Mcp;
 use crate::mode_methods;
 use crate::repo_methods;
@@ -105,6 +106,7 @@ pub struct Daemon {
     git: Git,
     worktrees: LiveWorktrees,
     diffs: DiffCache,
+    language_servers: LanguageServers,
     terminals: Terminals,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
@@ -125,6 +127,7 @@ impl Daemon {
             git: Git::new(&config.git),
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
+            language_servers: LanguageServers::default(),
             terminals: Terminals::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -171,6 +174,14 @@ impl Daemon {
 
     pub fn diffs(&self) -> &DiffCache {
         &self.diffs
+    }
+
+    pub fn language_servers(&self) -> &LanguageServers {
+        &self.language_servers
+    }
+
+    pub fn has_ready_app(&self) -> bool {
+        self.shared().clients.has_ready_app()
     }
 
     pub fn terminals(&self) -> &Terminals {

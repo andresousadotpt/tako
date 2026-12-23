@@ -10,8 +10,9 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
 use super::live::{Target, read, targets};
-use super::watch::{self, WorktreeWatcher};
+use super::watch;
 use crate::daemon::Daemon;
+use crate::watcher::CodeWatcher;
 
 const READ_AGAIN_AFTER: Duration = Duration::from_secs(2);
 
@@ -148,7 +149,7 @@ async fn start_watcher(
     daemon: &Daemon,
     worktree: &Path,
     changed: &Arc<Notify>,
-) -> Option<WorktreeWatcher> {
+) -> Option<CodeWatcher> {
     let git = daemon.git().await;
     let (folder, changed) = (worktree.to_path_buf(), Arc::clone(changed));
     let started = tokio::task::spawn_blocking(move || watch::watch(git, &folder, changed)).await;

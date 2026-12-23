@@ -72,8 +72,9 @@ impl Found {
     }
 }
 
-pub fn scan(root: &Path) -> io::Result<Found> {
-    let root = fs::canonicalize(root)?;
+pub fn scan(repo: &Path, folder: &Path) -> io::Result<Found> {
+    let root = fs::canonicalize(repo)?;
+    let folder = fs::canonicalize(folder)?;
     let mut scanner = Scanner {
         found: Found {
             root: root.clone(),
@@ -82,10 +83,20 @@ pub fn scan(root: &Path) -> io::Result<Found> {
         includes_read: BTreeSet::new(),
         json_bytes: 0,
     };
-    for folder in FoldersToCheck::under(&root) {
+    for above in folders_above(&root, &folder) {
+        scanner.check_folder(above);
+    }
+    for folder in FoldersToCheck::under(&folder) {
         scanner.check_folder(&folder);
     }
     Ok(scanner.found)
+}
+
+pub fn folders_above<'a>(repo: &Path, folder: &'a Path) -> impl Iterator<Item = &'a Path> {
+    folder
+        .ancestors()
+        .skip(1)
+        .take_while(move |above| above.starts_with(repo))
 }
 
 struct Scanner {

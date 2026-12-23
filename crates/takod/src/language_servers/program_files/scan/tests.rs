@@ -35,7 +35,7 @@ impl Repo {
     }
 
     fn scan(&self) -> Found {
-        scan(&self.root).unwrap()
+        scan(&self.root, &self.root).unwrap()
     }
 
     fn paths(&self) -> Vec<String> {
@@ -264,5 +264,23 @@ fn only_a_change_that_can_matter_touches_the_program_files() {
 #[test]
 fn a_folder_that_isnt_there_is_an_error() {
     let repo = repo(&[]);
-    assert!(scan(&repo.root.join("gone")).is_err());
+    assert!(scan(&repo.root, &repo.root.join("gone")).is_err());
+}
+
+#[test]
+fn a_folder_inside_a_repo_also_counts_the_folders_above_it() {
+    let repo = repo(&[
+        (".cargo/config.toml", ""),
+        ("crates/rust-toolchain", ""),
+        ("crates/app/rust-toolchain", ""),
+        ("other/rust-toolchain", ""),
+    ]);
+    let found = scan(&repo.root, &repo.root.join("crates/app")).unwrap();
+    let paths: Vec<String> = found.files.into_keys().collect();
+    let expected = [
+        ".cargo/config.toml",
+        "crates/app/rust-toolchain",
+        "crates/rust-toolchain",
+    ];
+    assert_eq!(paths, expected);
 }

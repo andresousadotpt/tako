@@ -1,0 +1,669 @@
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
+use std::time::Instant;
+
+use futures::FutureExt;
+use futures::future::{BoxFuture, Shared};
+use lsp_types::{PublishDiagnosticsParams, TextDocumentContentChangeEvent};
+use tako_protocol::language_server::{
+    Language, LanguageServer, LanguageServerProblems, OffReason, ServerState,
+};
+use tako_protocol::{RpcError, method};
+use tokio::sync::{mpsc, oneshot};
+
+use super::answers;
+use super::check::{Check, Checked, Outcome, Watching};
+use super::choices::Verdict;
+use super::client::{Client, Event, Start};
+use super::list;
+use super::place::Place;
+use super::pool::{AfterCrash, ServerKey};
+use super::running::Running;
+use super::watch::Change;
+use crate::agents::start::StartPlan;
+use crate::daemon::Daemon;
+
+pub use super::running::{Answer, Ask, Question};
+
+const NO_LAST_WORDS: &str = "It ended without an error message.";
+
+pub type Reply = oneshot::Sender<LanguageServer>;
+
+pub enum Command {
+    Open {
+        place: Place,
+        file: PathBuf,
+        reply: Reply,
+    },
+    Edit {
+        file: PathBuf,
+        opening: u64,
+        version: i32,
+        changes: Vec<TextDocumentContentChangeEvent>,
+    },
+    Save {
+        file: PathBuf,
+    },
+    Close {
+        file: PathBuf,
+    },
+    Ask(Ask),
+    Check {
+        reply: Option<Reply>,
+    },
+    TryAgain {
+        reply: Reply,
+    },
+    Stop {
+        gone: oneshot::Sender<()>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Intent {
+    Start,
+    OnlyLook,
+}
+
+enum Step {
+    Check {
+        intent: Intent,
+        checked: BoxFuture<'static, Checked>,
+    },
+    MakeRoom {
+        repo_code: bool,
+        plan: StartPlan,
+        room: BoxFuture<'static, ()>,
+    },
+    HearLastWords(BoxFuture<'static, Option<String>>),
+}
+
+enum StepDone {
+    Checked(Intent, Checked),
+    HasRoom { repo_code: bool, plan: StartPlan },
+    LastWords(Option<String>),
+}
+
+enum Next {
+    Command(Command),
+    Change(Change),
+    Event(Event),
+    Done(StepDone),
+    Unused,
+}
+
+type Ending = Shared<BoxFuture<'static, ()>>;
+
+pub struct Server {
+    daemon: Weak<Daemon>,
+    key: ServerKey,
+    place: Place,
+    shown: LanguageServer,
+    commands: mpsc::UnboundedReceiver<Command>,
+    changed: mpsc::UnboundedSender<Change>,
+    changes: mpsc::UnboundedReceiver<Change>,
+    watching: Watching,
+    step: Option<Step>,
+    check_again: bool,
+    running: Option<Running>,
+    ending: Option<Ending>,
+    waiting: Vec<Ask>,
+    replies: Vec<Reply>,
+    with_problems: BTreeSet<PathBuf>,
+}
+
+pub fn not_asked_yet(place: &Place, language: Language) -> LanguageServer {
+    LanguageServer {
+        worktree: place.folder.clone(),
+        language,
+        program: list::program(language).to_string(),
+        state: ServerState::Ask,
+        reason: None,
+        install: None,
+        repo_code: false,
+    }
+}
+
+impl Server {
+    pub fn start(
+        daemon: &Arc<Daemon>,
+        key: ServerKey,
+        place: Place,
+        shown: LanguageServer,
+    ) -> mpsc::UnboundedSender<Command> {
+        let (sender, commands) = mpsc::unbounded_channel();
+        let (changed, changes) = mpsc::unbounded_channel();
+        let server = Server {
+            daemon: Arc::downgrade(daemon),
+            key,
+            place,
+            shown,
+            commands,
+            changed,
+            changes,
+            watching: None,
+            step: None,
+            check_again: false,
+            running: None,
+            ending: None,
+            waiting: Vec::new(),
+            replies: Vec::new(),
+            with_problems: BTreeSet::new(),
+        };
+        tokio::spawn(server.serve());
+        sender
+    }
+
+    async fn serve(mut self) {
+        while let Some(next) = self.next().await {
+            let Some(daemon) = self.daemon.upgrade() else {
+                break;
+            };
+            match next {
+                Next::Command(command) => self.handle(&daemon, command),
+                Next::Change(change) => self.files_changed(&daemon, change),
+                Next::Event(event) => self.heard(&daemon, event),
+                Next::Done(done) => self.step_done(&daemon, done),
+                Next::Unused => self.stop_if_unused(&daemon),
+            }
+            self.stop_watching_if_idle(&daemon);
+        }
+        if let Some(running) = self.running {
+            running.client.stop().await;
+        }
+    }
+
+    async fn next(&mut self) -> Option<Next> {
+        let unused_at = self.unused_at();
+        tokio::select! {
+            command = self.commands.recv() => command.map(Next::Command),
+            Some(change) = self.changes.recv() => Some(Next::Change(change)),
+            event = next_event(&mut self.running) => Some(Next::Event(event)),
+            done = finish(&mut self.step) => {
+                self.step = None;
+                Some(Next::Done(done))
+            }
+            () = wait_until(unused_at) => Some(Next::Unused),
+        }
+    }
+
+    fn unused_at(&self) -> Option<Instant> {
+        self.running.as_ref()?;
+        let daemon = self.daemon.upgrade()?;
+        let unused_since = daemon.language_servers().unused_since(&self.key)?;
+        Some(unused_since + daemon.config().language_servers.unused)
+    }
+
+    fn handle(&mut self, daemon: &Arc<Daemon>, command: Command) {
+        match command {
+            Command::Open { place, file, reply } => self.open(daemon, place, &file, reply),
+            Command::Edit {
+                file,
+                opening,
+                version,
+                changes,
+            } => {
+                if let Some(running) = &mut self.running {
+                    running.edit(&file, opening, version, changes);
+                }
+                self.start_if_stopped(daemon);
+            }
+            Command::Save { file } => {
+                if let Some(running) = &self.running {
+                    running.save(&file);
+                }
+                self.start_if_stopped(daemon);
+            }
+            Command::Close { file } => {
+                if let Some(running) = &mut self.running {
+                    running.close(&file);
+                }
+                self.with_problems.remove(&file);
+            }
+            Command::Ask(ask) => self.ask(daemon, ask),
+            Command::Check { reply } => {
+                self.replies.extend(reply);
+                self.rules_changed(daemon);
+            }
+            Command::TryAgain { reply } => {
+                self.replies.push(reply);
+                if self.running.is_none() && self.step.is_none() {
+                    self.check(daemon, Intent::Start);
+                }
+                self.settle(daemon);
+            }
+            Command::Stop { gone } => self.stop(daemon, gone),
+        }
+    }
+
+    fn open(&mut self, daemon: &Arc<Daemon>, place: Place, file: &std::path::Path, reply: Reply) {
+        self.place = place;
+        self.replies.push(reply);
+        if let Some(running) = &mut self.running {
+            if let Some(text) = daemon.language_servers().text(file) {
+                running.open(file, &text);
+            }
+        } else if self.step.is_none() && self.shown.state != ServerState::Failed {
+            self.check(daemon, Intent::Start);
+        }
+        self.settle(daemon);
+    }
+
+    fn start_if_stopped(&mut self, daemon: &Arc<Daemon>) {
+        let is_stopped = self.shown.state == ServerState::Stopped;
+        if is_stopped && self.running.is_none() && self.step.is_none() {
+            self.check(daemon, Intent::Start);
+        }
+    }
+
+    fn ask(&mut self, daemon: &Arc<Daemon>, ask: Ask) {
+        match &self.running {
+            Some(running) if running.is_ready => {
+                running.ask(daemon, &self.place, &self.key, ask);
+            }
+            _ => {
+                self.waiting.push(ask);
+                self.start_if_stopped(daemon);
+                self.settle(daemon);
+            }
+        }
+    }
+
+    fn rules_changed(&mut self, daemon: &Arc<Daemon>) {
+        if self.step.is_some() {
+            self.check_again = true;
+            return;
+        }
+        let waits_for_the_rules = matches!(
+            self.shown.state,
+            ServerState::Ask | ServerState::Off | ServerState::Changed | ServerState::NotInstalled
+        );
+        let has_texts = !daemon.language_servers().texts_of(&self.key).is_empty();
+        let intent = if waits_for_the_rules && has_texts {
+            Intent::Start
+        } else {
+            Intent::OnlyLook
+        };
+        self.check(daemon, intent);
+        self.settle(daemon);
+    }
+
+    fn check(&mut self, daemon: &Arc<Daemon>, intent: Intent) {
+        self.check_again = false;
+        if daemon.language_servers().is_held(&self.key) {
+            return;
+        }
+        let check = Check {
+            daemon: Arc::clone(daemon),
+            place: self.place.clone(),
+            language: self.key.language,
+            watching: self.watching.clone(),
+            changed: self.changed.clone(),
+            finds_the_program: intent == Intent::Start,
+        };
+        self.step = Some(Step::Check {
+            intent,
+            checked: check.run().boxed(),
+        });
+    }
+
+    fn step_done(&mut self, daemon: &Arc<Daemon>, done: StepDone) {
+        match done {
+            StepDone::Checked(intent, checked) => {
+                self.watching = checked.watching;
+                if self.check_again {
+                    self.check(daemon, intent);
+                } else {
+                    self.act_on(daemon, checked.outcome);
+                }
+            }
+            StepDone::HasRoom { .. } if self.check_again => self.check(daemon, Intent::Start),
+            StepDone::HasRoom { repo_code, plan } => self.start_program(daemon, repo_code, &plan),
+            StepDone::LastWords(line) => {
+                let reason = line.unwrap_or_else(|| NO_LAST_WORDS.to_string());
+                self.show(daemon, ServerState::Failed, Some(reason));
+                if self.check_again {
+                    self.check(daemon, Intent::OnlyLook);
+                }
+            }
+        }
+        self.settle(daemon);
+    }
+
+    fn act_on(&mut self, daemon: &Arc<Daemon>, outcome: Outcome) {
+        match outcome {
+            Outcome::MayStart { repo_code, plan } => self.make_room(daemon, repo_code, plan),
+            Outcome::Verdict(Verdict::MayRun { repo_code }) => self.may_run(daemon, repo_code),
+            Outcome::Verdict(verdict) => {
+                self.take_down(daemon);
+                self.shown.repo_code = false;
+                let (state, reason) = shown_verdict(verdict);
+                self.show(daemon, state, reason);
+            }
+            Outcome::NotInstalled => {
+                self.take_down(daemon);
+                self.show(daemon, ServerState::NotInstalled, None);
+            }
+            Outcome::Failed(reason) => {
+                self.take_down(daemon);
+                self.show(daemon, ServerState::Failed, Some(reason));
+            }
+        }
+    }
+
+    fn may_run(&mut self, daemon: &Arc<Daemon>, repo_code: bool) {
+        match &self.running {
+            Some(running) if running.repo_code != repo_code => {
+                self.take_down(daemon);
+                self.check(daemon, Intent::Start);
+            }
+            Some(_) => {}
+            None => {
+                let had_to_wait = matches!(
+                    self.shown.state,
+                    ServerState::Ask | ServerState::Off | ServerState::Changed
+                );
+                if had_to_wait {
+                    self.show(daemon, ServerState::Stopped, None);
+                }
+            }
+        }
+    }
+
+    fn make_room(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: StartPlan) {
+        self.take_down(daemon);
+        let one_too_many = daemon.language_servers().admit(&self.key);
+        let ending = self.ending.clone();
+        let room = async move {
+            if let Some(gone) = one_too_many {
+                let _ = gone.await;
+            }
+            if let Some(ending) = ending {
+                ending.await;
+            }
+        };
+        self.step = Some(Step::MakeRoom {
+            repo_code,
+            plan,
+            room: room.boxed(),
+        });
+        self.shown.repo_code = repo_code;
+        self.show(daemon, ServerState::Starting, None);
+    }
+
+    fn start_program(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: &StartPlan) {
+        let (sender, events) = mpsc::unbounded_channel();
+        let start = Start {
+            language: self.key.language,
+            folder: &self.place.real_folder,
+            repo_code,
+            plan,
+        };
+        match Client::start(&start, sender) {
+            Ok(client) => {
+                let running = Running::new(client, self.key.language, repo_code, events);
+                self.running = Some(running);
+            }
+            Err(error) => {
+                daemon.language_servers().left(&self.key);
+                self.show(daemon, ServerState::Failed, Some(error.to_string()));
+            }
+        }
+    }
+
+    fn heard(&mut self, daemon: &Arc<Daemon>, event: Event) {
+        let Some(running) = &mut self.running else {
+            return;
+        };
+        match event {
+            Event::Initialized => {
+                running.initialized(daemon.language_servers().texts_of(&self.key));
+                self.clear_problems(daemon);
+            }
+            Event::HasReadTheRepo => running.has_read_the_repo(),
+            Event::Problems(problems) => return self.show_problems(daemon, problems),
+            Event::Ended => return self.crashed(daemon),
+        }
+        self.answer_waiting_if_ready(daemon);
+    }
+
+    fn answer_waiting_if_ready(&mut self, daemon: &Arc<Daemon>) {
+        let Some(running) = &mut self.running else {
+            return;
+        };
+        if running.becomes_ready() {
+            self.show(daemon, ServerState::Running, None);
+            for ask in std::mem::take(&mut self.waiting) {
+                self.ask(daemon, ask);
+            }
+        }
+    }
+
+    fn crashed(&mut self, daemon: &Arc<Daemon>) {
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        let client = running.client.clone();
+        self.end(running);
+        let ending = self.ending.clone();
+        let has_work =
+            !self.waiting.is_empty() || !daemon.language_servers().texts_of(&self.key).is_empty();
+        match daemon.language_servers().crashed(&self.key) {
+            AfterCrash::StartAgain if has_work => {
+                self.show(daemon, ServerState::Starting, None);
+                self.check(daemon, Intent::Start);
+            }
+            AfterCrash::StartAgain => self.show(daemon, ServerState::Stopped, None),
+            AfterCrash::GiveUp => {
+                let daemon = Arc::clone(daemon);
+                let last_words = async move {
+                    if let Some(ending) = ending {
+                        ending.await;
+                    }
+                    client.last_error_line(&daemon.secret_values())
+                };
+                self.check_again |= self.step.is_some();
+                self.step = Some(Step::HearLastWords(last_words.boxed()));
+            }
+        }
+        self.settle(daemon);
+    }
+
+    fn files_changed(&mut self, daemon: &Arc<Daemon>, change: Change) {
+        match (change, self.key.language) {
+            (Change::Files(files), _) => {
+                if let Some(running) = &self.running {
+                    running.client.files_changed(&files);
+                }
+            }
+            (Change::Unknown, Language::Typescript) if self.running.is_some() => {
+                self.take_down(daemon);
+                self.show(daemon, ServerState::Starting, None);
+                self.check(daemon, Intent::Start);
+            }
+            (Change::ProgramFiles | Change::Unknown, _) => self.rules_changed(daemon),
+        }
+    }
+
+    fn stop_if_unused(&mut self, daemon: &Arc<Daemon>) {
+        let is_unused = self
+            .unused_at()
+            .is_some_and(|unused_at| unused_at <= Instant::now());
+        if is_unused {
+            self.stop_running(daemon);
+        }
+    }
+
+    fn stop(&mut self, daemon: &Arc<Daemon>, gone: oneshot::Sender<()>) {
+        self.stop_running(daemon);
+        let ending = self.ending.clone();
+        tokio::spawn(async move {
+            if let Some(ending) = ending {
+                ending.await;
+            }
+            let _ = gone.send(());
+        });
+    }
+
+    fn stop_running(&mut self, daemon: &Arc<Daemon>) {
+        self.step = None;
+        self.check_again = false;
+        daemon.language_servers().left(&self.key);
+        self.take_down(daemon);
+        if matches!(
+            self.shown.state,
+            ServerState::Starting | ServerState::Running
+        ) {
+            self.show(daemon, ServerState::Stopped, None);
+        }
+        self.settle(daemon);
+    }
+
+    fn take_down(&mut self, daemon: &Arc<Daemon>) {
+        if let Some(running) = self.running.take() {
+            daemon.language_servers().left(&self.key);
+            self.end(running);
+        }
+    }
+
+    fn end(&mut self, running: Running) {
+        let client = running.client;
+        let ending = async move { client.stop().await }.boxed().shared();
+        tokio::spawn(ending.clone());
+        self.ending = Some(ending);
+    }
+
+    fn settle(&mut self, daemon: &Arc<Daemon>) {
+        if !matches!(self.step, Some(Step::Check { .. } | Step::HearLastWords(_))) {
+            for reply in self.replies.drain(..) {
+                let _ = reply.send(self.shown.clone());
+            }
+        }
+        if self.step.is_none() && self.running.is_none() {
+            daemon.language_servers().left(&self.key);
+            for ask in std::mem::take(&mut self.waiting) {
+                let _ = ask.reply.send(Err(self.not_ready()));
+            }
+        }
+    }
+
+    fn not_ready(&self) -> RpcError {
+        RpcError::language_server_not_ready(&self.shown)
+    }
+
+    fn show(&mut self, daemon: &Arc<Daemon>, state: ServerState, reason: Option<String>) {
+        self.shown.worktree.clone_from(&self.place.folder);
+        self.shown.state = state;
+        self.shown.reason = reason;
+        self.shown.install = (state == ServerState::NotInstalled)
+            .then(|| list::install(self.key.language).to_string());
+        if daemon.language_servers().show(&self.key, &self.shown) {
+            daemon.notify_apps(method::LANGUAGE_SERVER_CHANGED, &self.shown);
+        }
+        let keeps_problems = matches!(
+            state,
+            ServerState::Starting | ServerState::Running | ServerState::Stopped
+        );
+        if !keeps_problems {
+            self.clear_problems(daemon);
+        }
+    }
+
+    fn show_problems(&mut self, daemon: &Arc<Daemon>, published: PublishDiagnosticsParams) {
+        let Some(file) = answers::file_path(&published.uri) else {
+            return;
+        };
+        let Some(text) = daemon.language_servers().text(&file) else {
+            return;
+        };
+        let version = published.version.unwrap_or(text.document.version);
+        let is_current = version == text.document.version
+            && self
+                .running
+                .as_ref()
+                .is_some_and(|running| running.has(&file, version));
+        if !is_current || text.key != self.key {
+            return;
+        }
+        let problems = answers::problems(published.diagnostics, &text.document.text);
+        if problems.is_empty() {
+            self.with_problems.remove(&file);
+        } else {
+            self.with_problems.insert(file);
+        }
+        let problems = LanguageServerProblems {
+            path: text.path,
+            version,
+            problems,
+        };
+        daemon.notify_apps(method::LANGUAGE_SERVER_PROBLEMS, problems);
+    }
+
+    fn clear_problems(&mut self, daemon: &Arc<Daemon>) {
+        for file in std::mem::take(&mut self.with_problems) {
+            let Some(text) = daemon.language_servers().text(&file) else {
+                continue;
+            };
+            let none = LanguageServerProblems {
+                path: text.path,
+                version: text.document.version,
+                problems: Vec::new(),
+            };
+            daemon.notify_apps(method::LANGUAGE_SERVER_PROBLEMS, none);
+        }
+    }
+
+    fn stop_watching_if_idle(&mut self, daemon: &Arc<Daemon>) {
+        let is_down = self.running.is_none() && self.step.is_none();
+        if is_down && daemon.language_servers().texts_of(&self.key).is_empty() {
+            self.watching = None;
+        }
+    }
+}
+
+fn shown_verdict(verdict: Verdict) -> (ServerState, Option<String>) {
+    match verdict {
+        Verdict::Ask => (ServerState::Ask, None),
+        Verdict::Off(reason) => (ServerState::Off, Some(off(reason))),
+        Verdict::Changed { path } => (ServerState::Changed, Some(path)),
+        Verdict::MayRun { .. } => (ServerState::Stopped, None),
+    }
+}
+
+fn off(reason: OffReason) -> String {
+    reason.name().to_string()
+}
+
+async fn next_event(running: &mut Option<Running>) -> Event {
+    match running {
+        Some(running) => running.next_event().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn finish(step: &mut Option<Step>) -> StepDone {
+    match step {
+        Some(Step::Check { intent, checked }) => StepDone::Checked(*intent, checked.await),
+        Some(Step::MakeRoom {
+            repo_code,
+            plan,
+            room,
+        }) => {
+            room.await;
+            StepDone::HasRoom {
+                repo_code: *repo_code,
+                plan: plan.clone(),
+            }
+        }
+        Some(Step::HearLastWords(line)) => StepDone::LastWords(line.await),
+        None => std::future::pending().await,
+    }
+}
+
+async fn wait_until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at.into()).await,
+        None => std::future::pending().await,
+    }
+}

@@ -3,18 +3,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use notify_debouncer_full::notify::{self, EventKind, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{Config, DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
+use notify_debouncer_full::DebounceEventResult;
+use notify_debouncer_full::notify::{self, EventKind, RecursiveMode};
 use tokio::sync::Notify;
 
 use super::handoffs::STORY_FILE;
 use crate::git::Git;
 use crate::git::ignored::ignores_all;
-use crate::watcher::DEBOUNCE;
+use crate::watcher::{CodeWatcher, watch_code};
 
 const GIT_FILE: &str = ".git";
-
-pub type WorktreeWatcher = Debouncer<RecommendedWatcher, NoCache>;
 
 struct Filter {
     git: Git,
@@ -22,7 +20,7 @@ struct Filter {
     git_folder: PathBuf,
 }
 
-pub fn watch(git: Git, worktree: &Path, changed: Arc<Notify>) -> notify::Result<WorktreeWatcher> {
+pub fn watch(git: Git, worktree: &Path, changed: Arc<Notify>) -> notify::Result<CodeWatcher> {
     let worktree = fs::canonicalize(worktree)?;
     let git_folder = git_folder(&git, &worktree)?;
     let filter = Filter {
@@ -30,15 +28,11 @@ pub fn watch(git: Git, worktree: &Path, changed: Arc<Notify>) -> notify::Result<
         worktree: worktree.clone(),
         git_folder: git_folder.clone(),
     };
-    let config = Config::default()
-        .with_timeout(DEBOUNCE)
-        .with_notify_config(notify::Config::default().with_follow_symlinks(false));
-    let handler = move |events: DebounceEventResult| {
+    let mut watcher = watch_code(move |events| {
         if filter.is_a_change(&events) {
             changed.notify_one();
         }
-    };
-    let mut watcher = new_debouncer_opt::<_, RecommendedWatcher, _>(config, handler, NoCache)?;
+    })?;
     watcher.watch(&worktree, RecursiveMode::Recursive)?;
     watcher.watch(&git_folder, RecursiveMode::Recursive)?;
     Ok(watcher)

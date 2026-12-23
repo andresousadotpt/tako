@@ -53,7 +53,10 @@ pub async fn serve(
     let mut connections = JoinSet::new();
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);
-    arm_methods::stop_every_arm(&daemon).await;
+    tokio::join!(
+        arm_methods::stop_every_arm(&daemon),
+        daemon.language_servers().stop_all(),
+    );
     terminal_methods::end_all(&daemon).await;
     start::remove_socket(&home);
     let _ = timeout(FLUSH_TIMEOUT, connections.join_all()).await;

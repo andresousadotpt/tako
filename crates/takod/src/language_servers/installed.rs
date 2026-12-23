@@ -13,13 +13,12 @@ use crate::agents::run::run_within;
 use crate::agents::start::StartPlan;
 use crate::git::ignore_inherited_repo;
 
-pub const VERSION_LIMIT: Duration = Duration::from_secs(2);
-
 pub fn find(
     language: Language,
     your_path: &AgentEnv,
     never_from: &[PathBuf],
     folder: &Path,
+    limit: Duration,
 ) -> Option<StartPlan> {
     let never_from: Vec<PathBuf> = never_from
         .iter()
@@ -33,7 +32,7 @@ pub fn find(
     if is_inside(&real_program, &never_from) {
         return None;
     }
-    let version = version(&list::version_plan(&program, &env.path), folder)?;
+    let version = version(&list::version_plan(&program, &env.path), folder, limit)?;
     list::is_new_enough(language, &version).then(|| list::start_plan(language, &program, &env.path))
 }
 
@@ -49,14 +48,14 @@ fn is_inside(path: &Path, folders: &[PathBuf]) -> bool {
     folders.iter().any(|folder| path.starts_with(folder))
 }
 
-fn version(plan: &StartPlan, folder: &Path) -> Option<String> {
+fn version(plan: &StartPlan, folder: &Path, limit: Duration) -> Option<String> {
     let mut command = Command::new(&plan.program);
     ignore_inherited_repo(&mut command);
     command
         .args(&plan.args)
         .envs(plan.env.iter().map(|(name, value)| (name, value)))
         .current_dir(folder);
-    let finished = run_within(&mut command, VERSION_LIMIT)
+    let finished = run_within(&mut command, limit)
         .inspect_err(|error| tracing::info!(?error, "a language server has no version"))
         .ok()?;
     finished.status.success().then_some(finished.stdout)
@@ -67,6 +66,8 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(20);
 
     struct Mac {
         _folder: tempfile::TempDir,
@@ -97,7 +98,7 @@ mod tests {
                 path: env::join_paths(entries).unwrap(),
             };
             let api = self.root.join("api");
-            find(language, &env, std::slice::from_ref(&api), &api)
+            find(language, &env, std::slice::from_ref(&api), &api, LIMIT)
         }
     }
 

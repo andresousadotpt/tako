@@ -114,6 +114,7 @@ fn note(daemon: &Daemon, folder: &Path, repo: Option<RepoId>, looked: &Look, rea
     if previous.as_ref() != Some(&known) {
         daemon.notify_apps(method::REPO_TRUST_CHANGED, &notice);
         daemon.arms().recheck_permissions();
+        daemon.language_servers().check_all();
     }
     let is_new_to_you =
         reason == Reason::Opened || previous.is_none_or(|previous| previous.digest != known.digest);
@@ -302,6 +303,7 @@ fn remember_trusted(daemon: &Daemon, folder: &Path, trusted: Known) {
     daemon.trust().remember(folder, trusted);
     daemon.notify_apps(method::REPO_TRUST_CHANGED, notice);
     daemon.arms().recheck_permissions();
+    daemon.language_servers().check_all();
 }
 
 fn check_session_folder(daemon: &Daemon, folder: &Path) -> Result<(), RpcError> {
@@ -320,7 +322,7 @@ fn check_session_folder(daemon: &Daemon, folder: &Path) -> Result<(), RpcError> 
     }
 }
 
-async fn repo_of(daemon: &Daemon, folder: &Path) -> Option<RepoId> {
+pub async fn repo_of(daemon: &Daemon, folder: &Path) -> Option<RepoId> {
     if let Some(known) = daemon.trust().known(folder) {
         return known.repo;
     }

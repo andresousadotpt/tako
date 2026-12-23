@@ -1,4 +1,5 @@
-use std::path::{Component, Path};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -42,12 +43,15 @@ pub async fn delete(
     refuse_running_terminals(&daemon, &params, &lost)?;
     refuse_to_lose_work(&lost, &params)?;
     let taken = take_out_if_idle(&daemon, &params, &lost)?;
-    match delete_everything(&daemon, &taken.file, &params).await {
+    let worktrees = real_worktrees(&taken.file);
+    match delete_everything(&daemon, &taken.file, &params, &worktrees).await {
         Ok(kept_branches) => {
+            daemon.language_servers().forget(&worktrees);
             daemon.session_deleted(&params.session);
             Ok(SessionDeleteResult { kept_branches })
         }
         Err(error) => {
+            daemon.language_servers().release(&worktrees);
             daemon.put_back_session(taken);
             Err(error)
         }
@@ -155,14 +159,23 @@ async fn what_would_be_lost(
     Ok(lost)
 }
 
+fn real_worktrees(file: &SessionFile) -> Vec<PathBuf> {
+    live::targets(file)
+        .into_iter()
+        .filter_map(|target| fs::canonicalize(target.worktree).ok())
+        .collect()
+}
+
 async fn delete_everything(
     daemon: &Arc<Daemon>,
     file: &SessionFile,
     params: &SessionDeleteParams,
+    worktrees: &[PathBuf],
 ) -> Result<Vec<KeptBranch>, RpcError> {
     arm_methods::stop_arms_of(daemon, &file.session).await;
     terminal_methods::end_every_one_of(daemon, &file.session).await;
     refuse_to_lose_work(&what_would_be_lost(daemon, file).await?, params)?;
+    daemon.language_servers().hold(worktrees).await;
     let mut kept = Vec::new();
     for target in live::targets(file) {
         let removal = removal_of(daemon, file, &target);

@@ -1,0 +1,222 @@
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Write};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::text::{self, apply, find, word_at};
+use super::{
+    Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, LAST_WORDS, NEVER_ANSWERS, PROBLEM,
+    framing,
+};
+
+const CONFIGURATION: u64 = 1;
+const WATCH: u64 = 2;
+
+struct Server<'a, O> {
+    behavior: &'a Behavior,
+    output: O,
+    texts: BTreeMap<String, String>,
+    capabilities: Value,
+}
+
+pub fn serve(
+    files: &Files,
+    behavior: &Behavior,
+    mut input: impl BufRead,
+    output: impl Write,
+) -> io::Result<()> {
+    let mut server = Server {
+        behavior,
+        output,
+        texts: BTreeMap::new(),
+        capabilities: Value::Null,
+    };
+    while let Some(message) = framing::read(&mut input)? {
+        let method = message["method"].as_str().unwrap_or("response").to_string();
+        let params = match message.get("params") {
+            Some(params) => params.clone(),
+            None => message["result"].clone(),
+        };
+        files.note(&method, &params)?;
+        if method == "exit" {
+            return Ok(());
+        }
+        match message.get("id") {
+            Some(id) if method != "response" => server.answer(&method, &params, id)?,
+            _ => server.note(&method, &params)?,
+        }
+    }
+    Ok(())
+}
+
+impl<O: Write> Server<'_, O> {
+    fn answer(&mut self, method: &str, params: &Value, id: &Value) -> io::Result<()> {
+        let result = match method {
+            "initialize" => {
+                self.capabilities = params["capabilities"].clone();
+                json!({ "capabilities": { "aNewerCapability": { "deep": true } } })
+            }
+            "textDocument/definition" => self.definition(params),
+            "textDocument/hover" => {
+                let word = self.word(params);
+                if word == CRASHES_ON_HOVER {
+                    crash();
+                }
+                if word == NEVER_ANSWERS {
+                    return Ok(());
+                }
+                json!({ "contents": { "kind": "markdown", "value": format!("hover {word}") } })
+            }
+            _ => Value::Null,
+        };
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    }
+
+    fn note(&mut self, method: &str, params: &Value) -> io::Result<()> {
+        let document = &params["textDocument"];
+        let uri = document["uri"].as_str().unwrap_or_default().to_string();
+        match method {
+            "initialized" => return self.initialized(),
+            "textDocument/didOpen" => {
+                let text = document["text"].as_str().unwrap_or_default();
+                self.texts.insert(uri.clone(), text.to_string());
+            }
+            "textDocument/didChange" => {
+                let text = self.texts.entry(uri.clone()).or_default();
+                for change in params["contentChanges"].as_array().into_iter().flatten() {
+                    apply(text, change);
+                }
+            }
+            "textDocument/didClose" => {
+                self.texts.remove(&uri);
+                return Ok(());
+            }
+            _ => return Ok(()),
+        }
+        self.publish_problems(&uri, &document["version"])
+    }
+
+    fn initialized(&mut self) -> io::Result<()> {
+        let workspace = &self.capabilities["workspace"];
+        let takes_files = workspace["didChangeWatchedFiles"]["dynamicRegistration"] == true;
+        let takes_settings = workspace["configuration"] == true;
+        if takes_settings {
+            let items = json!({ "items": [{ "section": "js/ts" }, { "section": "editor" }] });
+            self.request(CONFIGURATION, "workspace/configuration", &items)?;
+        }
+        if takes_files {
+            let watchers = json!({ "watchers": [{ "globPattern": "**/*.ts" }] });
+            let registration = json!({ "registrations": [{
+                "id": "files",
+                "method": "workspace/didChangeWatchedFiles",
+                "registerOptions": watchers,
+            }] });
+            self.request(WATCH, "client/registerCapability", &registration)?;
+        }
+        self.notify("an/unknownNotification", &json!({}))?;
+        if self.capabilities["experimental"]["serverStatusNotification"] == true {
+            self.report_status(false)?;
+            thread::sleep(Duration::from_millis(self.behavior.reads_the_repo_for_ms));
+            self.report_status(true)?;
+        }
+        Ok(())
+    }
+
+    fn report_status(&mut self, quiescent: bool) -> io::Result<()> {
+        let status = json!({ "health": "ok", "quiescent": quiescent });
+        self.notify("experimental/serverStatus", &status)
+    }
+
+    fn publish_problems(&mut self, uri: &str, version: &Value) -> io::Result<()> {
+        let text = &self.texts[uri];
+        if text.contains(CRASHES_WHEN_OPEN) {
+            crash();
+        }
+        let problems: Vec<Value> = find(text, PROBLEM, 0)
+            .map(|start| {
+                let end = json!({
+                    "line": start["line"],
+                    "character": start["character"].as_u64().unwrap_or_default() + 9,
+                });
+                let range = json!({ "start": start, "end": end });
+                json!({ "range": range, "severity": 1, "message": "This is a problem." })
+            })
+            .into_iter()
+            .collect();
+        let published = json!({ "uri": uri, "version": version, "diagnostics": problems });
+        self.notify("textDocument/publishDiagnostics", &published)
+    }
+
+    fn definition(&self, params: &Value) -> Value {
+        let word = self.word(params);
+        let found: Vec<Value> = self
+            .texts
+            .iter()
+            .filter_map(|(uri, text)| {
+                let range = text::definition(text, &word)?;
+                Some(json!({ "uri": uri, "range": range }))
+            })
+            .collect();
+        Value::Array(found)
+    }
+
+    fn word(&self, params: &Value) -> String {
+        let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+        let text = self.texts.get(uri).map(String::as_str).unwrap_or_default();
+        word_at(text, &params["position"])
+    }
+
+    fn request(&mut self, id: u64, method: &str, params: &Value) -> io::Result<()> {
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+    }
+
+    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
+        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
+    }
+
+    fn send(&mut self, message: &Value) -> io::Result<()> {
+        framing::write(&mut self.output, message)
+    }
+}
+
+fn crash() -> ! {
+    eprintln!("thread 'main' panicked\n{LAST_WORDS}\n");
+    std::process::exit(101);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_a_definition_from_the_text_it_was_sent() {
+        let folder = tempfile::tempdir().unwrap();
+        let files = Files {
+            folder: folder.path().to_path_buf(),
+        };
+        let mut input = Vec::new();
+        let position = json!({ "line": 1, "character": 1 });
+        for message in [
+            json!({ "id": 1, "method": "initialize", "params": { "capabilities": {} } }),
+            json!({ "method": "textDocument/didOpen", "params": { "textDocument": {
+                "uri": "file:///a.rs", "version": 1, "text": "fn run() {}\nrun()\n",
+            } } }),
+            json!({ "id": 2, "method": "textDocument/definition", "params": {
+                "textDocument": { "uri": "file:///a.rs" }, "position": position,
+            } }),
+            json!({ "method": "exit" }),
+        ] {
+            framing::write(&mut input, &message).unwrap();
+        }
+        let mut output = Vec::new();
+        serve(&files, &Behavior::default(), input.as_slice(), &mut output).unwrap();
+        let mut output = output.as_slice();
+        let mut last = Value::Null;
+        while let Some(message) = framing::read(&mut output).unwrap() {
+            last = message;
+        }
+        assert_eq!(last["result"][0]["range"]["start"]["character"], 3);
+    }
+}

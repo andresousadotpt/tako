@@ -29,6 +29,7 @@ use crate::file_methods;
 use crate::framing::read_frame;
 use crate::git_host_methods;
 use crate::index_methods;
+use crate::language_server_methods;
 use crate::mcp;
 use crate::mcp_methods;
 use crate::mode_methods;
@@ -76,6 +77,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
     let attach = connection.run(&mut reader).await;
     attach_methods::unlock_ended(&daemon);
     daemon.forget(connection.id);
+    language_server_methods::connection_ended(&daemon, connection.id);
     drop(connection);
     let Ok(mut writer) = writer.await else {
         return;
@@ -323,6 +325,41 @@ impl Connection {
             }
             method::TERMINAL_CLEAR => self.reply(id, terminal_methods::clear(&self.daemon, params)),
             method::TERMINAL_CLOSE => self.reply(id, terminal_methods::close(&self.daemon, params)),
+            method::LANGUAGE_SERVER_OPEN => {
+                let opened = language_server_methods::open(&self.daemon, self.id, params);
+                self.reply_later(id, language_server_methods::state(opened));
+            }
+            method::LANGUAGE_SERVER_EDIT => {
+                self.reply(id, language_server_methods::edit(&self.daemon, params))
+            }
+            method::LANGUAGE_SERVER_SAVE => {
+                self.reply(id, language_server_methods::save(&self.daemon, params))
+            }
+            method::LANGUAGE_SERVER_CLOSE => {
+                self.reply(id, language_server_methods::close(&self.daemon, params))
+            }
+            method::LANGUAGE_SERVER_PLACES => {
+                let asked = language_server_methods::ask_places(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::places(daemon, asked));
+            }
+            method::LANGUAGE_SERVER_HOVER => {
+                let asked = language_server_methods::ask_hover(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::hover(daemon, asked));
+            }
+            method::LANGUAGE_SERVER_CHOICES => self.reply_later(
+                id,
+                language_server_methods::choices(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::LANGUAGE_SERVER_CHOOSE => self.reply_later(
+                id,
+                language_server_methods::choose(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::LANGUAGE_SERVER_START => {
+                let started = language_server_methods::start(&self.daemon, params);
+                self.reply_later(id, language_server_methods::state(started));
+            }
             method::ERROR_ASK => self.reply_later(
                 id,
                 ask_methods::ask(Arc::clone(&self.daemon), params.cloned()),

@@ -1,0 +1,368 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+use tako_integration::arms::rpc_error;
+use tako_integration::git::repo_with_readme;
+use tako_integration::language_servers::{Editor, Fakes, place, wait_until, write};
+use tako_protocol::language_server::{LanguageServer, RunIn, ServerState, Severity};
+use tako_protocol::trust::LineChange;
+use tako_protocol::{RpcError, code};
+
+const CODE: &str = "// 🐙 é\nfn delay() {}\nfn main() {\n    /* é */ delay();\n}\n";
+const TOOLCHAIN: &str = "rust-toolchain.toml";
+const MCP_FILE: &str = ".agents/mcp.json";
+
+struct Setup {
+    editor: Editor,
+    repo: tempfile::TempDir,
+    code: PathBuf,
+}
+
+fn open_in(folder: &Path) -> Editor {
+    let fakes = Fakes {
+        server: Path::new(env!("CARGO_BIN_EXE_fake-language-server")),
+        agent: Path::new(env!("CARGO_BIN_EXE_fake-agent")),
+    };
+    Editor::open(&fakes, folder)
+}
+
+fn setup(files: &[(&str, &str)]) -> Setup {
+    let repo = repo_with_readme("# api\n");
+    write(repo.path(), "src/main.rs", CODE);
+    for (path, text) in files {
+        write(repo.path(), path, text);
+    }
+    Setup {
+        editor: open_in(repo.path()),
+        code: repo.path().join("src/main.rs"),
+        repo,
+    }
+}
+
+impl Setup {
+    fn choose(&self, run_in: RunIn, repo_code: RunIn) -> LanguageServer {
+        self.editor.choose(&self.code, run_in, repo_code)
+    }
+
+    fn run(&self, repo_code: RunIn) {
+        self.editor.open_text(&self.code);
+        assert_eq!(
+            self.choose(RunIn::YourFolder, repo_code).state,
+            ServerState::Starting
+        );
+        self.editor.next_state(ServerState::Running);
+    }
+
+    fn starts(&self) -> usize {
+        self.editor.rust.starts().len()
+    }
+}
+
+fn shown_in(error: &RpcError) -> LanguageServer {
+    assert_eq!(error.code, code::LANGUAGE_SERVER_NOT_READY);
+    error.data_as().unwrap()
+}
+
+#[test]
+fn nothing_starts_before_you_choose() {
+    let setup = setup(&[]);
+    let opened = setup.editor.open_text(&setup.code);
+    assert_eq!(opened.state, ServerState::Ask);
+    assert_eq!(opened.worktree, setup.repo.path());
+    let error = rpc_error(setup.editor.hover(&setup.code, 1, place(1, 3)));
+    assert_eq!(shown_in(&error).state, ServerState::Ask);
+    let choices = setup.editor.choices(&setup.code);
+    assert_eq!((choices.run_in, choices.repo_code), (None, None));
+    assert!(setup.editor.rust.log().is_empty());
+}
+
+#[test]
+fn a_chosen_server_answers_with_places_in_bytes() {
+    let setup = setup(&[]);
+    setup.run(RunIn::Off);
+    let found = setup
+        .editor
+        .definition(&setup.code, 1, place(3, 13))
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].path, setup.code);
+    assert_eq!(found[0].at, place(1, 3));
+    let hover = setup.editor.hover(&setup.code, 1, place(3, 13)).unwrap();
+    assert_eq!(hover, Some("hover delay".to_string()));
+}
+
+#[test]
+fn the_repos_own_code_runs_only_when_you_chose_it() {
+    let setup = setup(&[]);
+    setup.run(RunIn::Off);
+    let sent = |index: usize| {
+        let started = setup.editor.rust.received("initialize");
+        started[index]["params"]["initializationOptions"].clone()
+    };
+    let off = json!({
+        "cargo": { "buildScripts": { "enable": false }, "targetDir": false },
+        "procMacro": { "enable": false },
+        "checkOnSave": false,
+        "cachePriming": { "enable": false },
+    });
+    assert_eq!(sent(0), off);
+    setup.editor.app().text_saved(&setup.code).unwrap();
+    setup.editor.hover(&setup.code, 1, place(1, 3)).unwrap();
+    assert!(
+        setup
+            .editor
+            .rust
+            .received("textDocument/didSave")
+            .is_empty()
+    );
+    let shown = setup.choose(RunIn::YourFolder, RunIn::YourFolder);
+    assert_eq!(
+        (shown.state, shown.repo_code),
+        (ServerState::Starting, true)
+    );
+    setup.editor.next_state(ServerState::Running);
+    assert_eq!(sent(1)["checkOnSave"], true);
+    setup.editor.app().text_saved(&setup.code).unwrap();
+    setup.editor.hover(&setup.code, 1, place(1, 3)).unwrap();
+    assert_eq!(setup.editor.rust.received("textDocument/didSave").len(), 1);
+}
+
+#[test]
+fn edits_reach_the_server_and_problems_come_back() {
+    let setup = setup(&[]);
+    setup.run(RunIn::Off);
+    let end = CODE.len();
+    setup
+        .editor
+        .edit(&setup.code, 2, (end, end, "/* é */ a_problem\n"))
+        .unwrap();
+    let problems = loop {
+        let published = setup.editor.next_problems();
+        if published.version == 2 {
+            break published.problems;
+        }
+    };
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].start, place(5, 9));
+    assert_eq!(problems[0].end, place(5, 18));
+    assert_eq!(problems[0].severity, Severity::Error);
+    setup.choose(RunIn::Off, RunIn::Off);
+    let cleared = setup.editor.next_problems();
+    assert!(cleared.problems.is_empty());
+}
+
+#[test]
+fn a_repo_you_dont_trust_never_starts_a_server() {
+    let server = r#"{"mcpServers": {"postgres": {"command": "postgres-mcp"}}}"#;
+    let setup = setup(&[(MCP_FILE, server)]);
+    setup.choose(RunIn::Everywhere, RunIn::Off);
+    let opened = setup.editor.open_text(&setup.code);
+    assert_eq!(opened.state, ServerState::Off);
+    assert_eq!(opened.reason.as_deref(), Some("untrusted"));
+    assert_eq!(setup.starts(), 0);
+    let trust = setup
+        .editor
+        .app()
+        .get_repo_trust(setup.repo.path())
+        .unwrap();
+    setup
+        .editor
+        .app()
+        .set_repo_trust(setup.repo.path(), &trust.digest)
+        .unwrap();
+    setup.editor.next_state(ServerState::Running);
+    write(setup.repo.path(), MCP_FILE, "{}");
+    let stopped = setup.editor.next_state(ServerState::Off);
+    assert_eq!(stopped.reason.as_deref(), Some("untrusted"));
+}
+
+#[test]
+fn a_changed_program_file_stops_the_server_until_you_accept_it() {
+    let setup = setup(&[(TOOLCHAIN, "[toolchain]\nchannel = \"1.92.0\"\n")]);
+    let first = setup.editor.choices(&setup.code);
+    assert_eq!(first.program_files.len(), 1);
+    assert_eq!(first.program_files[0].path, Path::new(TOOLCHAIN));
+    assert_eq!(first.program_files[0].diff.len(), 2);
+    setup.run(RunIn::Off);
+    assert!(
+        setup.editor.choices(&setup.code).program_files[0]
+            .diff
+            .is_empty()
+    );
+    write(
+        setup.repo.path(),
+        TOOLCHAIN,
+        "[toolchain]\nchannel = \"nightly\"\n",
+    );
+    let changed = setup.editor.next_state(ServerState::Changed);
+    assert_eq!(changed.reason.as_deref(), Some(TOOLCHAIN));
+    let old = setup.editor.choose_with(
+        &setup.code,
+        RunIn::YourFolder,
+        RunIn::Off,
+        first.digest.clone(),
+    );
+    assert_eq!(rpc_error(old).code, code::TRUST_CHANGED);
+    let now = setup.editor.choices(&setup.code);
+    let changes: Vec<LineChange> = now.program_files[0]
+        .diff
+        .iter()
+        .map(|line| line.change)
+        .collect();
+    let expected = [LineChange::Same, LineChange::Removed, LineChange::Added];
+    assert_eq!(changes, expected);
+    assert_eq!(setup.starts(), 1);
+    setup.choose(RunIn::YourFolder, RunIn::Off);
+    setup.editor.next_state(ServerState::Running);
+    assert_eq!(setup.starts(), 2);
+}
+
+#[test]
+fn a_program_file_that_goes_back_starts_the_server_again() {
+    let setup = setup(&[(TOOLCHAIN, "one")]);
+    setup.run(RunIn::Off);
+    write(setup.repo.path(), TOOLCHAIN, "two");
+    setup.editor.next_state(ServerState::Changed);
+    write(setup.repo.path(), TOOLCHAIN, "one");
+    setup.editor.next_state(ServerState::Running);
+}
+
+#[test]
+fn a_new_program_file_in_an_ignored_folder_stops_the_server() {
+    let setup = setup(&[(".gitignore", "target/\n")]);
+    setup.run(RunIn::Off);
+    write(setup.repo.path(), "target/x/.cargo/config.toml", "");
+    let changed = setup.editor.next_state(ServerState::Changed);
+    assert_eq!(
+        changed.reason.as_deref(),
+        Some("target/x/.cargo/config.toml")
+    );
+}
+
+#[test]
+fn a_program_file_tako_cant_show_keeps_the_server_off() {
+    let setup = setup(&[(TOOLCHAIN, "one")]);
+    fs::write(setup.repo.path().join(TOOLCHAIN), [0xff]).unwrap();
+    setup.editor.open_text(&setup.code);
+    let choices = setup.editor.choices(&setup.code);
+    assert!(choices.program_files[0].problem.is_some());
+    let shown = setup.choose(RunIn::YourFolder, RunIn::Off);
+    assert_eq!(shown.state, ServerState::Changed);
+    assert_eq!(setup.starts(), 0);
+}
+
+#[test]
+fn a_rust_analyzer_toml_needs_the_repos_own_code() {
+    let setup = setup(&[("rust-analyzer.toml", "checkOnSave = true\n")]);
+    setup.editor.open_text(&setup.code);
+    let shown = setup.choose(RunIn::YourFolder, RunIn::Off);
+    assert_eq!(shown.state, ServerState::Off);
+    assert_eq!(shown.reason.as_deref(), Some("rust_analyzer_toml"));
+    let shown = setup.choose(RunIn::YourFolder, RunIn::YourFolder);
+    assert_eq!(shown.state, ServerState::Starting);
+}
+
+#[test]
+fn a_worktree_follows_its_own_choice_and_its_own_program_files() {
+    let setup = setup(&[]);
+    setup.run(RunIn::Off);
+    let worktree = setup.editor.worktree_of_a_new_arm();
+    write(&worktree, "src/main.rs", CODE);
+    write(&worktree, TOOLCHAIN, "from an arm");
+    let code = worktree.join("src/main.rs");
+    let opened = setup.editor.open_text(&code);
+    assert_eq!(opened.worktree, worktree);
+    assert_eq!(opened.reason.as_deref(), Some("arms_worktree"));
+    let digest = setup.editor.choices(&setup.code).digest;
+    let from_your_folder = setup
+        .editor
+        .choose_with(&code, RunIn::Everywhere, RunIn::Off, digest);
+    assert_eq!(rpc_error(from_your_folder).code, code::TRUST_CHANGED);
+    setup.choose(RunIn::Everywhere, RunIn::Off);
+    let changed = setup.editor.next_state(ServerState::Changed);
+    assert_eq!(changed.worktree, worktree);
+    let shown = setup.editor.choose(&code, RunIn::Everywhere, RunIn::Off);
+    assert_eq!(shown.state, ServerState::Starting);
+}
+
+#[test]
+fn repo_code_cant_be_wider_than_run_in() {
+    let setup = setup(&[]);
+    let digest = setup.editor.choices(&setup.code).digest;
+    let wider = setup
+        .editor
+        .choose_with(&setup.code, RunIn::YourFolder, RunIn::Everywhere, digest);
+    assert_eq!(rpc_error(wider).code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_choice_you_edit_by_hand_counts_at_once() {
+    let setup = setup(&[]);
+    setup.run(RunIn::Off);
+    let repos = setup.editor.home().join("repos/local");
+    let folder = fs::read_dir(repos).unwrap().next().unwrap().unwrap().path();
+    let settings = "language_servers:\n    rust:\n        run_in: off\n";
+    fs::write(folder.join("settings.yaml"), settings).unwrap();
+    let off = setup.editor.next_state(ServerState::Off);
+    assert_eq!(off.reason.as_deref(), Some("your_choice"));
+}
+
+#[test]
+fn a_folder_with_no_repo_has_no_server() {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), "a.rs", CODE);
+    let editor = open_in(folder.path());
+    let opened = editor.open_text(&folder.path().join("a.rs"));
+    assert_eq!(opened.state, ServerState::Off);
+    assert_eq!(opened.reason.as_deref(), Some("no_repo"));
+}
+
+#[test]
+fn a_program_that_isnt_installed_says_how_to_install_it() {
+    let setup = setup(&[]);
+    let no_component = "#!/bin/sh\nexit 1\n";
+    fs::write(setup.editor.bin.path().join("rust-analyzer"), no_component).unwrap();
+    setup.editor.open_text(&setup.code);
+    let shown = setup.choose(RunIn::YourFolder, RunIn::Off);
+    assert_eq!(shown.state, ServerState::NotInstalled);
+    let install = "rustup component add rust-analyzer";
+    assert_eq!(shown.install.as_deref(), Some(install));
+}
+
+#[test]
+fn a_file_outside_the_session_is_refused() {
+    let setup = setup(&[]);
+    let other = repo_with_readme("# other\n");
+    write(other.path(), "a.rs", CODE);
+    let error = rpc_error(setup.editor.try_open(&other.path().join("a.rs"), 1));
+    assert_eq!(error.code, code::NOT_FOUND);
+    let error = rpc_error(setup.editor.hover(&setup.code, 1, place(0, 0)));
+    assert_eq!(error.code, code::NOT_FOUND);
+}
+
+#[test]
+fn an_edit_that_doesnt_fit_is_refused() {
+    let setup = setup(&[]);
+    setup.run(RunIn::Off);
+    for (version, edit) in [(1, (0, 0, "a")), (2, (0, 9_999, "a"))] {
+        let error = rpc_error(setup.editor.edit(&setup.code, version, edit));
+        assert_eq!(error.code, code::INVALID_PARAMS);
+    }
+    let error = rpc_error(setup.editor.hover(&setup.code, 2, place(0, 0)));
+    assert_eq!(error.code, code::INVALID_PARAMS);
+    wait_until("the server has the text", || {
+        !setup
+            .editor
+            .rust
+            .received("textDocument/didOpen")
+            .is_empty()
+    });
+    assert!(
+        setup
+            .editor
+            .rust
+            .received("textDocument/didChange")
+            .is_empty()
+    );
+}

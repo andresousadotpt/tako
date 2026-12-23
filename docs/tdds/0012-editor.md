@@ -218,16 +218,21 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In `takod`:**
 
-| Part             | Where                                                       | Job                                                                                           |
-| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Server list      | `language_servers/list.rs`                                  | Which program serves which language, its arguments, and its install command                   |
-| Pool             | `language_servers/pool.rs`                                  | Start, stop, count, and restart servers. Its rules are pure, and take the time as an argument |
-| Client           | `language_servers/client.rs`                                | One server over `async-lsp`: start, text sync, requests                                       |
-| Choices          | `language_servers/choices.rs`                               | Your choice per repo and language, and whether a server may run in a worktree. Pure           |
-| Program files    | `language_servers/program_files.rs`                         | Find them, keep the versions you accepted, and make the diff                                  |
-| Documents        | `language_servers/documents.rs`                             | A copy of each open text, and the change from byte to UTF-16 columns                          |
-| Ghost prediction | `ghost_prediction/`                                         | The agent session, the prompt, and the check of its answer                                    |
-| Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs` | Read the params, call the parts                                                               |
+| Part             | Where                                                       | Job                                                                                                 |
+| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Server list      | `language_servers/list.rs`                                  | Which program serves which language, its arguments, and its install command                         |
+| Registry         | `language_servers.rs`                                       | Every server and open text. The methods talk to it                                                  |
+| Pool             | `language_servers/pool.rs`                                  | Which server must stop to make room, and what a crash means. Pure: it takes the time as an argument |
+| Server           | `language_servers/server.rs`, `running.rs`                  | One task per worktree and language: check, start, answer, stop, and start again                     |
+| Check            | `language_servers/check.rs`, `installed.rs`                 | Ask the rules, then find the program and its version                                                |
+| Client           | `language_servers/client.rs`, `start_options.rs`            | One program over `async-lsp`: what tako sends at the start, the texts, and the requests             |
+| Answers          | `language_servers/answers.rs`                               | Turn places, hovers, and problems into tako's messages                                              |
+| Watch            | `language_servers/watch.rs`, `watched_files.rs`             | Watch the folder of a running server: program files, and the files `tsc` asks for                   |
+| Choices          | `language_servers/choices.rs`                               | Your choice per repo and language, and whether a server may run in a worktree. Pure                 |
+| Program files    | `language_servers/program_files.rs`                         | Find them, keep the versions you accepted, and make the diff                                        |
+| Documents        | `language_servers/documents.rs`, `texts.rs`                 | A copy of each open text, and the change from byte to UTF-16 columns                                |
+| Ghost prediction | `ghost_prediction/`                                         | The agent session, the prompt, and the check of its answer                                          |
+| Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs` | Read the params, call the parts                                                                     |
 
 ### Open a file
 
@@ -336,7 +341,10 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 | Rust                   | `rust-analyzer`                                 | `rustup component add rust-analyzer` |
 | TypeScript, JavaScript | `tsc --lsp --stdio`, from TypeScript 7 or later | `npm install -g typescript`          |
 
-`takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 2 seconds. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the repo, like the one in `node_modules`.
+`takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 2 seconds. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the session's folders or from an arm's worktree, like the one in `node_modules`. A link into one of them counts too.
+
+- **The rules come first.** `takod` asks for the version only after every rule below holds. It asks in the folder where the server runs, since `rustup` picks the version by folder.
+- **The `PATH` the server gets** leaves out relative entries, and folders in the session or in an arm's worktree.
 
 **You choose when a server runs, per repo and per language.** The first time you open a Rust file in a repo, nothing starts. The status line asks, never a dialog: **Choose** opens a card above it ([screen 89](../../design/previews/editor/89-language-server-choice.png)). You can change your choice later from the status line or on the Repos page, between "Rules and skills" and "Business knowledge" ([screen 92](../../design/previews/repos-and-settings/92-repos-language-servers.png)). There are two questions:
 
@@ -407,16 +415,17 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
                             └──────────── the next use ───────────────────┘
 ```
 
-- **One server per worktree and language.** At most 4, and at most 2 of them rust-analyzer, because of its memory. One too many stops the one of its kind unused for longest. Edits count as use, so a server doesn't stop while you type. Cache priming is off, so the first hover is slower. Later ones aren't.
+- **One server per worktree and language.** At most 4, and at most 2 of them rust-analyzer, because of its memory. One too many stops the one of its kind unused for longest. When none of its kind runs, it stops the one unused for longest of all. Cache priming is off, so the first hover is slower. Later ones aren't.
 - **Unused** means no message from the editor, edits included. So a server doesn't stop while you type.
 - **Only a crash counts as a crash.** A stop by tako doesn't use up the one restart. Ten minutes without a crash clears the count.
 - **`failed`** shows the server's last error line and **Try again**.
 - **Quitting the app stops them all** after 30 seconds, since they do no work without an editor. The wait covers an app that reconnects.
-- **Stopping:** LSP `shutdown` and `exit`, then the signals from [TDD 0005](0005-agents.md).
+- **Stopping:** LSP `shutdown` and `exit`, then the signals from [TDD 0005](0005-agents.md). A server that takes another's place starts only once that one is gone.
+- **Deleting a session** stops the servers in its worktrees after your last answer, right before `takod` removes them. A delete that asks or refuses leaves them running.
 
 **Text sync.** `takod` keeps a copy of each open text. The app sends each edit with a version number, at most every 50 ms. After a restart, `takod` opens the files again from its copies. Every answer carries the version it was made for, and the app drops an old one.
 
-**Changes on disk.** `takod` offers `tsc` to watch the files, and sends `workspace/didChangeWatchedFiles` from TDD 0011's watcher. That watcher then also covers each worktree with a running server. tako doesn't offer it to rust-analyzer, so that one watches for itself.
+**Changes on disk.** `takod` offers `tsc` to watch the files, and sends `workspace/didChangeWatchedFiles`. Each server's folder has its own watch, apart from the one in [TDD 0011](0011-git.md#watching). That one leaves out git-ignored files, and a program file can be one. tako doesn't offer it to rust-analyzer, so that one watches for itself.
 
 **What you see:**
 
@@ -627,6 +636,7 @@ language_servers:
 - **`repo_code`** in a `LanguageServer` says whether this server may run the repo's own code here. The status line needs it for "cargo check is off".
 - **`diff`** compares a program file with the version you accepted last. It's all new lines when you accepted none, and empty when you accepted this one. `problem` says why tako can't read the file.
 - **`edits`** apply in order, each to the text the one before left. An edit that doesn't fit, or a `version` that isn't newer, gives `-32602`. Then the app opens the file again.
+- **`choose` answers** once `takod` knows the new state, often `starting`. `language_server.changed` brings the next ones.
 - **A `version` in a request** must be the last one the app sent. If not, it gives `-32602`.
 
 `digest` covers the program files that `choices` returned. If one changed since, `choose` gives `-32014`, like `repo_trust.set` ([TDD 0006](0006-gates.md#interfaces)). An arm can't call `choose`: it isn't in tako's MCP server.
@@ -732,7 +742,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
     - Pool rules, with a fake clock: 10 minutes, the fifth server, the third rust-analyzer, one restart, and a stop by tako that isn't a crash.
     - Choices: every mix of `run_in`, `repo_code`, your folder, a worktree, and each program file.
     - Syntax themes: the contrast of each built-in color, a file with two themes, an unknown name, a missing name, and a broken file. Markdown's bold, italic, blue, and gray text, and that no other language uses its names.
-- **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A changed `rust-toolchain.toml` stops a running server. `choose` with an old `digest` fails.
+- **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A deleted session, and a delete that asks first. A changed `rust-toolchain.toml` stops a running server. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
 - **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
 - **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text. Wrapped lines in a Markdown file stay on the screen when the file changes. A click on a link in it opens nothing.
@@ -759,7 +769,7 @@ Each step ships on its own and leaves tako working.
 
 **New shared parts:** the hover card, the banner with buttons, and the status line. They go on the parts sheet and in TDD 0009's table.
 
-**Docs that change with the build:** TDD 0002 (methods, the error code, the exception for file content), TDD 0003 (`language_servers`, `program_files/`, `syntax-themes/`, `syntax_theme`), TDD 0008 ("the app writes no file"), TDD 0009 (parts), TDD 0011 (what the watcher covers), and `crates/README.md`.
+**Docs that change with the build:** TDD 0002 (methods, the error code, the exception for file content), TDD 0003 (`language_servers`, `program_files/`, `syntax-themes/`, `syntax_theme`), TDD 0008 ("the app writes no file"), TDD 0009 (parts), TDD 0011 (what its watcher doesn't cover), and `crates/README.md`.
 
 ## Sources
 

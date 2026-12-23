@@ -91,6 +91,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     let (agents_changed, agent_changes) = mpsc::unbounded_channel();
     let (mcp_changed, mcp_changes) = mpsc::unbounded_channel();
     let (themes_changed, theme_changes) = mpsc::unbounded_channel();
+    let (repos_changed, repo_changes) = mpsc::unbounded_channel();
     let jobs = running.jobs()?;
     let files_changed = move |change| {
         let _ = jobs.send(match change {
@@ -103,6 +104,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         agents: agents_changed,
         mcp: mcp_changed,
         syntax_themes: themes_changed,
+        repos: repos_changed,
     };
     let watcher = watcher::watch_home(&daemon.config().home, changed, files_changed)
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
@@ -110,6 +112,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     reload_agents_on_change(daemon, agent_changes);
     notify_mcp_on_change(daemon, mcp_changes);
     notify_theme_on_change(daemon, theme_changes);
+    check_language_servers_on_change(daemon, repo_changes);
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
@@ -142,6 +145,18 @@ fn notify_theme_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedRece
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
             daemon.notify_settings_changed(vec![vec![syntax_themes::SETTING.to_string()]]);
+        }
+    });
+}
+
+fn check_language_servers_on_change(
+    daemon: &Arc<Daemon>,
+    mut changes: mpsc::UnboundedReceiver<()>,
+) {
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        while changes.recv().await.is_some() {
+            daemon.language_servers().check_all();
         }
     });
 }

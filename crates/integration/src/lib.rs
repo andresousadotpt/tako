@@ -2,6 +2,7 @@ pub mod arms;
 #[cfg(target_os = "macos")]
 pub mod development_build;
 pub mod git;
+pub mod language_servers;
 pub mod one_agent;
 pub mod program;
 pub mod remote_mcp;

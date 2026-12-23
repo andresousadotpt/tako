@@ -1,0 +1,224 @@
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tako_protocol::arm::ArmStarted;
+use tako_protocol::language_server::{
+    FilePlace, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHoverParams,
+    LanguageServerOpenParams, LanguageServerPlacesParams, LanguageServerProblems, PlaceKind, RunIn,
+    ServerState, TextEdit, TextPlace,
+};
+use tako_protocol::{CallError, Client, method};
+use tako_testkit::TempHome;
+use tako_testkit::fake_language_server::FakeLanguageServer;
+use takod::Config;
+
+use crate::arms::{Arms, FakeAgent, params, write_agents};
+use crate::{TestTakod, WAIT};
+
+const ONE_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n";
+const POLL: Duration = Duration::from_millis(20);
+
+pub struct Fakes<'a> {
+    pub server: &'a Path,
+    pub agent: &'a Path,
+}
+
+pub struct Editor {
+    pub arms: Arms,
+    pub rust: FakeLanguageServer,
+    pub typescript: FakeLanguageServer,
+    pub bin: tempfile::TempDir,
+}
+
+pub fn write(folder: &Path, path: &str, text: &str) {
+    let path = folder.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+pub fn place(line: u32, column: u32) -> TextPlace {
+    TextPlace { line, column }
+}
+
+fn path_with(bin: &Path) -> OsString {
+    env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap()
+}
+
+impl Editor {
+    pub fn open(fakes: &Fakes<'_>, folder: &Path) -> Editor {
+        Editor::open_with(fakes, folder, |_| {})
+    }
+
+    pub fn open_with(fakes: &Fakes<'_>, folder: &Path, change: impl FnOnce(&mut Config)) -> Editor {
+        let home = Arc::new(TempHome::new());
+        let agent = FakeAgent {
+            name: "fake",
+            script: ONE_TURN,
+            extra: "",
+        };
+        write_agents(home.path(), fakes.agent, &[agent]);
+        let bin = tempfile::tempdir().unwrap();
+        let install = |name| FakeLanguageServer::install(bin.path(), fakes.server, name).unwrap();
+        let (rust, typescript) = (install("rust-analyzer"), install("tsc"));
+        let takod = TestTakod::start_shared(home, |config| {
+            config.shipped_agents = Vec::new();
+            config.agent_env.launch_path = path_with(bin.path());
+            config.language_servers.version = WAIT;
+            change(config);
+        });
+        Editor {
+            arms: Arms::open(takod, &[folder]),
+            rust,
+            typescript,
+            bin,
+        }
+    }
+
+    pub fn app(&self) -> &Client {
+        &self.arms.app
+    }
+
+    pub fn home(&self) -> &Path {
+        self.arms.takod.home()
+    }
+
+    pub fn worktree_of_a_new_arm(&self) -> PathBuf {
+        let arm = self.arms.start("fake", "Write code");
+        let started: ArmStarted = self.arms.next_of(method::ARM_STARTED, &arm);
+        self.arms.next(method::ARM_TURN_ENDED);
+        started.worktree
+    }
+
+    pub fn choices(&self, path: &Path) -> LanguageServerChoices {
+        self.app()
+            .language_server_choices(&LanguageServerChoicesParams {
+                session: self.arms.session.clone(),
+                path: path.to_path_buf(),
+            })
+            .unwrap()
+    }
+
+    pub fn choose(&self, path: &Path, run_in: RunIn, repo_code: RunIn) -> LanguageServer {
+        let digest = self.choices(path).digest;
+        self.choose_with(path, run_in, repo_code, digest).unwrap()
+    }
+
+    pub fn choose_with(
+        &self,
+        path: &Path,
+        run_in: RunIn,
+        repo_code: RunIn,
+        digest: String,
+    ) -> Result<LanguageServer, CallError> {
+        self.app()
+            .choose_language_server(&LanguageServerChooseParams {
+                session: self.arms.session.clone(),
+                path: path.to_path_buf(),
+                run_in,
+                repo_code,
+                digest,
+            })
+    }
+
+    pub fn try_open(&self, path: &Path, version: i32) -> Result<LanguageServer, CallError> {
+        self.app().open_text(&LanguageServerOpenParams {
+            session: self.arms.session.clone(),
+            path: path.to_path_buf(),
+            version,
+            text: fs::read_to_string(path).unwrap_or_default(),
+        })
+    }
+
+    pub fn open_text(&self, path: &Path) -> LanguageServer {
+        self.try_open(path, 1).unwrap()
+    }
+
+    pub fn open_running(&self, path: &Path) {
+        if self.open_text(path).state != ServerState::Running {
+            self.next_state(ServerState::Running);
+        }
+    }
+
+    pub fn edit(
+        &self,
+        path: &Path,
+        version: i32,
+        edit: (usize, usize, &str),
+    ) -> Result<(), CallError> {
+        let (start, old_end, text) = edit;
+        let edits = vec![TextEdit {
+            start,
+            old_end,
+            text: text.to_string(),
+        }];
+        self.app()
+            .edit_text(&LanguageServerEditParams {
+                path: path.to_path_buf(),
+                version,
+                edits,
+            })
+            .map(drop)
+    }
+
+    pub fn definition(
+        &self,
+        path: &Path,
+        version: i32,
+        at: TextPlace,
+    ) -> Result<Vec<FilePlace>, CallError> {
+        let params = LanguageServerPlacesParams {
+            path: path.to_path_buf(),
+            version,
+            at,
+            kind: PlaceKind::Definition,
+        };
+        let found = self.app().find_places(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.places)
+    }
+
+    pub fn hover(
+        &self,
+        path: &Path,
+        version: i32,
+        at: TextPlace,
+    ) -> Result<Option<String>, CallError> {
+        let params = LanguageServerHoverParams {
+            path: path.to_path_buf(),
+            version,
+            at,
+        };
+        self.app().hover(&params).map(|hover| hover.text)
+    }
+
+    pub fn next_state(&self, state: ServerState) -> LanguageServer {
+        let is_it = |shown: &LanguageServer| shown.state == state;
+        let changed = self.arms.next_where(|notification| {
+            notification.method == method::LANGUAGE_SERVER_CHANGED && is_it(&params(notification))
+        });
+        params(&changed)
+    }
+
+    pub fn next_problems(&self) -> LanguageServerProblems {
+        params(&self.arms.next(method::LANGUAGE_SERVER_PROBLEMS))
+    }
+}
+
+pub fn wait_until(what: &str, is_true: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !is_true() {
+        assert!(started.elapsed() < WAIT, "not in time: {what}");
+        thread::sleep(POLL);
+    }
+}
+
+pub fn is_alive(process: &serde_json::Value) -> bool {
+    let process = libc::pid_t::try_from(process.as_i64().unwrap()).unwrap();
+    unsafe { libc::kill(process, 0) == 0 }
+}

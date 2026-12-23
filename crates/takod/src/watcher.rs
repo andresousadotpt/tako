@@ -2,8 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
+use notify_debouncer_full::notify::{self, RecommendedWatcher, RecursiveMode};
+use notify_debouncer_full::{
+    Config, DebounceEventResult, Debouncer, NoCache, RecommendedCache, new_debouncer,
+    new_debouncer_opt,
+};
 use tako_protocol::syntax_themes;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -11,12 +14,23 @@ use crate::agents::adapter::ADAPTERS_FOLDER;
 use crate::agents::load::agents_folder;
 use crate::layout;
 use crate::sessions::SESSIONS;
+use crate::trust::record::REPOS_FOLDER;
 use crate::worktrees::WORKTREES;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 pub const SKIPPED: [&str; 3] = [SESSIONS, ADAPTERS_FOLDER, WORKTREES];
 
 pub type HomeWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
+pub type CodeWatcher = Debouncer<RecommendedWatcher, NoCache>;
+
+pub fn watch_code(
+    handler: impl FnMut(DebounceEventResult) + Send + 'static,
+) -> notify::Result<CodeWatcher> {
+    let config = Config::default()
+        .with_timeout(DEBOUNCE)
+        .with_notify_config(notify::Config::default().with_follow_symlinks(false));
+    new_debouncer_opt(config, handler, NoCache)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
@@ -29,18 +43,20 @@ pub struct HomeChanged {
     pub agents: UnboundedSender<()>,
     pub mcp: UnboundedSender<()>,
     pub syntax_themes: UnboundedSender<()>,
+    pub repos: UnboundedSender<()>,
 }
 
 pub fn watch_home(
     home: &Path,
     changed: HomeChanged,
     files_changed: impl Fn(Change) + Send + 'static,
-) -> notify_debouncer_full::notify::Result<HomeWatcher> {
+) -> notify::Result<HomeWatcher> {
     let home = fs::canonicalize(home)?;
     let settings = layout::settings_path(&home);
     let agents = agents_folder(&home);
     let mcp = home.join(layout::MCP_FILE);
     let syntax_themes = syntax_themes::folder(&home);
+    let repos = home.join(REPOS_FOLDER);
     let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
     let mut watcher = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
         let change = without_skipped(change_of(&result), &skipped);
@@ -58,6 +74,9 @@ pub fn watch_home(
         }
         if touches_folder(&change, &syntax_themes) {
             let _ = changed.syntax_themes.send(());
+        }
+        if touches_folder(&change, &repos) {
+            let _ = changed.repos.send(());
         }
         files_changed(change);
     })?;

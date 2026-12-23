@@ -1,5 +1,6 @@
 pub mod fake_agent;
 pub mod fake_cli;
+pub mod fake_language_server;
 mod fake_takod;
 mod fixed_system_protection;
 pub mod http;

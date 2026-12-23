@@ -11,6 +11,7 @@ use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
 use crate::app_check::AppRule;
 use crate::filevault::{DiskEncryption, FdeSetup};
+use crate::language_servers::Limits;
 use crate::mcp::relay;
 use crate::peer;
 
@@ -40,6 +41,7 @@ pub struct Config {
     pub app_rule: AppRule,
     pub system_protection: Arc<dyn SystemProtection>,
     pub account: Option<Account>,
+    pub language_servers: Limits,
 }
 
 impl Config {
@@ -64,6 +66,7 @@ impl Config {
             app_rule: AppRule::of_this_build(),
             system_protection: Arc::new(SystemIntegrityProtection),
             account: None,
+            language_servers: Limits::default(),
         }
     }
 

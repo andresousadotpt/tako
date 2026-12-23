@@ -1,0 +1,289 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::language_server::{
+    Language, LanguageServer, LanguageServerChoices, LanguageServerChooseParams,
+    LanguageServerEditParams, LanguageServerHover, LanguageServerPlaces, MAX_TEXT_BYTES, PlaceKind,
+    ProgramFile, RunIn,
+};
+use tako_protocol::storage::RepoId;
+use tako_protocol::types::{Empty, SessionId};
+
+use crate::clients::ConnectionId;
+use crate::daemon::Daemon;
+use crate::git::Git;
+use crate::language_servers::check::top_folder;
+use crate::language_servers::choices::{self, Choice};
+use crate::language_servers::place::Place;
+use crate::language_servers::program_files::accepted::Accepted;
+use crate::language_servers::program_files::{self, Content, Found};
+use crate::language_servers::{Answer, Asked, NewText, Question, StateLater};
+use crate::params::field;
+use crate::settings::SetError;
+use crate::storage;
+use crate::trust_methods;
+use crate::worktrees::WORKTREES;
+
+pub fn open(
+    daemon: &Arc<Daemon>,
+    connection: ConnectionId,
+    params: Option<&Value>,
+) -> Result<StateLater, RpcError> {
+    let session: SessionId = field(params, "session")?;
+    let path: PathBuf = field(params, "path")?;
+    let text: String = field(params, "text")?;
+    let version = field(params, "version")?;
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(RpcError::invalid_params("text"));
+    }
+    let (place, file, language) = locate(daemon, &session, &path)?;
+    let new = NewText {
+        path,
+        file,
+        connection,
+        version,
+        text,
+    };
+    Ok(daemon.language_servers().open(daemon, place, language, new))
+}
+
+pub fn edit(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let params = LanguageServerEditParams {
+        path: field(params, "path")?,
+        version: field(params, "version")?,
+        edits: field(params, "edits")?,
+    };
+    daemon.language_servers().edit(&params).map(|()| Empty {})
+}
+
+pub fn save(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let path: PathBuf = field(params, "path")?;
+    daemon.language_servers().save(&path).map(|()| Empty {})
+}
+
+pub fn close(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let path: PathBuf = field(params, "path")?;
+    daemon.language_servers().close(&path).map(|()| Empty {})
+}
+
+pub fn ask_places(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let question = match field(params, "kind")? {
+        PlaceKind::Definition => Question::Definition,
+    };
+    ask(daemon, params, question)
+}
+
+pub fn ask_hover(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    ask(daemon, params, Question::Hover)
+}
+
+fn ask(daemon: &Daemon, params: Option<&Value>, question: Question) -> Result<Asked, RpcError> {
+    let path: PathBuf = field(params, "path")?;
+    let version = field(params, "version")?;
+    let at = field(params, "at")?;
+    daemon.language_servers().ask(&path, version, at, question)
+}
+
+pub async fn places(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerPlaces, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    match answer(&daemon, asked).await? {
+        Answer::Places(places) => Ok(LanguageServerPlaces { version, places }),
+        Answer::Hover(_) => Err(another_answer()),
+    }
+}
+
+pub async fn hover(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerHover, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    match answer(&daemon, asked).await? {
+        Answer::Hover(text) => Ok(LanguageServerHover { version, text }),
+        Answer::Places(_) => Err(another_answer()),
+    }
+}
+
+async fn answer(daemon: &Daemon, asked: Asked) -> Result<Answer, RpcError> {
+    let limit = daemon.config().language_servers.answer;
+    daemon.language_servers().answer(asked, limit).await
+}
+
+fn another_answer() -> RpcError {
+    RpcError::internal("The language server answered another question.")
+}
+
+pub fn start(daemon: &Daemon, params: Option<&Value>) -> Result<StateLater, RpcError> {
+    let worktree: PathBuf = field(params, "worktree")?;
+    let language: Language = field(params, "language")?;
+    daemon.language_servers().try_again(&worktree, language)
+}
+
+pub async fn state(later: Result<StateLater, RpcError>) -> Result<LanguageServer, RpcError> {
+    later?
+        .await
+        .map_err(|_| RpcError::internal("The language server's session is gone."))
+}
+
+pub async fn choices(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<LanguageServerChoices, RpcError> {
+    let session: SessionId = field(params.as_ref(), "session")?;
+    let path: PathBuf = field(params.as_ref(), "path")?;
+    let (repo, place, language) = locate_in_a_repo(&daemon, &session, &path).await?;
+    blocking(move || {
+        let home = &daemon.config().home;
+        let choice = choices::read(home, &repo, language).map_err(RpcError::settings_broken)?;
+        let found = find_program_files(&daemon, &place, language)?;
+        let accepted = Accepted::of(home, &repo);
+        Ok(LanguageServerChoices {
+            language,
+            run_in: choice.map(|choice| choice.run_in),
+            repo_code: choice.map(|choice| choice.repo_code),
+            digest: found.digest(),
+            program_files: found
+                .files
+                .iter()
+                .map(|(path, content)| shown_file(&accepted, path, content))
+                .collect(),
+        })
+    })
+    .await
+}
+
+fn shown_file(accepted: &Accepted, path: &str, content: &Content) -> ProgramFile {
+    let (diff, problem) = match content {
+        Content::Text(text) => (accepted.diff(path, text), None),
+        Content::Problem(problem) => (Vec::new(), Some(problem.clone())),
+    };
+    ProgramFile {
+        path: PathBuf::from(path),
+        diff,
+        problem,
+    }
+}
+
+pub async fn choose(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<LanguageServer, RpcError> {
+    let params = LanguageServerChooseParams {
+        session: field(params.as_ref(), "session")?,
+        path: field(params.as_ref(), "path")?,
+        run_in: field(params.as_ref(), "run_in")?,
+        repo_code: field(params.as_ref(), "repo_code")?,
+        digest: field(params.as_ref(), "digest")?,
+    };
+    if params.repo_code > params.run_in {
+        return Err(RpcError::invalid_params("repo_code"));
+    }
+    let (repo, place, language) = locate_in_a_repo(&daemon, &params.session, &params.path).await?;
+    let (writer, chosen_in) = (Arc::clone(&daemon), place.clone());
+    blocking(move || write_choice(&writer, &repo, &chosen_in, language, &params)).await?;
+    let shown = daemon.language_servers().check(&daemon, &place, language);
+    state(Ok(shown)).await
+}
+
+fn write_choice(
+    daemon: &Daemon,
+    repo: &RepoId,
+    place: &Place,
+    language: Language,
+    params: &LanguageServerChooseParams,
+) -> Result<(), RpcError> {
+    let home = &daemon.config().home;
+    if params.run_in != RunIn::Off {
+        let found = find_program_files(daemon, place, language)?;
+        if found.digest() != params.digest {
+            return Err(RpcError::trust_changed(
+                &place.folder,
+                None,
+                &found.digest(),
+            ));
+        }
+        Accepted::of(home, repo).accept(&found).map_err(|error| {
+            RpcError::internal(format!("Can't keep the program files: {error}"))
+        })?;
+    }
+    let choice = Choice {
+        run_in: params.run_in,
+        repo_code: params.repo_code,
+    };
+    choices::write(home, repo, language, choice).map_err(cant_write)
+}
+
+fn cant_write(error: SetError) -> RpcError {
+    storage::set_error(vec!["language_servers".to_string()], error)
+}
+
+fn find_program_files(
+    daemon: &Daemon,
+    place: &Place,
+    language: Language,
+) -> Result<Found, RpcError> {
+    if language != Language::Rust {
+        return Ok(Found::default());
+    }
+    let git = Git::new(&daemon.config().git);
+    top_folder(&git, place)
+        .and_then(|top| program_files::scan(&top, &place.real_folder))
+        .map_err(|error| RpcError::internal(format!("Can't look for program files: {error}")))
+}
+
+fn locate(
+    daemon: &Daemon,
+    session: &SessionId,
+    path: &Path,
+) -> Result<(Place, PathBuf, Language), RpcError> {
+    let file = daemon.session_file(session)?;
+    let worktrees = daemon.config().home.join(WORKTREES);
+    let (place, real) = Place::of(&file, &worktrees, path)
+        .ok_or_else(|| RpcError::not_found("file", &path.display().to_string()))?;
+    let language = Language::of(path).ok_or_else(|| RpcError::invalid_params("path"))?;
+    Ok((place, real, language))
+}
+
+async fn locate_in_a_repo(
+    daemon: &Daemon,
+    session: &SessionId,
+    path: &Path,
+) -> Result<(RepoId, Place, Language), RpcError> {
+    let (mut place, _, language) = locate(daemon, session, path)?;
+    if place.repo.is_none() {
+        place.repo = trust_methods::repo_of(daemon, &place.folder).await;
+    }
+    let repo = place
+        .repo
+        .clone()
+        .ok_or_else(|| RpcError::not_found("repo", &place.folder.display().to_string()))?;
+    Ok((repo, place, language))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, RpcError> + Send + 'static,
+) -> Result<T, RpcError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|error| Err(RpcError::internal(error.to_string())))
+}
+
+pub fn connection_ended(daemon: &Arc<Daemon>, connection: ConnectionId) {
+    if daemon.language_servers().is_empty() {
+        return;
+    }
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        tokio::time::sleep(daemon.config().language_servers.without_an_app).await;
+        daemon.language_servers().close_texts_of(connection);
+        if !daemon.has_ready_app() {
+            daemon.language_servers().stop_all().await;
+        }
+    });
+}
