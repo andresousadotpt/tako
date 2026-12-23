@@ -78,6 +78,8 @@ It follows these ADRs:
 | Socket    | `~/.tako/takod.sock` | `0600` | Removed when `takod` quits. Stale ones are removed at start |
 | Lock      | `~/.tako/takod.lock` | `0600` | Held with `flock` while `takod` runs. One `takod` per user  |
 
+`takod` releases the lock itself when it quits. Closing the file isn't enough: a program that `takod` starts holds a copy of every open file for a moment, and the lock stays until the last copy closes. A new `takod` that starts in that moment would find the lock held and quit, and launchd wouldn't start it again.
+
 A socket path can hold at most 103 bytes on macOS (`sun_path[104]` in `sys/un.h`, with the closing zero). `takod` checks the length at start and quits with a clear log line if it's too long.
 
 ### Message format
@@ -380,7 +382,7 @@ takod 0.1.0 (protocol 3)
     - Two clients at once: both call `takod.ping`, and both get `takod.status_changed`.
     - Hello: a method before hello gets `-32001`. A mismatch gets `-32002`, and the stable core still works.
     - Drain: with a fake arm running, `takod.quit_when_idle` refuses new sessions, holds a bot trigger, and `takod` quits when the arm ends.
-    - Start: a stale socket file, a held lock, a socket path over 103 bytes.
+    - Start: a stale socket file, a held lock, a released lock while a copy of its file is still open, a socket path over 103 bytes.
     - Snapshot: changing a method without bumping `PROTOCOL` fails.
     - Binary channel: bytes after the attach result reach the terminal, including bytes read with the result.
 

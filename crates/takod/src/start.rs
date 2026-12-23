@@ -23,7 +23,17 @@ pub fn prepare_home(home: &Path) -> Result<(), ServeError> {
     fs::set_permissions(home, Permissions::from_mode(HOME_MODE)).map_err(fail)
 }
 
-pub fn take_lock(home: &Path) -> Result<File, ServeError> {
+pub struct HomeLock(File);
+
+impl Drop for HomeLock {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.unlock() {
+            tracing::warn!("can't release takod's lock: {error}");
+        }
+    }
+}
+
+pub fn take_lock(home: &Path) -> Result<HomeLock, ServeError> {
     let path = home::lock_path(home);
     let fail = |error| ServeError::Lock(path.clone(), error);
     let lock = OpenOptions::new()
@@ -34,7 +44,7 @@ pub fn take_lock(home: &Path) -> Result<File, ServeError> {
         .open(&path)
         .map_err(fail)?;
     match lock.try_lock() {
-        Ok(()) => Ok(lock),
+        Ok(()) => Ok(HomeLock(lock)),
         Err(TryLockError::WouldBlock) => Err(ServeError::AlreadyRunning),
         Err(TryLockError::Error(error)) => Err(fail(error)),
     }
@@ -116,6 +126,15 @@ mod tests {
     fn a_released_lock_can_be_taken_again() {
         let home = tempfile::tempdir().unwrap();
         drop(take_lock(home.path()).unwrap());
+        assert!(take_lock(home.path()).is_ok());
+    }
+
+    #[test]
+    fn a_released_lock_is_free_while_a_copy_of_its_file_is_open() {
+        let home = tempfile::tempdir().unwrap();
+        let lock = take_lock(home.path()).unwrap();
+        let _copy = lock.0.try_clone().unwrap();
+        drop(lock);
         assert!(take_lock(home.path()).is_ok());
     }
 
