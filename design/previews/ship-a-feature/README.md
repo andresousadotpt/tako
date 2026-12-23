@@ -89,3 +89,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 85. [175-plan-smallest-two-panes-dark.png](175-plan-smallest-two-panes-dark.png): edge case: the same in dark
 86. [176-compare-states.png](176-compare-states.png): edge case: more states of the compare card: a surprise, several files, and a small thread
 87. [176-compare-states-dark.png](176-compare-states-dark.png): edge case: the same in dark
+88. [177-push-place-and-protection.png](177-push-place-and-protection.png): edge case: more reasons a push can't start, and a push URL that changed after you looked
+89. [177-push-place-and-protection-dark.png](177-push-place-and-protection-dark.png): edge case: the same in dark
