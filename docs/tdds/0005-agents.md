@@ -247,7 +247,7 @@ Bots wrap the program in `sandbox-exec` at this one point (#29).
 
 ### ACP client
 
-One agent process per arm ([ADR 0020](../adrs/0020-profile-delivery.md#context)). `takod` spawns it with `tokio::process`, in its own process group, with stdin and stdout as the ACP transport. It keeps the last 64 KiB of stderr for errors and the log. The crate's `ByteStreams` transport carries the messages. `takod` doesn't use the crate's `AcpAgent`, because the stop must send SIGINT first ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)).
+One agent process per arm ([ADR 0020](../adrs/0020-profile-delivery.md#context)). `takod` spawns it with `tokio::process`, in its own process group, with stdin and stdout as the ACP transport. It keeps the last 64 KiB of stderr for errors and the log. The agent gets only stdin, stdout, and stderr. Without this rule, an agent that starts while git runs can keep git's output open, and `takod` then stops git after 10 seconds. The crate's `ByteStreams` transport carries the messages. `takod` doesn't use the crate's `AcpAgent`, because the stop must send SIGINT first ([ADR 0002](../adrs/0002-process-model.md#start-quit-and-stop)).
 
 **Stable features only, with one exception.** `takod` turns on one `unstable_*` feature of `agent-client-protocol`: `unstable_end_turn_token_usage`. It reads the `usage` on the `session/prompt` result, and nothing else that feature adds. It sends and reads no other unstable method, field, or notification. This is a fixed rule, not a default. Each new exception needs the user's decision.
 

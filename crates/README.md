@@ -144,6 +144,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `acp/process.rs`        | Spawn the agent with `tokio::process` in its own process group. Keep the last 64 KiB of stderr. Stop it                                                              |
 | `acp/group.rs`          | An agent's process group: signal it only while `takod` holds its ID, and stop what the agent left running                                                            |
+| `acp/inherited.rs`      | Give the agent only its three streams, and no other open file of `takod`                                                                                             |
 | `acp/leader.rs`         | Wait for the agent to exit, and keep it as a zombie so its ID isn't used again                                                                                       |
 | `acp/pipe.rs`           | Turn tokio's pipes into the `futures` reader and writer that the crate's `ByteStreams` takes                                                                         |
 | `acp/client.rs`         | `initialize` with `session.notices`, the agent session calls, cancel, close. Pass updates on as raw JSON                                                             |

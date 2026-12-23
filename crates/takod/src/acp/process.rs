@@ -12,6 +12,7 @@ use tokio::sync::watch;
 use tokio::time::timeout;
 
 use super::group::Group;
+use super::inherited::keep_only_the_streams;
 use super::leader::{Ended, LeaderWatch};
 use super::pipe::Pipe;
 use crate::agents::start::StartPlan;
@@ -104,6 +105,7 @@ pub fn spawn_piped(plan: &StartPlan, folder: &Path) -> io::Result<Piped> {
 fn command(plan: &StartPlan, folder: &Path) -> Command {
     let mut command = Command::new(&plan.program);
     ignore_inherited_repo(command.as_std_mut());
+    keep_only_the_streams(&mut command);
     command
         .args(&plan.args)
         .envs(plan.env.iter().map(|(name, value)| (name, value)))
@@ -190,6 +192,8 @@ fn lock(tail: &Mutex<StderrTail>) -> MutexGuard<'_, StderrTail> {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
+    use std::fs::File;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -241,6 +245,20 @@ mod tests {
             spawned.process.last_stderr_lines(&[]),
             expected.display().to_string()
         );
+    }
+
+    #[tokio::test]
+    async fn an_agent_gets_only_its_own_streams() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let inheritable = unsafe { OwnedFd::from_raw_fd(libc::dup(file.as_raw_fd())) };
+        let script = format!(
+            "test -e /dev/fd/{} && echo open >&2 || echo closed >&2",
+            inheritable.as_raw_fd()
+        );
+        let spawned = spawn(&shell(&script), folder.path()).unwrap();
+        spawned.process.stop().await;
+        assert_eq!(spawned.process.last_stderr_lines(&[]), "closed");
     }
 
     #[tokio::test]

@@ -1,5 +1,6 @@
 pub mod client;
 pub mod group;
+mod inherited;
 pub mod leader;
 pub mod mode;
 pub mod model;
