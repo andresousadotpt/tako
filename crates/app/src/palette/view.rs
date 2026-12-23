@@ -25,7 +25,7 @@ use crate::link_state::LinkState;
 use crate::pages::Page;
 use crate::palette::files::{Answer, FileQuery, FileSearch};
 use crate::palette::list::RowScroll;
-use crate::palette::registry::Now;
+use crate::palette::registry::{Now, When};
 use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
 use crate::palette::rows::{
     self, Group, ListedAction, Lists, NewTask, Note, Pick, PickedFile, Row,
@@ -112,6 +112,7 @@ pub struct PaletteView {
     opening: Option<Task<()>>,
     files: FileSearch,
     enter_waits: Option<Task<()>>,
+    you_picked_the_row: bool,
     scroll: RowScroll,
     _subscriptions: Vec<Subscription>,
 }
@@ -158,6 +159,7 @@ impl PaletteView {
             opening: None,
             files: FileSearch::default(),
             enter_waits: None,
+            you_picked_the_row: false,
             scroll: RowScroll::default(),
             _subscriptions: subscriptions,
         };
@@ -290,11 +292,13 @@ impl PaletteView {
                 .is_some_and(|session| has_a_busy_arm(self.connection.read(cx), session)),
             modes: session_view.offered_modes(),
             why_no_mode: session_view.why_a_mode_isnt_offered(cx),
+            open_code: session_view.open_code(cx),
         }
     }
 
     fn query_changed(&mut self, cx: &mut Context<PaletteView>) {
         self.enter_waits = None;
+        self.you_picked_the_row = false;
         self.search_files(cx);
         self.list_rows(cx);
         self.selected = self.first_row();
@@ -365,8 +369,27 @@ impl PaletteView {
             return;
         }
         self.list_rows_again(cx);
+        self.select_the_file_you_typed(cx);
         if self.enter_waits.is_some() {
             self.finish_enter(cx);
+        }
+    }
+
+    fn select_the_file_you_typed(&mut self, cx: &App) {
+        if self.you_picked_the_row {
+            return;
+        }
+        let typed = self.field.read(cx).value();
+        let typed = typed.trim();
+        let is_typed = |row: &Row| row.title.eq_ignore_ascii_case(typed);
+        if self.selected_row().is_some_and(is_typed) {
+            return;
+        }
+        let mut rows = self.groups.iter().flat_map(|group| &group.rows);
+        let named = rows.find(|row| row.is_a_file_called(typed));
+        if let Some(row_id) = named.map(|row| row::row_id(&row.pick)) {
+            self.select_row_named(Some(row_id));
+            self.scroll.reveal(self.items_of_selected());
         }
     }
 
@@ -452,6 +475,7 @@ impl PaletteView {
         let runs = self.row_at(index).is_some_and(|row| !row.waits);
         if runs && self.selected != Some(index) {
             self.selected = Some(index);
+            self.you_picked_the_row = true;
             cx.notify();
         }
     }
@@ -872,10 +896,14 @@ fn shortcut(pick: &Pick, window: &Window) -> Option<String> {
     let Pick::Action(action) = pick else {
         return None;
     };
+    let place = match action.0.when {
+        When::OnCode | When::OnRustCode => crate::editor::view::KEY_CONTEXT,
+        _ => WORKSPACE_CONTEXT,
+    };
     let action = (action.0.action)();
-    let workspace = KeyContext::parse(WORKSPACE_CONTEXT).ok()?;
+    let context = KeyContext::parse(place).ok()?;
     let binding =
-        window.highest_precedence_binding_for_action_in_context(action.as_ref(), workspace)?;
+        window.highest_precedence_binding_for_action_in_context(action.as_ref(), context)?;
     binding
         .keystrokes()
         .first()

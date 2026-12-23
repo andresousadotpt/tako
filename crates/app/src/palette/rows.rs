@@ -97,6 +97,15 @@ pub struct Group {
     pub notes: Vec<Note>,
 }
 
+impl Row {
+    pub fn is_a_file_called(&self, name: &str) -> bool {
+        let is_the_name = |path: &Path| path.as_os_str().eq_ignore_ascii_case(name);
+        let path = Path::new(&self.title);
+        matches!(self.pick, Pick::File(_))
+            && (is_the_name(path) || path.file_name().map(Path::new).is_some_and(is_the_name))
+    }
+}
+
 impl Group {
     fn of_rows(heading: impl Into<SharedString>, rows: Vec<Row>) -> Group {
         Group {

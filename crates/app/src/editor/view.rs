@@ -3,22 +3,19 @@ use std::path::{Path, PathBuf};
 
 use futures::future::join_all;
 use gpui::{
-    AnyWindowHandle, App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, div, px,
+    Action, AnyWindowHandle, App, AppContext, Context, Div, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, div, px,
 };
 use gpui_component::Rope;
 use gpui_component::input::{Editor, GutterStyle};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::ask::{ErrorSource, ShownError};
-use tako_protocol::language_server::{FilePlace, PlaceKind, TextPlace};
+use tako_protocol::language_server::{FilePlace, TextPlace};
 use tako_protocol::types::SessionId;
 
-use crate::actions::{
-    FindUses, GoBackAFile, GoToDeclaration, GoToDefinition, GoToImplementations,
-    GoToTypeDefinition, SaveFile,
-};
+use crate::actions::{GoBackAFile, SaveFile};
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
 use crate::editor::file_store::{self, CantOpen, CantSave, DiskFile};
@@ -26,7 +23,7 @@ use crate::editor::folders::{Place, SessionFolders};
 use crate::editor::head::{Head, Pill, head};
 use crate::editor::labels;
 use crate::editor::language_server::LanguageTools;
-use crate::editor::language_server::go_to::Wanted;
+use crate::editor::language_server::go_to::place_actions;
 use crate::editor::language_server::places::{offset_of, position_of};
 use crate::editor::menu::OpenMenu;
 use crate::editor::on_disk::look_again;
@@ -791,28 +788,23 @@ impl Render for EditorView {
             Some(Shown::CantOpen(file)) => Some(self.render_cant_open(file, cx)),
             None => None,
         };
-        content
-            .unwrap_or_else(div)
+        let editor = place_actions().into_iter().fold(
+            content.unwrap_or_else(div),
+            |editor, (action, wanted)| {
+                editor.on_boxed_action(
+                    action.as_ref(),
+                    cx.listener(move |view, _: &dyn Action, window, cx| {
+                        view.go_to_from_here(wanted, window, cx)
+                    }),
+                )
+            },
+        );
+        editor
             .id("editor")
             .debug_selector(|| "editor".to_string())
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|view, _: &SaveFile, _, cx| view.save_shown_file(cx)))
             .on_action(cx.listener(|view, _: &GoBackAFile, window, cx| view.go_back(window, cx)))
-            .on_action(cx.listener(|view, _: &GoToDefinition, window, cx| {
-                view.go_to_from_here(Wanted::DefinitionOrUses, window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &GoToDeclaration, window, cx| {
-                view.go_to_from_here(Wanted::Only(PlaceKind::Declaration), window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &GoToTypeDefinition, window, cx| {
-                view.go_to_from_here(Wanted::Only(PlaceKind::TypeDefinition), window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &GoToImplementations, window, cx| {
-                view.go_to_from_here(Wanted::Only(PlaceKind::Implementation), window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &FindUses, window, cx| {
-                view.go_to_from_here(Wanted::Only(PlaceKind::Uses), window, cx)
-            }))
             .capture_key_down(
                 cx.listener(|view, event, window, cx| view.key_pressed(event, window, cx)),
             )

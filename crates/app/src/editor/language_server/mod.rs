@@ -1,7 +1,7 @@
 pub mod card;
 mod choice;
 mod choice_card;
-pub(super) mod go_to;
+pub mod go_to;
 mod hover;
 mod labels;
 mod link;

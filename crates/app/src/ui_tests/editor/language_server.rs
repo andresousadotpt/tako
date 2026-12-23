@@ -15,6 +15,7 @@ mod definition;
 mod hover;
 mod list;
 mod menu;
+mod palette;
 mod sync;
 
 const RETRY: &str = "src/retry.rs";

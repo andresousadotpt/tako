@@ -12,6 +12,7 @@ mod languages;
 pub mod menu;
 mod on_disk;
 pub mod open_files;
+pub mod palette_actions;
 pub mod question;
 mod system_settings;
 mod text;

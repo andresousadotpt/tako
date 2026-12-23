@@ -3,6 +3,7 @@ use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
 
 use crate::delete_session::question::STOP_ITS_ARMS_FIRST;
+use crate::editor::palette_actions as editor;
 use crate::open_in_terminal::labels::START_AN_ARM_FIRST;
 use crate::{appearance, delete_session, labels, session_header, shell, workspace};
 
@@ -14,6 +15,14 @@ pub enum When {
     ArmRunning,
     NoArmWorks,
     ModeOffered(PermissionMode),
+    OnCode,
+    OnRustCode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenCode {
+    pub is_rust: bool,
+    pub a_server_answers: bool,
 }
 
 pub struct PaletteAction {
@@ -24,10 +33,11 @@ pub struct PaletteAction {
     pub action: fn() -> Box<dyn Action>,
 }
 
-const LISTS: [&[PaletteAction]; 5] = [
+const LISTS: [&[PaletteAction]; 6] = [
     workspace::PALETTE_ACTIONS,
     session_header::PALETTE_ACTIONS,
     delete_session::PALETTE_ACTIONS,
+    editor::PALETTE_ACTIONS,
     appearance::PALETTE_ACTIONS,
     shell::PALETTE_ACTIONS,
 ];
@@ -46,6 +56,19 @@ pub struct Now {
     pub arm_works: bool,
     pub modes: Vec<PermissionMode>,
     pub why_no_mode: String,
+    pub open_code: Option<OpenCode>,
+}
+
+impl OpenCode {
+    fn blocked(self, when: When) -> Option<&'static str> {
+        if when == When::OnRustCode && !self.is_rust {
+            Some(labels::ONLY_IN_A_RUST_FILE)
+        } else if !self.a_server_answers {
+            Some(labels::NO_LANGUAGE_SERVER_IS_RUNNING)
+        } else {
+            None
+        }
+    }
 }
 
 impl When {
@@ -70,6 +93,10 @@ impl When {
             When::ArmRunning if !now.arm_running => Some(labels::NO_ARM_IS_RUNNING.to_string()),
             When::NoArmWorks if now.arm_works => Some(STOP_ITS_ARMS_FIRST.to_string()),
             When::ModeOffered(mode) if !now.modes.contains(&mode) => Some(now.why_no_mode.clone()),
+            When::OnCode | When::OnRustCode => match now.open_code {
+                Some(code) => code.blocked(self).map(str::to_string),
+                None => Some(labels::OPEN_A_FILE_FIRST.to_string()),
+            },
             _ => None,
         }
     }
@@ -83,15 +110,10 @@ mod tests {
 
     use super::*;
 
-    const LEFT_OUT: [&str; 11] = [
+    const LEFT_OUT: [&str; 6] = [
         "tako::ClearTerminal",
         "tako::CopyFromTerminal",
-        "tako::FindUses",
         "tako::GoBackAFile",
-        "tako::GoToDeclaration",
-        "tako::GoToDefinition",
-        "tako::GoToImplementations",
-        "tako::GoToTypeDefinition",
         "tako::PasteIntoTerminal",
         "tako::SaveFile",
         "tako::ToggleCommandPalette",
@@ -117,12 +139,14 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    const NEEDS_A_SESSION: [When; 5] = [
+    const NEEDS_A_SESSION: [When; 7] = [
         When::TakesAFolder,
         When::HasAnArm,
         When::ArmRunning,
         When::NoArmWorks,
         When::ModeOffered(PermissionMode::Ask),
+        When::OnCode,
+        When::OnRustCode,
     ];
 
     fn in_a_session() -> Now {
@@ -133,6 +157,10 @@ mod tests {
             arm_running: true,
             modes: vec![PermissionMode::Ask],
             why_no_mode: "Claude Code doesn't offer it".to_string(),
+            open_code: Some(OpenCode {
+                is_rust: true,
+                a_server_answers: true,
+            }),
             ..Now::default()
         }
     }
@@ -216,6 +244,36 @@ mod tests {
         let shown = reason(When::NoArmWorks, &now);
         assert_eq!(shown.as_deref(), Some("Stop its arms first"));
         assert_eq!(reason(When::TakesAFolder, &now), None);
+    }
+
+    #[test]
+    fn an_action_on_code_needs_an_open_file_and_a_server() {
+        let with = |open_code| Now {
+            open_code,
+            ..in_a_session()
+        };
+        let code = |is_rust, a_server_answers| {
+            with(Some(OpenCode {
+                is_rust,
+                a_server_answers,
+            }))
+        };
+        let shown = |when, now: Now| reason(when, &now);
+        for when in [When::OnCode, When::OnRustCode] {
+            assert_eq!(
+                shown(when, with(None)).as_deref(),
+                Some("Open a file first")
+            );
+            assert_eq!(
+                shown(when, code(true, false)).as_deref(),
+                Some("No language server is running")
+            );
+        }
+        assert_eq!(shown(When::OnCode, code(false, true)), None);
+        assert_eq!(
+            shown(When::OnRustCode, code(false, true)).as_deref(),
+            Some("Only in a Rust file")
+        );
     }
 
     #[test]

@@ -18,6 +18,12 @@ pub struct Language {
     pub name: &'static str,
 }
 
+impl Language {
+    pub fn is_rust(self) -> bool {
+        self.grammar == "rust"
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextMode {
     pub is_plain: bool,

@@ -21,6 +21,7 @@ use crate::actions::{
 };
 use crate::connection::Connection;
 use crate::delete_session::{DeleteEvent, DeleteSession};
+use crate::editor::language_server::go_to::wanted_by;
 use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
@@ -477,6 +478,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        if let Some(wanted) = wanted_by(action.as_ref()) {
+            let editor = self.session_view.read(cx).editor().clone();
+            return editor.update(cx, |editor, cx| {
+                editor.go_to_from_the_palette(wanted, window, cx)
+            });
+        }
         let workspace = self.focus_handle.clone();
         window.defer(cx, move |window, cx| {
             workspace.dispatch_action(action.as_ref(), window, cx)

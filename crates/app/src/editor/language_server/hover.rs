@@ -16,7 +16,7 @@ use gpui_component::input::{DefinitionProvider, EditorState, HoverProvider, Rope
 use tako_protocol::language_server::{FilePlace, LanguageServerHoverParams, PlaceKind};
 use tako_terminal::address_to_open;
 
-use super::go_to::Wanted;
+use super::go_to::{Wanted, is_the_place};
 use super::labels;
 use super::lookup::AskedBy;
 use super::places::place_at;
@@ -32,13 +32,18 @@ const PRIORITY: usize = 150;
 pub struct HoverCard {
     pub(super) file: FileKey,
     pub(super) word: Range<usize>,
-    about: SharedString,
-    defined_in: Option<SharedString>,
+    about: About,
     uses: usize,
     _counts_the_uses: Task<()>,
     caret: usize,
     scrolled_to: Point<Pixels>,
     drawn: Rc<Cell<Bounds<Pixels>>>,
+}
+
+struct About {
+    text: SharedString,
+    defined_in: Option<SharedString>,
+    is_the_definition: bool,
 }
 
 pub struct Hooks {
@@ -133,7 +138,10 @@ fn only_for_the_underline() -> gpui::Result<LocationLink> {
 impl HoverCard {
     fn place(&self) -> Option<String> {
         let used_in = (self.uses > 0).then(|| labels::used_in(self.uses));
-        let place = [self.defined_in.as_ref().map(ToString::to_string), used_in];
+        let place = [
+            self.about.defined_in.as_ref().map(ToString::to_string),
+            used_in,
+        ];
         let place: Vec<String> = place.into_iter().flatten().collect();
         (!place.is_empty()).then(|| place.join(" · "))
     }
@@ -173,6 +181,7 @@ impl EditorView {
         };
         let folders = self.files.get(file)?.folders.clone();
         let connection = self.connection.clone();
+        let word_starts_at = place_at(text, asked.word.start);
         let text = text.clone();
         Some(cx.spawn(async move |view, cx| {
             let Ok(version) = sent.await else {
@@ -193,12 +202,21 @@ impl EditorView {
             let Some(about) = about else {
                 return;
             };
+            let is_the_definition = places.as_ref().is_some_and(|found| {
+                let mut places = found.places.iter();
+                places.any(|place| is_the_place(place, &asked.file.path, word_starts_at))
+            });
             let first = places.and_then(|found| found.places.first().cloned());
             let defined_in = cx
                 .background_spawn(async move { first.map(|first| path_of(&first, &folders)) })
                 .await;
             view.update(cx, |view, cx| {
-                view.show_hover_card(asked, about.into(), defined_in, &text, cx)
+                let about = About {
+                    text: about.into(),
+                    defined_in,
+                    is_the_definition,
+                };
+                view.show_hover_card(asked, about, &text, cx)
             })
             .ok();
         }))
@@ -207,8 +225,7 @@ impl EditorView {
     fn show_hover_card(
         &mut self,
         asked: Asked,
-        about: SharedString,
-        defined_in: Option<SharedString>,
+        about: About,
         text: &Rope,
         cx: &mut Context<EditorView>,
     ) {
@@ -232,7 +249,6 @@ impl EditorView {
             file: asked.file,
             word: asked.word,
             about,
-            defined_in,
             drawn: Rc::default(),
         });
         cx.notify();
@@ -271,7 +287,7 @@ impl EditorView {
 
     #[cfg(test)]
     pub fn hovered_file(&self) -> Option<SharedString> {
-        self.language.hover.as_ref()?.defined_in.clone()
+        self.language.hover.as_ref()?.about.defined_in.clone()
     }
 
     #[cfg(test)]
@@ -304,7 +320,7 @@ impl EditorView {
             (Anchor::TopLeft, below)
         };
         let start = card.word.start;
-        let about = crate::markdown::markdown("hover-text", card.about.clone())
+        let about = crate::markdown::markdown("hover-text", card.about.text.clone())
             .on_link_click(open_https_links);
         let go = |wanted: Wanted| {
             cx.listener(move |view, _: &ClickEvent, window, cx| {
@@ -312,7 +328,9 @@ impl EditorView {
             })
         };
         let place = card.place();
-        let go_to_definition = card.defined_in.is_some().then(|| {
+        let goes_to_the_definition =
+            card.about.defined_in.is_some() && !card.about.is_the_definition;
+        let go_to_definition = goes_to_the_definition.then(|| {
             hover_card::main_action("F12", GO_TO_DEFINITION, cx)
                 .debug_selector(|| "hover-go-to-definition".to_string())
                 .on_click(go(Wanted::DefinitionOrUses))

@@ -152,21 +152,24 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 
 "-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
 
-The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, and Delete session a trash can.
+The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The editor adds Go to definition, Go to declaration, Go to type definition, Go to implementations, and Find uses. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, Delete session a trash can, Find uses a magnifier, and each Go to row an arrow.
 
 **Delete session** deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)). While an arm is in a turn or attached, it can't run.
 
 **An action that can't run now** shows in gray, with the reason at the right, as in [screen 111](../../design/previews/scale/111-palette-gray-actions.png). It shows only when it has every word you typed. The first reason in this table that fits is the one you see:
 
-| Reason                       | When                                                                                                                                            |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting for takod…           | The link to `takod` is down, and the action needs a session                                                                                     |
-| Open a session first         | No session is on screen. **Add a folder** also works on the New session page                                                                    |
-| No arm is running            | Stop all arms in this session, with no running arm                                                                                              |
-| Stop its arms first          | Delete session, while an arm is in a turn or attached                                                                                           |
-| Claude Code doesn't offer it | Set mode, before the first arm: the next arm's agent doesn't have that mode                                                                     |
-| No arm offers it             | Set mode, with arms: none of them can take that mode                                                                                            |
-| This repo uses Prettier      | Format, in a TypeScript file of a repo with Prettier. With Biome, it says "Biome" ([TDD 0015](0015-code-intelligence.md#edits-from-the-server)) |
+| Reason                        | When                                                                                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting for takod…            | The link to `takod` is down, and the action needs a session                                                                                     |
+| Open a session first          | No session is on screen. **Add a folder** also works on the New session page                                                                    |
+| No arm is running             | Stop all arms in this session, with no running arm                                                                                              |
+| Stop its arms first           | Delete session, while an arm is in a turn or attached                                                                                           |
+| Claude Code doesn't offer it  | Set mode, before the first arm: the next arm's agent doesn't have that mode                                                                     |
+| No arm offers it              | Set mode, with arms: none of them can take that mode                                                                                            |
+| Open a file first             | An action on code, like Find uses, with no file open in the editor                                                                              |
+| Only in a Rust file           | Go to declaration, in a file of another language                                                                                                |
+| No language server is running | An action on code, in a file with no language server that runs                                                                                  |
+| This repo uses Prettier       | Format, in a TypeScript file of a repo with Prettier. With Biome, it says "Biome" ([TDD 0015](0015-code-intelligence.md#edits-from-the-server)) |
 
 ### Add an action
 
@@ -183,8 +186,8 @@ pub struct PaletteAction {
 ```
 
 - **`name`** is what the row says, with the same words as the button or menu item. **`keywords`** are other words that find it, like "theme" for Appearance.
-- **`when`** says when the action can run: `Always`, `TakesAFolder` (a session or the New session page is on screen), `ArmRunning`, `NoArmWorks`, or `ModeOffered`. When it can't, `when` gives the [reason](#what-the-palette-lists). It reads the app's state, not a window, so it works with the window closed.
-- **`action`** makes a GPUI action, the kind menus and shortcuts already use. The palette sends it to the main window. A row shows the action's shortcut, read from its key binding.
+- **`when`** says when the action can run: `Always`, `TakesAFolder` (a session or the New session page is on screen), `ArmRunning`, `NoArmWorks`, `ModeOffered`, `OnCode` (a file is open in the editor, and its language server runs), or `OnRustCode`. When it can't, `when` gives the [reason](#what-the-palette-lists). It reads the app's state, not a window, so it works with the window closed.
+- **`action`** makes a GPUI action, the kind menus and shortcuts already use. The palette sends it to the main window, or to the editor for an action on code. A row shows the action's shortcut, read from its key binding.
 
 To add one, a feature:
 
@@ -235,7 +238,7 @@ Actions that can't run go under the ones that can. They must have every word you
 
 **With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now. With no sessions, the pages come after the actions.
 
-**The selection.** Each key press selects the first row that can run. When a gray action has every word you typed, and no row that can run does, nothing is selected. So "delete session" and Enter do nothing while an arm works, and ↑↓ still move. When file rows arrive, the selected row stays selected. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session. It opens the best file when you typed one word, or when a file has every word you typed, letter for letter. Else it starts the session.
+**The selection.** Each key press selects the first row that can run. When a gray action has every word you typed, and no row that can run does, nothing is selected. So "delete session" and Enter do nothing while an arm works, and ↑↓ still move. When file rows arrive, the selected row stays selected, with one exception: when you typed the exact name or path of a file, tako selects that file. Case doesn't count. It doesn't when you picked a row yourself, or when the selected row has that exact name too. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session. It opens the best file when you typed one word, or when a file has every word you typed, letter for letter. Else it starts the session.
 
 ### Keys
 
@@ -398,9 +401,9 @@ One mockup waits for approval in [fixes.md](../../design/fixes.md#waiting-for-ap
 What @andresousadotpt decided on 2026-12-23, with screen 191:
 
 - **A result opens the file in your folder,** also while an arm works in its own worktree. The diff shows the arm's changes ([`takod`](#takod)).
-- **tako selects a file when you type its exact name.** It isn't built yet ([Search and rank](#search-and-rank)).
+- **tako selects a file when you type its exact name** ([Search and rank](#search-and-rank)).
 - **tako lists at most 500,000 files of a folder.** It isn't built yet ([`takod`](#takod)).
-- **Find uses and the other actions of the editor go in the palette next** ([TDD 0015](0015-code-intelligence.md#keys)).
+- **Find uses and the other actions of the editor are in the palette** ([What the palette lists](#what-the-palette-lists)).
 
 What @andresousadotpt decided on 2026-12-22, with screens 93 and 94:
 

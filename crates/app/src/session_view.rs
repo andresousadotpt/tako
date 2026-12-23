@@ -45,6 +45,7 @@ use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::{self, ModelPicks, Picker};
 use crate::new_session::layout;
 use crate::open_in_terminal::TerminalBox;
+use crate::palette::registry::OpenCode;
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
@@ -486,6 +487,11 @@ impl SessionView {
 
     pub fn shows_the_editor(&self, cx: &App) -> bool {
         self.editor.read(cx).is_open() && self.shows_the_side_pane(cx)
+    }
+
+    pub fn open_code(&self, cx: &App) -> Option<OpenCode> {
+        let editor = self.editor.read(cx);
+        self.shows_the_editor(cx).then(|| editor.open_code(cx))?
     }
 
     fn shows_the_side_pane(&self, cx: &App) -> bool {

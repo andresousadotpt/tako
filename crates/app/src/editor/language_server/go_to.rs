@@ -1,9 +1,10 @@
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui::{
-    App, AppContext, AsyncApp, Context, MouseButton, MouseDownEvent, SharedString, Task,
+    Action, App, AppContext, AsyncApp, Context, MouseButton, MouseDownEvent, SharedString, Task,
     WeakEntity, Window,
 };
 use gpui_component::Rope;
@@ -16,6 +17,9 @@ use super::lookup::AskedBy;
 use super::place_list::Content;
 use super::place_rows::PlaceRows;
 use super::places::place_at;
+use crate::actions::{
+    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
+};
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
 
@@ -58,6 +62,32 @@ enum Answer {
     NotNow,
 }
 
+pub fn place_actions() -> [(Box<dyn Action>, Wanted); 5] {
+    [
+        (Box::new(GoToDefinition), Wanted::DefinitionOrUses),
+        (
+            Box::new(GoToDeclaration),
+            Wanted::Only(PlaceKind::Declaration),
+        ),
+        (
+            Box::new(GoToTypeDefinition),
+            Wanted::Only(PlaceKind::TypeDefinition),
+        ),
+        (
+            Box::new(GoToImplementations),
+            Wanted::Only(PlaceKind::Implementation),
+        ),
+        (Box::new(FindUses), Wanted::Only(PlaceKind::Uses)),
+    ]
+}
+
+pub fn wanted_by(action: &dyn Action) -> Option<Wanted> {
+    place_actions()
+        .into_iter()
+        .find(|(place_action, _)| place_action.partial_eq(action))
+        .map(|(_, wanted)| wanted)
+}
+
 impl Wanted {
     fn first_kind(self) -> PlaceKind {
         match self {
@@ -69,12 +99,16 @@ impl Wanted {
 
 impl Asked {
     fn is_on(&self, place: &FilePlace) -> bool {
-        let length = place.name.end - place.name.start;
-        let columns = place.at.column..=place.at.column + length;
-        place.path == self.file.path
-            && place.at.line == self.word_starts_at.line
-            && columns.contains(&self.word_starts_at.column)
+        is_the_place(place, &self.file.path, self.word_starts_at)
     }
+}
+
+pub(super) fn is_the_place(place: &FilePlace, path: &Path, word_starts_at: TextPlace) -> bool {
+    let length = place.name.end - place.name.start;
+    let columns = place.at.column..=place.at.column + length;
+    place.path == path
+        && place.at.line == word_starts_at.line
+        && columns.contains(&word_starts_at.column)
 }
 
 impl Answer {
@@ -163,7 +197,7 @@ impl EditorView {
         }
     }
 
-    pub(in crate::editor) fn go_to_from_here(
+    pub fn go_to_from_here(
         &mut self,
         wanted: Wanted,
         window: &mut Window,

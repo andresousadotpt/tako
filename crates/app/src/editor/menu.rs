@@ -179,7 +179,7 @@ impl EditorView {
             return;
         };
         let is_read_only = file.is_read_only();
-        let is_rust = file.language.grammar == "rust";
+        let is_rust = file.language.is_rust();
         let new_terminal = new_terminal_for(file);
         let has_selection = !file.text.read(cx).selected_range().is_empty();
         let focus = cx.focus_handle();

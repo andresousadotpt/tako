@@ -115,6 +115,19 @@ fn the_card_counts_the_uses(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn on_the_definition_the_card_offers_only_its_uses(cx: &mut TestAppContext) {
+    let repo = Repo::with_a_server("typescript", "running", cx);
+    repo.harness
+        .takod
+        .set_reply(HOVER, json!({"version": 1, "text": "sleep"}));
+    repo.finds(PlaceKind::Definition, &[(NET, 0, 9)]);
+    repo.finds(PlaceKind::Uses, &[(NET, 2, 6)]);
+    repo.rest_on("sleep }", cx);
+    assert!(repo.sees("hover-find-uses", cx));
+    assert!(!repo.sees("hover-go-to-definition", cx));
+}
+
+#[gpui::test]
 fn the_card_counts_the_uses_of_a_name_with_no_definition(cx: &mut TestAppContext) {
     let repo = Repo::with_a_server("typescript", "running", cx);
     repo.harness

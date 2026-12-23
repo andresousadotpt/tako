@@ -14,7 +14,7 @@ use super::{
     composer_text, error, headings, is_open, lose_takod, press, read_palette, selected, titles,
     type_text,
 };
-use crate::palette::rows::Note;
+use crate::palette::rows::{Note, Pick};
 use crate::palette::view::{PickRow, WAIT_FOR_FILES};
 use crate::workspace::Selection;
 
@@ -139,6 +139,28 @@ fn enter_opens_a_file_of_the_newest_session_in_the_editor(cx: &mut TestAppContex
     );
     assert_eq!(repo.open_file(cx), Some(repo.folder.join("src/client.ts")));
     assert_eq!(composer_text(&repo.harness, cx), "");
+}
+
+#[gpui::test]
+fn the_exact_name_of_a_file_selects_it(cx: &mut TestAppContext) {
+    let repo = Repo::with(&["src/bots.ts", "src/bots.test.ts"], cx);
+    for name in ["bots.ts", "src/bots.ts", "Bots.TS"] {
+        repo.search(name, cx);
+        let shown = selected(&repo.harness, cx);
+        assert_eq!(shown.as_deref(), Some("src/bots.ts"), "{name}");
+        press(&repo.harness, "cmd-k", cx);
+    }
+}
+
+#[gpui::test]
+fn a_row_with_the_exact_name_stays_selected_over_a_file(cx: &mut TestAppContext) {
+    let repo = Repo::with(&["api"], cx);
+    repo.search("api", cx);
+    assert_eq!(selected(&repo.harness, cx).as_deref(), Some("api"));
+    assert!(read_palette(&repo.harness, cx, |palette, _| {
+        let row = palette.selected_row().unwrap();
+        matches!(row.pick, Pick::Repo(_) | Pick::Session(_))
+    }));
 }
 
 #[gpui::test]
