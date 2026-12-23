@@ -2,15 +2,16 @@ use std::sync::Arc;
 
 use tako_protocol::RpcError;
 use tako_protocol::git_host::HostType;
-use tako_protocol::pull_request::{Draft, DraftRepo, MAX_FILES_TO_COMMIT, PullRequests};
+use tako_protocol::pull_request::{Draft, DraftRepo, LfsServer, MAX_FILES_TO_COMMIT, PullRequests};
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{Watching, Worktree};
 
 use super::file::{Saved, SavedRepo};
+use super::lfs::{self, Pushed};
 use super::order::in_merge_order;
 use crate::daemon::Daemon;
 use crate::git::hooks::{self, Hooks};
-use crate::git::{GitError, commit, remote_head, status};
+use crate::git::{GitError, commit, remote_head, status, unpushed};
 use crate::git_host_methods::in_background;
 use crate::git_hosts::HostRepo;
 use crate::git_hosts::repo_host::{self, PushTo, PushUrls, SSH};
@@ -37,6 +38,7 @@ pub struct Facts {
     pub head: String,
     pub branch: Option<String>,
     pub push_to: PushTo,
+    pub lfs_server: LfsServer,
     pub hooks: Hooks,
     has_hooks: bool,
     to_commit: Vec<String>,
@@ -129,7 +131,7 @@ fn read_facts(
     let remotes = folder.remotes(&settings)?;
     let (git, worktree) = (&folder.git, folder.folder.as_path());
     let failed = |error: GitError| folder.git_failed(error);
-    let to_commit = status::read(git, worktree)
+    let to_commit: Vec<String> = status::read(git, worktree)
         .map_err(failed)?
         .entries
         .into_iter()
@@ -149,17 +151,32 @@ fn read_facts(
         }
         _ => None,
     };
+    let head = commit::head(git, worktree).map_err(failed)?;
+    let push_to = PushUrls::read(git, worktree, &remotes.names)
+        .map_err(failed)?
+        .push_to(SSH.as_ref());
+    let hooks = if settings.hooks == Some(true) {
+        Hooks::On
+    } else {
+        Hooks::Off
+    };
+    let lfs_server = match push_to.target() {
+        Some(to) => {
+            let pushed = Pushed {
+                to,
+                commits: &unpushed::commits(git, worktree, &head).map_err(failed)?,
+                to_commit: &to_commit,
+            };
+            lfs::server(git, worktree, &pushed, &folder.daemon.secret_values()).map_err(failed)?
+        }
+        None => LfsServer::None,
+    };
     Ok(Facts {
-        head: commit::head(git, worktree).map_err(failed)?,
+        head,
         branch: commit::branch(git, worktree).map_err(failed)?,
-        push_to: PushUrls::read(git, worktree, &remotes.names)
-            .map_err(failed)?
-            .push_to(SSH.as_ref()),
-        hooks: if settings.hooks == Some(true) {
-            Hooks::On
-        } else {
-            Hooks::Off
-        },
+        push_to,
+        lfs_server,
+        hooks,
         has_hooks: hooks::has_any(git, worktree).map_err(failed)?,
         to_commit,
         host_type: remotes
@@ -225,6 +242,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         branch: worktree.branch.clone(),
         push_to: facts.push_to.target().map(|target| target.repo.to_string()),
         several_push_urls: facts.push_to == PushTo::SeveralUrls,
+        lfs_server: facts.lfs_server.clone(),
         host: facts.base_repo.as_ref().map(|repo| repo.host.clone()),
         project: facts.base_repo.as_ref().map(|repo| repo.path.clone()),
         host_type: facts.host_type,

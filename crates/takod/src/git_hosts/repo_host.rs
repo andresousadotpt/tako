@@ -12,6 +12,7 @@ use crate::repo_id::{UPSTREAM, pick_remote};
 
 pub const SSH: &str = "/usr/bin/ssh";
 const SSH_LIMIT: Duration = Duration::from_secs(10);
+const LFS_PATH: &str = "/info/lfs";
 const GITHUB: &str = "github.com";
 const GITLAB: &str = "gitlab.com";
 const SSH_OVER_HTTPS: [(&str, &str); 2] =
@@ -98,20 +99,40 @@ impl PushUrls {
     }
 
     pub fn places(&self, ssh: &Path) -> Vec<String> {
-        self.urls
-            .iter()
-            .filter_map(|url| match from_url(url, ssh) {
-                Some(repo) => Some(repo.to_string()),
-                None => without_login(url),
-            })
-            .collect()
+        self.urls.iter().filter_map(|url| place(url, ssh)).collect()
     }
+}
+
+fn place(url: &str, ssh: &Path) -> Option<String> {
+    match from_url(url, ssh) {
+        Some(repo) => Some(repo.to_string()),
+        None => without_login(url),
+    }
+}
+
+pub fn is_over_ssh(url: &str) -> bool {
+    gix_url::parse(url).is_ok_and(|url| url.scheme == Scheme::Ssh)
+}
+
+pub fn lfs_place(url: &str, ssh: &Path) -> Option<String> {
+    let is_plain = |letter: char| !letter.is_whitespace() && !letter.is_control() && letter != '\\';
+    let url = url.trim_end_matches('/');
+    let url = url.strip_suffix(LFS_PATH).unwrap_or(url);
+    let is_known = match gix_url::parse(url).ok()?.scheme {
+        Scheme::Ssh | Scheme::Https | Scheme::Http | Scheme::Git => true,
+        Scheme::File => url.starts_with('/') || url.starts_with("file://"),
+        Scheme::Ext | Scheme::Helper(_) | Scheme::HelperUrl(_) => false,
+    };
+    (is_known && url.chars().all(is_plain))
+        .then(|| place(url, ssh))
+        .flatten()
 }
 
 fn without_login(url: &str) -> Option<String> {
     let mut url = gix_url::parse(url).ok()?;
     url.set_user(None);
     url.set_password(None);
+    url.path = url.path_query_fragment().path.to_owned();
     Some(url.to_bstring().to_string())
 }
 
@@ -327,6 +348,29 @@ mod tests {
             "/srv/git/api.git",
         ];
         assert_eq!(urls.places(Path::new(NO_SSH)), expected);
+    }
+
+    #[test]
+    fn an_lfs_server_has_the_same_name_as_the_repo_it_belongs_to() {
+        let examples = [
+            ("git@github.com:acme/api.git", Some("github.com/acme/api")),
+            (
+                "https://sam:not-a-password@github.com/acme/api.git/info/lfs",
+                Some("github.com/acme/api"),
+            ),
+            (
+                "https://sam:not-a-password@lfs.example.com/?token=not-a-token",
+                Some("https://lfs.example.com/"),
+            ),
+            ("/srv/lfs", Some("/srv/lfs")),
+            ("lfs", None),
+            ("other::https://lfs.example.com/acme/api", None),
+            ("https://lfs.example.com\\@git.example.com/acme/api", None),
+            ("https://lfs.example.com/acme/a pi", None),
+        ];
+        for (url, expected) in examples {
+            assert_eq!(lfs_place(url, Path::new(NO_SSH)).as_deref(), expected);
+        }
     }
 
     #[test]

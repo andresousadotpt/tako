@@ -198,6 +198,7 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 | `push.rs`        | Push one commit to one branch, never with force, and tell a rejected push from another failure                    |
 | `hooks.rs`       | Turn git hooks off, and find whether a repo has one that would run                                                |
 | `lfs.rs`         | Find Git LFS files, and push them                                                                                 |
+| `lfs_server.rs`  | Read which server gets the Git LFS files, from the same settings as `git-lfs`                                     |
 | `remote_head.rs` | A remote's default branch, and how many commits it lacks                                                          |
 | `ignored.rs`     | Ask git whether it ignores every path in a list                                                                   |
 | `attributes.rs`  | Ask git which files `.gitattributes` marks as generated, or as not generated                                      |
@@ -232,13 +233,14 @@ The `pull_requests` module pushes and opens what you approve ([TDD 0011](../docs
 | `file.rs`  | Read and write `pull-requests.yaml`                                                                        |
 | `draft.rs` | Read every worktree and its remotes, and build the draft                                                   |
 | `order.rs` | The merge order: yours, then the story's repo order                                                        |
+| `lfs.rs`   | Which server gets the large files of this push: the branch's place, another one, or one `takod` can't tell |
 | `scan.rs`  | Find possible secrets in the added lines. An ID per secret, with a random key, so it says nothing about it |
 | `open.rs`  | The checks before the first step: the revision, the summary, the arms, the hosts, and the secrets          |
 | `send.rs`  | The steps: commit, push, open, and link, each for every repo before the next                               |
 | `body.rs`  | A pull request's text: your summary, then the repo's part of the story                                     |
 | `links.rs` | The block that links the pull requests, and how it replaces itself                                         |
 
-- **Tests.** [integration/tests/pull_requests.rs](integration/tests/pull_requests.rs) runs two repos with bare repos on disk as remotes, and the fake `gh` and `glab`: linked pull requests, a rejected push, a second pull request that fails, a possible secret, one that a hook adds to the commit, the progress of each repo, a remote with two push URLs, and a CLI that's missing or signed out. Nothing leaves your Mac.
+- **Tests.** [integration/tests/pull_requests.rs](integration/tests/pull_requests.rs) runs two repos with bare repos on disk as remotes, and the fake `gh` and `glab`: linked pull requests, a rejected push, a second pull request that fails, a possible secret, one that a hook adds to the commit, the progress of each repo, a remote with two push URLs, a Git LFS server of its own, and a CLI that's missing or signed out. Nothing leaves your Mac.
 
 ## Worktrees
 

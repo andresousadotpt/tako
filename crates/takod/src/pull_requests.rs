@@ -1,6 +1,7 @@
 mod body;
 pub mod draft;
 pub mod file;
+mod lfs;
 mod links;
 pub mod open;
 mod order;

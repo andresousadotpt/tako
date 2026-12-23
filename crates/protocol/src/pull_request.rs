@@ -67,6 +67,7 @@ pub struct DraftRepo {
     pub branch: String,
     pub push_to: Option<String>,
     pub several_push_urls: bool,
+    pub lfs_server: LfsServer,
     pub host: Option<String>,
     pub project: Option<String>,
     pub host_type: Option<HostType>,
@@ -79,6 +80,14 @@ pub struct DraftRepo {
     pub on_other_branch: bool,
     pub is_pushed: bool,
     pub failed: Option<FailedStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LfsServer {
+    None,
+    Other { place: String },
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,8 +113,16 @@ pub struct FailedStep {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushChange {
-    pub you_saw: String,
+    pub place: PushPlace,
+    pub you_saw: Option<String>,
     pub now: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PushPlace {
+    PushUrl,
+    LfsServer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

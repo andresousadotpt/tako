@@ -12,8 +12,9 @@ use tako_protocol::arm::{ArmStarted, ArmTurnEnded};
 use tako_protocol::ask::{ErrorAskParams, ErrorSource, ShownError};
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, DraftChange, DraftRepo, FailedStep, FailedStepReason,
-    PullRequestEditParams, PullRequestOpenParams, PullRequests, PushChange, RepoProgress, SendStep,
+    CantOpenData, CantOpenReason, DraftChange, DraftRepo, FailedStep, FailedStepReason, LfsServer,
+    PullRequestEditParams, PullRequestOpenParams, PullRequests, PushChange, PushPlace,
+    RepoProgress, SendStep,
 };
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::{CallError, Client, Notification, code, method};
@@ -232,6 +233,17 @@ impl Setup {
             states.push(self.next_state());
         }
         states
+    }
+
+    fn lfs_change_of(&self, repo: &Repo) -> PushChange {
+        let failed = failure(&self.open(), repo);
+        assert_eq!(
+            (failed.step, failed.reason),
+            (SendStep::Push, FailedStepReason::Changed)
+        );
+        let change = *failed.push_change.unwrap();
+        assert_eq!(change.place, PushPlace::LfsServer);
+        change
     }
 
     fn turn_hooks_on(&self, repo: &Repo, pre_commit: &str) {
@@ -609,12 +621,77 @@ fn a_push_url_that_changes_after_you_looked_gets_no_push() {
         (SendStep::Push, FailedStepReason::Changed)
     );
     let change = PushChange {
-        you_saw: "github.com/acme/api".to_string(),
+        place: PushPlace::PushUrl,
+        you_saw: Some("github.com/acme/api".to_string()),
         now: vec!["github.com/sam/api".to_string()],
     };
     assert_eq!(failed.push_change.as_deref(), Some(&change));
     assert!(!setup.api.is_pushed() && !setup.web.is_pushed());
     assert!(done.pull_requests.is_empty());
+}
+
+fn use_lfs(repo: &Repo, server: &str) -> PathBuf {
+    let log = repo.remote.path().join("lfs-calls");
+    let fake = format!("!f() {{ echo \"$*\" >> '{}'; }}; f", log.display());
+    for (name, value) in [
+        ("filter.lfs.clean", "cat"),
+        ("alias.lfs", &fake),
+        ("lfs.url", server),
+    ] {
+        git(&repo.path(), &["config", name, value]);
+    }
+    fs::write(repo.worktree.join(".gitattributes"), "*.rs filter=lfs\n").unwrap();
+    log
+}
+
+#[test]
+fn a_repos_own_lfs_server_shows_before_it_gets_the_files() {
+    let setup = Setup::with_a_summary();
+    assert_eq!(setup.row(&setup.api).lfs_server, LfsServer::None);
+    let log = use_lfs(&setup.api, "https://sam@lfs.example.com/acme/api");
+    let other = LfsServer::Other {
+        place: "lfs.example.com/acme/api".to_string(),
+    };
+    assert_eq!(setup.row(&setup.api).lfs_server, other);
+    assert_eq!(setup.row(&setup.web).lfs_server, LfsServer::None);
+    setup.open();
+    let sent = format!("push origin refs/heads/{}\n", setup.api.branch);
+    assert_eq!(fs::read_to_string(&log).unwrap(), sent);
+    assert!(setup.api.is_pushed());
+}
+
+#[test]
+fn an_lfs_server_that_changes_after_you_looked_gets_no_file() {
+    let setup = Setup::with_a_summary();
+    let log = use_lfs(&setup.api, "https://lfs.example.com/acme/api");
+    let new_server = "git config lfs.url https://sam:not-a-password@files.example.com/acme/api";
+    setup.turn_hooks_on(&setup.api, new_server);
+    let change = setup.lfs_change_of(&setup.api);
+    assert_eq!(change.you_saw.as_deref(), Some("lfs.example.com/acme/api"));
+    assert_eq!(change.now, ["files.example.com/acme/api"]);
+    assert!(!setup.api.is_pushed() && !setup.web.is_pushed() && !log.exists());
+}
+
+#[test]
+fn an_lfs_server_tako_cant_tell_doesnt_stop_the_push() {
+    let setup = Setup::with_a_summary();
+    let log = use_lfs(&setup.api, "somewhere");
+    assert_eq!(setup.row(&setup.api).lfs_server, LfsServer::Unknown);
+    let done = setup.open();
+    assert_eq!(row_of(&done, &setup.api).failed, None);
+    assert!(setup.api.is_pushed() && log.exists());
+}
+
+#[test]
+fn an_lfs_server_tako_can_tell_only_now_gets_no_file() {
+    let setup = Setup::with_a_summary();
+    let log = use_lfs(&setup.api, "somewhere");
+    let new_server = "git config lfs.url https://lfs.example.com/acme/api";
+    setup.turn_hooks_on(&setup.api, new_server);
+    let change = setup.lfs_change_of(&setup.api);
+    assert_eq!(change.you_saw, None);
+    assert_eq!(change.now, ["lfs.example.com/acme/api"]);
+    assert!(!setup.api.is_pushed() && !log.exists());
 }
 
 #[test]

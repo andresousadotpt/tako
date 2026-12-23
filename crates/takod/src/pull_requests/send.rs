@@ -5,19 +5,20 @@ use tako_protocol::RpcError;
 use tako_protocol::git_host::HostType;
 use tako_protocol::method;
 use tako_protocol::pull_request::{
-    FailedStep, FailedStepReason, OpenedPullRequest, PossibleSecret, PullRequests, PushChange,
-    SendStep,
+    FailedStep, FailedStepReason, LfsServer, OpenedPullRequest, PossibleSecret, PullRequests,
+    PushChange, PushPlace, SendStep,
 };
 use tako_protocol::types::SessionId;
 use tokio::sync::OwnedMutexGuard;
 
 use super::file::Saved;
+use super::lfs::Pushed;
 use super::scan::{Scan, keep_the_first};
-use super::{body, draft, links};
+use super::{body, draft, lfs, links};
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::push::{self, Push, PushError};
-use crate::git::{Git, GitError, commit, lfs, unpushed};
+use crate::git::{Git, GitError, commit, lfs as git_lfs, unpushed};
 use crate::git_hosts::repo_host::{self, PushTarget, PushTo, PushUrls, SSH};
 use crate::git_hosts::{
     GitHost, HeadBranch, HostError, HostRepo, NewPullRequest, Polled, PullRequest, PullRequestId,
@@ -28,6 +29,7 @@ use crate::worktrees::stories;
 
 const CHANGED: &str = "The worktree changed after you looked at it.";
 const PUSH_URL_CHANGED: &str = "The push URL changed after you looked at it.";
+const LFS_SERVER_CHANGED: &str = "The Git LFS server changed after you looked at it.";
 const NEW_SECRET: &str = "The commit has a possible secret you haven't seen.";
 
 pub struct RepoToSend {
@@ -38,6 +40,7 @@ pub struct RepoToSend {
     pub hooks: Hooks,
     pub head_before: String,
     pub push_to: PushTarget,
+    pub lfs_server: LfsServer,
     pub head: HeadBranch,
     pub base: String,
     pub base_repo: HostRepo,
@@ -317,11 +320,34 @@ impl RepoToSend {
         let known_values = daemon.secret_values();
         let places = urls.places(SSH.as_ref());
         Ok(Some(PushChange {
-            you_saw: self.push_to.repo.to_string(),
+            place: PushPlace::PushUrl,
+            you_saw: Some(self.push_to.repo.to_string()),
             now: places
                 .iter()
                 .map(|place| tako_redact::redact(place, &known_values))
                 .collect(),
+        }))
+    }
+
+    fn lfs_change(
+        &self,
+        daemon: &Daemon,
+        commits: &[String],
+    ) -> Result<Option<PushChange>, GitError> {
+        let pushed = Pushed {
+            to: &self.push_to,
+            commits,
+            to_commit: &[],
+        };
+        let worktree = self.target.worktree.as_path();
+        let server = lfs::server(&self.git, worktree, &pushed, &daemon.secret_values())?;
+        if server == self.lfs_server {
+            return Ok(None);
+        }
+        Ok(Some(PushChange {
+            place: PushPlace::LfsServer,
+            you_saw: lfs::place(&self.lfs_server, &self.push_to),
+            now: lfs::place(&server, &self.push_to).into_iter().collect(),
         }))
     }
 
@@ -334,10 +360,16 @@ impl RepoToSend {
                 ..changed(SendStep::Push, PUSH_URL_CHANGED)
             });
         }
+        if let Some(change) = self.lfs_change(daemon, commits).map_err(failed)? {
+            return Err(FailedStep {
+                push_change: Some(Box::new(change)),
+                ..changed(SendStep::Push, LFS_SERVER_CHANGED)
+            });
+        }
         let sends_lfs_files = self.hooks == Hooks::Off
             && unpushed::has_lfs_files(&self.git, worktree, commits).map_err(failed)?;
         if sends_lfs_files {
-            lfs::push(&self.git, worktree, &self.push_to.remote, &self.head.branch)
+            git_lfs::push(&self.git, worktree, &self.push_to.remote, &self.head.branch)
                 .map_err(failed)?;
         }
         let what = Push {

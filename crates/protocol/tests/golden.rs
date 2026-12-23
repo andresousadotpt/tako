@@ -50,8 +50,8 @@ use tako_protocol::permission::{
 };
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, FailedStepReason,
-    OpenedPullRequest, PossibleSecret, PullRequestEditParams, PullRequestGetParams,
-    PullRequestOpenParams, PullRequests, PushChange, RepoProgress, SendStep,
+    LfsServer, OpenedPullRequest, PossibleSecret, PullRequestEditParams, PullRequestGetParams,
+    PullRequestOpenParams, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
 };
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
@@ -693,6 +693,7 @@ fn draft_repo() -> DraftRepo {
         branch: worktree.branch,
         push_to: Some("github.com/acme/api".to_string()),
         several_push_urls: false,
+        lfs_server: LfsServer::None,
         host: Some("github.com".to_string()),
         project: Some("acme/api".to_string()),
         host_type: Some(HostType::Github),
@@ -752,6 +753,28 @@ fn a_secret_in_the_new_commit() -> PullRequests {
 }
 
 fn a_new_push_url() -> PullRequests {
+    let change = PushChange {
+        place: PushPlace::PushUrl,
+        you_saw: Some("github.com/acme/api".to_string()),
+        now: vec!["git.example.com/acme/api".to_string()],
+    };
+    a_new_place("The push URL changed after you looked at it.", change)
+}
+
+fn a_new_lfs_server() -> PullRequests {
+    let change = PushChange {
+        place: PushPlace::LfsServer,
+        you_saw: None,
+        now: vec!["files.example.com/acme/api".to_string()],
+    };
+    let mut state = a_new_place("The Git LFS server changed after you looked at it.", change);
+    state.draft.repos[0].lfs_server = LfsServer::Other {
+        place: "files.example.com/acme/api".to_string(),
+    };
+    state
+}
+
+fn a_new_place(output: &str, change: PushChange) -> PullRequests {
     let mut state = pull_requests();
     state.sending = false;
     state.draft.repos[0].failed = Some(FailedStep {
@@ -759,13 +782,10 @@ fn a_new_push_url() -> PullRequests {
         reason: FailedStepReason::Changed,
         command: None,
         exit: None,
-        output: "The push URL changed after you looked at it.".to_string(),
+        output: output.to_string(),
         secrets: Vec::new(),
         more_secrets: 0,
-        push_change: Some(Box::new(PushChange {
-            you_saw: "github.com/acme/api".to_string(),
-            now: vec!["git.example.com/acme/api".to_string()],
-        })),
+        push_change: Some(Box::new(change)),
     });
     state
 }
@@ -859,6 +879,10 @@ fn pull_request_messages() -> Vec<(&'static str, String)> {
         (
             "pull-request-changed-push-url",
             notification(method::PULL_REQUEST_CHANGED, a_new_push_url()),
+        ),
+        (
+            "pull-request-changed-lfs-server",
+            notification(method::PULL_REQUEST_CHANGED, a_new_lfs_server()),
         ),
         (
             "error-cant-open",

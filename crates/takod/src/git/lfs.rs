@@ -5,7 +5,7 @@ use super::objects::filters;
 use super::{CHECKOUT_LIMIT, Git, GitError};
 
 const FILTER: &str = "lfs";
-const SETTINGS: [&str; 2] = ["filter.lfs.process", "filter.lfs.clean"];
+pub const SETTINGS: [&str; 2] = ["filter.lfs.process", "filter.lfs.clean"];
 
 pub fn is_set_up(git: &Git, worktree: &Path) -> Result<bool, GitError> {
     for name in SETTINGS {
@@ -23,6 +23,10 @@ pub fn tracks_any(git: &Git, worktree: &Path, names: Vec<u8>) -> Result<bool, Gi
     let paths: Vec<String> = Fields::new(&names)
         .filter(|path| !path.is_empty())
         .collect();
+    tracks_any_of(git, worktree, &paths)
+}
+
+pub fn tracks_any_of(git: &Git, worktree: &Path, paths: &[String]) -> Result<bool, GitError> {
     if paths.is_empty() {
         return Ok(false);
     }

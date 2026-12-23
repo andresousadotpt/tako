@@ -120,6 +120,7 @@ async fn ready_to_send(daemon: Arc<Daemon>, read: RepoRead) -> Result<Arc<RepoTo
                 branch: target.branch.clone(),
             },
             push_to,
+            lfs_server: facts.lfs_server,
             base,
             host_type: host.host_type,
             base_repo: host.repo,

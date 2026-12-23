@@ -5,6 +5,7 @@ mod fields;
 pub mod hooks;
 pub mod ignored;
 pub mod lfs;
+pub mod lfs_server;
 pub mod objects;
 pub mod patch;
 pub mod process;
