@@ -110,19 +110,19 @@ rust-analyzer on tako's own repo (329 files), on an M4 Pro with other builds run
 
 Read in the source of gpui-base 1.0.0 (`src/input/editor/`) and gpui-component 1.0.0.
 
-| Feature                              | The library has                                                                                                                                                       | tako builds                                             |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Folding                              | All of it, from tree-sitter                                                                                                                                           | Shortcuts                                               |
-| Search in the file, bracket pairs    | All of it                                                                                                                                                             | Nothing                                                 |
-| Completion                           | A list with docs. It asks on each key. No filter and no ranking of its own. Enter takes a row, and Tab doesn't. It ignores the extra edits of an item, like an import | Filter, ranking, and limits, in `takod`                 |
-| Quick fixes                          | A menu, and a hook that applies the picked one                                                                                                                        | The edit itself                                         |
-| Hover, definition, inlay hints       | A hook for each                                                                                                                                                       | The data                                                |
-| Semantic colors                      | A hook. It asks for the whole file 100 ms after an edit. Until then, colors sit at the old place                                                                      | The map from a server's names to the theme's            |
-| Problems                             | Lines under the text                                                                                                                                                  | The list, and stepping through it                       |
-| Same symbol                          | Range decorations, to light up a span                                                                                                                                 | When to ask, and the spans                              |
-| Uses, symbols, calls, search in repo | A tree, a list, and a breadcrumb part                                                                                                                                 | The views and the data                                  |
-| Signature help, rename, format       | **Nothing**                                                                                                                                                           | All of it                                               |
-| An edit with many parts              | `apply_lsp_edits` makes one undo step per part, and is wrong when the parts aren't in order                                                                           | One replace that covers them all, so it's one undo step |
+| Feature                              | The library has                                                                                                                                                                         | tako builds                                             |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Folding                              | All of it, from tree-sitter                                                                                                                                                             | Shortcuts                                               |
+| Search in the file, bracket pairs    | All of it                                                                                                                                                                               | Nothing                                                 |
+| Completion                           | A list with docs. It asks on each key. No filter and no ranking of its own. Enter takes a row, and Tab doesn't, so tako adds Tab. It ignores the extra edits of an item, like an import | Filter, ranking, and limits, in `takod`                 |
+| Quick fixes                          | A menu, and a hook that applies the picked one                                                                                                                                          | The edit itself                                         |
+| Hover, definition, inlay hints       | A hook for each                                                                                                                                                                         | The data                                                |
+| Semantic colors                      | A hook. It asks for the whole file 100 ms after an edit. Until then, colors sit at the old place                                                                                        | The map from a server's names to the theme's            |
+| Problems                             | Lines under the text                                                                                                                                                                    | The list, and stepping through it                       |
+| Same symbol                          | Range decorations, to light up a span                                                                                                                                                   | When to ask, and the spans                              |
+| Uses, symbols, calls, search in repo | A tree, a list, and a breadcrumb part                                                                                                                                                   | The views and the data                                  |
+| Signature help, rename, format       | **Nothing**                                                                                                                                                                             | All of it                                               |
+| An edit with many parts              | `apply_lsp_edits` makes one undo step per part, and is wrong when the parts aren't in order                                                                                             | One replace that covers them all, so it's one undo step |
 
 ### What other editors do
 
@@ -195,7 +195,6 @@ These stay out for now. tako adds one when you miss it:
 | -------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Type hierarchy                                     | Neither server has it. Implementations covers most of it                      |
 | Refactorings in TypeScript                         | `tsc` has none. An arm can do them                                            |
-| Import on completion                               | The library can't add the import. **Add import** does it in a second step     |
 | Snippets                                           | The library doesn't support them, and they write code for you                 |
 | Peek (code of another file inside this one)        | The list of places shows the line. ⌃- brings you back                         |
 | Counts above each function (code lens)             | One request per function, and it moves the code. The hover card has the count |
@@ -331,13 +330,17 @@ The index of `code.search` isn't used here. It finds words, and a search in an e
 
 **Completion gives you names that exist. It never gives you a line.** It comes from the language server, not from an agent. So it saves typing and looking up, while the thinking stays yours.
 
-1. It opens after two letters of a word, after `.` or `::`, or when you press ⌃Space.
+**It works like in today's IDEs.** @andresousadotpt decided this on 2026-12-23. VS Code and Zed take a row with Tab or Enter, and open the list as you type or with ⌃Space ([VS Code][vscode-intellisense], [Zed][zed-languages]).
+
+1. It opens from the first letter of a word, after `.` or `::`, or when you press ⌃Space.
 2. `takod` asks the server once per word. While you go on typing that word, `takod` filters the same answer. It asks again when the server says the answer isn't complete.
 3. `takod` ranks by how well the letters match, then by the server's own order. It sends at most 50 rows.
-4. Enter takes a row. Tab never does. Esc closes the list.
+4. Enter or Tab takes a row. Esc closes the list. With no list open, Tab does what it did before.
 5. With no names, nothing opens while you type. After ⌃Space, a small card says "No names found".
 
-**What it leaves out:** whole lines, code snippets, filled-in arguments, and names you would have to import first. The library can't add the import. **Add import** is a quick fix instead.
+**What it leaves out:** whole lines, code snippets, and filled-in arguments.
+
+**Names you must import first** come with [step 9](#plan). Then the row says where the name comes from, and taking it adds the import, like in an IDE. That's an [edit from the server](#edits-from-the-server), and the library ignores those. Until then, the list leaves these names out.
 
 **Next to tako's learning ideas:**
 
@@ -498,21 +501,21 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 
 ## Options
 
-| Option                                          | Verdict                                                                                         |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| **Read features first, then edits**             | **Chosen.** They help most in tako, where you read what arms wrote. And they can't break a file |
-| Completion first                                | No: it's more work, and an arm writes most of the code                                          |
-| **A preview for each change to many files**     | **Chosen.** Arms work next to you, so a surprise costs more here                                |
-| Apply at once, preview on request, like VS Code | No: you find a wrong rename later, mixed with an arm's changes                                  |
-| **The app writes the files**                    | **Chosen.** It has the unsaved text and the file store. One set of save rules                   |
-| `takod` writes the files                        | No: it would need the app's unsaved text, and a second copy of the save rules                   |
-| **Files with unsaved text stay unsaved**        | **Chosen.** ⌘S is the only thing that puts your typing on disk                                  |
-| Save them too                                   | No: arms and tests would read a half-written line                                               |
-| **`takod` filters completion**                  | **Chosen.** A 159 KB answer never crosses the socket, and the app parses little                 |
-| The app filters it                              | No: the parsing takes time from the frame                                                       |
-| **`ripgrep`'s library for text search**         | **Chosen.** Exact, no index, and no program to install                                          |
-| tako's `code.search` index                      | No: it finds words, not every match, and it covers no unsaved text                              |
-| Run the `rg` program                            | No: tako would have to ship it or ask you to install it                                         |
+| Option                                          | Verdict                                                                                                               |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Read features first, then edits**             | **Chosen.** They help most in tako, where you read what arms wrote. And they can't break a file                       |
+| Completion first                                | No: it's more work, and an arm writes most of the code. On 2026-12-23, @andresousadotpt moved it before steps 5 and 6 |
+| **A preview for each change to many files**     | **Chosen.** Arms work next to you, so a surprise costs more here                                                      |
+| Apply at once, preview on request, like VS Code | No: you find a wrong rename later, mixed with an arm's changes                                                        |
+| **The app writes the files**                    | **Chosen.** It has the unsaved text and the file store. One set of save rules                                         |
+| `takod` writes the files                        | No: it would need the app's unsaved text, and a second copy of the save rules                                         |
+| **Files with unsaved text stay unsaved**        | **Chosen.** ⌘S is the only thing that puts your typing on disk                                                        |
+| Save them too                                   | No: arms and tests would read a half-written line                                                                     |
+| **`takod` filters completion**                  | **Chosen.** A 159 KB answer never crosses the socket, and the app parses little                                       |
+| The app filters it                              | No: the parsing takes time from the frame                                                                             |
+| **`ripgrep`'s library for text search**         | **Chosen.** Exact, no index, and no program to install                                                                |
+| tako's `code.search` index                      | No: it finds words, not every match, and it covers no unsaved text                                                    |
+| Run the `rg` program                            | No: tako would have to ship it or ask you to install it                                                               |
 
 ## Checks
 
@@ -573,9 +576,9 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                                                                                                                |
 | 5    | **Symbols in the repo,** in the palette. Needs #40                                                                                                                                                                                                                                                            |
 | 6    | **Text search in the repo.** Needs no server, so it can also go first                                                                                                                                                                                                                                         |
-| 7    | **Completion**                                                                                                                                                                                                                                                                                                |
+| 7    | **Completion.** It comes before steps 5 and 6                                                                                                                                                                                                                                                                 |
 | 8    | **Signature help**                                                                                                                                                                                                                                                                                            |
-| 9    | **Edits in one file.** The edit set, format, quick fixes, and organize imports                                                                                                                                                                                                                                |
+| 9    | **Edits in one file.** The edit set, format, quick fixes, and organize imports. Completion then lists names you must import, and adds the import                                                                                                                                                              |
 | 10   | **Edits in many files.** The preview, the rules for arms, undo over files, and rename                                                                                                                                                                                                                         |
 | 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                                                                                                                    |
 | 12   | **Calls**                                                                                                                                                                                                                                                                                                     |
@@ -602,6 +605,8 @@ Read or run on 2026-12-21.
 - VS Code, what **Go to Definition** does on the definition (`editor.gotoLocation.alternativeDefinitionCommand`), read on `main` on 2026-12-23: https://github.com/microsoft/vscode/blob/main/src/vs/editor/common/config/editorOptions.ts and https://github.com/microsoft/vscode/blob/main/src/vs/editor/contrib/gotoSymbol/browser/goToCommands.ts
 - VS Code, edits over many files and their undo, on `main`: https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/bulkEdit/browser/bulkEditService.ts and https://github.com/microsoft/vscode/blob/main/src/vs/platform/undoRedo/common/undoRedoService.ts
 - Zed, code completions: https://zed.dev/docs/completions
+- VS Code, IntelliSense, read on 2026-12-23: https://code.visualstudio.com/docs/editing/intellisense
+- Zed, **Tab** and **Enter** in completion, read on 2026-12-23: https://zed.dev/docs/configuring-languages
 - Zed, all settings (format on save, inlay hints, semantic tokens): https://zed.dev/docs/reference/all-settings
 - Zed, what it does with no definition (`go_to_definition_fallback`), read on `main` on 2026-12-23: https://github.com/zed-industries/zed/blob/main/assets/settings/default.json and https://github.com/zed-industries/zed/blob/main/crates/editor/src/hover_links.rs
 - JetBrains, refactoring in RustRover: https://www.jetbrains.com/help/rust/refactoring-source-code.html
@@ -613,5 +618,7 @@ Read or run on 2026-12-21.
 [vscode-keys]: https://code.visualstudio.com/docs/reference/default-keybindings
 [vscode-alternative]: https://github.com/microsoft/vscode/blob/main/src/vs/editor/common/config/editorOptions.ts
 [zed-settings]: https://github.com/zed-industries/zed/blob/main/assets/settings/default.json
+[vscode-intellisense]: https://code.visualstudio.com/docs/editing/intellisense
 [zed-completions]: https://zed.dev/docs/completions
+[zed-languages]: https://zed.dev/docs/configuring-languages
 [jb-refactor]: https://www.jetbrains.com/help/rust/refactoring-source-code.html
