@@ -317,7 +317,7 @@ fn line(index: usize, text: &str, fence: &str, color: Hsla) -> AnyElement {
         .child(
             markdown(("log-line", index), text)
                 .style(TextViewStyle::default().code_block(bare().text_color(color)))
-                .selectable(true),
+                .selectable(false),
         )
         .into_any_element()
 }

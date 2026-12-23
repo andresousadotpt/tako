@@ -57,6 +57,7 @@ pub const TEXT_PAIRS: &[TextPair] = &[
     pair("label on background", |p| p.label, |p| p.background),
     pair("label on fill", |p| p.label, |p| p.fill),
     pair("label on nav_highlight", |p| p.label, |p| p.nav_highlight),
+    pair("text_soft on ice_strong", |p| p.text_soft, |p| p.ice_strong),
     pair("muted on background", |p| p.muted, |p| p.background),
     pair("muted on sidebar", |p| p.muted, |p| p.sidebar),
     pair("muted on subtle", |p| p.muted, |p| p.subtle),

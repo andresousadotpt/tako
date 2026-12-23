@@ -284,6 +284,18 @@ Messages don't show images yet. In place of each image, `markdown` shows the bro
 - **tako loads and decodes none of them.** It reads no file and sends no request for an image.
 - **A link around an image** follows the rule in [Links in messages](#links-in-messages).
 
+### Copy text
+
+You can copy text from the thread, like in any Mac app.
+
+- **Drag over the text** to select it, then press ⌘C. A double-click selects a word, and a triple-click a line. A drag can go over several replies.
+- **What you can select:** an arm's replies, and the facts of the [first message](0010-ask-an-agent.md#the-first-message). You can't select its log yet. See [Open](#open).
+- **The highlight** is `ice_strong`, the color of selected text in every part of the app ([TDD 0009](0009-theme.md#color-roles)).
+- **A drag stays in its place.** One that starts in the thread selects nothing outside it. One that starts outside, like in a terminal, selects nothing in the thread.
+- **Text you select in the composer comes first.** ⌘C copies that instead.
+
+gpui-base's `TextSelectionLayer` does the selecting. `Workspace` draws one, since tako doesn't use gpui-component's `Root` ([TDD 0009](0009-theme.md#context)).
+
 ### The New session page
 
 The page shows when you press ⌘N, click **New session**, or start the app, and while a delete runs. It follows screens [8](../../design/previews/ship-a-feature/8-new-session.png) and [97](../../design/previews/ship-a-feature/97-deleting.png). Nothing is created until you send, so ⌘N leaves no empty session in the sidebar.
@@ -474,6 +486,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
     - **UI, with `FakeTakod`:** select a session and see its chips. Push `arm.update` and see the text. Push `permission.asked`, click **Allow once**, and check the `permission.answer` call and its option ID. **Always allow** with an edited rule sends `permission_rule.add`, then `permission.answer`. Pick a mode and check `session.set_mode`. Pick an agent, a model, and an effort, before and after arms start, and check `session.set_model`. **Clear the session's model** sends `null`. Push `arm.paused`, then `arm.resumed`. Hovering or clicking a chip opens its context card. **Stop** sends `arm.stop`, and the card shows "Stopped" after `arm.stopped`. **Stop all** asks first during a turn, then sends `session.stop`. **+ Folder** sends `session.add_folder` with the picked folder, and a canceled pick sends nothing. GPUI's test platform answers `prompt_for_paths`, so no folder picker opens. An attached arm turns the composer off, and **Attach** copies the command. Type in one session, pick another, and check that its composer is empty, that Enter sends only the shown session's text, and that the first text is back when you return.
     - **UI, links in messages:** web and mail links open at their real address, with a click, a middle click, and the keyboard. No other link opens. Text in the message card has no links.
     - **UI, images in messages:** no kind of image is loaded or decoded, in the transcript, the message card, or its log. Each one takes the same space as a web image that can't load.
+    - **UI, copy text:** a drag over a reply, over a part of one, over two replies, and over the facts of a first message, then ⌘C, copies exactly that text. A click ends the selection. A drag from outside the thread selects nothing in it, and a drag over the log copies none of it. Selected text in the composer comes first.
     - **UI, New session page:** send, and check `session.open` and `arm.start`. The composer keeps its height and its gap to the title, and in a wide window it moves only to the side. Press Enter twice, and one session opens. Make each call fail, and your text stays. Check and uncheck folders with the menu, the keyboard, and macOS's picker. The border follows the arrow keys and the mouse, and a checked row stays checked. Check the dates, and the paths of two folders with the same name. Look at another session, and your text is still there. With no folder, type, press Enter, pick one, and press Enter again.
     - **Socket:** each `takod` addition, with the fake agent: `session.get` with mode, model, and pause, prompts in `arm.history`, `session` in `permission.asked`, `permission.list` with no `session`, `suggested` for a compound command, `repo.branch` on a branch, on none, and for a missing folder, `session.set_model` before and after the first arm: a running arm keeps its model, and the next arm gets the new one. A sample token and a value from the secret store, in a fake agent's text, tool call, and permission prompt, reach the app as `[REDACTED]`, in `arm.update`, `arm.history`, `permission.asked`, and `permission.list`. The same two in a fake agent's error and stderr reach the app as `[REDACTED]` in `arm.failed`, and so they do in a refused mode change, a failed reconnect, a failed `mcp_add`, and a failed adapter install. A stored value of two lines that the 20-line limit cuts stays hidden.
     - **Real Mac:** one session with a Claude Code arm and a Codex arm. Both stream, a prompt gets **Always allow**, the mode changes, and `tako attach` from the copied command opens the arm.
@@ -501,6 +514,7 @@ Each step ships on its own and leaves tako working. The last column says which i
 
 - **Three parts of [screen 126](../../design/previews/ship-a-feature/126-link-in-a-message.png) wait for `gpui-component`.** Version 1.0.0 has no style for a single link, so a link tako won't open is blue with a solid line, not in the text color with a dotted one. `link_tooltip` doesn't say where the link is, so the box is next to the mouse, not 6 px under the link. It also doesn't cover a link around an image, so that link has no box. #172 tracks the update of the library.
 - **Model names.** The context card and the model button should say "Sonnet 5.5", but `takod` knows `sonnet`. Should `arm.model` and `agent.list` carry the agent's own model name from its config option? Until then, they show the ID.
+- **Copy from the log.** What color is behind selected text in the log of a first message? In light, `ice_strong` hides `log_text`: the contrast is 1.03:1. It needs a mockup. Until then, you can't select text in the log.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 
 What the user decided on 2026-12-21:

@@ -33,6 +33,7 @@ use crate::workspace::{Selection, Workspace};
 
 mod ask_an_agent;
 mod attach;
+mod copy_text;
 mod delete_session;
 mod editor;
 mod failed_arm;

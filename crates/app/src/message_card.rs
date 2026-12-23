@@ -2,6 +2,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
     ScrollHandle, SharedString, StatefulInteractiveElement, Styled, div, px, rems,
 };
+use gpui_base::ElementExt;
 use gpui_component::text::TextViewStyle;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::types::SessionId;
@@ -82,6 +83,7 @@ pub fn render(
                 .child(facts),
         )
         .children(log.map(|log| message_log::render(&log, &state.log, cx)))
+        .contain_text_selection("message-text")
         .into_any_element()
 }
 

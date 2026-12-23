@@ -9,6 +9,7 @@ use gpui::{
     StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window,
     div, px,
 };
+use gpui_base::ElementExt;
 use gpui_component::Size;
 use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -1774,6 +1775,7 @@ impl SessionView {
                 .with_row_style(StyleRefinement::default().pb_0())
                 .size_full(),
             )
+            .contain_text_selection("transcript-text")
             .into_any_element()
     }
 

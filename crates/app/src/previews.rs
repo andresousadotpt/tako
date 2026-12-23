@@ -27,6 +27,7 @@ use crate::shell;
 use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
+mod copy_text;
 mod delete_session;
 mod diff_story;
 mod editor;

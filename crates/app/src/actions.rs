@@ -1,5 +1,5 @@
 use gpui::{Action, App, KeyBinding, Unbind, actions};
-use gpui_component::input::Replace;
+use gpui_component::input::{Copy, Replace};
 use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
@@ -43,6 +43,7 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-k", ToggleCommandPalette, None),
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
         KeyBinding::new("cmd-t", OpenInTerminal, Some(OUTSIDE_THE_EDITOR)),
+        KeyBinding::new("cmd-c", Copy, Some("Workspace")),
         KeyBinding::new("cmd-s", SaveFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("cmd-c", CopyFromTerminal, Some(terminal_tab::KEY_CONTEXT)),

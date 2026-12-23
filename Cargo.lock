@@ -7086,6 +7086,7 @@ dependencies = [
  "blake3",
  "futures",
  "gpui",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",

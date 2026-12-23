@@ -29,6 +29,7 @@ agent-client-protocol-schema.workspace = true
 blake3.workspace = true
 futures.workspace = true
 gpui.workspace = true
+gpui-base.workspace = true
 gpui-component = { workspace = true, features = [
     "tree-sitter-bash",
     "tree-sitter-css",

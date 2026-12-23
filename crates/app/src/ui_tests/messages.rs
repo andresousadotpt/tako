@@ -19,7 +19,7 @@ const THE_MESSAGE: &str = "entry-3";
 const HALF_A_LINE: Pixels = px(8.);
 
 impl Harness {
-    fn with_a_first_message(text: &str, cx: &mut TestAppContext) -> Harness {
+    pub(super) fn with_a_first_message(text: &str, cx: &mut TestAppContext) -> Harness {
         let takod = FakeTakod::new();
         takod.set_sessions(vec![session("api", API_FOLDER)]);
         takod.set_reply(
@@ -34,7 +34,7 @@ impl Harness {
         harness
     }
 
-    fn arm_says(&self, text: &str, cx: &mut TestAppContext) {
+    pub(super) fn arm_says(&self, text: &str, cx: &mut TestAppContext) {
         self.takod.notify_app(
             method::ARM_UPDATE,
             Some(json!({

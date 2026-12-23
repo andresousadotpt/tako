@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 
 use gpui::{
-    Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, Pixels, Point, Render, Styled, Subscription, Window, div,
+    Action, AppContext, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement,
+    IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render, Styled, Subscription,
+    Window, div,
 };
+use gpui_base::{TextSelection, TextSelectionLayer};
 use gpui_component::ActiveTheme;
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::{Copy, InputEvent, InputState};
 use gpui_kit_assets::IconName;
 use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
@@ -337,6 +339,15 @@ impl Workspace {
 
     fn on_new_session(&mut self, _: &NewSession, window: &mut Window, cx: &mut Context<Workspace>) {
         self.new_session(window, cx);
+    }
+
+    fn copy_selected_text(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Workspace>) {
+        let text = TextSelection::selected_text(window, cx);
+        if text.is_empty() {
+            cx.propagate();
+        } else {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
     }
 
     fn start_task(&mut self, task: StartTask, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -797,6 +808,7 @@ impl Render for Workspace {
             .key_context("Workspace")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Workspace::close_window))
+            .on_action(cx.listener(Workspace::copy_selected_text))
             .on_action(cx.listener(Workspace::on_new_session))
             .on_action(cx.listener(Workspace::on_add_folder))
             .on_action(cx.listener(Workspace::on_open_in_terminal))
@@ -808,6 +820,7 @@ impl Render for Workspace {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .child(TextSelectionLayer)
             .child(sidebar::render(
                 SidebarData {
                     selection: &self.selection,
