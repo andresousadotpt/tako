@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::storage::RepoId;
 use crate::types::Empty;
 use crate::{code, method};
 
@@ -78,6 +79,7 @@ pub enum NotReadyReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostNotReadyData {
     pub reason: NotReadyReason,
+    pub repo: Option<RepoId>,
     pub host: Option<String>,
     pub host_type: Option<HostType>,
     pub base_remote: Option<String>,
@@ -144,6 +146,7 @@ mod tests {
     fn message(reason: NotReadyReason, host: &str, host_type: HostType) -> String {
         RpcError::host_not_ready(HostNotReadyData {
             reason,
+            repo: None,
             host: Some(host.to_string()),
             host_type: Some(host_type),
             base_remote: Some("origin".to_string()),

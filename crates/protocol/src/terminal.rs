@@ -20,6 +20,11 @@ pub const MAX_TERMINALS: usize = 50;
 const USABLE_CELLS: RangeInclusive<u16> = 1..=2000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppCheckStartParams {
+    pub method: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppCheckCode {
     pub code: String,
 }
@@ -133,11 +138,11 @@ pub struct TooManyTerminalsData {
 
 impl RpcError {
     pub fn only_the_app() -> RpcError {
-        RpcError::new(code::ONLY_THE_APP, "Only the tako app can use terminals.")
+        RpcError::new(code::ONLY_THE_APP, "Only the tako app can do this.")
     }
 
     pub fn only_the_development_app() -> RpcError {
-        let message = "Only the tako app can use terminals. In a development build, start takod with `make run-takod` and the app with `make run-app`.";
+        let message = "Only the tako app can do this. In a development build, start takod with `make run-takod` and the app with `make run-app`.";
         RpcError::new(code::ONLY_THE_APP, message)
     }
 

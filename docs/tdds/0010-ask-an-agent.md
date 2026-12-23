@@ -144,22 +144,24 @@ Without `new`, `session.open` with the same folders reuses the newest session, b
 
 `ErrorSource` in this build:
 
-| `kind`     | Fields              | What `takod` adds                                                                                      |
-| ---------- | ------------------- | ------------------------------------------------------------------------------------------------------ |
-| `arm`      | `arm`               | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made  |
-| `file`     | `path`              | The file, its folder, and the line and column from `file.failed`                                       |
-| `worktree` | `worktree`, `path`  | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version |
-| `changes`  | `session`, `repo`   | The session, and the repo and folder where git failed. `repo` can be `null`                            |
-| `terminal` | `session`, `folder` | The session, the terminal's folder and its repo, and the branch when the folder is an arm's worktree   |
-| `delete`   | `session`, `repo`   | The session, and the repo and folder where the delete failed                                           |
+| `kind`     | Fields                | What `takod` adds                                                                                      |
+| ---------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `arm`      | `arm`                 | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made  |
+| `file`     | `path`                | The file, its folder, and the line and column from `file.failed`                                       |
+| `worktree` | `worktree`, `path`    | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version |
+| `changes`  | `session`, `repo`     | The session, and the repo and folder where git failed. `repo` can be `null`                            |
+| `terminal` | `session`, `folder`   | The session, the terminal's folder and its repo, and the branch when the folder is an arm's worktree   |
+| `delete`   | `session`, `repo`     | The session, and the repo and folder where the delete failed                                           |
+| `push`     | `session`, `worktree` | The session, the repo, its folder and branch, and the command and exit code of the step that failed    |
 
-Later builds add `schedule`, `bot`, `push`, and `index`.
+Later builds add `schedule`, `bot`, and `index`.
 
 - **The arm** can be running, stopped, or gone from memory. An arm that failed before it got a worktree isn't in the session file, so its message has no branch. After `takod` restarts, the last tool calls are gone, and their line is left out.
 - **The agent's version** is its own, not its adapter's: "Claude Code 2.1.347", not "Claude Code 0.118.1". For an npm adapter, it comes from the profile's [`agent_version`](../adrs/0003-agents.md#start). When `takod` can't find it, the line says that the version is the adapter's: "Claude Code adapter 0.118.1". It's the last one the status check of `agent.list` found. The app calls `agent.list` each time it shows a session. `error.ask` never starts the agent to ask.
 - **The file's line and column** come from the same checks as `tako check`, run again on that file.
 - **A worktree with a `path`** is a diff that didn't load, and `path` is the file. With no `path`, the worktree's folder is gone. The worktree must be one a session's arm has, or you get `-32004`. A `path` that is absolute or has `..` gets `-32602`. `takod` never reads the file: it can be deleted, and the error is git's.
 - **A terminal** is a shell that didn't start, or shells a `takod` crash ended. The folder must be one of the session's, or the worktree of one of its arms, or you get `-32004`. The message never holds the text of a terminal.
+- **A push** is any step of [Push and open](0011-git.md#push-and-pull-requests) that failed: commit, push, open, or link. The worktree must be one a session's arm has, or you get `-32004`.
 - **A delete** that failed names the repo it stopped in. With no `repo`, the session opens in the first of its folders that is on your disk.
 
 `ShownError`:
@@ -196,6 +198,7 @@ The session opens where the error happened. `error.ask` needs a folder with a re
 | `changes`            | The session folder of the repo where git failed. With no repo, the session's first folder that's on your disk                                              |
 | `terminal`           | The terminal's folder. For an arm's worktree, the session folder of its repo                                                                               |
 | `delete`             | The session folder of the repo where the delete failed                                                                                                     |
+| `push`               | The session folder of the worktree's repo                                                                                                                  |
 | `file` in `~/.tako`  | None: `-32022`                                                                                                                                             |
 | Later: schedule, bot | The repo folder of a repo schedule or bot. None for a global one                                                                                           |
 

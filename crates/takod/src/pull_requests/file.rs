@@ -1,0 +1,189 @@
+use std::fs::{self, DirBuilder};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tako_protocol::pull_request::{FailedStep, OpenedPullRequest, RepoProgress, SendStep};
+use tako_protocol::types::SessionId;
+
+use crate::atomic;
+use crate::layout::FOLDER_MODE;
+use crate::yaml;
+
+const NAME: &str = "pull-requests.yaml";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub order: Vec<PathBuf>,
+    #[serde(default)]
+    pub repos: Vec<SavedRepo>,
+    #[serde(default)]
+    pub progress: Vec<RepoProgress>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedRepo {
+    pub worktree: PathBuf,
+    #[serde(default)]
+    pub left_out: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pushed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<FailedStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<OpenedPullRequest>,
+}
+
+impl Saved {
+    pub fn start_progress<'a>(&mut self, worktrees: impl Iterator<Item = &'a Path>) {
+        self.progress = worktrees
+            .map(|worktree| RepoProgress {
+                worktree: worktree.to_path_buf(),
+                doing: None,
+                done: None,
+            })
+            .collect();
+    }
+
+    pub fn start_step(&mut self, worktree: &Path, step: SendStep) {
+        for progress in self.progress_of(worktree) {
+            progress.doing = Some(step);
+        }
+    }
+
+    pub fn finish_step(&mut self, worktree: &Path, step: SendStep) {
+        for progress in self.progress_of(worktree) {
+            progress.doing = None;
+            progress.done = Some(step);
+        }
+    }
+
+    pub fn stop_progress(&mut self) {
+        for progress in &mut self.progress {
+            progress.doing = None;
+        }
+    }
+
+    fn progress_of(&mut self, worktree: &Path) -> impl Iterator<Item = &mut RepoProgress> {
+        self.progress
+            .iter_mut()
+            .filter(move |progress| progress.worktree == worktree)
+    }
+
+    pub fn repo(&self, worktree: &Path) -> Option<&SavedRepo> {
+        self.repos.iter().find(|repo| repo.worktree == worktree)
+    }
+
+    pub fn repo_mut(&mut self, worktree: &Path) -> &mut SavedRepo {
+        let place = self.repos.iter().position(|repo| repo.worktree == worktree);
+        let place = place.unwrap_or_else(|| {
+            self.repos.push(SavedRepo {
+                worktree: worktree.to_path_buf(),
+                ..SavedRepo::default()
+            });
+            self.repos.len() - 1
+        });
+        &mut self.repos[place]
+    }
+}
+
+pub fn read(sessions: &Path, session: &SessionId) -> Saved {
+    let path = path(sessions, session);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Saved::default(),
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "can't read a pull requests file");
+            return Saved::default();
+        }
+    };
+    let mut saved: Saved = yaml::parse(&path, &text)
+        .inspect_err(|error| tracing::warn!(message = error.message, path = %path.display(), "can't parse a pull requests file"))
+        .unwrap_or_default();
+    saved.stop_progress();
+    saved
+}
+
+pub fn write(sessions: &Path, session: &SessionId, saved: &Saved) -> io::Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(FOLDER_MODE)
+        .create(sessions.join(&session.0))?;
+    let text = serde_saphyr::to_string(saved).map_err(io::Error::other)?;
+    atomic::replace_file(&path(sessions, session), text.as_bytes())
+}
+
+fn path(sessions: &Path, session: &SessionId) -> PathBuf {
+    sessions.join(&session.0).join(NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use tako_protocol::pull_request::FailedStepReason;
+
+    use super::*;
+
+    fn retry() -> SessionId {
+        SessionId("retry".to_string())
+    }
+
+    #[test]
+    fn reads_back_what_it_wrote() {
+        let sessions = tempfile::tempdir().unwrap();
+        assert_eq!(read(sessions.path(), &retry()), Saved::default());
+        let mut saved = Saved {
+            summary: "Retry failed uploads\n\n- one: \"two\"\n#3\n".to_string(),
+            order: vec!["/w/api".into(), "/w/web".into()],
+            repos: Vec::new(),
+            progress: Vec::new(),
+        };
+        let repo = saved.repo_mut(Path::new("/w/api"));
+        repo.title = Some("true".to_string());
+        repo.failed = Some(FailedStep {
+            step: SendStep::Open,
+            reason: FailedStepReason::Command,
+            command: Some("gh pr create".to_string()),
+            exit: Some(1),
+            output: "HTTP 502: Bad Gateway\n  try later".to_string(),
+            secrets: Vec::new(),
+            more_secrets: 0,
+            push_change: None,
+        });
+        write(sessions.path(), &retry(), &saved).unwrap();
+        assert_eq!(read(sessions.path(), &retry()), saved);
+    }
+
+    #[test]
+    fn a_step_that_ran_when_takod_stopped_doesnt_run_anymore() {
+        let sessions = tempfile::tempdir().unwrap();
+        let progress = |doing| {
+            vec![RepoProgress {
+                worktree: "/w/api".into(),
+                doing,
+                done: Some(SendStep::Commit),
+            }]
+        };
+        let saved = Saved {
+            progress: progress(Some(SendStep::Push)),
+            ..Saved::default()
+        };
+        write(sessions.path(), &retry(), &saved).unwrap();
+        assert_eq!(read(sessions.path(), &retry()).progress, progress(None));
+    }
+
+    #[test]
+    fn a_file_tako_cant_read_counts_as_none() {
+        let sessions = tempfile::tempdir().unwrap();
+        write(sessions.path(), &retry(), &Saved::default()).unwrap();
+        fs::write(path(sessions.path(), &retry()), "summary: [\n").unwrap();
+        assert_eq!(read(sessions.path(), &retry()), Saved::default());
+    }
+}

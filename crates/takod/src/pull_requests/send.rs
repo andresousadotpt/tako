@@ -1,0 +1,430 @@
+use std::future::Future;
+use std::sync::Arc;
+
+use tako_protocol::RpcError;
+use tako_protocol::git_host::HostType;
+use tako_protocol::method;
+use tako_protocol::pull_request::{
+    FailedStep, FailedStepReason, OpenedPullRequest, PossibleSecret, PullRequests, PushChange,
+    SendStep,
+};
+use tako_protocol::types::SessionId;
+use tokio::sync::OwnedMutexGuard;
+
+use super::file::Saved;
+use super::scan::{Scan, keep_the_first};
+use super::{body, draft, links};
+use crate::daemon::Daemon;
+use crate::git::hooks::Hooks;
+use crate::git::push::{self, Push, PushError};
+use crate::git::{Git, GitError, commit, lfs, unpushed};
+use crate::git_hosts::repo_host::{self, PushTarget, PushTo, PushUrls, SSH};
+use crate::git_hosts::{
+    GitHost, HeadBranch, HostError, HostRepo, NewPullRequest, Polled, PullRequest, PullRequestId,
+};
+use crate::worktree_methods::{git_failed_in, git_failure_in};
+use crate::worktrees::live::Target;
+use crate::worktrees::stories;
+
+const CHANGED: &str = "The worktree changed after you looked at it.";
+const PUSH_URL_CHANGED: &str = "The push URL changed after you looked at it.";
+const NEW_SECRET: &str = "The commit has a possible secret you haven't seen.";
+
+pub struct RepoToSend {
+    pub target: Target,
+    pub git: Git,
+    pub title: String,
+    pub worktree_revision: u64,
+    pub hooks: Hooks,
+    pub head_before: String,
+    pub push_to: PushTarget,
+    pub head: HeadBranch,
+    pub base: String,
+    pub base_repo: HostRepo,
+    pub host_type: HostType,
+    pub driver: Box<dyn GitHost + Send + Sync>,
+}
+
+pub struct Sending {
+    daemon: Arc<Daemon>,
+    session: SessionId,
+    summary: String,
+    turn: Option<OwnedMutexGuard<()>>,
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        let store = self.daemon.pull_requests();
+        store.change(&self.session, Saved::stop_progress);
+        store.set_sending(&self.session, false);
+        drop(self.turn.take());
+        self.daemon.send_ended();
+    }
+}
+
+struct Committed {
+    head: String,
+    commits: Vec<String>,
+}
+
+pub fn start(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    turn: OwnedMutexGuard<()>,
+    repos: &[Arc<RepoToSend>],
+) -> Sending {
+    let store = daemon.pull_requests();
+    store.change(session, |saved| {
+        for repo in repos {
+            saved.repo_mut(&repo.target.worktree).failed = None;
+        }
+        saved.start_progress(repos.iter().map(|repo| repo.target.worktree.as_path()));
+    });
+    store.set_sending(session, true);
+    daemon.send_started();
+    Sending {
+        daemon: Arc::clone(daemon),
+        session: session.clone(),
+        summary: store.saved(session).summary,
+        turn: Some(turn),
+    }
+}
+
+pub async fn send(daemon: Arc<Daemon>, sending: Sending, repos: Vec<Arc<RepoToSend>>) {
+    let session = sending.session.clone();
+    if let Err((repo, failed)) = every_step(&sending, &repos).await {
+        tracing::warn!(step = ?failed.step, repo = %repo.target.repo.0, "can't finish the pull requests");
+        daemon.pull_requests().change(&session, |saved| {
+            saved.repo_mut(&repo.target.worktree).failed = Some(failed);
+        });
+    }
+    drop(sending);
+    tell_apps(&daemon, &session).await;
+}
+
+pub async fn tell_apps(daemon: &Arc<Daemon>, session: &SessionId) -> PullRequests {
+    let state = match draft::read(daemon, session).await {
+        Ok(read) => read.state,
+        Err(error) => {
+            tracing::warn!(message = error.message, "can't read the draft again");
+            daemon.pull_requests().last_told(session)
+        }
+    };
+    daemon.notify_apps(method::PULL_REQUEST_CHANGED, &state);
+    state
+}
+
+type Failed<'a> = (&'a Arc<RepoToSend>, FailedStep);
+
+async fn every_step<'a>(sending: &Sending, repos: &'a [Arc<RepoToSend>]) -> Result<(), Failed<'a>> {
+    let mut committed = Vec::new();
+    for repo in repos {
+        let commit = sending.commit(repo);
+        committed.push(sending.show(SendStep::Commit, repo, commit).await?);
+    }
+    for (repo, committed) in repos.iter().zip(&committed) {
+        let push = sending.push(repo, committed);
+        sending.show(SendStep::Push, repo, push).await?;
+    }
+    for (repo, committed) in repos.iter().zip(&committed) {
+        let open = sending.open(repo, committed);
+        sending.show(SendStep::Open, repo, open).await?;
+    }
+    let store = sending.daemon.pull_requests();
+    let opened = store.last_told(&sending.session).pull_requests;
+    if opened.len() < 2 {
+        return Ok(());
+    }
+    let urls: Vec<String> = opened.iter().map(|opened| opened.url.clone()).collect();
+    for repo in repos {
+        let place = opened
+            .iter()
+            .position(|opened| opened.worktree == repo.target.worktree);
+        if let Some(place) = place {
+            let link = sending.link(repo, &opened[place], &urls, place);
+            sending.show(SendStep::Link, repo, link).await?;
+        }
+    }
+    Ok(())
+}
+
+impl Sending {
+    async fn show<'a, T>(
+        &self,
+        step: SendStep,
+        repo: &'a Arc<RepoToSend>,
+        work: impl Future<Output = Result<T, FailedStep>>,
+    ) -> Result<T, Failed<'a>> {
+        let store = self.daemon.pull_requests();
+        let worktree = repo.target.worktree.as_path();
+        store.change(&self.session, |saved| saved.start_step(worktree, step));
+        let state = store.last_told(&self.session);
+        self.daemon
+            .notify_apps(method::PULL_REQUEST_CHANGED, &state);
+        let finished = work.await.map_err(|failed| (repo, failed))?;
+        store.change(&self.session, |saved| saved.finish_step(worktree, step));
+        tell_apps(&self.daemon, &self.session).await;
+        Ok(finished)
+    }
+
+    async fn commit(&self, repo: &Arc<RepoToSend>) -> Result<Committed, FailedStep> {
+        let latest = draft::read_worktree(&self.daemon, &repo.target)
+            .await
+            .map_err(|error| could_not(SendStep::Commit, error.message))?;
+        if latest.revision != repo.worktree_revision {
+            return Err(changed(SendStep::Commit, CHANGED));
+        }
+        let (daemon, session) = (Arc::clone(&self.daemon), self.session.clone());
+        self.in_step(SendStep::Commit, repo, move |repo| {
+            let failed = |error: GitError| repo.failed(&daemon, SendStep::Commit, &error);
+            let (git, worktree) = (&repo.git, repo.target.worktree.as_path());
+            let head =
+                commit::commit_all(git, worktree, &repo.title, repo.hooks).map_err(failed)?;
+            let commits = unpushed::commits(git, worktree, &head).map_err(failed)?;
+            let store = daemon.pull_requests();
+            let scan = Scan {
+                git,
+                worktree,
+                repo: &repo.target.repo,
+                known_values: &daemon.secret_values(),
+                key: &store
+                    .id_key()
+                    .map_err(|error| could_not(SendStep::Commit, error.to_string()))?,
+            };
+            let mut found = scan.commits(&commits).map_err(failed)?;
+            found.retain(|secret| !store.is_passed(&session, &secret.id));
+            if !found.is_empty() {
+                return Err(has_secrets(found));
+            }
+            Ok(Committed { head, commits })
+        })
+        .await
+    }
+
+    async fn push(&self, repo: &Arc<RepoToSend>, committed: &Committed) -> Result<(), FailedStep> {
+        let store = self.daemon.pull_requests();
+        let worktree = &repo.target.worktree;
+        let pushed = store
+            .saved(&self.session)
+            .repo(worktree)
+            .and_then(|saved| saved.pushed.clone());
+        if pushed.as_ref() == Some(&committed.head) {
+            return Ok(());
+        }
+        let daemon = Arc::clone(&self.daemon);
+        let (head, commits) = (committed.head.clone(), committed.commits.clone());
+        self.in_step(SendStep::Push, repo, move |repo| {
+            repo.push(&daemon, &head, &commits)
+        })
+        .await?;
+        store.change(&self.session, |saved| {
+            saved.repo_mut(worktree).pushed = Some(committed.head.clone());
+        });
+        Ok(())
+    }
+
+    async fn open(&self, repo: &Arc<RepoToSend>, committed: &Committed) -> Result<(), FailedStep> {
+        let story = self
+            .daemon
+            .session_file(&self.session)
+            .ok()
+            .and_then(|file| stories::story_of(&self.daemon, &file));
+        let request = NewPullRequest {
+            repo: repo.base_repo.clone(),
+            base: repo.base.clone(),
+            head: repo.head.clone(),
+            commit: committed.head.clone(),
+            title: repo.title.clone(),
+            body: body::text(&self.summary, story.as_ref(), &repo.target.worktree),
+        };
+        let opened = self
+            .in_step(SendStep::Open, repo, move |repo| {
+                find_or_open(repo.driver.as_ref(), &request)
+                    .map_err(|error| host_failed(SendStep::Open, &error))
+            })
+            .await?;
+        let opened = OpenedPullRequest {
+            worktree: repo.target.worktree.clone(),
+            repo: repo.target.repo.clone(),
+            project: opened.id.repo.path,
+            host_type: repo.host_type,
+            number: opened.id.number,
+            url: opened.url,
+            title: opened.title,
+            base: opened.base,
+            branch: opened.branch,
+            commit: committed.head.clone(),
+        };
+        self.daemon.pull_requests().change(&self.session, |saved| {
+            saved.repo_mut(&repo.target.worktree).pull_request = Some(opened);
+        });
+        Ok(())
+    }
+
+    async fn link(
+        &self,
+        repo: &Arc<RepoToSend>,
+        opened: &OpenedPullRequest,
+        urls: &[String],
+        place: usize,
+    ) -> Result<(), FailedStep> {
+        let (url, urls) = (opened.url.clone(), urls.to_vec());
+        self.in_step(SendStep::Link, repo, move |repo| {
+            let Some(id) = PullRequestId::from_url(&url) else {
+                let output = format!("tako can't read the pull request's URL: {url}");
+                return Err(could_not(SendStep::Link, output));
+            };
+            link(repo.driver.as_ref(), &id, &urls, place)
+                .map_err(|error| host_failed(SendStep::Link, &error))
+        })
+        .await
+    }
+
+    async fn in_step<T: Send + 'static>(
+        &self,
+        step: SendStep,
+        repo: &Arc<RepoToSend>,
+        work: impl FnOnce(&RepoToSend) -> Result<T, FailedStep> + Send + 'static,
+    ) -> Result<T, FailedStep> {
+        let repo = Arc::clone(repo);
+        tokio::task::spawn_blocking(move || work(&repo))
+            .await
+            .unwrap_or_else(|error| Err(could_not(step, error.to_string())))
+    }
+}
+
+impl RepoToSend {
+    pub fn git_failed(&self, daemon: &Daemon, error: &GitError) -> RpcError {
+        git_failed_in(daemon, &self.target.repo, error)
+    }
+
+    fn failed(&self, daemon: &Daemon, step: SendStep, error: &GitError) -> FailedStep {
+        let failure = git_failure_in(daemon, &self.target.repo, error);
+        FailedStep {
+            command: failure.command,
+            exit: failure.exit,
+            ..could_not(step, failure.output)
+        }
+    }
+
+    fn push_change(&self, daemon: &Daemon) -> Result<Option<PushChange>, GitError> {
+        let worktree = self.target.worktree.as_path();
+        let names = repo_host::names(&self.git, worktree)?;
+        let urls = PushUrls::read(&self.git, worktree, &names)?;
+        if urls.push_to(SSH.as_ref()) == PushTo::One(self.push_to.clone()) {
+            return Ok(None);
+        }
+        let known_values = daemon.secret_values();
+        let places = urls.places(SSH.as_ref());
+        Ok(Some(PushChange {
+            you_saw: self.push_to.repo.to_string(),
+            now: places
+                .iter()
+                .map(|place| tako_redact::redact(place, &known_values))
+                .collect(),
+        }))
+    }
+
+    fn push(&self, daemon: &Daemon, head: &str, commits: &[String]) -> Result<(), FailedStep> {
+        let worktree = self.target.worktree.as_path();
+        let failed = |error: GitError| self.failed(daemon, SendStep::Push, &error);
+        if let Some(change) = self.push_change(daemon).map_err(failed)? {
+            return Err(FailedStep {
+                push_change: Some(Box::new(change)),
+                ..changed(SendStep::Push, PUSH_URL_CHANGED)
+            });
+        }
+        let sends_lfs_files = self.hooks == Hooks::Off
+            && unpushed::has_lfs_files(&self.git, worktree, commits).map_err(failed)?;
+        if sends_lfs_files {
+            lfs::push(&self.git, worktree, &self.push_to.remote, &self.head.branch)
+                .map_err(failed)?;
+        }
+        let what = Push {
+            remote: &self.push_to.remote,
+            commit: head,
+            branch: &self.head.branch,
+        };
+        push::push(&self.git, worktree, &what, self.hooks).map_err(|error| match error {
+            PushError::Git(error) => failed(error),
+            PushError::Rejected {
+                command,
+                exit,
+                output,
+            } => FailedStep {
+                reason: FailedStepReason::Rejected,
+                command: Some(command),
+                exit,
+                ..could_not(SendStep::Push, output)
+            },
+        })
+    }
+}
+
+fn find_or_open(driver: &dyn GitHost, request: &NewPullRequest) -> Result<PullRequest, HostError> {
+    match driver.find(&request.repo, &request.head)? {
+        Some(open) => Ok(open),
+        None => driver.open(request),
+    }
+}
+
+fn link(
+    driver: &dyn GitHost,
+    id: &PullRequestId,
+    urls: &[String],
+    place: usize,
+) -> Result<(), HostError> {
+    let Polled::Read { pull_request, .. } = driver.read(id, None)? else {
+        return Ok(());
+    };
+    let text = pull_request.body.exact_to_send_back();
+    let linked = links::with_links(text, urls, place);
+    if linked == text {
+        return Ok(());
+    }
+    driver.set_body(id, &linked)
+}
+
+fn has_secrets(mut secrets: Vec<PossibleSecret>) -> FailedStep {
+    let more_secrets = keep_the_first(&mut secrets);
+    FailedStep {
+        reason: FailedStepReason::Secret,
+        secrets,
+        more_secrets,
+        ..could_not(SendStep::Commit, NEW_SECRET.to_string())
+    }
+}
+
+fn changed(step: SendStep, output: &str) -> FailedStep {
+    FailedStep {
+        reason: FailedStepReason::Changed,
+        ..could_not(step, output.to_string())
+    }
+}
+
+fn could_not(step: SendStep, output: String) -> FailedStep {
+    FailedStep {
+        step,
+        reason: FailedStepReason::Command,
+        command: None,
+        exit: None,
+        output,
+        secrets: Vec::new(),
+        more_secrets: 0,
+        push_change: None,
+    }
+}
+
+fn host_failed(step: SendStep, error: &HostError) -> FailedStep {
+    let (command, exit) = match error {
+        HostError::Failed { command, exit, .. } => (command, *exit),
+        HostError::Io { command, .. }
+        | HostError::TooSlow { command, .. }
+        | HostError::Unreadable { command } => (command, None),
+    };
+    FailedStep {
+        command: Some(command.clone()),
+        exit,
+        ..could_not(step, error.to_string())
+    }
+}

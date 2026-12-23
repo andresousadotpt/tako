@@ -46,7 +46,7 @@ const HOSTS: [Host; 2] = [
 
 struct Run {
     fake: FakeCli,
-    driver: Box<dyn GitHost + Send>,
+    driver: Box<dyn GitHost + Send + Sync>,
 }
 
 impl Host {

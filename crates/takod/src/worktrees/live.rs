@@ -111,7 +111,7 @@ impl Known {
 
 pub struct LatestRead {
     pub worktree: Worktree,
-    pub is_failing: bool,
+    pub failure: Option<GitFailedData>,
 }
 
 #[derive(Default)]
@@ -320,7 +320,10 @@ pub async fn read(
     }
     Ok(LatestRead {
         worktree,
-        is_failing: known.failing.is_some(),
+        failure: known
+            .failing
+            .as_ref()
+            .map(|failing| failing.read.error.clone()),
     })
 }
 

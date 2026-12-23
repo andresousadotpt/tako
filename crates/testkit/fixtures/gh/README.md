@@ -12,6 +12,7 @@ What `fake-cli` answers when it stands in for `gh`. All data is sample data. [TD
 | [sign-in-old-gh.yaml](sign-in-old-gh.yaml)             | An old `gh` that doesn't know `--no-refresh`                              |
 | [sign-in-old-gh-retry.yaml](sign-in-old-gh-retry.yaml) | The same check without the flag                                           |
 | [open.yaml](open.yaml)                                 | A new pull request from a branch in the same repo                         |
+| [open-failed.yaml](open-failed.yaml)                   | The same call when the host fails                                         |
 | [open-fork.yaml](open-fork.yaml)                       | One from a fork, through the API                                          |
 | [find.yaml](find.yaml)                                 | Three open pull requests from branches with the same name, in three repos |
 | [find-none.yaml](find-none.yaml)                       | No open pull request                                                      |

@@ -1,0 +1,20 @@
+source: glab 1.140.0, from its docs and source, and the public GitLab API, with sample data
+args:
+    - "mr"
+    - "create"
+    - "--repo"
+    - "https://gitlab.com/acme/api"
+    - "--head"
+    - "https://gitlab.com/acme/api"
+    - "--source-branch"
+    - "tako/retry/writer-1"
+    - "--target-branch"
+    - "main"
+    - "--title"
+    - "Retry failed uploads"
+    - "--description-file"
+    - "-"
+    - "--yes"
+stderr: |
+    POST https://gitlab.com/api/v4/projects/acme%2Fapi/merge_requests: 502 {message: Bad Gateway}
+exit: 1

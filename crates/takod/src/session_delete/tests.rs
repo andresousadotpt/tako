@@ -88,6 +88,20 @@ async fn a_session_that_takod_cant_delete_stays() {
 }
 
 #[tokio::test]
+async fn a_delete_waits_for_a_running_push() {
+    let home = tempfile::tempdir().unwrap();
+    let daemon = daemon_with_a_session(&home);
+    let push = daemon.pull_requests().turn(&api()).lock_owned().await;
+    let a_moment = Duration::from_millis(50);
+    let early = tokio::time::timeout(a_moment, delete_api(&daemon)).await;
+    assert!(early.is_err());
+    assert!(daemon.session_file(&api()).is_ok());
+    drop(push);
+    delete_api(&daemon).await.unwrap();
+    assert!(daemon.session_file(&api()).is_err());
+}
+
+#[tokio::test]
 async fn a_second_delete_is_not_found() {
     let home = tempfile::tempdir().unwrap();
     let daemon = daemon_with_a_session(&home);

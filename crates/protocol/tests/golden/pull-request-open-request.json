@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"pull_request.open","params":{"passed_secrets":["7c1e"],"revision":1785000000001,"session":"api"}}

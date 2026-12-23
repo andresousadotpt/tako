@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"app_check.start"}
+{"id":1,"jsonrpc":"2.0","method":"app_check.start","params":{"method":"terminal.open"}}

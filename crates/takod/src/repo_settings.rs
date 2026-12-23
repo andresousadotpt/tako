@@ -14,6 +14,7 @@ use crate::yaml;
 const GIT: &str = "git";
 const HOST: &str = "host";
 const BASE_REMOTE: &str = "base_remote";
+const HOOKS: &str = "hooks";
 
 static ONE_WRITE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -21,6 +22,7 @@ static ONE_WRITE_AT_A_TIME: Mutex<()> = Mutex::new(());
 pub struct GitSettings {
     pub host: Option<HostType>,
     pub base_remote: Option<String>,
+    pub hooks: Option<bool>,
 }
 
 pub fn read(home: &Path, repo: &RepoId) -> Result<(PathBuf, Value), FileError> {
@@ -56,6 +58,7 @@ pub fn read_git(home: &Path, repo: &RepoId) -> Result<GitSettings, FileError> {
             BASE_REMOTE,
             "git.base_remote must be the name of a remote.",
         )?,
+        hooks: git_value(&path, &values, HOOKS, "git.hooks must be true or false.")?,
     })
 }
 
@@ -68,6 +71,9 @@ pub fn write_git(home: &Path, repo: &RepoId, settings: &GitSettings) -> Result<(
     }
     if let Some(remote) = &settings.base_remote {
         changes.push((git_key(BASE_REMOTE), Value::from(remote.as_str())));
+    }
+    if let Some(hooks) = settings.hooks {
+        changes.push((git_key(HOOKS), Value::from(hooks)));
     }
     write(home, repo, &changes)
 }
@@ -144,6 +150,7 @@ mod tests {
         let change = GitSettings {
             host: None,
             base_remote: Some("upstream".to_string()),
+            hooks: Some(true),
         };
         write_git(home.path(), &repo(), &change).unwrap();
         let text = fs::read_to_string(settings_path(home.path(), &repo())).unwrap();
@@ -161,6 +168,7 @@ mod tests {
         let settings = GitSettings {
             host: Some(HostType::Other),
             base_remote: Some("origin".to_string()),
+            hooks: None,
         };
         write_git(home.path(), &repo(), &settings).unwrap();
         assert_eq!(read_git(home.path(), &repo()).unwrap(), settings);
@@ -168,7 +176,11 @@ mod tests {
 
     #[test]
     fn a_wrong_value_or_broken_yaml_names_the_file() {
-        for text in ["git:\n    host: gitea\n", "git: [\n"] {
+        for text in [
+            "git:\n    host: gitea\n",
+            "git:\n    hooks: sometimes\n",
+            "git: [\n",
+        ] {
             let home = home_with(text);
             let error = read_git(home.path(), &repo()).unwrap_err();
             assert_eq!(error.path, settings_path(home.path(), &repo()));

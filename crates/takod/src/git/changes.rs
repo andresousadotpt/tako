@@ -63,7 +63,7 @@ pub fn since(
     read(git, worktree, base, &index_env(copy.path()))
 }
 
-fn index_env(index: &Path) -> [(&'static str, &OsStr); 1] {
+pub fn index_env(index: &Path) -> [(&'static str, &OsStr); 1] {
     [("GIT_INDEX_FILE", index.as_os_str())]
 }
 
@@ -83,7 +83,7 @@ fn read(
     parse(&printed).ok_or_else(|| fields::unreadable(&args))
 }
 
-fn index_with(
+pub fn index_with(
     git: &Git,
     worktree: &Path,
     untracked: &[&str],
@@ -98,6 +98,7 @@ fn index_with(
             ("GIT_LITERAL_PATHSPECS", OsStr::new("1")),
         ],
         input: Some(fields::joined(untracked.iter().copied())),
+        ..Extra::default()
     };
     git.read_with(worktree, &ADD_NEW, extra)?;
     Ok(copy)

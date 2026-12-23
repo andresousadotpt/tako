@@ -179,13 +179,13 @@ If a step fails, `takod` unlocks the arm and starts no CLI. An arm's terminal di
 
 ### The app check
 
-`takod` must know that the app sent a `terminal.*` request, not another program that runs as you.
+`takod` must know that the app sent a `terminal.*` request, not another program that runs as you. The same check guards `pull_request.edit` and `pull_request.open` ([TDD 0011](0011-git.md#push-and-pull-requests)).
 
 **Why one look at the caller isn't enough.** macOS gives `takod` the caller's audit token (`LOCAL_PEERTOKEN`): its process ID, and a version that changes when the process runs another program. But the token names the process that used the socket last, not the one that connected. A program can connect, send a request, then start the app with the same socket. A simple check then sees the app.
 
 So the app proves itself once per connection, with a code:
 
-1. The app sends `app_check.start`. `takod` reads the token and checks that the program is the app. It sends back a random code that works once.
+1. The app sends `app_check.start`, with the method it wants to call next. `takod` reads the token and checks that the program is the app. It sends back a random code that works once.
 2. The app sends the code back in `app_check.finish`. The token must be the same as in step 1.
 3. `takod` reads the token again after it reads each `terminal.*` request, and before it acts. The whole token must still be the same.
 4. On the binary channel, `takod` does the same each time it reads keys. Another token closes the channel, and those keys never reach the shell.
@@ -220,7 +220,7 @@ One case is left. If a program had a copy of the app's checked connection, and t
 
 So you can't attach a debugger to an app from `make run-app`. Use `cargo run`, without terminals.
 
-**System Integrity Protection must be on.** This macOS setting is on by default. With it off, macOS doesn't keep other code out of an app, even with the Hardened Runtime. So `takod` asks macOS with `csr_get_active_config`, and refuses the app when any protection that `csrutil disable` turns off is off: "Terminals need System Integrity Protection, and it's off on this Mac." The rest of tako works. A Mac where macOS gives no answer gets no terminals either.
+**System Integrity Protection must be on.** This macOS setting is on by default. With it off, macOS doesn't keep other code out of an app, even with the Hardened Runtime. So `takod` asks macOS with `csr_get_active_config`, and refuses the app when any protection that `csrutil disable` turns off is off: "Terminals need System Integrity Protection, and it's off on this Mac." Pushes get [their own text](0011-git.md#errors). The rest of tako works. A Mac where macOS gives no answer gets no terminals either.
 
 The tests use a fixed answer, because GitHub's Mac runners have this setting off. The tests that put a library into an app use the Mac's real setting, so they check both cases.
 
@@ -488,7 +488,7 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 
 | Method                | Params                                                                                         | Result                                                  |
 | --------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `app_check.start`     | none                                                                                           | `code`                                                  |
+| `app_check.start`     | `method`, only for the text of a refusal                                                       | `code`                                                  |
 | `app_check.finish`    | `code`                                                                                         | none                                                    |
 | `terminal.open`       | `session`, `size`, and `start`: `kind` `shell` with a `folder`, or `kind` `arm` with an arm ID | A `Terminal`                                            |
 | `terminal.list`       | `session`                                                                                      | Its `Terminal`s, oldest first                           |
@@ -507,12 +507,12 @@ A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `p
 
 ### Errors
 
-| Code     | Name               | When                                                                                                                                                      | `data`                                                                                 |
-| -------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left                                                                                    | `command`, `reason`                                                                    |
-| `-32031` | Terminals running  | `session.delete` would end shells                                                                                                                         | `terminals`, and `changes_committed`: whether every change in the session is committed |
-| `-32032` | Too many terminals | The 51st terminal                                                                                                                                         | `limit`                                                                                |
-| `-32033` | Only the app       | Another program calls a `terminal.*` method, or a development app that isn't the private copy does. Also the app, when System Integrity Protection is off |                                                                                        |
+| Code     | Name               | When                                                                                                                                                                                                   | `data`                                                                                 |
+| -------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `-32030` | Shell can't start  | The shell or the arm's command doesn't start, or macOS has no PTY left                                                                                                                                 | `command`, `reason`                                                                    |
+| `-32031` | Terminals running  | `session.delete` would end shells                                                                                                                                                                      | `terminals`, and `changes_committed`: whether every change in the session is committed |
+| `-32032` | Too many terminals | The 51st terminal                                                                                                                                                                                      | `limit`                                                                                |
+| `-32033` | Only the app       | Another program calls a `terminal.*` method, `pull_request.edit`, or `pull_request.open`, or a development app that isn't the private copy does. Also the app, when System Integrity Protection is off |                                                                                        |
 
 Older codes stay: `-32003` while `takod` waits to restart, `-32004` for a terminal that doesn't exist or an arm of another session, `-32005` for a folder outside the session, and the codes of `arm.attach`.
 

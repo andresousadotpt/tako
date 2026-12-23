@@ -347,6 +347,7 @@ impl StoryView {
             ErrorSource::Arm { .. }
             | ErrorSource::File { .. }
             | ErrorSource::Terminal { .. }
+            | ErrorSource::Push { .. }
             | ErrorSource::Changes { .. }
             | ErrorSource::Delete { .. } => None,
         });

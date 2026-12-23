@@ -102,6 +102,10 @@ pub const LANGUAGE_SERVER_CHANGED: &str = "language_server.changed";
 pub const LANGUAGE_SERVER_PROBLEMS: &str = "language_server.problems";
 pub const GIT_HOST_CHECK: &str = "git_host.check";
 pub const GIT_HOST_SET: &str = "git_host.set";
+pub const PULL_REQUEST_GET: &str = "pull_request.get";
+pub const PULL_REQUEST_EDIT: &str = "pull_request.edit";
+pub const PULL_REQUEST_OPEN: &str = "pull_request.open";
+pub const PULL_REQUEST_CHANGED: &str = "pull_request.changed";
 pub const APP_CHECK_START: &str = "app_check.start";
 pub const APP_CHECK_FINISH: &str = "app_check.finish";
 pub const TERMINAL_OPEN: &str = "terminal.open";
@@ -115,6 +119,7 @@ pub const TERMINAL_CHANGED: &str = "terminal.changed";
 pub const TERMINAL_EXITED: &str = "terminal.exited";
 
 const TERMINAL_METHODS: &str = "terminal.";
+const PULL_REQUEST_METHODS: &str = "pull_request.";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,
@@ -129,8 +134,12 @@ pub fn is_stable_core(method: &str) -> bool {
     STABLE_CORE.contains(&method)
 }
 
+pub fn is_about_pull_requests(method: &str) -> bool {
+    method.starts_with(PULL_REQUEST_METHODS)
+}
+
 pub fn is_only_for_the_app(method: &str) -> bool {
-    method.starts_with(TERMINAL_METHODS)
+    method.starts_with(TERMINAL_METHODS) || matches!(method, PULL_REQUEST_EDIT | PULL_REQUEST_OPEN)
 }
 
 #[cfg(test)]
@@ -143,6 +152,14 @@ mod tests {
         assert!(is_stable_core(PING));
         assert!(is_stable_core(STATUS));
         assert!(is_stable_core(QUIT_WHEN_IDLE));
+    }
+
+    #[test]
+    fn only_the_app_edits_and_opens_pull_requests() {
+        assert!(is_only_for_the_app(TERMINAL_OPEN));
+        assert!(is_only_for_the_app(PULL_REQUEST_EDIT));
+        assert!(is_only_for_the_app(PULL_REQUEST_OPEN));
+        assert!(!is_only_for_the_app(PULL_REQUEST_GET));
     }
 
     #[test]

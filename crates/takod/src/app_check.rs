@@ -122,15 +122,20 @@ impl AppGate {
         SentBefore(was_early)
     }
 
-    pub async fn send_code(&mut self, socket: BorrowedFd<'_>) -> Result<String, RpcError> {
+    pub async fn send_code(
+        &mut self,
+        socket: BorrowedFd<'_>,
+        wanted: Option<&str>,
+    ) -> Result<String, RpcError> {
         self.stage = Stage::NotChecked;
         let caller = AuditToken::of_last_caller(socket).map_err(refuse)?;
         let caller_end = SocketEnd::of_caller(socket).map_err(refuse)?;
         let rule = self.rule.clone();
         let system_protection = Arc::clone(&self.system_protection);
+        let when_off = Refusal::without_system_protection(wanted);
         tokio::task::spawn_blocking(move || {
             check_program(&rule, &caller, caller_end)?;
-            require_system_protection(&*system_protection)
+            require_system_protection(&*system_protection, when_off)
         })
         .await
         .map_err(|error| Refusal::from(io::Error::other(error)))
@@ -203,11 +208,14 @@ fn check_program(
     Ok(())
 }
 
-fn require_system_protection(protection: &dyn SystemProtection) -> Result<(), Refusal> {
+fn require_system_protection(
+    protection: &dyn SystemProtection,
+    when_off: Refusal,
+) -> Result<(), Refusal> {
     if protection.is_on()? {
         Ok(())
     } else {
-        Err(Refusal::SystemProtectionIsOff)
+        Err(when_off)
     }
 }
 
@@ -231,12 +239,12 @@ fn new_code() -> io::Result<String> {
 
 fn refuse(refusal: impl Into<Refusal>) -> RpcError {
     let refusal = refusal.into();
-    tracing::warn!(%refusal, "refused a terminal request");
+    tracing::warn!(%refusal, "refused a request only the app may send");
     refusal.answer()
 }
 
 fn refuse_caller(caller: &AuditToken, refusal: Refusal) -> RpcError {
-    tracing::warn!(process = caller.process_id(), %refusal, "refused a terminal request");
+    tracing::warn!(process = caller.process_id(), %refusal, "refused a request only the app may send");
     refusal.answer()
 }
 
@@ -295,7 +303,7 @@ mod tests {
     fn the_app_passes_with_the_right_code() {
         let (ours, _theirs) = connection_with_one_byte();
         let mut gate = gate_for_this_program();
-        let code = run(gate.send_code(ours.as_fd())).unwrap();
+        let code = run(gate.send_code(ours.as_fd(), None)).unwrap();
         gate.take_answer(ours.as_fd(), &code, 0).unwrap();
         let line = gate.note_line(10);
         gate.admit(ours.as_fd(), line).unwrap();
@@ -307,7 +315,7 @@ mod tests {
         let (ours, _theirs) = connection_with_one_byte();
         let mut gate = gate_for_this_program();
         assert_refused(gate.take_answer(ours.as_fd(), "", 0));
-        let code = run(gate.send_code(ours.as_fd())).unwrap();
+        let code = run(gate.send_code(ours.as_fd(), None)).unwrap();
         assert_refused(gate.take_answer(ours.as_fd(), "wrong", 0));
         assert_refused(gate.take_answer(ours.as_fd(), &code, 0));
         let line = gate.note_line(10);
@@ -324,7 +332,7 @@ mod tests {
             AppRule::signed_by("ABCDE12345"),
             AppRule::NoProgram,
         ] {
-            assert_refused(run(gate(rule).send_code(ours.as_fd())));
+            assert_refused(run(gate(rule).send_code(ours.as_fd(), None)));
         }
     }
 
@@ -340,7 +348,7 @@ mod tests {
             (FixedSystemProtection::Unknown, RpcError::only_the_app()),
         ] {
             let mut gate = AppGate::new(AppRule::ThisProcess, Arc::new(protection));
-            assert_eq!(run(gate.send_code(ours.as_fd())), Err(expected));
+            assert_eq!(run(gate.send_code(ours.as_fd(), None)), Err(expected));
         }
     }
 
@@ -349,7 +357,7 @@ mod tests {
     fn a_line_sent_before_the_check_was_done_is_refused() {
         let (ours, mut theirs) = connection_with_one_byte();
         let mut gate = gate_for_this_program();
-        let code = run(gate.send_code(ours.as_fd())).unwrap();
+        let code = run(gate.send_code(ours.as_fd(), None)).unwrap();
         theirs.write_all(b"0123456789").unwrap();
         gate.take_answer(ours.as_fd(), &code, 5).unwrap();
         for (bytes, is_early) in [(5, true), (10, true), (5, false)] {
@@ -361,6 +369,6 @@ mod tests {
     #[test]
     fn a_socket_with_no_token_is_refused() {
         let file = File::open("/dev/null").unwrap();
-        assert_refused(run(gate_for_this_program().send_code(file.as_fd())));
+        assert_refused(run(gate_for_this_program().send_code(file.as_fd(), None)));
     }
 }

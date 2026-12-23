@@ -18,7 +18,7 @@ const READ_AGAIN_AFTER: Duration = Duration::from_secs(2);
 
 async fn is_read(daemon: &Daemon, target: &Target) -> bool {
     let latest = read(daemon, target, None).await;
-    latest.is_ok_and(|latest| !latest.is_failing)
+    latest.is_ok_and(|latest| latest.failure.is_none())
 }
 
 struct Follower {

@@ -110,7 +110,7 @@ pub fn story_of(daemon: &Daemon, file: &SessionFile) -> Option<DiffStory> {
     Some(told.story)
 }
 
-fn repo_order(daemon: &Daemon, file: &SessionFile) -> Vec<RepoId> {
+pub fn repo_order(daemon: &Daemon, file: &SessionFile) -> Vec<RepoId> {
     let plan = daemon.task(&file.session).and_then(|task| task.plan);
     let in_the_plan = plan.map(|plan| plan.repo_order()).unwrap_or_default();
     let in_the_session = file.repos.iter().map(|entry| entry.repo.clone());

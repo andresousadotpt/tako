@@ -1,0 +1,17 @@
+source: gh 2.108.0, from its source, with sample data
+args:
+    - "pr"
+    - "create"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--head"
+    - "tako/retry/writer-1"
+    - "--base"
+    - "main"
+    - "--title"
+    - "Retry failed uploads"
+    - "--body-file"
+    - "-"
+stderr: |
+    pull request create failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)
+exit: 1

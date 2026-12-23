@@ -24,6 +24,28 @@ pub struct Remotes {
     pub repo: Option<HostRepo>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushTarget {
+    pub remote: String,
+    pub repo: HostRepo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PushTo {
+    One(PushTarget),
+    SeveralUrls,
+    NoHost,
+}
+
+impl PushTo {
+    pub fn target(&self) -> Option<&PushTarget> {
+        match self {
+            PushTo::One(target) => Some(target),
+            PushTo::SeveralUrls | PushTo::NoHost => None,
+        }
+    }
+}
+
 pub fn read(
     git: &Git,
     ssh: &Path,
@@ -42,6 +64,55 @@ pub fn read(
         _ => None,
     };
     Ok(Remotes { names, base, repo })
+}
+
+#[derive(Debug, Default)]
+pub struct PushUrls {
+    remote: String,
+    urls: Vec<String>,
+}
+
+impl PushUrls {
+    pub fn read(git: &Git, folder: &Path, names: &[String]) -> Result<PushUrls, GitError> {
+        let Some(remote) = pick_remote(names).filter(|name| !name.starts_with('-')) else {
+            return Ok(PushUrls::default());
+        };
+        let urls = git.read_lines(folder, &["remote", "get-url", "--push", "--all", remote])?;
+        Ok(PushUrls {
+            remote: remote.to_string(),
+            urls: urls.unwrap_or_default(),
+        })
+    }
+
+    pub fn push_to(&self, ssh: &Path) -> PushTo {
+        match self.urls.as_slice() {
+            [url] => from_url(url, ssh).map_or(PushTo::NoHost, |repo| {
+                PushTo::One(PushTarget {
+                    remote: self.remote.clone(),
+                    repo,
+                })
+            }),
+            [] => PushTo::NoHost,
+            _ => PushTo::SeveralUrls,
+        }
+    }
+
+    pub fn places(&self, ssh: &Path) -> Vec<String> {
+        self.urls
+            .iter()
+            .filter_map(|url| match from_url(url, ssh) {
+                Some(repo) => Some(repo.to_string()),
+                None => without_login(url),
+            })
+            .collect()
+    }
+}
+
+fn without_login(url: &str) -> Option<String> {
+    let mut url = gix_url::parse(url).ok()?;
+    url.set_user(None);
+    url.set_password(None);
+    Some(url.to_bstring().to_string())
 }
 
 pub fn names(git: &Git, folder: &Path) -> Result<Vec<String>, GitError> {
@@ -180,6 +251,87 @@ mod tests {
             repo.git(&["remote", "add", name, url]);
         }
         repo
+    }
+
+    fn pushes_to(repo: &TestRepo) -> Option<String> {
+        let git = Git::new(Path::new("/usr/bin/git"));
+        let names = names(&git, repo.path()).unwrap();
+        let urls = PushUrls::read(&git, repo.path(), &names).unwrap();
+        let push_to = urls.push_to(Path::new(NO_SSH));
+        let target = push_to.target()?;
+        Some(format!("{} {}", target.remote, target.repo))
+    }
+
+    #[test]
+    fn pushes_go_to_your_fork_and_not_to_upstream() {
+        let repo = repo_with(&[
+            ("origin", "git@github.com:sam/api.git"),
+            ("upstream", "git@github.com:acme/api.git"),
+        ]);
+        let expected = Some("origin github.com/sam/api".to_string());
+        assert_eq!(pushes_to(&repo), expected);
+    }
+
+    #[test]
+    fn a_push_url_names_the_repo_that_gets_the_branch() {
+        let repo = repo_with(&[("origin", "https://github.com/acme/api")]);
+        let set = |url: &str| repo.git(&["remote", "set-url", "--push", "origin", url]);
+        set("git@github.com:sam/api.git");
+        let fork = Some("origin github.com/sam/api".to_string());
+        assert_eq!(pushes_to(&repo), fork);
+        for on_no_host in ["/srv/git/api.git", "git://git.example.com/acme/api.git"] {
+            set(on_no_host);
+            assert_eq!(pushes_to(&repo), None, "{on_no_host}");
+        }
+    }
+
+    #[test]
+    fn a_remote_that_pushes_to_several_urls_has_no_target() {
+        let first = "https://github.com/acme/api";
+        let second = "https://git.example.com/acme/api";
+        for option in [
+            ["--add", "origin"].as_slice(),
+            &["--add", "--push", "origin"],
+        ] {
+            let repo = repo_with(&[("origin", first)]);
+            if option.contains(&"--push") {
+                repo.git(&["remote", "set-url", "--push", "origin", first]);
+            }
+            repo.git(&[&["remote", "set-url"], option, &[second]].concat());
+            let git = Git::new(Path::new("/usr/bin/git"));
+            let names = names(&git, repo.path()).unwrap();
+            let urls = PushUrls::read(&git, repo.path(), &names).unwrap();
+            assert_eq!(urls.push_to(Path::new(NO_SSH)), PushTo::SeveralUrls);
+            assert_eq!(
+                urls.places(Path::new(NO_SSH)),
+                ["github.com/acme/api", "git.example.com/acme/api"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_place_never_has_a_user_name_or_a_password() {
+        let urls = PushUrls {
+            remote: "origin".to_string(),
+            urls: [
+                "https://sam:not-a-password@github.com/acme/api.git",
+                "git://sam:not-a-password@git.example.com/acme/api.git",
+                "/srv/git/api.git",
+            ]
+            .map(str::to_string)
+            .to_vec(),
+        };
+        let expected = [
+            "github.com/acme/api",
+            "git://git.example.com/acme/api.git",
+            "/srv/git/api.git",
+        ];
+        assert_eq!(urls.places(Path::new(NO_SSH)), expected);
+    }
+
+    #[test]
+    fn a_repo_with_no_remote_pushes_nowhere() {
+        assert_eq!(pushes_to(&TestRepo::new()), None);
     }
 
     fn base(repo: &TestRepo, you_set: Option<&str>) -> (Option<String>, Option<String>) {

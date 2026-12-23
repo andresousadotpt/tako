@@ -480,6 +480,7 @@ impl EditorView {
             ErrorSource::Arm { .. }
             | ErrorSource::Worktree { .. }
             | ErrorSource::Terminal { .. }
+            | ErrorSource::Push { .. }
             | ErrorSource::Changes { .. }
             | ErrorSource::Delete { .. } => None,
         });

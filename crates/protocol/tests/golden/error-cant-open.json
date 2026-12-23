@@ -1,0 +1,1 @@
+{"error":{"code":-32027,"data":{"more_secrets":0,"reason":"secret","repo":null,"secrets":[{"commit":null,"id":"7c1e","line":14,"path":"src/sync/client.test.ts","repo":"github.com/acme/api","text":"const token = '[REDACTED]'","worktree":"/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1"}]},"message":"The changes may have a secret."},"id":1,"jsonrpc":"2.0"}

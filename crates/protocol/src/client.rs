@@ -21,7 +21,8 @@ use crate::method;
 use crate::model::ModelSetting;
 use crate::takod::{Incoming, Listener};
 use crate::terminal::{
-    AppCheckCode, GridSize, TerminalAttachParams, TerminalAttachResult, TerminalChannel,
+    AppCheckCode, AppCheckStartParams, GridSize, TerminalAttachParams, TerminalAttachResult,
+    TerminalChannel,
 };
 use crate::types::{
     ClientKind, Empty, HelloParams, HelloResult, SecretCheckResult, SecretNameParams,
@@ -201,8 +202,17 @@ impl Client {
         method: &str,
         params: &impl Serialize,
     ) -> Result<R, CallError> {
-        self.pass_app_check()?;
-        self.call_with(method, params)
+        self.call_as_app_within(CALL_TIMEOUT, method, params)
+    }
+
+    pub fn call_as_app_within<R: DeserializeOwned>(
+        &self,
+        limit: Duration,
+        method: &str,
+        params: &impl Serialize,
+    ) -> Result<R, CallError> {
+        self.pass_app_check(method)?;
+        self.call_with_within(limit, method, params)
     }
 
     pub fn attach_terminal(
@@ -210,7 +220,7 @@ impl Client {
         terminal: &TerminalId,
         size: GridSize,
     ) -> Result<TerminalChannel, CallError> {
-        self.pass_app_check()?;
+        self.pass_app_check(method::TERMINAL_ATTACH)?;
         let id = self.next_id();
         let (sender, handed_over) = mpsc::channel();
         *lock(&self.hand_over) = Some(HandOverAfter {
@@ -237,10 +247,13 @@ impl Client {
         ))
     }
 
-    fn pass_app_check(&self) -> Result<(), CallError> {
+    fn pass_app_check(&self, method: &str) -> Result<(), CallError> {
         let mut is_checked = lock(&self.is_checked_app);
         if !*is_checked {
-            let code: AppCheckCode = self.call(method::APP_CHECK_START, None)?;
+            let params = AppCheckStartParams {
+                method: method.to_string(),
+            };
+            let code: AppCheckCode = self.call_with(method::APP_CHECK_START, &params)?;
             let _: Empty = self.call_with(method::APP_CHECK_FINISH, &code)?;
             *is_checked = true;
         }

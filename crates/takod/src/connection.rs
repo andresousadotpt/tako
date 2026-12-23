@@ -35,6 +35,7 @@ use crate::mcp_methods;
 use crate::mode_methods;
 use crate::params::field;
 use crate::peer;
+use crate::pull_request_methods;
 use crate::repo_methods;
 use crate::rule_methods;
 use crate::secrets::SecretCall;
@@ -208,7 +209,8 @@ impl Connection {
         let read_half: &UnixStream = reader.get_ref().as_ref();
         let socket = read_half.as_fd();
         if request.method == method::APP_CHECK_START {
-            let code = self.gate.send_code(socket).await;
+            let wanted: Option<String> = field(request.params.as_ref(), "method").unwrap_or(None);
+            let code = self.gate.send_code(socket, wanted.as_deref()).await;
             return self.reply(id, code.map(|code| AppCheckCode { code }));
         }
         let passed = field::<String>(request.params.as_ref(), "code").and_then(|code| {
@@ -488,6 +490,18 @@ impl Connection {
             method::GIT_HOST_SET => self.reply_later(
                 id,
                 git_host_methods::set(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PULL_REQUEST_GET => self.reply_later(
+                id,
+                pull_request_methods::get(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PULL_REQUEST_EDIT => self.reply_later(
+                id,
+                pull_request_methods::edit(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PULL_REQUEST_OPEN => self.reply_later(
+                id,
+                pull_request_methods::open(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::WORKTREE_WATCH => self.reply_later(
                 id,

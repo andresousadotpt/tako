@@ -226,6 +226,7 @@ A broken rule fails it. A rule that no longer matches sends the prompt to you, s
 - Each fixture holds the arguments it answers, and the standard output, error output, and exit code to send back. `headers` holds the status line and headers of `api --include`.
 - An unknown command exits with code 99 and prints the arguments, so the test fails with a clear reason.
 - **`calls()`** gives each call with its arguments, stdin, folder, and environment, so a test can check `--json` and `GH_PROMPT_DISABLED=1` ([ADR 0009](../adrs/0009-git-hosts.md)). The log keeps only the `GH_`, `GLAB_`, and `GIT_` variables, `NO_COLOR`, and `PATH`, and never a token.
+- **`add()` and `remove()`** change the fixtures while a test runs, like a host that fails and then works. `with_changes()` also replaces text in them, like a branch name.
 - `{{token}}` in a fixture becomes a sample token when the test runs.
 - In every other test, `TestTakod` has no `gh` and no `glab`, so no test reaches the real ones.
 

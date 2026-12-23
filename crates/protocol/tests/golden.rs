@@ -48,6 +48,11 @@ use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
 };
+use tako_protocol::pull_request::{
+    CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, FailedStepReason,
+    OpenedPullRequest, PossibleSecret, PullRequestEditParams, PullRequestGetParams,
+    PullRequestOpenParams, PullRequests, PushChange, RepoProgress, SendStep,
+};
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
     RuleError, RuleList, RuleScope,
@@ -71,10 +76,10 @@ use tako_protocol::task::{
     TaskStartParams,
 };
 use tako_protocol::terminal::{
-    AppCheckCode, CantStartShellData, GridSize, Rgb, SNAPSHOT_VERSION, Terminal,
-    TerminalAttachParams, TerminalAttachResult, TerminalChanged, TerminalColors, TerminalExit,
-    TerminalExited, TerminalListParams, TerminalListResult, TerminalOpenParams, TerminalParams,
-    TerminalResizeParams, TerminalStart, TerminalsRunningData,
+    AppCheckCode, AppCheckStartParams, CantStartShellData, GridSize, Rgb, SNAPSHOT_VERSION,
+    Terminal, TerminalAttachParams, TerminalAttachResult, TerminalChanged, TerminalColors,
+    TerminalExit, TerminalExited, TerminalListParams, TerminalListResult, TerminalOpenParams,
+    TerminalParams, TerminalResizeParams, TerminalStart, TerminalsRunningData,
 };
 use tako_protocol::trust::{
     ArmConfig, ChangeKind, DiffLine, DiffRun, LineChange, RepoTrust, RepoTrustFile,
@@ -376,6 +381,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(story_messages());
     all.extend(git_host_messages());
     all.extend(language_server_messages());
+    all.extend(pull_request_messages());
     all.extend(app_check_messages());
     all.extend(terminal_messages());
     all
@@ -655,11 +661,210 @@ fn git_host_messages() -> Vec<(&'static str, String)> {
             "error-host-not-ready",
             error(RpcError::host_not_ready(HostNotReadyData {
                 reason: NotReadyReason::SignedOut,
+                repo: Some(changed_worktree().repo),
                 host: Some("github.com".to_string()),
                 host_type: Some(HostType::Github),
                 base_remote: Some("upstream".to_string()),
                 remotes: remotes(),
                 output: None,
+            })),
+        ),
+    ]
+}
+
+fn draft_edit(name: &'static str, change: DraftChange) -> (&'static str, String) {
+    let params = PullRequestEditParams {
+        session: session(),
+        change,
+    };
+    (
+        name,
+        request(method::PULL_REQUEST_EDIT, Some(value(params))),
+    )
+}
+
+fn draft_repo() -> DraftRepo {
+    let worktree = changed_worktree();
+    DraftRepo {
+        worktree: worktree.worktree,
+        repo: worktree.repo,
+        included: true,
+        title: "Retry failed uploads".to_string(),
+        branch: worktree.branch,
+        push_to: Some("github.com/acme/api".to_string()),
+        several_push_urls: false,
+        host: Some("github.com".to_string()),
+        project: Some("acme/api".to_string()),
+        host_type: Some(HostType::Github),
+        base: Some("main".to_string()),
+        worktree_revision: 1_785_000_000_000,
+        files_to_commit: vec!["routes/sync.ts".to_string()],
+        more_files: 0,
+        own_commits: Some(1),
+        hooks_off: true,
+        on_other_branch: false,
+        is_pushed: false,
+        failed: Some(FailedStep {
+            step: SendStep::Push,
+            reason: FailedStepReason::Rejected,
+            command: Some("git push origin tako/api/claude-code-1".to_string()),
+            exit: Some(1),
+            output: "! [rejected] tako/api/claude-code-1 (non-fast-forward)".to_string(),
+            secrets: Vec::new(),
+            more_secrets: 0,
+            push_change: None,
+        }),
+    }
+}
+
+fn possible_secret(commit: Option<&str>) -> PossibleSecret {
+    let worktree = changed_worktree();
+    PossibleSecret {
+        id: "7c1e".to_string(),
+        repo: worktree.repo,
+        worktree: worktree.worktree,
+        path: "src/sync/client.test.ts".to_string(),
+        line: 14,
+        text: "const token = '[REDACTED]'".to_string(),
+        commit: commit.map(str::to_string),
+    }
+}
+
+fn a_secret_in_the_new_commit() -> PullRequests {
+    let mut state = pull_requests();
+    state.sending = false;
+    state.progress[0] = RepoProgress {
+        worktree: changed_worktree().worktree,
+        doing: None,
+        done: None,
+    };
+    state.draft.repos[0].failed = Some(FailedStep {
+        step: SendStep::Commit,
+        reason: FailedStepReason::Secret,
+        command: None,
+        exit: None,
+        output: "The commit has a possible secret you haven't seen.".to_string(),
+        secrets: vec![possible_secret(Some("4e1c9a7"))],
+        more_secrets: 0,
+        push_change: None,
+    });
+    state
+}
+
+fn a_new_push_url() -> PullRequests {
+    let mut state = pull_requests();
+    state.sending = false;
+    state.draft.repos[0].failed = Some(FailedStep {
+        step: SendStep::Push,
+        reason: FailedStepReason::Changed,
+        command: None,
+        exit: None,
+        output: "The push URL changed after you looked at it.".to_string(),
+        secrets: Vec::new(),
+        more_secrets: 0,
+        push_change: Some(Box::new(PushChange {
+            you_saw: "github.com/acme/api".to_string(),
+            now: vec!["git.example.com/acme/api".to_string()],
+        })),
+    });
+    state
+}
+
+fn pull_requests() -> PullRequests {
+    let draft = draft_repo();
+    PullRequests {
+        session: session(),
+        draft: Draft {
+            revision: 1_785_000_000_001,
+            summary: "Retry failed uploads\n\nOnly push() retries.".to_string(),
+            repos: vec![draft.clone()],
+        },
+        sending: true,
+        progress: vec![RepoProgress {
+            worktree: draft.worktree.clone(),
+            doing: Some(SendStep::Push),
+            done: Some(SendStep::Commit),
+        }],
+        pull_requests: vec![OpenedPullRequest {
+            worktree: draft.worktree,
+            repo: draft.repo,
+            project: "acme/api".to_string(),
+            host_type: HostType::Github,
+            number: 212,
+            url: "https://github.com/acme/api/pull/212".to_string(),
+            title: draft.title,
+            base: "main".to_string(),
+            branch: draft.branch,
+            commit: "4e1c9a7".to_string(),
+        }],
+    }
+}
+
+fn pull_request_messages() -> Vec<(&'static str, String)> {
+    let worktree = || changed_worktree().worktree;
+    vec![
+        (
+            "pull-request-get-request",
+            request(
+                method::PULL_REQUEST_GET,
+                Some(value(PullRequestGetParams { session: session() })),
+            ),
+        ),
+        ("pull-request-get-result", result(pull_requests())),
+        draft_edit(
+            "pull-request-edit-summary-request",
+            DraftChange::Summary {
+                text: "Retry failed uploads".to_string(),
+            },
+        ),
+        draft_edit(
+            "pull-request-edit-title-request",
+            DraftChange::Title {
+                worktree: worktree(),
+                title: "Accept an idempotency key".to_string(),
+            },
+        ),
+        draft_edit(
+            "pull-request-edit-order-request",
+            DraftChange::Order {
+                worktrees: vec![worktree()],
+            },
+        ),
+        draft_edit(
+            "pull-request-edit-include-request",
+            DraftChange::Include {
+                worktree: worktree(),
+                included: false,
+            },
+        ),
+        (
+            "pull-request-open-request",
+            request(
+                method::PULL_REQUEST_OPEN,
+                Some(value(PullRequestOpenParams {
+                    session: session(),
+                    revision: 1_785_000_000_001,
+                    passed_secrets: vec!["7c1e".to_string()],
+                })),
+            ),
+        ),
+        (
+            "pull-request-changed",
+            notification(method::PULL_REQUEST_CHANGED, pull_requests()),
+        ),
+        (
+            "pull-request-changed-secret",
+            notification(method::PULL_REQUEST_CHANGED, a_secret_in_the_new_commit()),
+        ),
+        (
+            "pull-request-changed-push-url",
+            notification(method::PULL_REQUEST_CHANGED, a_new_push_url()),
+        ),
+        (
+            "error-cant-open",
+            error(RpcError::cant_open(CantOpenData {
+                secrets: vec![possible_secret(None)],
+                ..CantOpenData::because(CantOpenReason::Secret)
             })),
         ),
     ]
@@ -1760,6 +1965,16 @@ fn ask_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "error-ask-push-request",
+            error_ask(
+                ErrorSource::Push {
+                    session: session(),
+                    worktree: changed_worktree().worktree,
+                },
+                None,
+            ),
+        ),
+        (
             "error-ask-result",
             result(ErrorAskResult {
                 session: SessionId("api-2".to_string()),
@@ -2127,7 +2342,12 @@ fn app_check_messages() -> Vec<(&'static str, String)> {
     vec![
         (
             "app-check-start-request",
-            request(method::APP_CHECK_START, None),
+            request(
+                method::APP_CHECK_START,
+                Some(value(AppCheckStartParams {
+                    method: method::TERMINAL_OPEN.to_string(),
+                })),
+            ),
         ),
         ("app-check-start-result", result(app_check_code())),
         (
@@ -2143,6 +2363,10 @@ fn app_check_messages() -> Vec<(&'static str, String)> {
         (
             "error-system-protection-is-off",
             error(RpcError::system_protection_is_off()),
+        ),
+        (
+            "error-system-protection-is-off-for-pushes",
+            error(RpcError::system_protection_is_off_for_pushes()),
         ),
     ]
 }

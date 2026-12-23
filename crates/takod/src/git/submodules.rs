@@ -224,6 +224,7 @@ fn read_git_dir(
     let extra = Extra {
         env: &[("GIT_WORK_TREE", OsStr::new("."))],
         input,
+        ..Extra::default()
     };
     git.read_with(git_dir, args, extra)
 }

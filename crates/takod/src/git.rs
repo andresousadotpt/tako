@@ -1,11 +1,18 @@
 pub mod attributes;
 pub mod changes;
+pub mod commit;
 mod fields;
+pub mod hooks;
 pub mod ignored;
+pub mod lfs;
 pub mod objects;
+pub mod patch;
 pub mod process;
+pub mod push;
+pub mod remote_head;
 pub mod status;
 pub mod submodules;
+pub mod unpushed;
 mod writes;
 
 use std::ffi::{OsStr, OsString};
@@ -70,6 +77,7 @@ pub enum GitError {
 struct Extra<'a> {
     env: &'a [(&'a str, &'a OsStr)],
     input: Option<Vec<u8>>,
+    limit: Option<Duration>,
 }
 
 impl Git {
@@ -95,7 +103,8 @@ impl Git {
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .envs(extra.env.iter().copied());
-        run(&mut command, args, extra.input, LOCAL_LIMIT)
+        let limit = extra.limit.unwrap_or(LOCAL_LIMIT);
+        run(&mut command, args, extra.input, limit)
     }
 
     pub fn read_line(&self, folder: &Path, args: &[&str]) -> Result<String, GitError> {
@@ -115,9 +124,35 @@ impl Git {
     }
 
     pub fn write(&self, folder: &Path, args: &[&str], limit: Duration) -> Result<(), GitError> {
+        self.write_with(folder, &[], args, limit)
+    }
+
+    fn write_with(
+        &self,
+        folder: &Path,
+        options: &[&str],
+        args: &[&str],
+        limit: Duration,
+    ) -> Result<(), GitError> {
+        let command = [options, args].concat();
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
-            retry_while_locked(|| run(&mut self.command(folder, args), args, None, limit)).map(drop)
+            retry_while_locked(|| run(&mut self.command(folder, &command), args, None, limit))
+                .map(drop)
+        })
+    }
+
+    fn finish_write(
+        &self,
+        folder: &Path,
+        options: &[&str],
+        args: &[&str],
+        limit: Duration,
+    ) -> Result<Finished, GitError> {
+        let command = [options, args].concat();
+        let repo = self.shared_folder(folder)?;
+        self.writes.one_at_a_time(&repo, || {
+            finish(&mut self.command(folder, &command), args, None, limit)
         })
     }
 
@@ -159,13 +194,7 @@ fn run(
     input: Option<Vec<u8>>,
     limit: Duration,
 ) -> Result<Vec<u8>, GitError> {
-    let finished = run_within(command, input, limit).map_err(|error| match error {
-        RunError::Io(error) => GitError::Io(error),
-        RunError::TooSlow => GitError::TooSlow {
-            command: shown_command(args),
-            limit,
-        },
-    })?;
+    let finished = finish(command, args, input, limit)?;
     if finished.status.success() {
         return Ok(finished.stdout);
     }
@@ -173,6 +202,21 @@ fn run(
         command: shown_command(args),
         exit: finished.status.code(),
         output: failure_output(&finished),
+    })
+}
+
+fn finish(
+    command: &mut Command,
+    args: &[&str],
+    input: Option<Vec<u8>>,
+    limit: Duration,
+) -> Result<Finished, GitError> {
+    run_within(command, input, limit).map_err(|error| match error {
+        RunError::Io(error) => GitError::Io(error),
+        RunError::TooSlow => GitError::TooSlow {
+            command: shown_command(args),
+            limit,
+        },
     })
 }
 

@@ -20,17 +20,20 @@ fn object(commit: &str, path: &str) -> String {
 }
 
 pub fn has_filter(git: &Git, worktree: &Path, paths: &[&str]) -> Result<bool, GitError> {
+    let filters = filters(git, worktree, paths)?;
+    Ok(filters
+        .iter()
+        .any(|value| !NO_FILTER.contains(&value.as_str())))
+}
+
+pub fn filters(git: &Git, worktree: &Path, paths: &[&str]) -> Result<Vec<String>, GitError> {
     let extra = Extra {
         input: Some(fields::joined(paths.iter().copied())),
         ..Extra::default()
     };
     let args = ["check-attr", "-z", "--stdin", "filter"];
     let printed = git.read_with(worktree, &args, extra)?;
-    let has_one = Fields::new(&printed)
-        .skip(2)
-        .step_by(3)
-        .any(|value| !NO_FILTER.contains(&value.as_str()));
-    Ok(has_one)
+    Ok(Fields::new(&printed).skip(2).step_by(3).collect())
 }
 
 #[cfg(test)]

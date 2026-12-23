@@ -1,0 +1,655 @@
+#![cfg(all(target_os = "macos", debug_assertions))]
+
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use tako_integration::TestTakod;
+use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
+use tako_integration::git::git;
+use tako_protocol::arm::{ArmStarted, ArmTurnEnded};
+use tako_protocol::ask::{ErrorAskParams, ErrorSource, ShownError};
+use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
+use tako_protocol::pull_request::{
+    CantOpenData, CantOpenReason, DraftChange, DraftRepo, FailedStep, FailedStepReason,
+    PullRequestEditParams, PullRequestOpenParams, PullRequests, PushChange, RepoProgress, SendStep,
+};
+use tako_protocol::types::{ClientKind, SessionId};
+use tako_protocol::{CallError, Client, Notification, code, method};
+use tako_testkit::fake_cli::FakeCli;
+use tako_testkit::{TempHome, sample};
+use takod::app_check::AppRule;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const FAKE_CLI: &str = env!("CARGO_BIN_EXE_fake-cli");
+const ONE_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - write: { path: client.rs, text: \"one\\n\" }\n    - end_turn\n";
+const TITLE: &str = "Retry failed uploads";
+const SUMMARY: &str = "Retry failed uploads\n\nOnly push() retries.";
+const API_URL: &str = "https://github.com/acme/api/pull/12";
+const WEB_URL: &str = "https://gitlab.com/acme/api/-/merge_requests/12";
+const SECOND_ARM: (&str, &str) = ("writer-1", "writer-2");
+const EVERY_CALL: [&str; 5] = ["sign-in", "find-none", "open", "read", "set-body"];
+
+struct Repo {
+    folder: tempfile::TempDir,
+    remote: tempfile::TempDir,
+    worktree: PathBuf,
+    branch: String,
+}
+
+impl Repo {
+    fn new(name: &str, url: &str) -> Repo {
+        let remote = tempfile::tempdir().unwrap();
+        git(remote.path(), &["init", "-q", "--bare"]);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(name);
+        fs::create_dir(&path).unwrap();
+        git(&path, &["init", "-q"]);
+        for (name, value) in [
+            ("user.name", "Example"),
+            ("user.email", "example@example.com"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git(&path, &["config", name, value]);
+        }
+        fs::write(path.join("README.md"), format!("# {name}\n")).unwrap();
+        git(&path, &["add", "--all"]);
+        git(&path, &["commit", "-q", "-m", "First"]);
+        git(&path, &["remote", "add", "origin", url]);
+        let remote_path = remote.path().to_string_lossy().into_owned();
+        git(&path, &["push", "-q", &remote_path, "main"]);
+        let ssh = ssh_to(remote.path());
+        git(&path, &["config", "core.sshCommand", &ssh]);
+        git(&path, &["config", "ssh.variant", "simple"]);
+        git(&path, &["update-ref", "refs/remotes/origin/main", "main"]);
+        let head = "refs/remotes/origin/HEAD";
+        git(&path, &["symbolic-ref", head, "refs/remotes/origin/main"]);
+        Repo {
+            folder,
+            remote,
+            worktree: PathBuf::new(),
+            branch: String::new(),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        fs::read_dir(self.folder.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+    }
+
+    fn remote_branches(&self) -> Vec<String> {
+        let args = ["for-each-ref", "--format=%(refname:short)"];
+        let printed = git(self.remote.path(), &args);
+        printed.lines().map(str::to_string).collect()
+    }
+
+    fn is_pushed(&self) -> bool {
+        self.remote_branches().contains(&self.branch)
+    }
+
+    fn pushed_commit(&self) -> String {
+        git(self.remote.path(), &["rev-parse", &self.branch])
+    }
+
+    fn someone_else_pushes(&self) {
+        let other = tempfile::tempdir().unwrap();
+        let remote = self.remote.path().to_string_lossy().into_owned();
+        git(other.path(), &["clone", "-q", "-b", "main", &remote, "."]);
+        fs::write(other.path().join("theirs.txt"), "theirs\n").unwrap();
+        git(other.path(), &["add", "--all"]);
+        git(other.path(), &["commit", "-q", "-m", "Theirs"]);
+        let refspec = format!("HEAD:refs/heads/{}", self.branch);
+        git(other.path(), &["push", "-q", "origin", &refspec]);
+    }
+}
+
+fn ssh_to(remote: &Path) -> String {
+    let git = "for command; do :; done; set -- $command; exec /usr/bin/git ${1#git-}";
+    format!("/bin/sh -c '{git} \"$0\"' {}", remote.display())
+}
+
+struct Setup {
+    arms: Arms,
+    viewer: Client,
+    api: Repo,
+    web: Repo,
+    gh: FakeCli,
+    glab: FakeCli,
+}
+
+impl Setup {
+    fn new() -> Setup {
+        let mut api = Repo::new("retry", "git@github.com:acme/api.git");
+        let mut web = Repo::new("web", "git@gitlab.com:acme/api.git");
+        let gh = FakeCli::new(Path::new(FAKE_CLI), "gh", &EVERY_CALL);
+        let glab = FakeCli::with_changes(Path::new(FAKE_CLI), "glab", &EVERY_CALL, &[SECOND_ARM]);
+        let home = Arc::new(TempHome::new());
+        let agent = FakeAgent {
+            name: "writer",
+            script: ONE_TURN,
+            extra: "",
+        };
+        write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
+        let takod = TestTakod::start_shared(home, |config| {
+            config.app_rule = AppRule::ThisProcess;
+            config.shipped_agents = Vec::new();
+            config.gh = gh.program();
+            config.glab = glab.program();
+        });
+        let arms = Arms::open(takod, &[&api.path(), &web.path()]);
+        let viewer = arms.takod.connect_as(ClientKind::Test);
+        for repo in [&mut api, &mut web] {
+            let id = viewer.identify_repo(repo.path()).unwrap().repo;
+            let arm = arms.start_in(id, "writer", "Retry failed uploads");
+            let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
+            let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+            repo.worktree = started.worktree;
+            repo.branch = git(&repo.worktree, &["branch", "--show-current"]);
+        }
+        Setup {
+            arms,
+            viewer,
+            api,
+            web,
+            gh,
+            glab,
+        }
+    }
+
+    fn with_a_summary() -> Setup {
+        let setup = Setup::new();
+        setup.write_summary();
+        setup
+    }
+
+    fn write_summary(&self) {
+        self.edit(DraftChange::Summary {
+            text: SUMMARY.to_string(),
+        });
+    }
+
+    fn session(&self) -> &SessionId {
+        &self.arms.session
+    }
+
+    fn get(&self) -> PullRequests {
+        self.viewer.pull_requests(self.session()).unwrap()
+    }
+
+    fn row(&self, repo: &Repo) -> DraftRepo {
+        row_of(&self.get(), repo)
+    }
+
+    fn try_edit(&self, change: DraftChange) -> Result<PullRequests, CallError> {
+        self.viewer.edit_pull_requests(&PullRequestEditParams {
+            session: self.session().clone(),
+            change,
+        })
+    }
+
+    fn edit(&self, change: DraftChange) -> PullRequests {
+        self.try_edit(change).unwrap()
+    }
+
+    fn leave_out(&self, repo: &Repo) -> PullRequests {
+        self.edit(DraftChange::Include {
+            worktree: repo.worktree.clone(),
+            included: false,
+        })
+    }
+
+    fn try_open(&self, passed_secrets: &[&str]) -> Result<PullRequests, CallError> {
+        self.viewer.open_pull_requests(&PullRequestOpenParams {
+            session: self.session().clone(),
+            revision: self.get().draft.revision,
+            passed_secrets: passed_secrets.iter().map(|id| id.to_string()).collect(),
+        })
+    }
+
+    fn open(&self) -> PullRequests {
+        assert!(self.try_open(&[]).unwrap().sending);
+        self.when_done()
+    }
+
+    fn when_done(&self) -> PullRequests {
+        self.states_until_done().pop().unwrap()
+    }
+
+    fn states_until_done(&self) -> Vec<PullRequests> {
+        let mut states = Vec::new();
+        while !states
+            .last()
+            .is_some_and(|state: &PullRequests| state.sending)
+        {
+            states = vec![self.next_state()];
+        }
+        while states.last().is_some_and(|state| state.sending) {
+            states.push(self.next_state());
+        }
+        states
+    }
+
+    fn turn_hooks_on(&self, repo: &Repo, pre_commit: &str) {
+        let id = self.row(repo).repo;
+        let settings = self.arms.takod.home().join("repos").join(&id.0);
+        fs::create_dir_all(&settings).unwrap();
+        fs::write(settings.join("settings.yaml"), "git:\n  hooks: true\n").unwrap();
+        let hook = repo.path().join(".git/hooks/pre-commit");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, format!("#!/bin/sh\n{pre_commit}\n")).unwrap();
+        fs::set_permissions(&hook, Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn next_state(&self) -> PullRequests {
+        let is_state = |found: &Notification| found.method == method::PULL_REQUEST_CHANGED;
+        params(&self.arms.next_where(is_state))
+    }
+
+    fn cant_open(&self) -> CantOpenData {
+        let error = rpc_error(self.try_open(&[]));
+        assert_eq!(error.code, code::CANT_OPEN, "{error:?}");
+        error.data_as().unwrap()
+    }
+}
+
+fn row_of(state: &PullRequests, repo: &Repo) -> DraftRepo {
+    let is_it = |row: &&DraftRepo| row.worktree == repo.worktree;
+    state.draft.repos.iter().find(is_it).unwrap().clone()
+}
+
+fn failure(state: &PullRequests, repo: &Repo) -> FailedStep {
+    row_of(state, repo).failed.unwrap()
+}
+
+fn steps_shown(states: &[PullRequests], repo: &Repo) -> Vec<(Option<SendStep>, Option<SendStep>)> {
+    let mut steps: Vec<_> = states
+        .iter()
+        .map(|state| progress(state, repo))
+        .map(|progress| (progress.doing, progress.done))
+        .collect();
+    steps.dedup();
+    steps
+}
+
+fn progress(state: &PullRequests, repo: &Repo) -> RepoProgress {
+    let is_it = |progress: &&RepoProgress| progress.worktree == repo.worktree;
+    state.progress.iter().find(is_it).unwrap().clone()
+}
+
+fn text_sent(cli: &FakeCli, command: &str) -> Vec<String> {
+    cli.calls()
+        .into_iter()
+        .filter(|call| call.args.get(1).is_some_and(|name| name == command))
+        .map(|call| call.stdin)
+        .collect()
+}
+
+#[test]
+fn the_draft_shows_what_a_push_would_do() {
+    let setup = Setup::with_a_summary();
+    let state = setup.get();
+    assert_eq!(state.draft.summary, SUMMARY);
+    assert!(!state.sending && state.pull_requests.is_empty());
+    let api = row_of(&state, &setup.api);
+    assert!(api.included && !api.is_pushed && !api.hooks_off);
+    assert_eq!(api.title, TITLE);
+    assert_eq!(api.branch, "tako/retry/writer-1");
+    assert_eq!(api.push_to.as_deref(), Some("github.com/acme/api"));
+    assert_eq!(api.host.as_deref(), Some("github.com"));
+    assert_eq!(api.project.as_deref(), Some("acme/api"));
+    assert_eq!(api.host_type, Some(HostType::Github));
+    assert_eq!(api.base.as_deref(), Some("main"));
+    assert_eq!(api.files_to_commit, ["client.rs"]);
+    assert_eq!(api.own_commits, Some(0));
+    let web = row_of(&state, &setup.web);
+    assert_eq!(web.host.as_deref(), Some("gitlab.com"));
+    assert_eq!(state.draft.repos[1], web);
+    assert_eq!(setup.get(), state);
+}
+
+#[test]
+fn an_edit_reaches_the_apps_and_survives() {
+    let setup = Setup::with_a_summary();
+    setup.edit(DraftChange::Title {
+        worktree: setup.web.worktree.clone(),
+        title: "Show a banner".to_string(),
+    });
+    setup.edit(DraftChange::Order {
+        worktrees: vec![setup.web.worktree.clone(), setup.api.worktree.clone()],
+    });
+    let state = setup.leave_out(&setup.api);
+    let seen = setup.arms.next_where(|notification| {
+        notification.method == method::PULL_REQUEST_CHANGED
+            && params::<PullRequests>(notification) == state
+    });
+    assert_eq!(params::<PullRequests>(&seen), setup.get());
+    assert_eq!(state.draft.repos[0].title, "Show a banner");
+    assert_eq!(state.draft.repos[1].title, TITLE);
+    assert!(!state.draft.repos[1].included);
+    let sessions = setup.arms.takod.home().join("sessions");
+    let saved = sessions.join(&setup.session().0).join("pull-requests.yaml");
+    assert!(fs::read_to_string(saved).unwrap().contains("Show a banner"));
+    let unknown = setup.try_edit(DraftChange::Title {
+        worktree: "/no/such/worktree".into(),
+        title: "One".to_string(),
+    });
+    assert_eq!(rpc_error(unknown).code, code::NOT_FOUND);
+}
+
+#[test]
+fn two_repos_open_two_linked_pull_requests() {
+    let setup = Setup::with_a_summary();
+    let done = setup.open();
+    let urls: Vec<&str> = done
+        .pull_requests
+        .iter()
+        .map(|opened| opened.url.as_str())
+        .collect();
+    assert_eq!(urls, [API_URL, WEB_URL]);
+    for (repo, cli) in [(&setup.api, &setup.gh), (&setup.web, &setup.glab)] {
+        let row = row_of(&done, repo);
+        assert!(row.is_pushed && row.failed.is_none(), "{row:?}");
+        let head = git(&repo.worktree, &["rev-parse", "HEAD"]);
+        assert_eq!(repo.pushed_commit(), head);
+        assert_eq!(git(&repo.worktree, &["log", "-1", "--format=%s"]), TITLE);
+        assert_eq!(git(&repo.worktree, &["status", "--porcelain"]), "");
+        let first_text = &text_sent(cli, "create")[0];
+        assert!(first_text.starts_with(SUMMARY), "{first_text}");
+        assert!(first_text.contains("**In this repo**\n\n- `client.rs`"));
+    }
+    let api_links = &text_sent(&setup.gh, "edit")[0];
+    assert!(api_links.starts_with("Tries three times.\n\n<!-- tako:links -->"));
+    assert!(api_links.contains(&format!("1. {API_URL} (this one)\n2. {WEB_URL}\n")));
+    let web_links = &text_sent(&setup.glab, "update")[0];
+    assert!(web_links.contains(&format!("1. {API_URL}\n2. {WEB_URL} (this one)\n")));
+}
+
+#[test]
+fn one_repo_left_out_isnt_committed_or_pushed_and_one_pull_request_has_no_links() {
+    let setup = Setup::with_a_summary();
+    setup.leave_out(&setup.web);
+    let done = setup.open();
+    assert_eq!(done.pull_requests.len(), 1);
+    assert!(!setup.web.is_pushed());
+    assert_eq!(setup.row(&setup.web).files_to_commit, ["client.rs"]);
+    assert!(text_sent(&setup.gh, "edit").is_empty());
+    assert!(setup.glab.calls().is_empty());
+}
+
+#[test]
+fn a_rejected_push_opens_no_pull_request() {
+    let setup = Setup::with_a_summary();
+    setup.web.someone_else_pushes();
+    let theirs = setup.web.pushed_commit();
+    let done = setup.open();
+    let failed = failure(&done, &setup.web);
+    assert_eq!(failed.step, SendStep::Push);
+    assert_eq!(failed.reason, FailedStepReason::Rejected);
+    let command = format!("git push origin {}", setup.web.branch);
+    assert_eq!(failed.command.as_deref(), Some(command.as_str()));
+    assert!(failed.output.starts_with("! [rejected]"), "{failed:?}");
+    assert!(row_of(&done, &setup.api).is_pushed);
+    assert!(!row_of(&done, &setup.web).is_pushed);
+    assert_eq!(progress(&done, &setup.api).done, Some(SendStep::Push));
+    let stopped = progress(&done, &setup.web);
+    assert_eq!(
+        (stopped.doing, stopped.done),
+        (None, Some(SendStep::Commit))
+    );
+    assert_eq!(setup.web.pushed_commit(), theirs);
+    assert!(done.pull_requests.is_empty());
+    assert!(text_sent(&setup.gh, "create").is_empty());
+    let asked = setup.viewer.ask_about_error(&ErrorAskParams {
+        source: ErrorSource::Push {
+            session: setup.session().clone(),
+            worktree: setup.web.worktree.clone(),
+        },
+        shown: ShownError {
+            message: "Someone else pushed.".to_string(),
+            output: failed.output,
+            at: "2026-12-23T09:00:00Z".to_string(),
+        },
+        folder: None,
+    });
+    let session = asked.unwrap().session;
+    let file = setup
+        .arms
+        .takod
+        .home()
+        .join(format!("sessions/{session}.yaml"));
+    let text = fs::read_to_string(file).unwrap();
+    assert!(text.contains(&command), "{text}");
+}
+
+#[test]
+fn a_second_pull_request_that_fails_goes_on_from_there() {
+    let setup = Setup::with_a_summary();
+    setup.glab.remove("open");
+    setup.glab.add("glab", "open-failed", &[SECOND_ARM]);
+    let stopped = setup.open();
+    let failed = failure(&stopped, &setup.web);
+    assert_eq!(
+        (failed.step, failed.reason),
+        (SendStep::Open, FailedStepReason::Command)
+    );
+    assert!(failed.output.contains("502"), "{failed:?}");
+    assert_eq!(stopped.pull_requests.len(), 1);
+    assert!(setup.api.is_pushed() && setup.web.is_pushed());
+    let pushed = setup.web.pushed_commit();
+
+    setup.glab.remove("open-failed");
+    setup.glab.add("glab", "open", &[SECOND_ARM]);
+    setup.gh.remove("find-none");
+    setup.gh.add("gh", "find", &[]);
+    let done = setup.open();
+    assert_eq!(done.pull_requests.len(), 2);
+    assert!(row_of(&done, &setup.web).failed.is_none());
+    assert_eq!(setup.web.pushed_commit(), pushed);
+    assert_eq!(text_sent(&setup.gh, "create").len(), 1);
+    assert_eq!(text_sent(&setup.gh, "edit").len(), 1);
+}
+
+#[test]
+fn a_possible_secret_stops_everything_until_you_pass_it() {
+    let setup = Setup::with_a_summary();
+    let token = sample::github_token();
+    let text = format!("one\nconst token = '{token}'\n");
+    fs::write(setup.web.worktree.join("client.test.ts"), text).unwrap();
+    let refused = setup.cant_open();
+    assert_eq!(refused.reason, CantOpenReason::Secret);
+    assert_eq!((refused.secrets.len(), refused.more_secrets), (1, 0));
+    let secret = &refused.secrets[0];
+    assert_eq!((secret.path.as_str(), secret.line), ("client.test.ts", 2));
+    assert_eq!(secret.text, "const token = '[REDACTED]'");
+    assert_eq!(setup.row(&setup.api).files_to_commit, ["client.rs"]);
+    assert!(!setup.api.is_pushed() && !setup.web.is_pushed());
+    setup.try_open(&[&secret.id]).unwrap();
+    assert_eq!(setup.when_done().pull_requests.len(), 2);
+    assert!(setup.web.is_pushed());
+}
+
+#[test]
+fn a_secret_in_the_new_commit_stops_the_push_and_says_where_it_is() {
+    let setup = Setup::with_a_summary();
+    let token = sample::github_token();
+    let adds_it = format!("echo \"const token = '{token}'\" > made.ts\ngit add made.ts");
+    setup.turn_hooks_on(&setup.web, &adds_it);
+    let done = setup.open();
+    let failed = failure(&done, &setup.web);
+    assert_eq!(
+        (failed.step, failed.reason),
+        (SendStep::Commit, FailedStepReason::Secret)
+    );
+    assert_eq!((failed.secrets.len(), failed.more_secrets), (1, 0));
+    let secret = &failed.secrets[0];
+    assert_eq!((secret.path.as_str(), secret.line), ("made.ts", 1));
+    assert_eq!(secret.text, "const token = '[REDACTED]'");
+    let head = git(&setup.web.worktree, &["rev-parse", "HEAD"]);
+    assert_eq!(secret.commit.as_ref(), Some(&head));
+    assert!(!setup.api.is_pushed() && !setup.web.is_pushed());
+    setup.try_open(&[&secret.id]).unwrap();
+    assert_eq!(setup.when_done().pull_requests.len(), 2);
+    assert_eq!(setup.web.pushed_commit(), head);
+}
+
+#[test]
+fn each_repo_shows_the_step_its_in_and_the_last_one_it_finished() {
+    use SendStep::{Commit, Link, Open, Push};
+    let setup = Setup::with_a_summary();
+    assert!(setup.get().progress.is_empty());
+    let revision = setup.get().draft.revision;
+    let answer = setup.try_open(&[]).unwrap();
+    assert_eq!(answer.draft.revision, revision);
+    let states = setup.states_until_done();
+    let every_step = [
+        (None, None),
+        (Some(Commit), None),
+        (None, Some(Commit)),
+        (Some(Push), Some(Commit)),
+        (None, Some(Push)),
+        (Some(Open), Some(Push)),
+        (None, Some(Open)),
+        (Some(Link), Some(Open)),
+        (None, Some(Link)),
+    ];
+    for repo in [&setup.api, &setup.web] {
+        assert_eq!(steps_shown(&states, repo), every_step);
+    }
+    let both_work = |state: &PullRequests| state.progress.iter().all(|repo| repo.doing.is_some());
+    assert!(!states.iter().any(both_work));
+    assert_eq!(setup.get().progress, states.last().unwrap().progress);
+}
+
+#[test]
+fn a_signed_out_cli_stops_it_before_any_commit() {
+    let setup = Setup::with_a_summary();
+    setup.glab.remove("sign-in");
+    setup.glab.add("glab", "signed-out", &[]);
+    let error = rpc_error(setup.try_open(&[]));
+    assert_eq!(error.code, code::HOST_NOT_READY);
+    let data: HostNotReadyData = error.data_as().unwrap();
+    assert_eq!(data.reason, NotReadyReason::SignedOut);
+    assert_eq!(data.repo, Some(setup.row(&setup.web).repo));
+    assert_eq!(setup.row(&setup.api).files_to_commit, ["client.rs"]);
+}
+
+#[test]
+fn a_missing_cli_stops_it_before_any_commit() {
+    let setup = Setup::with_a_summary();
+    fs::remove_file(setup.gh.program()).unwrap();
+    let error = rpc_error(setup.try_open(&[]));
+    assert_eq!(error.code, code::HOST_NOT_READY);
+    let data: HostNotReadyData = error.data_as().unwrap();
+    assert_eq!(data.reason, NotReadyReason::CliMissing);
+    assert_eq!(setup.row(&setup.api).files_to_commit, ["client.rs"]);
+    assert!(!setup.api.is_pushed());
+}
+
+#[test]
+fn an_unfinished_draft_or_an_old_revision_opens_nothing() {
+    let setup = Setup::new();
+    assert_eq!(setup.cant_open().reason, CantOpenReason::NoSummary);
+    setup.write_summary();
+    let seen = setup.get().draft.revision;
+    fs::write(setup.api.worktree.join("later.rs"), "later\n").unwrap();
+    let old = setup.viewer.open_pull_requests(&PullRequestOpenParams {
+        session: setup.session().clone(),
+        revision: seen,
+        passed_secrets: Vec::new(),
+    });
+    let error = rpc_error(old);
+    let data: CantOpenData = error.data_as().unwrap();
+    assert_eq!(data.reason, CantOpenReason::Revision);
+    git(&setup.api.worktree, &["switch", "-q", "-c", "elsewhere"]);
+    let elsewhere = setup.cant_open();
+    assert_eq!(elsewhere.reason, CantOpenReason::OtherBranch);
+    assert_eq!(elsewhere.repo, Some(setup.row(&setup.api).repo));
+    assert!(setup.row(&setup.api).on_other_branch);
+    assert!(!setup.row(&setup.web).on_other_branch);
+    setup.leave_out(&setup.api);
+    setup.leave_out(&setup.web);
+    assert_eq!(setup.cant_open().reason, CantOpenReason::NoRepo);
+    assert!(setup.gh.calls().is_empty() && setup.glab.calls().is_empty());
+}
+
+#[test]
+fn a_remote_with_two_push_urls_opens_nothing() {
+    let setup = Setup::with_a_summary();
+    let other = tempfile::tempdir().unwrap();
+    git(other.path(), &["init", "-q", "--bare"]);
+    let other_url = other.path().to_string_lossy().into_owned();
+    for url in ["git@github.com:acme/api.git", &other_url] {
+        let add = ["remote", "set-url", "--add", "--push", "origin", url];
+        git(&setup.api.path(), &add);
+    }
+    let row = setup.row(&setup.api);
+    assert_eq!((row.push_to, row.several_push_urls), (None, true));
+    let refused = setup.cant_open();
+    assert_eq!(refused.reason, CantOpenReason::SeveralPushUrls);
+    assert_eq!(refused.repo, Some(row.repo));
+    assert!(!setup.api.is_pushed() && !setup.web.is_pushed());
+    assert_eq!(git(other.path(), &["for-each-ref"]), "");
+    assert_eq!(setup.row(&setup.api).files_to_commit, ["client.rs"]);
+}
+
+#[test]
+fn a_push_url_that_changes_after_you_looked_gets_no_push() {
+    let setup = Setup::with_a_summary();
+    let new_url = "git remote set-url --push origin git@github.com:sam/api.git";
+    setup.turn_hooks_on(&setup.api, new_url);
+    let done = setup.open();
+    let failed = failure(&done, &setup.api);
+    assert_eq!(
+        (failed.step, failed.reason),
+        (SendStep::Push, FailedStepReason::Changed)
+    );
+    let change = PushChange {
+        you_saw: "github.com/acme/api".to_string(),
+        now: vec!["github.com/sam/api".to_string()],
+    };
+    assert_eq!(failed.push_change.as_deref(), Some(&change));
+    assert!(!setup.api.is_pushed() && !setup.web.is_pushed());
+    assert!(done.pull_requests.is_empty());
+}
+
+#[test]
+fn a_remote_on_no_git_host_opens_nothing() {
+    let setup = Setup::with_a_summary();
+    let set = ["remote", "set-url", "--push", "origin", "/srv/git/api.git"];
+    git(&setup.api.path(), &set);
+    let row = setup.row(&setup.api);
+    assert_eq!((row.push_to, row.several_push_urls), (None, false));
+    let error = rpc_error(setup.try_open(&[]));
+    let data: HostNotReadyData = error.data_as().unwrap();
+    assert_eq!(data.reason, NotReadyReason::NoRemote);
+}
+
+#[test]
+fn new_work_goes_to_the_same_pull_request() {
+    let setup = Setup::with_a_summary();
+    setup.leave_out(&setup.web);
+    setup.open();
+    let first = setup.api.pushed_commit();
+    fs::write(setup.api.worktree.join("later.rs"), "later\n").unwrap();
+    assert!(!setup.row(&setup.api).is_pushed);
+    setup.gh.remove("find-none");
+    setup.gh.add("gh", "find", &[]);
+    let done = setup.open();
+    assert_ne!(setup.api.pushed_commit(), first);
+    assert_eq!(done.pull_requests.len(), 1);
+    assert_eq!(done.pull_requests[0].commit, setup.api.pushed_commit());
+    assert_eq!(text_sent(&setup.gh, "create").len(), 1);
+}
+
+#[test]
+fn an_unknown_session_isnt_found() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::Test);
+    let unknown = client.pull_requests(&SessionId("none".to_string()));
+    assert_eq!(rpc_error(unknown).code, code::NOT_FOUND);
+}

@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -56,6 +57,20 @@ impl TestRepo {
         repo
     }
 
+    pub fn with_your_name() -> TestRepo {
+        let repo = TestRepo::with_a_commit();
+        repo.git(&["config", "user.name", "Example"]);
+        repo.git(&["config", "user.email", "example@example.com"]);
+        repo.git(&["config", "commit.gpgsign", "false"]);
+        repo
+    }
+
+    pub fn bare() -> TestRepo {
+        let folder = tempfile::tempdir().unwrap();
+        git_in(folder.path(), &["init", "-q", "--bare"]);
+        TestRepo { folder }
+    }
+
     pub fn with_a_conflict_in(path: &str) -> TestRepo {
         let repo = TestRepo::new();
         repo.write(path, "base\n");
@@ -95,6 +110,12 @@ impl TestRepo {
         let path = self.path().join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, text).unwrap();
+        path
+    }
+
+    pub fn write_program(&self, path: &str, text: &str) -> PathBuf {
+        let path = self.write(path, text);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         path
     }
 

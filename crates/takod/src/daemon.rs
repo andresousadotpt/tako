@@ -31,6 +31,7 @@ use crate::git::Git;
 use crate::language_servers::LanguageServers;
 use crate::mcp::Mcp;
 use crate::mode_methods;
+use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
 use crate::secrets::cache::CachedStore;
 use crate::sessions::file::{ArmRecord, SessionFile};
@@ -50,11 +51,12 @@ pub const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 struct Work {
     arms: u32,
     bots: u32,
+    sends: u32,
 }
 
 impl Work {
     fn is_idle(&self) -> bool {
-        self.arms == 0 && self.bots == 0
+        self.arms == 0 && self.bots == 0 && self.sends == 0
     }
 }
 
@@ -107,6 +109,7 @@ pub struct Daemon {
     worktrees: LiveWorktrees,
     diffs: DiffCache,
     language_servers: LanguageServers,
+    pull_requests: PullRequestStore,
     terminals: Terminals,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
@@ -128,6 +131,7 @@ impl Daemon {
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
             language_servers: LanguageServers::default(),
+            pull_requests: PullRequestStore::new(&config.home),
             terminals: Terminals::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -182,6 +186,10 @@ impl Daemon {
 
     pub fn has_ready_app(&self) -> bool {
         self.shared().clients.has_ready_app()
+    }
+
+    pub fn pull_requests(&self) -> &PullRequestStore {
+        &self.pull_requests
     }
 
     pub fn terminals(&self) -> &Terminals {
@@ -305,6 +313,7 @@ impl Daemon {
     pub fn session_deleted(&self, session: &SessionId) {
         self.worktrees.stop_every_view_of(session);
         self.arms.forget_histories_of(session);
+        self.pull_requests.forget(session);
         let mut shared = self.shared();
         if shared.session_to_show.as_ref() == Some(session) {
             shared.session_to_show = None;
@@ -359,6 +368,21 @@ impl Daemon {
     pub fn turn_ended(&self, arm: &ArmId) {
         self.arms.set_in_turn(arm, false);
         self.failed_arms_turn_ended(arm);
+    }
+
+    pub fn send_started(&self) {
+        self.shared().work.sends += 1;
+    }
+
+    pub fn send_ended(&self) {
+        let is_idle_drain = {
+            let mut shared = self.shared();
+            shared.work.sends = shared.work.sends.saturating_sub(1);
+            shared.draining && shared.work.is_idle()
+        };
+        if is_idle_drain {
+            self.stop(StopReason::Idle);
+        }
     }
 
     pub fn failed_arms_turn_ended(&self, arm: &ArmId) {
@@ -618,6 +642,16 @@ mod tests {
     }
 
     #[test]
+    fn a_running_push_ends_before_takod_quits() {
+        let daemon = daemon();
+        daemon.send_started();
+        daemon.quit_when_idle();
+        assert_eq!(*daemon.subscribe_stop().borrow(), None);
+        daemon.send_ended();
+        assert_eq!(*daemon.subscribe_stop().borrow(), Some(StopReason::Idle));
+    }
+
+    #[test]
     fn a_draining_takod_refuses_new_sessions() {
         let daemon = daemon();
         daemon.shared().draining = true;
@@ -647,7 +681,11 @@ mod tests {
     #[test]
     fn stop_all_reports_what_it_stopped() {
         let daemon = daemon();
-        daemon.shared().work = Work { arms: 2, bots: 1 };
+        daemon.shared().work = Work {
+            arms: 2,
+            bots: 1,
+            sends: 0,
+        };
         let stopped = daemon.stop_all_work();
         assert_eq!(
             stopped,

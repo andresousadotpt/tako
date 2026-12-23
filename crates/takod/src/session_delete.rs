@@ -36,6 +36,9 @@ pub async fn delete(
         delete_anyway: field(params.as_ref(), "delete_anyway")?,
         end_terminals: field(params.as_ref(), "end_terminals")?,
     };
+    daemon.session_file(&params.session)?;
+    let turn = daemon.pull_requests().turn(&params.session);
+    let _no_push = turn.lock().await;
     let file = daemon.session_file(&params.session)?;
     refuse_a_name_with_a_path(&file.session)?;
     refuse_busy(&daemon, &file)?;

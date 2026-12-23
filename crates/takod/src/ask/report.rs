@@ -57,6 +57,7 @@ pub fn fill(
         ErrorSource::Terminal { session, folder } => {
             terminal_report(daemon, session, folder, empty)
         }
+        ErrorSource::Push { session, worktree } => push_report(daemon, session, worktree, empty),
     }
 }
 
@@ -216,6 +217,34 @@ fn terminal_report(
         folder: opens_in,
         repo,
         branch: record.map(|record| record.branch.clone()),
+        versions: versions(None),
+        ..empty
+    })
+}
+
+fn push_report(
+    daemon: &Daemon,
+    session: &SessionId,
+    worktree: &Path,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let file = daemon.session_file(session)?;
+    let record = file
+        .arms
+        .iter()
+        .find(|record| record.worktree == worktree)
+        .ok_or_else(|| RpcError::not_found("worktree", &worktree.display().to_string()))?;
+    let saved = daemon.pull_requests().saved(session);
+    let failed = saved.repo(worktree).and_then(|repo| repo.failed.as_ref());
+    let branch = &record.branch;
+    Ok(ErrorReport {
+        headline: format!("tako couldn't push “{branch}” and open its pull request."),
+        what: format!("the pull request of the branch {branch} in the session {session}"),
+        command: failed.and_then(|failed| failed.command.clone()),
+        exit_code: failed.and_then(|failed| failed.exit),
+        folder: folder_on_disk(&file, &record.repo),
+        repo: Some(record.repo.clone()),
+        branch: Some(branch.clone()),
         versions: versions(None),
         ..empty
     })

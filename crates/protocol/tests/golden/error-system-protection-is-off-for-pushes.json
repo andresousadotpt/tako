@@ -1,0 +1,1 @@
+{"error":{"code":-32033,"message":"Pushes need System Integrity Protection, and it's off on this Mac. Without it, tako can't tell its own app from another program. Turn it on in macOS Recovery."},"id":1,"jsonrpc":"2.0"}

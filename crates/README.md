@@ -26,7 +26,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `serve`                   | Set up the home, take the lock, create the layout, bind the socket, and accept connections                                                                                                                                                                                                                        |
 | `start`                   | The home folder `0700`, the lock `takod.lock`, the socket `takod.sock` `0600`                                                                                                                                                                                                                                     |
 | `peer`                    | The peer check: refuse a connection from another user ID                                                                                                                                                                                                                                                          |
-| `app_check`               | The app check: only the app may call `terminal.*` ([TDD 0016](../docs/tdds/0016-terminal.md#the-app-check))                                                                                                                                                                                                       |
+| `app_check`               | The app check: only the app may call `terminal.*`, `pull_request.edit`, and `pull_request.open` ([TDD 0016](../docs/tdds/0016-terminal.md#the-app-check))                                                                                                                                                         |
 | `connection`              | One connection: read lines, check the hello, answer each method                                                                                                                                                                                                                                                   |
 | `daemon`                  | What all connections share: sessions, tasks, clients, the drain, and the stop                                                                                                                                                                                                                                     |
 | `clients`                 | Each client that said hello. Notifications and `app.*` requests go to apps                                                                                                                                                                                                                                        |
@@ -50,7 +50,10 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `repo_id`                 | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                                                                                                                |
 | `git`                     | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                                                                                                            |
 | `git_hosts`               | The `GitHost` trait, its drivers for `gh` and `glab`, and the choice of host. See [Git hosts](#git-hosts)                                                                                                                                                                                                         |
-| `git_host_methods`        | Answer `git_host.check` and `git_host.set`, with `-32026` when the host isn't ready                                                                                                                                                                                                                               |
+| `repo_folder`             | A repo's settings, remotes, and git host, with `-32026` when the host isn't ready                                                                                                                                                                                                                                 |
+| `pull_requests`           | The draft you approve, then commit, push, open, and link. See [Pull requests](#pull-requests)                                                                                                                                                                                                                     |
+| `pull_request_methods`    | Answer `pull_request.get`, `pull_request.edit`, and `pull_request.open`                                                                                                                                                                                                                                           |
+| `git_host_methods`        | Answer `git_host.check` and `git_host.set`                                                                                                                                                                                                                                                                        |
 | `repo_settings`           | Read and write `git` and `language_servers` in `repos/<repo ID>/settings.yaml`, through the settings store                                                                                                                                                                                                        |
 | `worktrees`               | Create an arm's worktree and branch, read what changed in it, and watch it. See [Worktrees](#worktrees)                                                                                                                                                                                                           |
 | `worktree_methods`        | Answer `worktree.watch`, and turn git's errors into `-32025`                                                                                                                                                                                                                                                      |
@@ -178,37 +181,62 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 
 Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/tdds/0011-git.md#git-module)).
 
-| File            | Job                                                                                                               |
-| --------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `git.rs`        | `Git`: `read` and `write`, with your `PATH`, with prompts and `fsmonitor` off, and without an inherited `GIT_DIR` |
-| `process.rs`    | Run a program in its own process group, and stop the whole group at the time limit                                |
-| `writes.rs`     | One write at a time per repo. Worktrees of one repo share the lock                                                |
-| `fields.rs`     | Split and join NUL-separated text                                                                                 |
-| `status.rs`     | Parse `git status`: the head, each file that isn't committed, and the ignored files when asked                    |
-| `submodules.rs` | List the submodules checked out in a worktree, and the commits in submodules that aren't pushed                   |
-| `changes.rs`    | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index                  |
-| `ignored.rs`    | Ask git whether it ignores every path in a list                                                                   |
-| `attributes.rs` | Ask git which files `.gitattributes` marks as generated, or as not generated                                      |
-| `objects.rs`    | Read a file as it was in a commit, and check whether a file has a git filter                                      |
+| File             | Job                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `git.rs`         | `Git`: `read` and `write`, with your `PATH`, with prompts and `fsmonitor` off, and without an inherited `GIT_DIR` |
+| `process.rs`     | Run a program in its own process group, and stop the whole group at the time limit                                |
+| `writes.rs`      | One write at a time per repo. Worktrees of one repo share the lock                                                |
+| `fields.rs`      | Split and join NUL-separated text                                                                                 |
+| `status.rs`      | Parse `git status`: the head, each file that isn't committed, and the ignored files when asked                    |
+| `submodules.rs`  | List the submodules checked out in a worktree, and the commits in submodules that aren't pushed                   |
+| `changes.rs`     | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index                  |
+| `unpushed.rs`    | The commits no remote has, and the lines they and the uncommitted files add                                       |
+| `patch.rs`       | Read the added lines of a patch, each run with its file, line, and commit                                         |
+| `commit.rs`      | Commit everything in a worktree, and read its head and branch                                                     |
+| `push.rs`        | Push one commit to one branch, never with force, and tell a rejected push from another failure                    |
+| `hooks.rs`       | Turn git hooks off, and find whether a repo has one that would run                                                |
+| `lfs.rs`         | Find Git LFS files, and push them                                                                                 |
+| `remote_head.rs` | A remote's default branch, and how many commits it lacks                                                          |
+| `ignored.rs`     | Ask git whether it ignores every path in a list                                                                   |
+| `attributes.rs`  | Ask git which files `.gitattributes` marks as generated, or as not generated                                      |
+| `objects.rs`     | Read a file as it was in a commit, and check whether a file has a git filter                                      |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
 
 ## Git hosts
 
-`takod` reads and opens pull requests through the `git_hosts` module ([TDD 0011](../docs/tdds/0011-git.md#git-host-layer)). Nothing opens one yet: the methods only check the host and set it.
+`takod` reads and opens pull requests through the `git_hosts` module ([TDD 0011](../docs/tdds/0011-git.md#git-host-layer)).
 
-| File           | Job                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------- |
-| `git_hosts.rs` | The `GitHost` trait and its types                                                                         |
-| `cli.rs`       | `HostCli`: run a CLI with a time limit, outside any repo, with prompts off. Redact its errors             |
-| `github.rs`    | The `gh` driver                                                                                           |
-| `gitlab.rs`    | The `glab` driver                                                                                         |
-| `repo_host.rs` | Find the base remote, and the host and project in its URL. `ssh -G` turns an SSH alias into the real host |
-| `response.rs`  | Split what `api --include` prints into the status, the ETag, and the body                                 |
-| `text.rs`      | `HostText`: a text to show, redacted, and the exact one to send back. A debug print shows only the first  |
+| File           | Job                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `git_hosts.rs` | The `GitHost` trait and its types                                                                                                    |
+| `cli.rs`       | `HostCli`: run a CLI with a time limit, outside any repo, with prompts off. Redact its errors                                        |
+| `github.rs`    | The `gh` driver                                                                                                                      |
+| `gitlab.rs`    | The `glab` driver                                                                                                                    |
+| `repo_host.rs` | Find the base remote and the remote to push to, and the host and project in each URL. `ssh -G` turns an SSH alias into the real host |
+| `response.rs`  | Split what `api --include` prints into the status, the ETag, and the body                                                            |
+| `text.rs`      | `HostText`: a text to show, redacted, and the exact one to send back. A debug print shows only the first                             |
 
 - **No token.** The CLIs keep the logins. `takod` never asks for a token, and never stores one.
 - **Tests.** [integration/tests/git_hosts.rs](integration/tests/git_hosts.rs) runs the same tests on both drivers, with [recorded output](../docs/tdds/0004-tests.md#recorded-gh-and-glab). [integration/tests/git_host_check.rs](integration/tests/git_host_check.rs) calls both methods over the socket.
+
+## Pull requests
+
+The `pull_requests` module pushes and opens what you approve ([TDD 0011](../docs/tdds/0011-git.md#push-and-pull-requests)).
+
+| File       | Job                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `store.rs` | Each session's saved state, the revision of its draft, the secrets you passed, and the lock of a run       |
+| `file.rs`  | Read and write `pull-requests.yaml`                                                                        |
+| `draft.rs` | Read every worktree and its remotes, and build the draft                                                   |
+| `order.rs` | The merge order: yours, then the story's repo order                                                        |
+| `scan.rs`  | Find possible secrets in the added lines. An ID per secret, with a random key, so it says nothing about it |
+| `open.rs`  | The checks before the first step: the revision, the summary, the arms, the hosts, and the secrets          |
+| `send.rs`  | The steps: commit, push, open, and link, each for every repo before the next                               |
+| `body.rs`  | A pull request's text: your summary, then the repo's part of the story                                     |
+| `links.rs` | The block that links the pull requests, and how it replaces itself                                         |
+
+- **Tests.** [integration/tests/pull_requests.rs](integration/tests/pull_requests.rs) runs two repos with bare repos on disk as remotes, and the fake `gh` and `glab`: linked pull requests, a rejected push, a second pull request that fails, a possible secret, one that a hook adds to the commit, the progress of each repo, a remote with two push URLs, and a CLI that's missing or signed out. Nothing leaves your Mac.
 
 ## Worktrees
 

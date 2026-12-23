@@ -484,6 +484,7 @@ impl TerminalTab {
             ErrorSource::Arm { .. }
             | ErrorSource::File { .. }
             | ErrorSource::Worktree { .. }
+            | ErrorSource::Push { .. }
             | ErrorSource::Changes { .. }
             | ErrorSource::Delete { .. } => None,
         });

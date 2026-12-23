@@ -50,15 +50,39 @@ impl FakeCli {
     }
 
     pub fn with_token(fake_cli: &Path, cli: &str, fixtures: &[&str], token: &str) -> FakeCli {
+        FakeCli::with_changes(fake_cli, cli, fixtures, &[(TOKEN_PLACEHOLDER, token)])
+    }
+
+    pub fn with_changes(
+        fake_cli: &Path,
+        cli: &str,
+        fixtures: &[&str],
+        changes: &[(&str, &str)],
+    ) -> FakeCli {
         let folder = tempfile::tempdir().expect("can't make a folder for the fake CLI");
-        for name in fixtures {
-            let recorded = fs::read_to_string(fixture_path(cli, name))
-                .unwrap_or_else(|error| panic!("can't read the {cli} fixture {name}: {error}"));
-            let text = recorded.replace(TOKEN_PLACEHOLDER, token);
-            fs::write(folder.path().join(format!("{name}.yaml")), text).unwrap();
-        }
         write_program(folder.path(), fake_cli);
-        FakeCli { folder }
+        let fake = FakeCli { folder };
+        for name in fixtures {
+            fake.add(cli, name, changes);
+        }
+        fake
+    }
+
+    pub fn add(&self, cli: &str, name: &str, changes: &[(&str, &str)]) {
+        let recorded = fs::read_to_string(fixture_path(cli, name))
+            .unwrap_or_else(|error| panic!("can't read the {cli} fixture {name}: {error}"));
+        let text = changes
+            .iter()
+            .fold(recorded, |text, (from, to)| text.replace(from, to));
+        fs::write(self.fixture(name), text).unwrap();
+    }
+
+    pub fn remove(&self, name: &str) {
+        fs::remove_file(self.fixture(name)).unwrap();
+    }
+
+    fn fixture(&self, name: &str) -> PathBuf {
+        self.folder.path().join(format!("{name}.yaml"))
     }
 
     pub fn program(&self) -> PathBuf {

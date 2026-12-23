@@ -28,7 +28,7 @@ pub trait GitHost {
     fn issue(&self, repo: &HostRepo, number: u64) -> Result<Issue, HostError>;
 }
 
-pub fn driver(host_type: HostType, setup: CliSetup) -> Option<Box<dyn GitHost + Send>> {
+pub fn driver(host_type: HostType, setup: CliSetup) -> Option<Box<dyn GitHost + Send + Sync>> {
     match host_type {
         HostType::Github => Some(Box::new(Github::new(setup))),
         HostType::Gitlab => Some(Box::new(Gitlab::new(setup))),

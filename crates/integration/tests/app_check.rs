@@ -2,18 +2,22 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
+use tako_integration::arms::rpc_error;
 use tako_integration::development_build::DevelopmentBuild;
 use tako_integration::{RawConnection, TestTakod};
-use tako_protocol::types::ClientKind;
-use tako_protocol::{CallError, PROTOCOL, code, method};
+use tako_protocol::pull_request::{DraftChange, PullRequestEditParams, PullRequestOpenParams};
+use tako_protocol::types::{ClientKind, SessionId};
+use tako_protocol::{CallError, PROTOCOL, RpcError, code, method};
+use tako_testkit::FixedSystemProtection;
 use takod::app_check::AppRule;
 use tempfile::TempDir;
 
 const FAKE_APP: &str = env!("CARGO_BIN_EXE_fake-app");
 const LIST: &str = "terminal.list";
-const TERMINAL_METHODS: [&str; 8] = [
+const METHODS_FOR_THE_APP: [&str; 10] = [
     "terminal.open",
     "terminal.list",
     "terminal.attach",
@@ -22,6 +26,8 @@ const TERMINAL_METHODS: [&str; 8] = [
     "terminal.clear",
     "terminal.close",
     "terminal.not_a_method",
+    "pull_request.edit",
+    "pull_request.open",
 ];
 
 struct SignedApp {
@@ -137,15 +143,60 @@ fn the_app_can_use_terminals() {
 }
 
 #[test]
-fn every_terminal_method_is_refused_without_the_check() {
+fn every_method_for_the_app_is_refused_without_the_check() {
     let app = SignedApp::start();
     let client = app.takod.connect_as(ClientKind::App);
-    for method in TERMINAL_METHODS {
+    for method in METHODS_FOR_THE_APP {
         match client.call::<Value>(method, None) {
             Err(CallError::Rpc(error)) => assert_eq!(error.code, code::ONLY_THE_APP, "{method}"),
             other => panic!("{method} gave {other:?}"),
         }
     }
+}
+
+#[test]
+fn another_program_can_read_pull_requests_but_not_edit_or_open_them() {
+    let takod = TestTakod::start();
+    let client = takod.connect_as(ClientKind::App);
+    let session = SessionId("none".to_string());
+    let edit = PullRequestEditParams {
+        session: session.clone(),
+        change: DraftChange::Summary {
+            text: "Retry failed uploads".to_string(),
+        },
+    };
+    let open = PullRequestOpenParams {
+        session: session.clone(),
+        revision: 0,
+        passed_secrets: Vec::new(),
+    };
+    let edited = rpc_error(client.edit_pull_requests(&edit));
+    assert_eq!(edited.code, code::ONLY_THE_APP);
+    let opened = rpc_error(client.open_pull_requests(&open));
+    assert_eq!(opened.code, code::ONLY_THE_APP);
+    let read = rpc_error(client.pull_requests(&session));
+    assert_eq!(read.code, code::NOT_FOUND);
+}
+
+#[test]
+fn a_mac_without_system_protection_refuses_pushes_with_their_own_text() {
+    let takod = TestTakod::start_with(|config| {
+        config.app_rule = AppRule::ThisProcess;
+        config.system_protection = Arc::new(FixedSystemProtection::Off);
+    });
+    let client = takod.connect_as(ClientKind::App);
+    let session = SessionId("none".to_string());
+    let open = PullRequestOpenParams {
+        session: session.clone(),
+        revision: 0,
+        passed_secrets: Vec::new(),
+    };
+    let opened = rpc_error(client.open_pull_requests(&open));
+    assert_eq!(opened, RpcError::system_protection_is_off_for_pushes());
+    let listed = rpc_error(client.list_terminals(&session));
+    assert_eq!(listed, RpcError::system_protection_is_off());
+    let read = rpc_error(client.pull_requests(&session));
+    assert_eq!(read.code, code::NOT_FOUND);
 }
 
 #[test]

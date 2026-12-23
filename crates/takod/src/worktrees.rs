@@ -7,7 +7,7 @@ pub mod place;
 mod reading;
 mod record;
 pub mod remove;
-mod snapshot;
+pub mod snapshot;
 pub mod stories;
 mod story_inputs;
 #[cfg(test)]

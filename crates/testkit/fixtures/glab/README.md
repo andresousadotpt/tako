@@ -10,6 +10,7 @@ What `fake-cli` answers when it stands in for `glab`. All data is sample data. T
 | [sign-in-rejected.yaml](sign-in-rejected.yaml)     | The host rejects the token                                                |
 | [sign-in-offline.yaml](sign-in-offline.yaml)       | The host doesn't answer                                                   |
 | [open.yaml](open.yaml)                             | A new pull request from a branch in the same repo                         |
+| [open-failed.yaml](open-failed.yaml)               | The same call when the host fails                                         |
 | [open-fork.yaml](open-fork.yaml)                   | One from a fork                                                           |
 | [find.yaml](find.yaml)                             | Three open pull requests from branches with the same name, in three repos |
 | [find-none.yaml](find-none.yaml)                   | No open pull request                                                      |

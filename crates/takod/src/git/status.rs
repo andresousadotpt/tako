@@ -30,6 +30,19 @@ pub struct Entry {
     pub state: String,
 }
 
+impl Entry {
+    pub fn can_be_committed(&self) -> bool {
+        !self.path.ends_with('/') && !self.is_dirty_only_inside_a_submodule()
+    }
+
+    fn is_dirty_only_inside_a_submodule(&self) -> bool {
+        let mut columns = self.state.split(' ');
+        let (staged_and_not, submodule) = (columns.next(), columns.next());
+        staged_and_not.is_some_and(|state| state.starts_with('.'))
+            && submodule.is_some_and(|state| state.starts_with("S."))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Tracked,
