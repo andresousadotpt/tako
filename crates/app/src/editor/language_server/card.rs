@@ -125,6 +125,16 @@ impl EditorView {
         Some(note.text)
     }
 
+    #[cfg(test)]
+    pub fn press_status_button(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
+        let act = self
+            .shown_file()
+            .and_then(|file| self.what_to_say(file, cx))
+            .and_then(|note| note.act)
+            .expect("the status line has no button");
+        self.act(act, window, cx);
+    }
+
     pub(super) fn who_wrote(
         &self,
         file: &OpenFile,

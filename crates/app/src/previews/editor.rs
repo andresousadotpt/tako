@@ -16,6 +16,8 @@ use crate::editor::view::OpenInEditor;
 
 use super::*;
 
+mod language_server;
+
 const NET: &str = "lib/net.ts";
 const TIME: &str = "lib/time.ts";
 const NET_TEXT: &str = r#"// Tries a call again when it fails. Waits longer each time.
@@ -84,13 +86,17 @@ const LAST_TYPED: Position = Position {
 };
 
 struct Files {
-    root: TempDir,
+    root: PathBuf,
+    _temporary: TempDir,
 }
 
 impl Files {
     fn sample() -> Files {
+        let temporary = tempfile::tempdir().expect("can't make a temp folder");
+        let root = temporary.path().canonicalize();
         let files = Files {
-            root: tempfile::tempdir().expect("can't make a temp folder"),
+            root: root.expect("can't find the temp folder"),
+            _temporary: temporary,
         };
         files.write("sync-service", NET, NET_TEXT.as_bytes());
         files.write("sync-service", NOTE, NOTE_TEXT.as_bytes());
@@ -102,7 +108,7 @@ impl Files {
     }
 
     fn path(&self, repo: &str, file: &str) -> PathBuf {
-        self.root.path().join(repo).join(file)
+        self.root.join(repo).join(file)
     }
 
     fn write(&self, repo: &str, file: &str, text: &[u8]) {
@@ -117,7 +123,7 @@ impl Files {
         let arm = |arm: &str, repo: &str, in_turn: bool| {
             let mut sample = sample_arm(arm, "claude-code", in_turn);
             sample["repo"] = json!(format!("github.com/acme/{repo}"));
-            sample["worktree"] = json!(self.root.path().join(repo));
+            sample["worktree"] = json!(self.root.join(repo));
             sample
         };
         takod.set_reply(
@@ -165,6 +171,7 @@ struct Preview {
     cx: HeadlessAppContext,
     window: WindowHandle<Workspace>,
     takod: Arc<FakeTakod>,
+    connector: Arc<FakeConnector>,
     files: Files,
 }
 
@@ -183,8 +190,9 @@ impl Preview {
         let mut cx = headless_app();
         let connector = FakeConnector::new(Arc::clone(&takod), true);
         connector.set_output("1", SHELL_PROMPT);
-        let connector: Arc<dyn Connector> = Arc::new(connector);
-        cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
+        let connector = Arc::new(connector);
+        let used: Arc<dyn Connector> = Arc::clone(&connector) as Arc<dyn Connector>;
+        cx.update(|cx| shell::set_up(used, Rc::new(|_| {}), cx));
         cx.run_until_parked();
         let window = cx
             .open_window(size(px(width), px(height)), |window, cx| {
@@ -197,6 +205,7 @@ impl Preview {
             cx,
             window,
             takod,
+            connector,
             files,
         };
         preview.update(|workspace, _, cx| workspace.select(Screen::session().selection, cx));
