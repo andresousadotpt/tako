@@ -2,11 +2,13 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use tako_protocol::session::SessionInfo;
+use tako_protocol::storage::RepoId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionFolder {
     pub path: PathBuf,
     pub badge: String,
+    pub repo: Option<RepoId>,
     pub is_worktree: bool,
     pub ask_from: PathBuf,
 }
@@ -35,6 +37,7 @@ impl SessionFolders {
             SessionFolder {
                 path: arm.worktree.clone(),
                 badge: arm.repo.0.clone(),
+                repo: Some(arm.repo.clone()),
                 is_worktree: true,
                 ask_from: repo.map_or_else(|| arm.worktree.clone(), |repo| repo.folder.clone()),
             }
@@ -47,6 +50,7 @@ impl SessionFolders {
                     Some(repo) => repo.repo.0.clone(),
                     None => name_of(folder),
                 },
+                repo: repo.map(|repo| repo.repo.clone()),
                 is_worktree: false,
                 ask_from: folder.clone(),
             }
@@ -121,6 +125,7 @@ impl SessionFolders {
                 .map(|(path, is_worktree)| SessionFolder {
                     path: path.to_path_buf(),
                     badge: name_of(path),
+                    repo: None,
                     is_worktree: *is_worktree,
                     ask_from: path.to_path_buf(),
                 })

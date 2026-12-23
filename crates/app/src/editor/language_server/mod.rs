@@ -3,6 +3,7 @@ mod choice;
 mod choice_card;
 pub mod go_to;
 mod hover;
+mod kept_answers;
 mod labels;
 mod link;
 mod lookup;
@@ -23,6 +24,7 @@ use tako_protocol::language_server::LanguageServer;
 use self::card::Card;
 use self::go_to::{Asking, FoundNone};
 use self::hover::HoverCard;
+use self::kept_answers::KeptAnswers;
 use self::link::Link;
 use self::place_list::{LitName, PlaceList};
 
@@ -33,6 +35,7 @@ pub struct LanguageTools {
     shown: Shown,
     hover: Option<HoverCard>,
     card: Option<Card>,
+    kept_answers: KeptAnswers,
     found_none: Option<FoundNone>,
     asking: Option<Asking>,
     list: Option<PlaceList>,

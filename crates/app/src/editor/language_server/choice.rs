@@ -13,6 +13,12 @@ pub struct Choice {
     pub repo_code: RunIn,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Answers {
+    pub run_in: RunIn,
+    pub repo_code: RunIn,
+}
+
 impl Choice {
     pub fn new(choices: LanguageServerChoices, here: Here) -> Choice {
         let run_in = choices.run_in.unwrap_or(RunIn::Everywhere);
@@ -29,6 +35,18 @@ impl Choice {
             choices,
             ..self.clone()
         }
+    }
+
+    pub fn answers(&self) -> Answers {
+        Answers {
+            run_in: self.run_in,
+            repo_code: self.repo_code,
+        }
+    }
+
+    pub fn pick(&mut self, answers: Answers) {
+        self.pick_where_it_runs(answers.run_in);
+        self.pick_the_repos_code(answers.repo_code);
     }
 
     pub fn pick_where_it_runs(&mut self, run_in: RunIn) {
@@ -190,6 +208,21 @@ mod tests {
         assert_eq!(choice.repo_code, RunIn::YourFolder);
         choice.pick_where_it_runs(RunIn::Off);
         assert_eq!(choice.repo_code, RunIn::Off);
+    }
+
+    #[test]
+    fn your_kept_answers_are_picked_but_never_one_you_cant_pick() {
+        let kept = |run_in, repo_code| {
+            let mut choice = choice(Here::YourFolder, Vec::new());
+            choice.pick(Answers { run_in, repo_code });
+            (choice.run_in, choice.repo_code)
+        };
+        let both = (RunIn::YourFolder, RunIn::YourFolder);
+        assert_eq!(kept(both.0, both.1), both);
+        assert_eq!(
+            kept(RunIn::YourFolder, RunIn::Everywhere),
+            (RunIn::YourFolder, RunIn::Off)
+        );
     }
 
     #[test]

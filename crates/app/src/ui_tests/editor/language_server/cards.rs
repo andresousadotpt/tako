@@ -2,6 +2,8 @@ use tako_protocol::code;
 
 use super::*;
 
+mod kept_answers;
+
 const CHOICE: &str = "language-server-choice";
 const REVIEW: &str = "program-file-review";
 const EVERYWHERE: &str = "where-it-runs-2";

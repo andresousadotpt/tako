@@ -373,6 +373,11 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 **Ask an agent keeps your answers.** It opens the agent's session, so the card closes. When you open the card again, your answers are still there. @andresousadotpt decided this on 2026-12-23.
 
+- **They're for the same repo and language,** also from another file, and only until you quit tako. The card opens without the red line.
+- **Cancel, Esc, and the next save that works** drop them.
+- **They never accept a program file by themselves.** The card reads the program files again and shows them. Nothing runs until you confirm.
+- **Accept and start** on a changed program file sends your saved choice, not these answers, since that card doesn't show them.
+
 - **A repo starts with no choice,** so nothing runs. When tako asks, **In your folder and in worktrees** and **Never** are picked, and you confirm or change them.
 - **tako never picks arms' worktrees for the repo's own code.** It offers the choice, and says the risk next to it.
 - **The second answer can't be wider than the first.**

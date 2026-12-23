@@ -13,6 +13,7 @@ use tako_protocol::{CallError, code};
 
 use super::choice::Choice;
 use super::choice_card::choice_card;
+use super::kept_answers::Question;
 use super::labels::{self, Here};
 use super::review_card::review_card;
 use super::status::{Act, ServerNote, server_note};
@@ -37,6 +38,8 @@ pub struct Card {
     pub(super) file: FileKey,
     pub(super) repo: SharedString,
     pub(super) choice: Choice,
+    question: Option<Question>,
+    keeps_answers: bool,
     kind: Kind,
     focus: FocusHandle,
     is_sending: bool,
@@ -228,19 +231,33 @@ impl EditorView {
         let Some(file) = self.shown_file().filter(|file| &file.key == key) else {
             return;
         };
-        let choice = Choice::new(choices, here(file));
-        let badge = file
-            .disk
-            .place
+        let mut choice = Choice::new(choices, here(file));
+        let kind = kind.for_choice(&choice);
+        let folder = file.disk.place.as_ref().map(|place| &place.folder);
+        let repo = repo_name(folder.map_or("", |folder| &folder.badge));
+        let repo = SharedString::from(repo.to_string());
+        let question = folder
+            .and_then(|folder| folder.repo.clone())
+            .map(|repo| Question {
+                repo,
+                language: choice.choices.language,
+            });
+        self.put_the_card_away();
+        let kept = question
             .as_ref()
-            .map(|place| place.folder.badge.as_str())
-            .unwrap_or_default();
+            .filter(|_| kind == Kind::Choice)
+            .and_then(|question| self.language.kept_answers.take(question));
+        if let Some(answers) = kept {
+            choice.pick(answers);
+        }
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.language.card = Some(Card {
             file: key.clone(),
-            repo: repo_name(badge).to_string().into(),
-            kind: kind.for_choice(&choice),
+            repo,
+            question,
+            keeps_answers: kept.is_some(),
+            kind,
             choice,
             focus,
             is_sending: false,
@@ -261,13 +278,14 @@ impl EditorView {
         }
     }
 
-    pub(super) fn send_the_choice(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
+    pub fn send_the_choice(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
         let Some(card) = self.language.card.as_mut().filter(|card| !card.is_sending) else {
             return;
         };
         card.is_sending = true;
         card.save_error = None;
         let (file, choice) = (card.file.clone(), card.choice.clone());
+        let question = card.question.clone();
         let params = LanguageServerChooseParams {
             session: file.session.clone(),
             path: file.path.clone(),
@@ -281,6 +299,9 @@ impl EditorView {
         cx.spawn_in(window, async move |view, cx| {
             let chosen = choosing.await;
             view.update_in(cx, |view, window, cx| {
+                if let (Ok(_), Some(question)) = (&chosen, &question) {
+                    view.language.kept_answers.forget(question);
+                }
                 view.choice_answered(&file, chosen, window, cx)
             })
             .ok();
@@ -344,7 +365,7 @@ impl EditorView {
         .detach();
     }
 
-    pub(super) fn ask_an_agent_about_the_choice(&self, cx: &mut Context<EditorView>) {
+    pub(super) fn ask_an_agent_about_the_choice(&mut self, cx: &mut Context<EditorView>) {
         let Some(card) = self.language.card.as_ref() else {
             return;
         };
@@ -358,12 +379,28 @@ impl EditorView {
             message: labels::couldnt_save_your_choice(why).into(),
         };
         self.ask_an_agent_about(&failure, cx);
+        if let Some(card) = self.language.card.as_mut() {
+            card.keeps_answers = true;
+        }
     }
 
     pub(super) fn close_card(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
-        if self.language.card.take().is_some() {
+        if let Some(card) = self.language.card.take() {
+            if let (Kind::Choice, Some(question)) = (card.kind, &card.question) {
+                self.language.kept_answers.forget(question);
+            }
             self.focus_the_text(window, cx);
             cx.notify();
+        }
+    }
+
+    fn put_the_card_away(&mut self) {
+        let Some(card) = self.language.card.take().filter(|card| card.keeps_answers) else {
+            return;
+        };
+        if let Some(question) = card.question {
+            let answers = card.choice.answers();
+            self.language.kept_answers.keep(question, answers);
         }
     }
 
@@ -381,7 +418,7 @@ impl EditorView {
             .as_ref()
             .is_none_or(|card| self.hover_card_still_fits(card, cx));
         if !keeps_the_card {
-            self.language.card = None;
+            self.put_the_card_away();
         }
         if !keeps_the_hover {
             self.language.hover = None;
