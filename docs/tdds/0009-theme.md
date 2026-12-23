@@ -149,6 +149,7 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 | `added_word`         | Behind a changed word on an added line            | `#CFF3DA` | `#153C24` |
 | `log_box`            | The box behind a log                              | `#18181B` | `#111113` |
 | `log_text`           | Text on `log_box`                                 | `#E4E4E7` | `#E4E4E7` |
+| `log_selection`      | Behind selected text on `log_box`                 | `#1F3D57` | `#1F3D57` |
 | `log_muted`          | "34 earlier lines", the log's scroll bar          | `#A1A1AA` | `#A1A1AA` |
 | `log_control`        | A button on `log_box`                             | `#27272A` | `#27272A` |
 | `log_control_border` | The border of that button                         | `#52525B` | `#52525B` |
@@ -252,6 +253,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `success`          | `fill`          | 4.56 Pass     | 8.55 Pass     |
 | `success`          | `success_box`   | 4.79 Pass     | 8.82 Pass     |
 | `log_text`         | `log_box`       | 13.96 Pass    | 14.86 Pass    |
+| `log_text`         | `log_selection` | 8.88 Pass     | 8.88 Pass     |
 | `log_muted`        | `log_box`       | 6.91 Pass     | 7.36 Pass     |
 | `log_control_text` | `log_control`   | 13.55 Pass    | 13.55 Pass    |
 | `log_control_text` | `log_track`     | 9.50 Pass     | 9.50 Pass     |

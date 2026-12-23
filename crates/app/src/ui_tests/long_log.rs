@@ -167,6 +167,18 @@ fn the_notes_and_send_stay_in_view_under_a_line_that_wraps(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_line_that_wraps_counts_once_when_you_scroll(cx: &mut TestAppContext) {
+    let wide = "a very wide line ".repeat(20);
+    let harness = with_message(&long_message().replace("line 38", &wide), cx);
+    resize(&harness, 560., cx);
+    harness.click("fold-log", cx);
+    let at_the_end = lines_in_view(&harness, cx);
+    assert_eq!(*at_the_end.end(), 40);
+    scroll(&harness, 40., cx);
+    assert_eq!(*lines_in_view(&harness, cx).end(), 38);
+}
+
+#[gpui::test]
 fn an_open_log_with_room_shows_every_line_and_no_scroll_bar(cx: &mut TestAppContext) {
     let harness = with_message(&long_message(), cx);
     resize(&harness, 1600., cx);

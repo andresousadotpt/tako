@@ -133,13 +133,34 @@ fn the_facts_of_the_first_message_can_be_copied(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_drag_from_the_facts_over_the_log_copies_only_the_facts(cx: &mut TestAppContext) {
+fn a_drag_from_the_facts_into_the_log_copies_both_without_the_logs_title(cx: &mut TestAppContext) {
     let harness = Harness::with_a_first_message(MESSAGE, cx);
     let from = start_of(place_of(&harness, "message-facts", cx));
     let to = end_of(place_of(&harness, "log-lines", cx));
     drag(&harness, from, to, cx);
     assert_eq!(
         copied(&harness, cx).trim_end(),
-        "Error: The agent quit.\nFolder: ~/api"
+        "Error: The agent quit.\nFolder: ~/api\n\nnpm start\nexit 1"
     );
+}
+
+#[gpui::test]
+fn a_drag_over_the_log_copies_its_lines_as_they_are(cx: &mut TestAppContext) {
+    let message = MESSAGE.replace("npm start\n", "npm start\n\n  _at_ index.js\n");
+    let harness = Harness::with_a_first_message(&message, cx);
+    drag_over(&harness, "log-lines", cx);
+    assert_eq!(
+        copied(&harness, cx).trim_end(),
+        "npm start\n\n  _at_ index.js\nexit 1"
+    );
+}
+
+#[gpui::test]
+fn a_drag_from_the_logs_title_never_copies_the_title(cx: &mut TestAppContext) {
+    let harness = Harness::with_a_first_message(MESSAGE, cx);
+    let log = place_of(&harness, "message-log", cx);
+    let title = point(log.left() + px(40.), log.top() + px(18.));
+    let to = end_of(place_of(&harness, "log-lines", cx));
+    drag(&harness, title, to, cx);
+    assert!(!copied(&harness, cx).contains("Log (last"));
 }

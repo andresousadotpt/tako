@@ -111,6 +111,11 @@ pub const TEXT_PAIRS: &[TextPair] = &[
     pair("success on subtle", |p| p.success, |p| p.subtle),
     pair("success on success_box", |p| p.success, |p| p.success_box),
     pair("log_text on log_box", |p| p.log_text, |p| p.log_box),
+    pair(
+        "log_text on log_selection",
+        |p| p.log_text,
+        |p| p.log_selection,
+    ),
     pair("log_muted on log_box", |p| p.log_muted, |p| p.log_box),
     pair(
         "log_control_text on log_control",

@@ -283,7 +283,7 @@ Like screen 23, the message shows as a card on top of the composer, and you add 
 
 - The first line, the headline, in `heading`.
 - Each fact on its own line in `body`, in `text_soft`, 22 px per line.
-- The output in a dark box in `mono`, `log_text` on `log_box`. "Log (last n lines):" is the first line in the box. Each log line is its own view, so the app knows which lines you see. A line that is too wide wraps.
+- The output in a dark box in `mono`, `log_text` on `log_box`. "Log (last n lines):" is the first line in the box. A line that is too wide wraps. The app counts the rows of each line, so it knows which lines you see. You can select the lines and copy them, but not the title ([TDD 0008](0008-session-view.md#copy-text)).
 - A log of more than 6 lines starts folded, like [screen 39](../../design/previews/fix-an-error/39-long-log-folded.png): its last 6 lines, a line like "⋯ 34 earlier lines", and **Show all 40 lines**. The agent always gets the whole message.
 - Opened, the log grows until your notes reach the bottom of the window, like [screen 40](../../design/previews/fix-an-error/40-long-log-opened.png). If it still doesn't fit, only the log scrolls, by whole lines. It opens at the end, always shows its scroll bar, and its title says which lines you see. **Show the last 6 lines** folds it again.
 - When every line fits, the open log has no scroll bar, and its title stays "Log (last n lines):".

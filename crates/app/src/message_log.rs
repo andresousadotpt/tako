@@ -1,20 +1,19 @@
-use std::cell::Cell;
-use std::ops::RangeInclusive;
+use std::cell::{Cell, RefCell};
+use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Bounds, Context, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels,
-    Point, ScrollEvent, ScrollHandle, Size, StatefulInteractiveElement, StyleRefinement, Styled,
-    div, point, px,
+    AnyElement, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
+    ScrollEvent, ScrollHandle, SharedString, Size, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, point, px,
 };
+use gpui_base::{ElementExt, TextView, TextViewStyle};
 use gpui_component::Sizable;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
-use gpui_component::text::TextViewStyle;
 
 use crate::labels;
-use crate::markdown::markdown;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -41,6 +40,8 @@ impl Log {
 struct LineScroll {
     handle: ScrollHandle,
     leftover: Rc<Cell<Pixels>>,
+    follows_the_end: Rc<Cell<bool>>,
+    rows_of_lines: Rc<RefCell<Vec<usize>>>,
 }
 
 impl LineScroll {
@@ -50,6 +51,8 @@ impl LineScroll {
         LineScroll {
             handle,
             leftover: Rc::default(),
+            follows_the_end: Rc::new(Cell::new(true)),
+            rows_of_lines: Rc::default(),
         }
     }
 
@@ -65,8 +68,13 @@ impl LineScroll {
         if lines != 0. && after == before.y {
             self.leftover.set(px(0.));
         }
-        self.handle.set_offset(point(before.x, after));
+        self.move_to(point(before.x, after));
         after != before.y
+    }
+
+    fn move_to(&self, offset: Point<Pixels>) {
+        self.handle.set_offset(offset);
+        self.follows_the_end.set(self.is_at_the_end());
     }
 
     fn rows(&self) -> f32 {
@@ -74,17 +82,9 @@ impl LineScroll {
     }
 
     fn lines_in_view(&self) -> Option<RangeInclusive<usize>> {
-        let top = self.handle.bounds().top() - self.handle.offset().y;
-        let bottom = top + self.handle.bounds().size.height;
-        let in_view = |line: &usize| {
-            self.handle.bounds_for_item(*line).is_some_and(|line| {
-                line.bottom() > top + HALF_A_PIXEL && line.top() < bottom - HALF_A_PIXEL
-            })
-        };
-        let lines = 0..self.handle.children_count();
-        let first = lines.clone().find(in_view)?;
-        let last = lines.rev().find(in_view)?;
-        Some(first + 1..=last + 1)
+        let first_row = (-self.handle.offset().y / LINE_HEIGHT).round() as usize;
+        let rows = first_row..first_row + self.rows() as usize;
+        lines_on_rows(&self.rows_of_lines.borrow(), rows)
     }
 }
 
@@ -99,7 +99,7 @@ impl ScrollbarHandle for LineScroll {
 
     fn set_offset(&self, offset: Point<Pixels>) {
         let line = (offset.y / LINE_HEIGHT).round();
-        self.handle.set_offset(point(offset.x, LINE_HEIGHT * line));
+        self.move_to(point(offset.x, LINE_HEIGHT * line));
     }
 
     fn content_size(&self) -> Size<Pixels> {
@@ -110,6 +110,33 @@ impl ScrollbarHandle for LineScroll {
 fn whole_lines(distance: Pixels) -> (f32, Pixels) {
     let lines = (distance / LINE_HEIGHT).trunc();
     (lines, distance - LINE_HEIGHT * lines)
+}
+
+fn lines_on_rows(rows_of_lines: &[usize], rows: Range<usize>) -> Option<RangeInclusive<usize>> {
+    let mut next_row = 0;
+    let mut on_rows = (1..).zip(rows_of_lines).filter_map(|(line, height)| {
+        let first_row = next_row;
+        next_row += height;
+        (first_row < rows.end && next_row > rows.start).then_some(line)
+    });
+    let first = on_rows.next()?;
+    Some(first..=on_rows.last().unwrap_or(first))
+}
+
+fn count_rows(text: SharedString, width: Pixels, window: &Window) -> Vec<usize> {
+    let style = window.text_style();
+    let font_size = style.font_size.to_pixels(window.rem_size());
+    let run = style.to_run(text.len());
+    window
+        .text_system()
+        .shape_text(text, font_size, &[run], Some(width), None)
+        .map(|lines| {
+            lines
+                .iter()
+                .map(|line| line.wrap_boundaries().len() + 1)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub struct LogState {
@@ -144,11 +171,13 @@ impl LogState {
     pub fn fit(&mut self, free: Pixels) -> bool {
         let rows = rows_that_fit(self.scroll.rows(), free);
         let in_view = self.scroll.lines_in_view();
-        if rows == self.rows && in_view == self.in_view {
-            return false;
-        }
-        if rows != self.rows && self.scroll.is_at_the_end() {
+        let end_moved = rows != self.rows || !self.scroll.is_at_the_end();
+        let leaves_the_end = end_moved && self.scroll.follows_the_end.get();
+        if leaves_the_end {
             self.scroll.handle.scroll_to_bottom();
+        }
+        if rows == self.rows && in_view == self.in_view && !leaves_the_end {
+            return false;
         }
         self.rows = rows;
         self.in_view = in_view;
@@ -251,7 +280,7 @@ fn fold_button(lines: usize, open: bool, cx: &Context<SessionView>) -> Button {
 
 fn lines(log: &Log, hidden: usize, state: &LogState, cx: &Context<SessionView>) -> AnyElement {
     let palette = cx.palette();
-    let shown = log.lines.iter().enumerate().skip(hidden);
+    let shown = SharedString::from(log.lines[hidden..].join("\n"));
     let text = div()
         .id("log-lines")
         .debug_selector(|| "log-lines".to_string())
@@ -262,7 +291,7 @@ fn lines(log: &Log, hidden: usize, state: &LogState, cx: &Context<SessionView>) 
         .overflow_hidden()
         .track_scroll(&state.scroll.handle)
         .pr(px(18.))
-        .children(shown.map(|(index, text)| line(index, text, &log.fence, hsla(palette.log_text))))
+        .child(output(shown, hidden, log, state, cx))
         .on_scroll(cx.listener(|view, event: &ScrollEvent, _, cx| {
             view.scroll_log(event.delta.pixel_delta(LINE_HEIGHT).y, cx);
             cx.stop_propagation();
@@ -309,16 +338,26 @@ fn lines(log: &Log, hidden: usize, state: &LogState, cx: &Context<SessionView>) 
         .into_any_element()
 }
 
-fn line(index: usize, text: &str, fence: &str, color: Hsla) -> AnyElement {
-    let text = format!("{fence}\n{text}\n{fence}");
+fn output(
+    shown: SharedString,
+    hidden: usize,
+    log: &Log,
+    state: &LogState,
+    cx: &Context<SessionView>,
+) -> AnyElement {
+    let palette = cx.palette();
+    let style = TextViewStyle::default()
+        .with_selection(hsla(palette.log_selection))
+        .with_code_block(bare().text_color(hsla(palette.log_text)));
+    let fenced = format!("{fence}\n{shown}\n{fence}", fence = log.fence);
+    let rows_of_lines = state.scroll.rows_of_lines.clone();
     div()
         .flex_none()
-        .min_h(LINE_HEIGHT)
-        .child(
-            markdown(("log-line", index), text)
-                .style(TextViewStyle::default().code_block(bare().text_color(color)))
-                .selectable(false),
-        )
+        .w_full()
+        .child(TextView::markdown(("log-text", hidden), fenced).style(style))
+        .on_prepaint(move |bounds, window, _| {
+            rows_of_lines.replace(count_rows(shown, bounds.size.width, window));
+        })
         .into_any_element()
 }
 
@@ -334,6 +373,16 @@ fn bare() -> StyleRefinement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_wraps_is_one_line_on_several_rows() {
+        let rows_of_lines = [1, 3, 1, 1];
+        assert_eq!(lines_on_rows(&rows_of_lines, 0..1), Some(1..=1));
+        assert_eq!(lines_on_rows(&rows_of_lines, 2..4), Some(2..=2));
+        assert_eq!(lines_on_rows(&rows_of_lines, 3..5), Some(2..=3));
+        assert_eq!(lines_on_rows(&rows_of_lines, 0..9), Some(1..=4));
+        assert_eq!(lines_on_rows(&[], 0..9), None);
+    }
 
     #[test]
     fn the_log_takes_the_whole_rows_that_are_free() {
