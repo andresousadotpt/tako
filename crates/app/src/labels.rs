@@ -430,12 +430,16 @@ pub fn model_label(model: &ArmModel, agents: &[Agent]) -> String {
     let Some(id) = &model.model else {
         return MODEL_SET_BY_AGENT.to_string();
     };
-    let source = model.from.map(|from| match from {
+    let name = model_name(agents, &model.agent, id).to_string();
+    model_and_source(name, model.effort.clone(), model.from)
+}
+
+fn model_and_source(name: String, effort: Option<String>, from: Option<ModelSource>) -> String {
+    let source = from.map(|from| match from {
         ModelSource::You => from.name().to_string(),
         _ => format!("from {}", from.name()),
     });
-    let name = model_name(agents, &model.agent, id).to_string();
-    [Some(name), model.effort.clone(), source]
+    [Some(name), effort, source]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()

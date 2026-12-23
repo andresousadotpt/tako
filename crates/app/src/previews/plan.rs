@@ -9,6 +9,7 @@ use tako_protocol::task::{
 };
 use tako_testkit::sample_task;
 
+use super::model_names::claude_with_model_names;
 use super::*;
 use crate::task_controls::TaskControls;
 
@@ -128,9 +129,21 @@ fn no_splitter() -> Task {
     })
 }
 
+fn two_repos() -> Task {
+    task("plan-waiting", |plan| {
+        plan.steps = four_steps();
+        plan.arms[4].swaps.clear();
+        for arm in &mut plan.arms {
+            arm.repos.truncate(2);
+        }
+    })
+}
+
 fn takod_with(task: &Task, arms: Value) -> Arc<FakeTakod> {
     let takod = sample_takod();
-    let repos: Vec<Value> = [SYNC, WEB, API]
+    let names = repos_of(task);
+    let folders: Vec<_> = names.iter().map(|name| sample_folder(name)).collect();
+    let repos: Vec<Value> = names
         .iter()
         .map(|name| json!({"folder": sample_folder(name), "repo": repo(name)}))
         .collect();
@@ -138,7 +151,7 @@ fn takod_with(task: &Task, arms: Value) -> Arc<FakeTakod> {
         method::SESSION_GET,
         json!({
             "session": PLAN_SESSION,
-            "folders": [sample_folder(SYNC), sample_folder(WEB), sample_folder(API)],
+            "folders": folders,
             "repos": repos,
             "mode": "ask",
             "model": {"agent": "claude-code", "name": "Sonnet 5.5", "effort": "medium"},
@@ -146,7 +159,18 @@ fn takod_with(task: &Task, arms: Value) -> Arc<FakeTakod> {
             "task": task,
         }),
     );
+    takod.set_reply(
+        method::AGENT_LIST,
+        json!({"agents": [claude_with_model_names(), sample_agent("codex", "Codex")]}),
+    );
     takod
+}
+
+fn repos_of(task: &Task) -> Vec<&'static str> {
+    let arms = task.plan.iter().flat_map(|plan| &plan.arms);
+    let most = arms.map(|arm| arm.repos.len()).max().unwrap_or_default();
+    let all = [SYNC, WEB, API];
+    all[..if most == 2 { 2 } else { 3 }].to_vec()
 }
 
 pub(super) fn while_arms_work() -> Arc<FakeTakod> {
@@ -167,6 +191,7 @@ fn all_controls() -> TaskControls {
         pick_another_loop: Some(Rc::new(|_, _, _| {})),
         pick_stakes: Some(Rc::new(|_, _, _| {})),
         try_again: Some(Rc::new(|_, _, _| {})),
+        undo_arm_off: Some(Rc::new(|_, _, _| {})),
     }
 }
 
@@ -463,4 +488,22 @@ fn plan_composer_off_screens() {
         ..Scene::of(waiting(five_steps()))
     };
     preview_scene("172-plan-composer-off", "172-plan-composer-off", scene);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn narrow_plan_screens() {
+    let at = |width| Scene {
+        window: (width, 780.),
+        ..Scene::of(two_repos())
+    };
+    preview_scene("173-plan-narrow", "173-plan-narrow", at(900.));
+    let loop_tab = [Act::Click(361., 68.)];
+    preview_scene(
+        "174-loop-panel-narrow",
+        "174-loop-panel-narrow",
+        at(900.).with(&loop_tab),
+    );
+    let smallest = "175-plan-smallest-two-panes";
+    preview_scene(smallest, smallest, at(1_180.));
 }

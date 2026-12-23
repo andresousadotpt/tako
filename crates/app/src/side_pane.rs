@@ -48,7 +48,8 @@ pub struct SidePane {
     tab: Tab,
     place: Place,
     thread_is_open: bool,
-    is_under_the_editor: bool,
+    is_covered: bool,
+    shows_a_terminal_you_opened: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -67,7 +68,8 @@ impl SidePane {
             tab: Tab::default(),
             place: Place::default(),
             thread_is_open: true,
-            is_under_the_editor: false,
+            is_covered: false,
+            shows_a_terminal_you_opened: false,
             _subscriptions: subscriptions,
         }
     }
@@ -78,6 +80,7 @@ impl SidePane {
         }
         self.tab = Tab::default();
         self.thread_is_open = true;
+        self.shows_a_terminal_you_opened = false;
         self.story
             .update(cx, |story, cx| story.show(session.clone(), cx));
         self.terminal
@@ -94,8 +97,7 @@ impl SidePane {
     }
 
     fn tell_the_terminal(&self, cx: &mut Context<SidePane>) {
-        let is_shown =
-            self.tab == Tab::Terminal && !self.shows_the_thread() && !self.is_under_the_editor;
+        let is_shown = self.tab == Tab::Terminal && !self.shows_the_thread() && !self.is_covered;
         self.terminal
             .update(cx, |terminal, cx| terminal.set_shown(is_shown, cx));
     }
@@ -122,11 +124,19 @@ impl SidePane {
         }
     }
 
-    pub fn put_under_the_editor(&mut self, is_under: bool, cx: &mut Context<SidePane>) {
-        if self.is_under_the_editor != is_under {
-            self.is_under_the_editor = is_under;
+    pub fn cover(&mut self, is_covered: bool, cx: &mut Context<SidePane>) {
+        if self.is_covered != is_covered {
+            self.is_covered = is_covered;
             self.tell_the_terminal(cx);
         }
+    }
+
+    pub fn shows_a_terminal_you_opened(&self) -> bool {
+        self.shows_a_terminal_you_opened
+    }
+
+    pub fn forget_the_terminal_you_opened(&mut self) {
+        self.shows_a_terminal_you_opened = false;
     }
 
     pub fn shows_the_thread(&self) -> bool {
@@ -242,12 +252,14 @@ impl SidePane {
     }
 
     pub fn open_terminal(&mut self, folder: PathBuf, cx: &mut Context<SidePane>) {
+        self.shows_a_terminal_you_opened = true;
         self.show_tab(Tab::Terminal, cx);
         self.terminal
             .update(cx, |terminal, cx| terminal.open(folder, cx));
     }
 
     pub fn show_terminal(&mut self, key: TerminalKey, cx: &mut Context<SidePane>) {
+        self.shows_a_terminal_you_opened = true;
         self.show_tab(Tab::Terminal, cx);
         self.terminal
             .update(cx, |terminal, cx| terminal.show(key, cx));

@@ -292,6 +292,7 @@ pub fn you(text: String, cx: &App) -> AnyElement {
         .justify_end()
         .child(
             div()
+                .min_w_0()
                 .max_w(px(560.))
                 .px(px(14.))
                 .py(px(10.))

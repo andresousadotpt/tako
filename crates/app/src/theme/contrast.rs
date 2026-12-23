@@ -142,6 +142,7 @@ pub const DISABLED_PAIRS: &[TextPair] = &[
     pair("faint on background", |p| p.faint, |p| p.background),
     pair("faint on sidebar", |p| p.faint, |p| p.sidebar),
     pair("faint on raised", |p| p.faint, |p| p.raised),
+    pair("faint on subtle", |p| p.faint, |p| p.subtle),
     pair("faint on border", |p| p.faint, |p| p.border),
 ];
 

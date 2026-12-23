@@ -230,6 +230,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `faint`            | `background`    | **2.56 Fail** | **3.67 Fail** |
 | `faint`            | `sidebar`       | **2.39 Fail** | **3.90 Fail** |
 | `faint`            | `raised`        | **2.56 Fail** | **3.40 Fail** |
+| `faint`            | `subtle`        | **2.46 Fail** | **3.44 Fail** |
 | `primary_text`     | `primary`       | 17.72 Pass    | 16.12 Pass    |
 | `primary_text`     | `error`         | 6.47 Pass     | 6.40 Pass     |
 | `on_tako_blue`     | `tako_blue`     | 8.42 Pass     | 5.88 Pass     |

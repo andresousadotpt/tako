@@ -1,4 +1,4 @@
-use gpui::{Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
+use gpui::{Context, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
 use tako_protocol::method;
@@ -6,6 +6,9 @@ use tako_protocol::task::{Plan, PlanChangedReason, PlanState, StepState, Task};
 use tako_testkit::{FakeTakod, sample_task};
 
 use super::{Harness, listed_arm, ready_agent, session, type_in_composer};
+use crate::session_view::SessionView;
+
+mod loop_panel;
 
 const FOLDER: &str = "/w/sync-service";
 const REPOS: [&str; 3] = ["sync-service", "web", "api"];
@@ -88,6 +91,20 @@ fn drag(harness: &Harness, from: &'static str, to: &'static str, cx: &mut TestAp
     window.simulate_mouse_move(start + (end - start) * 0.5, held, Modifiers::none());
     window.simulate_mouse_move(end, held, Modifiers::none());
     window.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn update_view(
+    harness: &Harness,
+    cx: &mut TestAppContext,
+    change: impl FnOnce(&mut SessionView, &mut Context<SessionView>),
+) {
+    harness
+        .window(cx)
+        .update(cx, |workspace, _, cx| {
+            workspace.session_view().update(cx, change);
+        })
+        .unwrap();
     cx.run_until_parked();
 }
 

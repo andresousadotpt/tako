@@ -56,13 +56,13 @@ fn changed_meanwhile(error: &CallError) -> Option<PlanChangedReason> {
 
 fn what(tried: &Tried) -> String {
     match tried {
-        Tried::SaveStep { number, .. } => format!("save step {number}"),
-        Tried::AddStep { .. } => "add the step".to_string(),
-        Tried::MoveStep(number) => format!("move step {number}"),
-        Tried::SkipStep(number) => format!("skip step {number}"),
-        Tried::RestoreStep(number) => format!("bring back step {number}"),
-        Tried::UseSteps => "use these steps".to_string(),
-        Tried::Go => "start the plan".to_string(),
+        Tried::SaveStep { number, .. } => labels::task::save_step(*number),
+        Tried::AddStep { .. } => labels::task::ADD_THE_STEP.to_string(),
+        Tried::MoveStep(number) => labels::task::move_step(*number),
+        Tried::SkipStep(number) => labels::task::skip_step(*number),
+        Tried::RestoreStep(number) => labels::task::bring_back_step(*number),
+        Tried::UseSteps => labels::task::USE_THE_STEPS.to_string(),
+        Tried::Go => labels::task::START_THE_PLAN.to_string(),
     }
 }
 

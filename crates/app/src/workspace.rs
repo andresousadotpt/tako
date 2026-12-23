@@ -723,7 +723,7 @@ impl Workspace {
         let pane = view.side_pane().clone();
         self.close_the_editor(window, cx);
         pane.update(cx, |pane, cx| {
-            pane.put_under_the_editor(false, cx);
+            pane.cover(false, cx);
             pane.open_terminal(here.folder, cx);
         });
     }
@@ -740,7 +740,7 @@ impl Workspace {
             self.close_the_editor(window, cx);
         }
         pane.update(cx, |pane, cx| {
-            pane.put_under_the_editor(false, cx);
+            pane.cover(false, cx);
             pane.show_terminal(terminal, cx);
         });
     }

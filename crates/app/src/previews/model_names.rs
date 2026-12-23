@@ -20,6 +20,14 @@ fn takod_with_model_names() -> Arc<FakeTakod> {
             "arms": [reader],
         }),
     );
+    takod.set_reply(
+        method::AGENT_LIST,
+        json!({"agents": [claude_with_model_names(), sample_agent("codex", "Codex")]}),
+    );
+    takod
+}
+
+pub(super) fn claude_with_model_names() -> Value {
     let mut claude = sample_agent("claude-code", "Claude Code");
     claude["models"] = json!(["opus", "sonnet"]);
     claude["model_names"] = json!({
@@ -32,11 +40,7 @@ fn takod_with_model_names() -> Arc<FakeTakod> {
         "reason": "Claude Code doesn't list the model Haiku 5.5.",
     }]);
     claude["efforts"] = json!([{"model": "sonnet", "efforts": ["low", "medium", "high"]}]);
-    takod.set_reply(
-        method::AGENT_LIST,
-        json!({"agents": [claude, sample_agent("codex", "Codex")]}),
-    );
-    takod
+    claude
 }
 
 #[test]

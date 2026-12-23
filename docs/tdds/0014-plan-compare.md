@@ -370,7 +370,16 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 
 **When that arm stops,** the head says "Stopped", and the foot "The Splitter stopped before the plan was done." with **Use these steps** and **Try again**. With no step yet, it says "The Splitter stopped before it wrote a step.", with **+ Step** in place of **Use these steps**.
 
-**The loop panel** fills the right pane while the plan waits, like screen 10. It has two tables: which loop runs, with the used level marked, and the arms this loop runs, each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). **Pick another loop** and **Undo** take a callback that #43 and #47 connect. After **Go**, the pane goes back to its tabs.
+**The loop panel** fills the right pane while the plan waits, like screen 10. After **Go**, the pane goes back to its tabs. It has two tables:
+
+- **Which loop runs:** the four levels, each with its loop and who set it. The used one is marked "← used".
+- **The arms this loop runs:** each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). A model with no name says "Codex default". When a repo swaps an arm, the row names both, and says "api swaps in its own reviewer." An arm that's off for this session says so, with **Undo**.
+
+**In a pane under 460 px,** each model goes under its arm's name ([screen 175](../../design/previews/ship-a-feature/175-plan-smallest-two-panes.png)).
+
+**In a narrow window,** the tabs are **Thread** and **Loop** while the plan waits ([screens 173](../../design/previews/ship-a-feature/173-plan-narrow.png) and [174](../../design/previews/ship-a-feature/174-loop-panel-narrow.png)). The usual tabs come back after **Go**.
+
+**A terminal you open** while the plan waits takes the panel's place, with the usual tabs. The panel comes back when you open the session again.
 
 ### The compare view
 
@@ -428,6 +437,8 @@ Some controls need a call that no issue has built yet. Until then, the app shows
 | **Change** in the loop line          | Not there             | #43          |
 | The intent, the area, and the stakes | Chips with no menu    | #47          |
 | **Try again** in a stopped plan      | Not there             | #43          |
+| **Pick another loop**                | Not there             | #43          |
+| **Undo** for an arm that's off       | Not there             | #47          |
 
 ### Look
 
@@ -531,6 +542,9 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
+- **Two rows of the loop panel:** an arm that a repo's settings turn off, and an arm that two repos swap. The user hasn't approved their drawing yet.
+- **A top bar that runs out of room** in a narrow window, and what gives way first. With many folders, **Go** in the top bar doesn't fit today. The one in the plan card does.
+- **The tabs of the right pane** while the plan waits, in a wide window. Today the loop panel has no tab there.
 
 What @andresousadotpt decided on 2026-12-21:
 

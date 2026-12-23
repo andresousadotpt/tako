@@ -1,7 +1,9 @@
+use tako_protocol::agent::{Agent, model_name, shown_name};
+use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, Stakes, Step, StepChange, StepSize,
-    StepState, Task,
+    ArmOff, Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, PlanArm, Stakes, Step,
+    StepChange, StepSize, StepState, Task,
 };
 
 pub type NameOfRepo<'a> = &'a dyn Fn(&RepoId) -> String;
@@ -33,6 +35,17 @@ pub const ALL_REPOS: &str = "All repos";
 pub const CHANGE: &str = "Change";
 pub const TAKO_FOUND: &str = "tako found";
 pub const CHANGE_THE_PLAN: &str = "Tell tako what to change in the plan…";
+pub const THE_LOOP: &str = "Loop";
+pub const PICK_ANOTHER_LOOP: &str = "Pick another loop";
+pub const WHICH_LOOP_RUNS: &str = "WHICH LOOP RUNS";
+pub const ARMS_THIS_LOOP_RUNS: &str = "ARMS THIS LOOP RUNS";
+pub const USED: &str = "← used";
+pub const NO_ARM_LIMIT: &str = "No arm limit. Stop any arm from its chip while it runs.";
+pub const FIRST_MODEL_THAT_IS_SET: &str =
+    "Each arm runs on the first model that is set: the arm, the loop, the session, then yours.";
+pub const ADD_THE_STEP: &str = "add the step";
+pub const USE_THE_STEPS: &str = "use these steps";
+pub const START_THE_PLAN: &str = "start the plan";
 pub const LOW_STAKES: &str = "Low stakes";
 pub const HIGH_STAKES: &str = "High stakes";
 
@@ -95,6 +108,22 @@ pub fn arm_has_stopped(name: &str) -> String {
 
 pub fn tako_couldnt(what: &str, why: &str) -> String {
     format!("tako couldn't {what}: {why}")
+}
+
+pub fn save_step(number: usize) -> String {
+    format!("save step {number}")
+}
+
+pub fn move_step(number: usize) -> String {
+    format!("move step {number}")
+}
+
+pub fn skip_step(number: usize) -> String {
+    format!("skip step {number}")
+}
+
+pub fn bring_back_step(number: usize) -> String {
+    format!("bring back step {number}")
 }
 
 pub fn repo_is_gone(name: &str) -> String {
@@ -182,6 +211,91 @@ pub fn used_level(choice: &LoopChoice) -> Option<&LoopLevel> {
     choice.levels.iter().find(|level| level.name.is_some())
 }
 
+pub fn level_name(level: LoopSource) -> &'static str {
+    match level {
+        LoopSource::Task => "This task",
+        LoopSource::Session => "This session",
+        LoopSource::Repo => "Repo",
+        LoopSource::You => "Yours",
+    }
+}
+
+pub fn level_value(level: &LoopLevel, choice: &LoopChoice, name_of: NameOfRepo<'_>) -> String {
+    let Some(name) = &level.name else {
+        return not_set(level.from, choice);
+    };
+    let how = match (level.from, &level.repo) {
+        (LoopSource::Task, _) => "picked for this task".to_string(),
+        (LoopSource::Session, _) => "picked for this session".to_string(),
+        (LoopSource::Repo, Some(repo)) => format!("set in {} settings", name_of(repo)),
+        (LoopSource::Repo, None) => "set in the repo's settings".to_string(),
+        (LoopSource::You, _) => "your settings".to_string(),
+    };
+    format!("{} · {how}", capitalized(name))
+}
+
+fn not_set(level: LoopSource, choice: &LoopChoice) -> String {
+    match level {
+        LoopSource::Task => {
+            format!("not set · type /{} or pick in ⌘K", another_loop(choice))
+        }
+        LoopSource::Session => "not set · the loop chip in the composer".to_string(),
+        LoopSource::Repo | LoopSource::You => "not set".to_string(),
+    }
+}
+
+pub fn arm_in_the_loop(arm: &PlanArm, name_of: NameOfRepo<'_>) -> String {
+    let name = match arm.repos.len() {
+        repos if repos > 1 && arm.stage == WRITE_STAGE => {
+            format!("{} × {repos}, one per repo", arm.name)
+        }
+        _ => arm.name.clone(),
+    };
+    let swaps = arm
+        .swaps
+        .iter()
+        .map(|swap| format!("{} in {}", swap.name, name_of(&swap.repo)));
+    std::iter::once(name)
+        .chain(swaps)
+        .collect::<Vec<_>>()
+        .join("  ·  ")
+}
+
+pub fn swapped_in(arm: &PlanArm, name_of: NameOfRepo<'_>) -> Option<String> {
+    let repos: Vec<String> = arm.swaps.iter().map(|swap| name_of(&swap.repo)).collect();
+    let own = arm.name.to_lowercase();
+    match repos.as_slice() {
+        [] => None,
+        [only] => Some(format!("{only} swaps in its own {own}.")),
+        [first @ .., last] => Some(format!(
+            "{} and {last} swap in their own {own}.",
+            first.join(", ")
+        )),
+    }
+}
+
+pub fn arm_model(arm: &PlanArm, agents: &[Agent]) -> String {
+    match arm.off {
+        Some(ArmOff::Session) => "off for this session".to_string(),
+        Some(ArmOff::Repo) => "off in the repo's settings".to_string(),
+        None => super::model_and_source(
+            planned_model(&arm.model, agents),
+            arm.model.effort.clone(),
+            arm.model_from,
+        ),
+    }
+}
+
+fn planned_model(model: &ModelSetting, agents: &[Agent]) -> String {
+    match (&model.agent, &model.name) {
+        (agent, Some(id)) => {
+            model_name(agents, agent.as_deref().unwrap_or_default(), id).to_string()
+        }
+        (Some(agent), None) => format!("{} default", shown_name(agents, agent)),
+        (None, None) => super::AGENTS_DEFAULT_MODEL.to_string(),
+    }
+}
+
 fn another_loop(choice: &LoopChoice) -> &'static str {
     if choice.runs == "debug" {
         "feature"
@@ -253,6 +367,7 @@ fn working_on(task: &Task, name_of: NameOfRepo<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::task::ArmSwap;
     use tako_testkit::sample_task;
 
     use super::*;
@@ -440,5 +555,93 @@ mod tests {
             step.state = StepState::Done;
         }
         assert_eq!(compare_ready(&task, &name_of), "Compare ready");
+    }
+
+    fn values(plan: &Plan) -> Vec<String> {
+        let choice = &plan.loop_choice;
+        choice
+            .levels
+            .iter()
+            .map(|level| level_value(level, choice, &name_of))
+            .collect()
+    }
+
+    #[test]
+    fn each_level_says_what_it_sets() {
+        let mut plan = plan("plan-waiting");
+        assert_eq!(
+            values(&plan),
+            [
+                "not set · type /debug or pick in ⌘K",
+                "not set · the loop chip in the composer",
+                "Feature · set in sync-service settings",
+                "Auto · your settings",
+            ]
+        );
+        let levels = &mut plan.loop_choice.levels;
+        levels[0].name = Some("debug".to_string());
+        levels[1].name = Some("explore".to_string());
+        levels[2].name = None;
+        assert_eq!(
+            values(&plan)[..3],
+            [
+                "Debug · picked for this task",
+                "Explore · picked for this session",
+                "not set",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_arm_that_writes_says_it_runs_once_per_repo() {
+        let mut arms = plan("plan-waiting").arms;
+        assert_eq!(arm_in_the_loop(&arms[0], &name_of), "Reader");
+        assert_eq!(
+            arm_in_the_loop(&arms[2], &name_of),
+            "Writer × 3, one per repo"
+        );
+        arms[2].repos.truncate(1);
+        assert_eq!(arm_in_the_loop(&arms[2], &name_of), "Writer");
+    }
+
+    #[test]
+    fn an_arm_names_the_repos_that_swap_it() {
+        let mut reviewer = plan("plan-waiting").arms[4].clone();
+        assert_eq!(
+            arm_in_the_loop(&reviewer, &name_of),
+            "Reviewer  ·  rust-reviewer in api"
+        );
+        assert_eq!(
+            swapped_in(&reviewer, &name_of).unwrap(),
+            "api swaps in its own reviewer."
+        );
+        reviewer.swaps.push(ArmSwap {
+            repo: repo("web").unwrap(),
+            name: "web-reviewer".to_string(),
+        });
+        assert_eq!(
+            swapped_in(&reviewer, &name_of).unwrap(),
+            "api and web swap in their own reviewer."
+        );
+        reviewer.swaps.clear();
+        assert_eq!(swapped_in(&reviewer, &name_of), None);
+    }
+
+    #[test]
+    fn an_arm_says_its_model_or_why_its_off() {
+        let mut arms = plan("plan-waiting").arms;
+        assert_eq!(arm_model(&arms[0], &[]), "sonnet · low · from the arm");
+        assert_eq!(
+            arm_model(&arms[2], &[]),
+            "codex default · high · from the arm"
+        );
+        arms[2].model.agent = None;
+        assert_eq!(
+            arm_model(&arms[2], &[]),
+            "The agent's default model · high · from the arm"
+        );
+        assert_eq!(arm_model(&arms[5], &[]), "off for this session");
+        arms[5].off = Some(ArmOff::Repo);
+        assert_eq!(arm_model(&arms[5], &[]), "off in the repo's settings");
     }
 }

@@ -21,7 +21,7 @@ use crate::story_view::StoryView;
 
 mod empty;
 mod first_load;
-mod narrow;
+pub mod narrow;
 mod older;
 mod states;
 mod story;
