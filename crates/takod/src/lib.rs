@@ -26,6 +26,7 @@ mod git_host_methods;
 pub mod git_hosts;
 mod index;
 mod index_methods;
+pub mod language_servers;
 mod layout;
 mod mcp;
 mod mcp_methods;

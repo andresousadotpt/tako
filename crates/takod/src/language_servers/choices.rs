@@ -1,0 +1,125 @@
+use std::io;
+use std::path::Path;
+
+use serde_json::Value;
+use tako_protocol::language_server::{Language, OffReason, RunIn};
+use tako_protocol::storage::{FileError, RepoId};
+
+use crate::repo_settings;
+use crate::settings::SetError;
+use crate::yaml;
+
+const LANGUAGE_SERVERS: &str = "language_servers";
+const RUN_IN: &str = "run_in";
+const REPO_CODE: &str = "repo_code";
+const PROBLEM: &str = "run_in and repo_code must be off, your_folder, or everywhere.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    pub run_in: RunIn,
+    pub repo_code: RunIn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FolderKind {
+    YourFolder,
+    ArmsWorktree,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    pub has_repo: bool,
+    pub is_trusted: bool,
+    pub choice: Option<Choice>,
+    pub folder: FolderKind,
+    pub has_rust_analyzer_toml: bool,
+    pub not_accepted: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    MayRun { repo_code: bool },
+    Ask,
+    Off(OffReason),
+    Changed { path: String },
+}
+
+pub fn verdict(facts: &Facts) -> Verdict {
+    if !facts.has_repo {
+        return Verdict::Off(OffReason::NoRepo);
+    }
+    if !facts.is_trusted {
+        return Verdict::Off(OffReason::Untrusted);
+    }
+    let Some(choice) = facts.choice else {
+        return Verdict::Ask;
+    };
+    if choice.run_in == RunIn::Off {
+        return Verdict::Off(OffReason::YourChoice);
+    }
+    if !covers(choice.run_in, facts.folder) {
+        return Verdict::Off(OffReason::ArmsWorktree);
+    }
+    let repo_code = covers(choice.repo_code, facts.folder);
+    if !repo_code && facts.has_rust_analyzer_toml {
+        return Verdict::Off(OffReason::RustAnalyzerToml);
+    }
+    match &facts.not_accepted {
+        Some(path) => Verdict::Changed { path: path.clone() },
+        None => Verdict::MayRun { repo_code },
+    }
+}
+
+fn covers(chosen: RunIn, folder: FolderKind) -> bool {
+    match folder {
+        FolderKind::YourFolder => chosen >= RunIn::YourFolder,
+        FolderKind::ArmsWorktree => chosen == RunIn::Everywhere,
+    }
+}
+
+pub fn read(home: &Path, repo: &RepoId, language: Language) -> Result<Option<Choice>, FileError> {
+    let (path, values) = repo_settings::read(home, repo)?;
+    let chosen = &values[LANGUAGE_SERVERS][key(language)];
+    let scope = |name: &str| scope(&chosen[name]).ok_or_else(|| yaml::file_error(&path, PROBLEM));
+    let (run_in, repo_code) = (scope(RUN_IN)?, scope(REPO_CODE)?);
+    Ok(run_in.map(|run_in| Choice {
+        run_in,
+        repo_code: repo_code.unwrap_or_default().min(run_in),
+    }))
+}
+
+fn scope(value: &Value) -> Option<Option<RunIn>> {
+    match value {
+        Value::Bool(false) => Some(Some(RunIn::Off)),
+        value => serde_json::from_value(value.clone()).ok(),
+    }
+}
+
+pub fn write(
+    home: &Path,
+    repo: &RepoId,
+    language: Language,
+    choice: Choice,
+) -> Result<(), SetError> {
+    let change = |name: &str, chosen: RunIn| {
+        let key = [LANGUAGE_SERVERS, key(language), name].map(str::to_string);
+        serde_json::to_value(chosen)
+            .map(|value: Value| (key.to_vec(), value))
+            .map_err(|error| SetError::Write(io::Error::other(error)))
+    };
+    let changes = [
+        change(RUN_IN, choice.run_in)?,
+        change(REPO_CODE, choice.repo_code)?,
+    ];
+    repo_settings::write(home, repo, &changes)
+}
+
+fn key(language: Language) -> &'static str {
+    match language {
+        Language::Rust => "rust",
+        Language::Typescript => "typescript",
+    }
+}
+
+#[cfg(test)]
+mod tests;

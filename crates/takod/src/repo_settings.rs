@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 use tako_protocol::git_host::HostType;
-use tako_protocol::storage::{FileError, RepoId, SettingsSetParams};
+use tako_protocol::storage::{FileError, KeyPath, RepoId, SettingsSetParams};
 
 use crate::layout::SETTINGS_FILE;
 use crate::settings::{Reload, SetError, SettingsStore};
@@ -23,9 +23,26 @@ pub struct GitSettings {
     pub base_remote: Option<String>,
 }
 
-pub fn read_git(home: &Path, repo: &RepoId) -> Result<GitSettings, FileError> {
+pub fn read(home: &Path, repo: &RepoId) -> Result<(PathBuf, Value), FileError> {
     let path = settings_path(home, repo);
     let values = load(&path)?.snapshot().values;
+    Ok((path, values))
+}
+
+pub fn write(home: &Path, repo: &RepoId, changes: &[(KeyPath, Value)]) -> Result<(), SetError> {
+    let _one_write = ONE_WRITE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    create_folder(&repo_folder(home, repo)).map_err(SetError::Write)?;
+    let mut store = load(&settings_path(home, repo)).map_err(SetError::Broken)?;
+    for (key, value) in changes {
+        set(&mut store, key, value)?;
+    }
+    Ok(())
+}
+
+pub fn read_git(home: &Path, repo: &RepoId) -> Result<GitSettings, FileError> {
+    let (path, values) = read(home, repo)?;
     Ok(GitSettings {
         host: git_value(
             &path,
@@ -43,20 +60,20 @@ pub fn read_git(home: &Path, repo: &RepoId) -> Result<GitSettings, FileError> {
 }
 
 pub fn write_git(home: &Path, repo: &RepoId, settings: &GitSettings) -> Result<(), SetError> {
-    let _one_write = ONE_WRITE_AT_A_TIME
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    create_folder(&repo_folder(home, repo)).map_err(SetError::Write)?;
-    let mut store = load(&settings_path(home, repo)).map_err(SetError::Broken)?;
+    let mut changes = Vec::new();
     if let Some(host) = settings.host {
         let name =
             serde_json::to_value(host).map_err(|error| SetError::Write(io::Error::other(error)))?;
-        set(&mut store, HOST, name)?;
+        changes.push((git_key(HOST), name));
     }
     if let Some(remote) = &settings.base_remote {
-        set(&mut store, BASE_REMOTE, Value::from(remote.as_str()))?;
+        changes.push((git_key(BASE_REMOTE), Value::from(remote.as_str())));
     }
-    Ok(())
+    write(home, repo, &changes)
+}
+
+fn git_key(name: &str) -> KeyPath {
+    vec![GIT.to_string(), name.to_string()]
 }
 
 fn settings_path(home: &Path, repo: &RepoId) -> PathBuf {
@@ -81,11 +98,15 @@ fn git_value<T: serde::de::DeserializeOwned>(
     serde_json::from_value(value).map_err(|_| yaml::file_error(path, problem))
 }
 
-fn set(store: &mut SettingsStore, name: &str, value: Value) -> Result<(), SetError> {
-    let shown = store.snapshot().values[GIT][name].clone();
+fn set(store: &mut SettingsStore, key: &KeyPath, value: &Value) -> Result<(), SetError> {
+    let values = store.snapshot().values;
+    let shown = key
+        .iter()
+        .fold(&values, |value, name| &value[name.as_str()])
+        .clone();
     let change = SettingsSetParams {
-        key: vec![GIT.to_string(), name.to_string()],
-        value,
+        key: key.clone(),
+        value: value.clone(),
         shown,
     };
     store.write(&change).map(drop)

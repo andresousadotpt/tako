@@ -360,7 +360,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 **When a server may start.** All of these must hold:
 
 1. The folder belongs to a repo, so it has a repo ID. Without one, tako has no place to keep your choice. The status line says "rust-analyzer is off. It needs a git repo with a commit", with no button ([screen 167](../../design/previews/editor/167-language-server-no-repo.png)).
-2. Its trust state isn't `untrusted` or `changed`.
+2. Its trust state isn't `untrusted` or `changed`. An arm's worktree has the state of your folder.
 3. Your choice covers this language and this folder.
 4. You accepted every program file in this folder.
 5. When the repo's own code is off, the folder has no `rust-analyzer.toml`.
@@ -369,11 +369,13 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 #### Program files
 
-Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, and `rust-analyzer.toml`, in any folder of the repo. TypeScript has none.
+Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, and `rust-analyzer.toml`, in any folder of the repo. A file that a Cargo config includes is a program file too, and so is one that it includes in turn. TypeScript has none.
 
 - **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
 - **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)).
-- **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ.
+- **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ. It always reads them in the folder where the server runs.
+- **Git-ignored files count too,** and so does the file that a link points to.
+- **A program file that tako can't show you keeps the server off.** You can't accept it, and the choice says why: it's outside the repo, a broken link, over 64 KiB, not text, or a Cargo config that tako can't read. The same goes for a repo with more than 200 program files, or with too much text in them.
 
 #### What tako sends
 
