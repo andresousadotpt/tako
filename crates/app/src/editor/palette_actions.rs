@@ -3,10 +3,11 @@ use gpui_kit_assets::IconName;
 
 use crate::actions::{
     FindUses, Fold, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    ShowSymbols, Unfold,
+    NextProblem, PreviousProblem, ShowProblems, ShowSymbols, Unfold,
 };
 use crate::editor::labels;
 use crate::editor::language_server::go_to::wanted_by;
+use crate::editor::language_server::problems::Neighbor;
 use crate::editor::view::EditorView;
 use crate::palette::registry::{OpenCode, PaletteAction, When};
 
@@ -54,6 +55,27 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         action: || Box::new(ShowSymbols),
     },
     PaletteAction {
+        name: labels::PROBLEMS_LIST,
+        keywords: &["errors", "warnings", "diagnostics"],
+        icon: IconName::TriangleAlert,
+        when: When::WhereProblemsShow,
+        action: || Box::new(ShowProblems),
+    },
+    PaletteAction {
+        name: labels::NEXT_PROBLEM,
+        keywords: &["error", "warning"],
+        icon: IconName::ArrowDown,
+        when: When::WhereProblemsShow,
+        action: || Box::new(NextProblem),
+    },
+    PaletteAction {
+        name: labels::PREVIOUS_PROBLEM,
+        keywords: &["error", "warning"],
+        icon: IconName::ArrowUp,
+        when: When::WhereProblemsShow,
+        action: || Box::new(PreviousProblem),
+    },
+    PaletteAction {
         name: labels::FOLD,
         keywords: &["collapse"],
         icon: IconName::FoldVertical,
@@ -82,6 +104,7 @@ impl EditorView {
             has_symbols: file.has_symbols(),
             can_fold: self.can_fold(cx),
             can_unfold: self.can_unfold(cx),
+            lists_problems: self.lists_problems(cx),
         })
     }
 
@@ -96,6 +119,12 @@ impl EditorView {
             self.go_to_from_here(wanted, window, cx);
         } else if action.partial_eq(&ShowSymbols) {
             self.open_the_tree(window, cx);
+        } else if action.partial_eq(&ShowProblems) {
+            self.open_the_problems(window, cx);
+        } else if action.partial_eq(&NextProblem) {
+            self.step_to_a_problem(Neighbor::Next, window, cx);
+        } else if action.partial_eq(&PreviousProblem) {
+            self.step_to_a_problem(Neighbor::Previous, window, cx);
         } else if action.partial_eq(&Fold) {
             self.fold_here(window, cx);
         } else if action.partial_eq(&Unfold) {

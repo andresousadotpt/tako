@@ -2,6 +2,7 @@ mod answers;
 pub mod check;
 pub mod choices;
 mod client;
+mod closed_files;
 mod documents;
 mod found_places;
 mod installed;

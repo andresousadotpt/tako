@@ -22,6 +22,8 @@ pub mod model_cell;
 pub mod pin;
 pub mod pinned;
 pub mod place_list;
+pub mod problem_card;
+pub mod problem_row;
 pub mod pull_request_chip;
 pub mod question;
 pub mod radio_list;

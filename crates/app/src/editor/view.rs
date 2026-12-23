@@ -17,7 +17,9 @@ use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::language_server::{FilePlace, TextPlace};
 use tako_protocol::types::SessionId;
 
-use crate::actions::{Fold, GoBackAFile, SaveFile, ShowSymbols, Unfold};
+use crate::actions::{
+    Fold, GoBackAFile, NextProblem, PreviousProblem, SaveFile, ShowProblems, ShowSymbols, Unfold,
+};
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
 use crate::editor::file_store::{self, CantOpen, CantSave, DiskFile};
@@ -28,6 +30,7 @@ use crate::editor::labels;
 use crate::editor::language_server::LanguageTools;
 use crate::editor::language_server::go_to::place_actions;
 use crate::editor::language_server::places::{offset_of, position_of};
+use crate::editor::language_server::problems::{Neighbor, ProblemTarget};
 use crate::editor::menu::OpenMenu;
 use crate::editor::on_disk::look_again;
 use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, shown_path};
@@ -71,10 +74,20 @@ struct Opening {
     direction: Direction,
 }
 
-#[derive(Default, Clone, Copy)]
-struct Target {
-    at: Option<TextPlace>,
-    lit_bytes: usize,
+#[derive(Default)]
+pub(super) struct Target {
+    pub at: Option<TextPlace>,
+    pub kind: TargetKind,
+}
+
+#[derive(Default)]
+pub(super) enum TargetKind {
+    #[default]
+    Place,
+    Name {
+        bytes: usize,
+    },
+    Problem(Box<ProblemTarget>),
 }
 
 pub(super) struct Failure<'a> {
@@ -262,7 +275,10 @@ impl EditorView {
             line: line.saturating_sub(1),
             column: 0,
         });
-        let target = Target { at, lit_bytes: 0 };
+        let target = Target {
+            at,
+            kind: TargetKind::Place,
+        };
         self.open_file(&file.path, target, Direction::Forward, window, cx);
     }
 
@@ -274,7 +290,7 @@ impl EditorView {
     ) {
         let target = Target {
             at: Some(place.at),
-            lit_bytes: 0,
+            kind: TargetKind::Place,
         };
         self.open_file(&place.path, target, Direction::Forward, window, cx);
     }
@@ -287,9 +303,55 @@ impl EditorView {
     ) {
         let target = Target {
             at: Some(place.at),
-            lit_bytes: (place.name.end - place.name.start) as usize,
+            kind: TargetKind::Name {
+                bytes: (place.name.end - place.name.start) as usize,
+            },
         };
         self.open_file(&place.path, target, Direction::Forward, window, cx);
+    }
+
+    pub(super) fn open_or_stay(
+        &mut self,
+        path: &Path,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        let is_shown = self.shown_file().is_some_and(|file| file.key.path == path);
+        if !is_shown {
+            self.open_file(path, target, Direction::Forward, window, cx);
+            return;
+        }
+        self.openings += 1;
+        self.menu = None;
+        self.go_to_the_target(target, window, cx);
+        self.focus_the_text(window, cx);
+    }
+
+    fn go_to_the_target(
+        &mut self,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        self.unlight_the_name(cx);
+        let (Some(at), Some(file)) = (target.at, self.shown_file()) else {
+            return;
+        };
+        let start = file.text.clone().update(cx, |text, cx| {
+            let position = position_of(text.text(), at);
+            text.unfold_at(position, cx);
+            text.set_cursor_position(position, window, cx);
+            offset_of(text.text(), at)
+        });
+        match target.kind {
+            TargetKind::Place => {}
+            TargetKind::Name { bytes } if bytes > 0 => {
+                self.light_the_name(start..start + bytes, cx);
+            }
+            TargetKind::Name { .. } => {}
+            TargetKind::Problem(problem) => self.arrived_at_a_problem(*problem, window, cx),
+        }
     }
 
     fn open_file(
@@ -360,19 +422,7 @@ impl EditorView {
         };
         self.change_to(opening.session, shown, opening.direction);
         self.menu = None;
-        self.unlight_the_name(cx);
-        if let (Some(at), Some(file)) = (opening.target.at, self.shown_file()) {
-            let start = file.text.clone().update(cx, |text, cx| {
-                let position = position_of(text.text(), at);
-                text.unfold_at(position, cx);
-                text.set_cursor_position(position, window, cx);
-                offset_of(text.text(), at)
-            });
-            let lit_bytes = opening.target.lit_bytes;
-            if lit_bytes > 0 {
-                self.light_the_name(start..start + lit_bytes, cx);
-            }
-        }
+        self.go_to_the_target(opening.target, window, cx);
         self.come_to_the_front(window, cx);
         self.watch(cx);
     }
@@ -412,6 +462,7 @@ impl EditorView {
         self.is_expanded = false;
         self.menu = None;
         self.forget_the_list(cx);
+        self.forget_the_problem_list();
         cx.notify();
     }
 
@@ -577,6 +628,22 @@ impl EditorView {
         self.shown.get(self.session.as_ref()?)
     }
 
+    pub(super) fn session(&self) -> Option<&SessionId> {
+        self.session.as_ref()
+    }
+
+    pub(super) fn path_that_cant_open(&self) -> Option<&Path> {
+        match self.shown_now()? {
+            Shown::CantOpen(file) => Some(&file.path),
+            Shown::File(_) => None,
+        }
+    }
+
+    pub(super) fn compares_the_shown_file(&self) -> bool {
+        let file = self.shown_file();
+        file.is_some_and(|file| file.compare.is_some())
+    }
+
     pub(super) fn is_in_session(&self, session: &SessionId) -> bool {
         self.session.as_ref() == Some(session)
     }
@@ -642,6 +709,7 @@ impl EditorView {
                 cx,
             ))
             .children(self.render_list(cx))
+            .children(self.render_problems(cx))
     }
 
     fn render_file(&self, file: &OpenFile, cx: &Context<EditorView>) -> gpui::Div {
@@ -687,6 +755,7 @@ impl EditorView {
             .children(self.disk_banner(file, cx))
             .child(self.render_text(file, cx))
             .children(self.render_list(cx))
+            .children(self.render_problems(cx))
             .child(
                 status_line(place_in_the_text, note, cx)
                     .debug_selector(|| "editor-status".to_string()),
@@ -802,6 +871,7 @@ fn ask_button(id: &'static str, cx: &Context<EditorView>) -> Stateful<Div> {
 
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
+        self.refresh_the_problems(cx);
         let content = match self.shown_now() {
             Some(Shown::File(key)) => self.files.get(key).map(|file| self.render_file(file, cx)),
             Some(Shown::CantOpen(file)) => Some(self.render_cant_open(file, cx)),
@@ -827,6 +897,15 @@ impl Render for EditorView {
             .on_action(
                 cx.listener(|view, _: &ShowSymbols, window, cx| view.toggle_the_tree(window, cx)),
             )
+            .on_action(cx.listener(|view, _: &ShowProblems, window, cx| {
+                view.open_the_problems(window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &NextProblem, window, cx| {
+                view.step_to_a_problem(Neighbor::Next, window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &PreviousProblem, window, cx| {
+                view.step_to_a_problem(Neighbor::Previous, window, cx);
+            }))
             .on_action(cx.listener(|view, _: &Fold, window, cx| view.fold_here(window, cx)))
             .on_action(cx.listener(|view, _: &Unfold, _, cx| view.unfold_here(cx)))
             .capture_key_down(
@@ -838,6 +917,7 @@ impl Render for EditorView {
             .size_full()
             .bg(hsla(cx.palette().background))
             .children(self.render_hover_card(window, cx))
+            .children(self.render_problem_card(window, cx))
             .children(self.render_card(cx))
             .children(self.menu.as_ref().map(|menu| menu.render(cx)))
     }

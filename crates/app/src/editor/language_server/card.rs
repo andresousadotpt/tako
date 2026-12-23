@@ -1,12 +1,13 @@
 use std::path::Path;
 
 use gpui::{
-    AnyElement, App, AppContext, ClipboardItem, Context, Div, EventEmitter, FocusHandle,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString, Styled, Task,
-    Window, div, px,
+    AnyElement, App, AppContext, ClickEvent, ClipboardItem, Context, Div, EventEmitter,
+    FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString,
+    Styled, Task, Window, div, px,
 };
 use tako_protocol::language_server::{
-    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams, ServerState,
+    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    ServerState,
 };
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::{CallError, code};
@@ -22,7 +23,7 @@ use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::{EditorView, Failure};
 use crate::editor::who::who_wrote;
 use crate::parts::repo_badge::repo_name;
-use crate::parts::status_line::{StatusNote, status_button};
+use crate::parts::status_line::{OnClick, StatusNote, status_button};
 use crate::theme::{TakoTheme, hsla};
 
 const STATUS_LINE: f32 = 24.;
@@ -101,16 +102,27 @@ impl EditorView {
         if let Some(asked) = found_none.filter(|asked| asked.file == file.key) {
             return Some(ServerNote::plain(labels::found_none(asked.kind)));
         }
-        let link = self.shown_link()?;
+        self.shown_link()?;
         if !self.language.shown.is_connected {
             return Some(ServerNote::plain(labels::WAITING_FOR_TAKOD));
         }
-        let server = self.shown_server(cx)?;
+        if let Some(which) = self.which_problem() {
+            return Some(which);
+        }
+        Some(self.note_about(self.shown_server(cx)?, file, cx))
+    }
+
+    pub(super) fn note_about(
+        &self,
+        server: &LanguageServer,
+        file: &OpenFile,
+        cx: &App,
+    ) -> ServerNote {
         let changed_by = server
             .file
             .as_deref()
             .and_then(|changed| self.who_wrote(file, changed, cx));
-        Some(server_note(server, changed_by.as_deref(), &link.problems))
+        server_note(server, changed_by.as_deref(), self.problem_count())
     }
 
     pub(in crate::editor) fn language_note(
@@ -129,6 +141,12 @@ impl EditorView {
             tone: note.tone,
             command: note.command.map(SharedString::from),
             button,
+            on_click: note.opens_the_problems.then(|| {
+                let open = cx.listener(|view, _: &ClickEvent, window, cx| {
+                    view.open_the_problems(window, cx);
+                });
+                Box::new(open) as OnClick
+            }),
         })
     }
 
@@ -162,7 +180,7 @@ impl EditorView {
         Some(arm.to_string())
     }
 
-    fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<EditorView>) {
+    pub(super) fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<EditorView>) {
         match act {
             Act::Choose | Act::Change => self.open_card(Kind::Choice, window, cx),
             Act::ReviewTheFile => self.open_card(Kind::Review, window, cx),
@@ -419,6 +437,7 @@ impl EditorView {
     }
 
     pub(super) fn close_what_belongs_to_another_file(&mut self, cx: &App) {
+        self.leave_a_problem_you_moved_from(cx);
         let shown = self.shown_file().map(|file| &file.key);
         let is_shown = |file: &FileKey| shown == Some(file);
         let keeps_the_card = self
@@ -459,9 +478,15 @@ impl EditorView {
             cx.stop_propagation();
             self.close_hover_card(cx);
             self.close_card(window, cx);
+        } else if self.shows_a_problem_card() {
+            cx.stop_propagation();
+            self.close_the_problem_card(cx);
         } else if self.shown_list().is_some() {
             cx.stop_propagation();
             self.close_list(window, cx);
+        } else if self.shows_the_problem_list() {
+            cx.stop_propagation();
+            self.close_the_problems(window, cx);
         }
     }
 

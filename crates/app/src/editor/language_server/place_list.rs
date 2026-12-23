@@ -104,6 +104,7 @@ impl EditorView {
         cx: &mut Context<EditorView>,
     ) {
         self.unlight_the_name(cx);
+        self.forget_the_problem_list();
         self.language.list = Some(PlaceList {
             asked,
             kind,
@@ -150,16 +151,24 @@ impl EditorView {
     }
 
     pub(super) fn show_the_caret_and_focus_the_rows(
-        &mut self,
+        &self,
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
-        self.focus_the_rows(window, cx);
-        cx.on_next_frame(window, |view, window, cx| {
-            let has_focus = view
-                .shown_list()
-                .is_some_and(|list| list.focus.is_focused(window));
-            if !has_focus {
+        if let Some(list) = self.shown_list().filter(|list| list.found().is_some()) {
+            self.focus_and_show_the_caret(list.focus.clone(), window, cx);
+        }
+    }
+
+    pub(super) fn focus_and_show_the_caret(
+        &self,
+        rows: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        rows.focus(window, cx);
+        cx.on_next_frame(window, move |view, window, cx| {
+            if !rows.is_focused(window) {
                 return;
             }
             if let Some(file) = view.shown_file() {
@@ -168,14 +177,8 @@ impl EditorView {
                     state.set_cursor_position(caret, window, cx);
                 });
             }
-            view.focus_the_rows(window, cx);
+            rows.focus(window, cx);
         });
-    }
-
-    fn focus_the_rows(&self, window: &mut Window, cx: &mut Context<EditorView>) {
-        if let Some(list) = self.shown_list().filter(|list| list.found().is_some()) {
-            list.focus.focus(window, cx);
-        }
     }
 
     pub(super) fn found_list_mut(&mut self) -> Option<&mut Found> {

@@ -32,8 +32,12 @@ fn settings(language: Language, repo_code: bool) -> Value {
     }
 }
 
-pub fn takes_saves(language: Language, repo_code: bool) -> bool {
+pub fn checks_the_whole_repo(language: Language, repo_code: bool) -> bool {
     language == Language::Rust && repo_code
+}
+
+pub fn takes_saves(language: Language, repo_code: bool) -> bool {
+    checks_the_whole_repo(language, repo_code)
 }
 
 pub fn sends_problems_only_when_asked(language: Language) -> bool {

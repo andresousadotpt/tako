@@ -1,8 +1,7 @@
-use tako_protocol::language_server::{
-    Language, LanguageServer, OffReason, Problem, ServerState, Severity,
-};
+use tako_protocol::language_server::{Language, LanguageServer, OffReason, ServerState};
 
 use super::labels;
+use super::problems::ProblemCount;
 use crate::parts::status_line::StatusTone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +20,7 @@ pub struct ServerNote {
     pub tone: StatusTone,
     pub command: Option<String>,
     pub act: Option<Act>,
+    pub opens_the_problems: bool,
 }
 
 impl Act {
@@ -42,6 +42,7 @@ impl ServerNote {
             tone: StatusTone::Plain,
             command: None,
             act: None,
+            opens_the_problems: false,
         }
     }
 
@@ -52,15 +53,22 @@ impl ServerNote {
         }
     }
 
-    fn toned(self, tone: StatusTone) -> ServerNote {
+    pub fn toned(self, tone: StatusTone) -> ServerNote {
         ServerNote { tone, ..self }
+    }
+
+    pub fn that_opens_the_problems(self) -> ServerNote {
+        ServerNote {
+            opens_the_problems: true,
+            ..self
+        }
     }
 }
 
 pub fn server_note(
     server: &LanguageServer,
     changed_by: Option<&str>,
-    problems: &[Problem],
+    problems: ProblemCount,
 ) -> ServerNote {
     let name = labels::name(server.language);
     match server.state {
@@ -144,25 +152,21 @@ fn not_installed_note(server: &LanguageServer) -> ServerNote {
     }
 }
 
-fn running_note(server: &LanguageServer, problems: &[Problem]) -> ServerNote {
-    let count = labels::problem_count(problems.len());
+fn running_note(server: &LanguageServer, problems: ProblemCount) -> ServerNote {
+    let count = labels::problem_count(problems.all);
     let checks_nothing = server.language == Language::Rust && !server.repo_code;
-    let has_an_error = problems
-        .iter()
-        .any(|problem| problem.severity == Severity::Error);
-    match (problems.len(), checks_nothing) {
+    let note = match (problems.all, checks_nothing) {
         (0, true) => ServerNote::plain(format!("{count} · cargo check is off")),
         (0, false) => ServerNote::plain(count).toned(StatusTone::Good),
-        (_, _) if has_an_error => ServerNote::plain(count).toned(StatusTone::Bad),
+        (_, _) if problems.has_an_error => ServerNote::plain(count).toned(StatusTone::Bad),
         (_, _) => ServerNote::plain(count).toned(StatusTone::Warning),
-    }
+    };
+    note.that_opens_the_problems()
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-
-    use tako_protocol::language_server::TextPlace;
 
     use super::*;
 
@@ -188,7 +192,7 @@ mod tests {
     }
 
     fn shown(server: &LanguageServer) -> (String, Option<&'static str>) {
-        let note = server_note(server, None, &[]);
+        let note = server_note(server, None, ProblemCount::default());
         (note.text, note.act.map(|act| act.label()))
     }
 
@@ -251,7 +255,7 @@ mod tests {
             file: Some(PathBuf::from("native/rust-toolchain.toml")),
             ..server(Language::Rust, ServerState::Changed)
         };
-        let text = |by| server_note(&server, by, &[]).text;
+        let text = |by| server_note(&server, by, ProblemCount::default()).text;
         assert_eq!(
             text(Some("Writer")),
             "rust-analyzer is off. Writer changed rust-toolchain.toml"
@@ -268,7 +272,7 @@ mod tests {
             install: Some("npm install -g typescript".to_string()),
             ..server(Language::Typescript, ServerState::NotInstalled)
         };
-        let note = server_note(&server, None, &[]);
+        let note = server_note(&server, None, ProblemCount::default());
         assert_eq!(note.text, "TypeScript 7 isn't installed");
         assert_eq!(note.command.as_deref(), Some("npm install -g typescript"));
         let copy = Act::Copy("npm install -g typescript".to_string());
@@ -284,7 +288,7 @@ mod tests {
             ..rust.clone()
         };
         let note = |server: &LanguageServer| {
-            let note = server_note(server, None, &[]);
+            let note = server_note(server, None, ProblemCount::default());
             (note.text, note.tone)
         };
         assert_eq!(
@@ -301,27 +305,28 @@ mod tests {
 
     #[test]
     fn the_count_is_red_only_when_a_problem_is_an_error() {
-        let problem = |severity| Problem {
-            start: TextPlace { line: 0, column: 0 },
-            end: TextPlace { line: 0, column: 1 },
-            severity,
-            message: "This is a problem.".to_string(),
-        };
         let rust = server(Language::Rust, ServerState::Running);
-        let note = |severities: &[Severity]| {
-            let problems: Vec<Problem> = severities.iter().copied().map(problem).collect();
-            let note = server_note(&rust, None, &problems);
+        let note = |all, has_an_error| {
+            let problems = ProblemCount { all, has_an_error };
+            let note = server_note(&rust, None, problems);
             (note.text, note.tone)
         };
         let warning = ("1 problem".to_string(), StatusTone::Warning);
-        assert_eq!(note(&[Severity::Warning]), warning);
-        let error = ("2 problems".to_string(), StatusTone::Bad);
-        assert_eq!(note(&[Severity::Warning, Severity::Error]), error);
+        assert_eq!(note(1, false), warning);
+        let error = ("1,200 problems".to_string(), StatusTone::Bad);
+        assert_eq!(note(1_200, true), error);
     }
 
     #[test]
     fn a_server_that_works_waits_or_stopped_says_so() {
-        let text = |state| server_note(&server(Language::Rust, state), None, &[]).text;
+        let text = |state| {
+            server_note(
+                &server(Language::Rust, state),
+                None,
+                ProblemCount::default(),
+            )
+            .text
+        };
         assert_eq!(
             text(ServerState::Starting),
             "rust-analyzer is reading the repo…"

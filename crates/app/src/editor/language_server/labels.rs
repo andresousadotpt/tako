@@ -13,6 +13,7 @@ pub const TRY_AGAIN: &str = "Try again";
 pub const SAVE: &str = "Save";
 pub const READY: &str = "Language server ready";
 pub const WAITING_FOR_TAKOD: &str = "Waiting for takod…";
+pub const NO_SERVER_RUNS: &str = "No language server is running";
 pub const WHERE_IT_RUNS: &str = "Where it runs";
 pub const THE_REPOS_OWN_CODE: &str = "Run the repo's own code";
 pub const CHANGE_IT_LATER: &str = "You can change this later, here or in Repos.";
@@ -112,7 +113,7 @@ pub fn used_in(places: usize) -> String {
     }
 }
 
-fn grouped(count: usize) -> String {
+pub fn grouped(count: usize) -> String {
     thousands(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
@@ -124,7 +125,7 @@ pub fn problem_count(problems: usize) -> String {
     match problems {
         0 => "No problems".to_string(),
         1 => "1 problem".to_string(),
-        problems => format!("{problems} problems"),
+        problems => format!("{} problems", grouped(problems)),
     }
 }
 

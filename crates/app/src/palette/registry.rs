@@ -20,6 +20,7 @@ pub enum When {
     InAFileWithSymbols,
     OnABlockToFold,
     OnAFoldedBlock,
+    WhereProblemsShow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,7 @@ pub struct OpenCode {
     pub has_symbols: bool,
     pub can_fold: bool,
     pub can_unfold: bool,
+    pub lists_problems: bool,
 }
 
 pub struct PaletteAction {
@@ -71,6 +73,7 @@ impl OpenCode {
             When::InAFileWithSymbols => (self.has_symbols, labels::ONLY_WHERE_TAKO_LISTS_SYMBOLS),
             When::OnABlockToFold => (self.can_fold, labels::NOTHING_TO_FOLD),
             When::OnAFoldedBlock => (self.can_unfold, labels::NOTHING_TO_UNFOLD),
+            When::WhereProblemsShow => (self.lists_problems, labels::NO_LANGUAGE_SERVER_IS_RUNNING),
             When::OnRustCode if !self.is_rust => (false, labels::ONLY_IN_A_RUST_FILE),
             _ => (self.a_server_answers, labels::NO_LANGUAGE_SERVER_IS_RUNNING),
         };
@@ -104,7 +107,8 @@ impl When {
             | When::OnRustCode
             | When::InAFileWithSymbols
             | When::OnABlockToFold
-            | When::OnAFoldedBlock => match now.open_code {
+            | When::OnAFoldedBlock
+            | When::WhereProblemsShow => match now.open_code {
                 Some(code) => code.blocked(self).map(str::to_string),
                 None => Some(labels::OPEN_A_FILE_FIRST.to_string()),
             },
@@ -150,7 +154,7 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    const NEEDS_A_SESSION: [When; 10] = [
+    const NEEDS_A_SESSION: [When; 11] = [
         When::TakesAFolder,
         When::HasAnArm,
         When::ArmRunning,
@@ -161,6 +165,7 @@ mod tests {
         When::InAFileWithSymbols,
         When::OnABlockToFold,
         When::OnAFoldedBlock,
+        When::WhereProblemsShow,
     ];
 
     const RUST_CODE: OpenCode = OpenCode {
@@ -169,6 +174,7 @@ mod tests {
         has_symbols: true,
         can_fold: true,
         can_unfold: true,
+        lists_problems: true,
     };
 
     fn in_a_session() -> Now {
@@ -304,6 +310,7 @@ mod tests {
             has_symbols: false,
             can_fold: false,
             can_unfold: false,
+            lists_problems: false,
         };
         let shown = |when, open_code| {
             let now = Now {
@@ -319,6 +326,7 @@ mod tests {
             ),
             (When::OnABlockToFold, "Nothing to fold here"),
             (When::OnAFoldedBlock, "Nothing to unfold here"),
+            (When::WhereProblemsShow, "No language server is running"),
         ] {
             assert_eq!(shown(when, None).as_deref(), Some("Open a file first"));
             assert_eq!(shown(when, Some(nothing)).as_deref(), Some(missing));

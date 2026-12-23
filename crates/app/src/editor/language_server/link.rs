@@ -10,8 +10,8 @@ use gpui_component::highlighter::{Diagnostic, DiagnosticSeverity};
 use gpui_component::input::{EditorState, InputEdit, InputEditsEvent};
 use tako_protocol::CallError;
 use tako_protocol::language_server::{
-    Language, LanguageServer, LanguageServerEditParams, LanguageServerOpenParams,
-    LanguageServerProblems, Problem, ServerState, Severity,
+    Language, LanguageServer, LanguageServerEditParams, LanguageServerOpenParams, Problem,
+    ServerState, Severity,
 };
 
 use super::Shown;
@@ -29,7 +29,6 @@ const BETWEEN_TWO_EDITS: Duration = Duration::from_millis(50);
 pub struct Link {
     pub(super) sync: TextSync,
     pub(super) server: Option<ServerKey>,
-    pub(super) problems: Vec<Problem>,
     pub(super) lookups: Lookups,
     owner: Option<Owner>,
     waiting: Vec<oneshot::Sender<i32>>,
@@ -57,6 +56,10 @@ impl Link {
         self.owner
             .as_ref()
             .is_some_and(|owner| owner.file == file.key && owner.text == file.text.entity_id())
+    }
+
+    pub(super) fn has_an_owner(&self) -> bool {
+        self.owner.is_some()
     }
 
     pub(super) fn when_sent(&mut self) -> oneshot::Receiver<i32> {
@@ -109,7 +112,8 @@ impl EditorView {
             self.link_the_shown_file(key, text, cx);
         }
         let files = &self.files;
-        for link in self.language.links.values_mut() {
+        let mut closed = Vec::new();
+        for (path, link) in &mut self.language.links {
             let is_open = link
                 .owner
                 .as_ref()
@@ -118,7 +122,11 @@ impl EditorView {
             if !is_open && link.owner.take().is_some() {
                 link.sync.close();
                 link.wake();
+                closed.push(path.clone());
             }
+        }
+        for file in closed {
+            self.forget_the_problems_of(&file, cx);
         }
         self.close_what_belongs_to_another_file(cx);
     }
@@ -148,16 +156,19 @@ impl EditorView {
                 view.text_edited(&edited, event.edits(), cx);
             }),
         };
+        if self.language.links.contains_key(&path) {
+            self.forget_the_problems_of(&path, cx);
+        }
         let link = self
             .language
             .links
             .entry(path.clone())
-            .or_insert_with(|| new_link(path, cx));
+            .or_insert_with(|| new_link(path.clone(), cx));
         link.owner = Some(owner);
-        link.problems.clear();
         link.lookups = Lookups::default();
         link.sync.open_again();
         link.wake();
+        self.underline_what_is_known(&path, cx);
     }
 
     fn text_edited(
@@ -168,6 +179,7 @@ impl EditorView {
     ) {
         self.language.hover = None;
         self.end_what_you_asked_in(path);
+        self.leave_a_problem_in(path);
         self.unlight_the_name(cx);
         if let Some(link) = self.language.links.get_mut(path) {
             let edits = edits.iter().map(|(edit, after)| edit_of(edit, after));
@@ -193,6 +205,7 @@ impl EditorView {
         let is_connected = state == LinkState::Connected;
         if is_connected && self.language.linked_at != Some(generation) {
             self.language.linked_at = Some(generation);
+            self.keep_only_problems_of_open_texts();
             for link in self.language.links.values_mut() {
                 link.server = None;
                 link.lookups = Lookups::default();
@@ -359,35 +372,30 @@ impl EditorView {
         }
     }
 
-    fn found_problems(&mut self, found: &LanguageServerProblems, cx: &mut Context<EditorView>) {
-        let Some(link) = self.language.links.get_mut(&found.path) else {
+    pub(super) fn sent_version_of(&self, file: &Path) -> Option<i32> {
+        let link = self.language.links.get(file)?;
+        link.has_an_owner().then(|| link.sync.sent_version())?
+    }
+
+    pub(super) fn underline(
+        &self,
+        file: &Path,
+        problems: &[Problem],
+        cx: &mut Context<EditorView>,
+    ) {
+        let link = self.language.links.get(file);
+        let owner = link.and_then(|link| link.owner.as_ref());
+        let Some(file) = owner.and_then(|owner| self.files.get(&owner.file)) else {
             return;
         };
-        let Some(file) = link
-            .owner
-            .as_ref()
-            .and_then(|owner| self.files.get(&owner.file))
-        else {
-            return;
-        };
-        if link.sync.sent_version() != Some(found.version) {
-            return;
-        }
-        link.problems.clone_from(&found.problems);
         file.text.clone().update(cx, |state, cx| {
             let text = state.text().clone();
             if let Some(shown) = state.diagnostics_mut() {
                 shown.reset(&text);
-                shown.extend(
-                    found
-                        .problems
-                        .iter()
-                        .map(|problem| diagnostic(problem, &text)),
-                );
+                shown.extend(problems.iter().map(|problem| diagnostic(problem, &text)));
             }
             cx.notify();
         });
-        cx.notify();
     }
 }
 
@@ -410,7 +418,6 @@ fn new_link(path: PathBuf, cx: &mut Context<EditorView>) -> Link {
     Link {
         sync: TextSync::new(),
         server: None,
-        problems: Vec::new(),
         lookups: Lookups::default(),
         owner: None,
         waiting: Vec::new(),

@@ -108,7 +108,7 @@ impl Project {
     fn problems_of(&self, version: i32) -> LanguageServerProblems {
         loop {
             let found = self.editor.next_problems();
-            if found.version == version {
+            if found.version == Some(version) {
                 return found;
             }
         }
@@ -175,6 +175,7 @@ fn tsc_shows_the_problems_of_your_unsaved_text_and_of_other_files() {
         (found[0].start, found[0].severity),
         (place(1, 6), Severity::Error)
     );
+    assert_eq!(found[0].code.as_deref(), Some("2345"));
 
     std::fs::write(&tools, "export function delay(_: string) {}\n").unwrap();
     assert_eq!(project.problems_of(2).problems, []);

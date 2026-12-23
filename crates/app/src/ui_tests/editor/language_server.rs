@@ -17,6 +17,7 @@ mod hover;
 mod list;
 mod menu;
 mod palette;
+mod problems;
 mod same_symbol;
 mod symbols;
 mod sync;

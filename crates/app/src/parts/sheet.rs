@@ -4,6 +4,7 @@ use gpui::{
     App, AppContext, Bounds, Context, Div, IntoElement, ParentElement, Render, SharedString,
     Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
+use tako_protocol::language_server::Severity;
 use tako_protocol::story::{Why, WhyFrom};
 use tako_protocol::trust::{DiffLine, LineChange};
 
@@ -28,6 +29,8 @@ use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::pin::{PinText, pin};
 use crate::parts::place_list::{self, PlaceLine};
+use crate::parts::problem_card::problem_card;
+use crate::parts::problem_row::{ProblemLine, problem_row};
 use crate::parts::pull_request_chip::pull_request_chip;
 use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
@@ -115,6 +118,7 @@ impl Render for PartsSheet {
             .child(editor_parts(cx))
             .child(language_server_parts(cx))
             .child(places(cx))
+            .child(problems(cx))
             .child(trees(cx))
     }
 }
@@ -538,6 +542,7 @@ fn language_server_parts(cx: &App) -> Div {
             tone,
             command: command.map(SharedString::from),
             button: Some(button),
+            on_click: None,
         };
         status_line("Ln 1, Col 1".into(), Some(note), cx)
     };
@@ -596,9 +601,9 @@ fn language_server_parts(cx: &App) -> Div {
 
 fn places(cx: &App) -> Div {
     let title = |count: Option<&'static str>| {
-        let close = place_list::close_button(cx);
+        let close = place_list::close_button("sheet-close-places", cx);
         let count = count.map(SharedString::from);
-        place_list::head("Uses of", "sleep".into(), count, close, cx)
+        place_list::head("Uses of", Some("sleep".into()), count, close, cx)
     };
     let line = |number: &'static str, text: &'static str, is_picked| {
         let start = text.find("sleep").unwrap_or_default();
@@ -653,6 +658,54 @@ fn places(cx: &App) -> Div {
             .child(shown(
                 title(None),
                 place_list::message(failed, cx).into_any_element(),
+            )),
+        cx,
+    )
+}
+
+fn problems(cx: &App) -> Div {
+    let line = |severity, number: &'static str, message: &'static str, code, is_picked| {
+        let line = ProblemLine {
+            severity,
+            number: number.into(),
+            message: message.into(),
+            code: Some(SharedString::from(code)),
+            is_picked,
+        };
+        problem_row(line, cx)
+    };
+    let (error, code) = ("Property 'retries' does not exist.", "ts(2339)");
+    let rows = div()
+        .w(px(560.))
+        .child(line(Severity::Error, "22", error, code, true))
+        .child(line(
+            Severity::Warning,
+            "9",
+            "unused import: `std::fmt`",
+            "unused_imports",
+            false,
+        ))
+        .child(line(
+            Severity::Hint,
+            "3",
+            "'Props' is declared but never used.",
+            "ts(6196)",
+            false,
+        ));
+    let card = |severity, message: &'static str, code: &'static str| {
+        let next = hover_card::other_action("F8", "Next problem", cx);
+        problem_card(severity, message.into(), Some(code.into()), next, cx).w(px(340.))
+    };
+    section(
+        "Problem rows and problem cards",
+        row()
+            .items_start()
+            .child(rows)
+            .child(card(Severity::Error, error, code))
+            .child(card(
+                Severity::Warning,
+                "unused import: `std::fmt`",
+                "unused_imports",
             )),
         cx,
     )

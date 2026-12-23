@@ -4,11 +4,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{AnyWindowHandle, AppContext, Entity, HeadlessAppContext, WindowHandle, px, size};
+use gpui::{
+    AnyWindowHandle, AppContext, Entity, HeadlessAppContext, Keystroke, WindowHandle, px, size,
+};
 use gpui_platform_apple::AppleTextSystem;
 use serde_json::json;
 use tako_protocol::language_server::{
-    FileSymbol, MAX_SAME_SYMBOL, MAX_SYMBOLS, SymbolKind, TextPlace, TextSpan,
+    FileSymbol, LanguageServerProblems, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES,
+    MAX_SAME_SYMBOL, MAX_SYMBOLS, Problem, Severity, SymbolKind, TextPlace, TextSpan,
 };
 use tako_protocol::method;
 use tako_protocol::types::SessionId;
@@ -71,16 +74,38 @@ fn answer_as_much_as_a_server_may(takod: &FakeTakod, file: &Path) {
             "reason": null,
             "file": null,
             "install": null,
-            "repo_code": false,
+            "repo_code": true,
         }),
     );
     takod.set_symbols((0..MAX_SYMBOLS).map(a_symbol_on).collect());
     takod.set_same_symbol((0..MAX_SAME_SYMBOL).map(first_letter_of).collect());
 }
 
+fn a_problem_on(line: usize, key: usize) -> Problem {
+    let span = first_letter_of(line);
+    Problem {
+        start: span.start,
+        end: span.end,
+        severity: Severity::Warning,
+        message: format!("problem {line} after key {key}: this value is never used"),
+        code: Some("unused_variables".to_string()),
+    }
+}
+
+fn problems_after(file: PathBuf, version: Option<i32>, key: usize) -> LanguageServerProblems {
+    let problems = (0..MAX_PROBLEMS).map(|line| a_problem_on(line, key));
+    LanguageServerProblems {
+        path: file,
+        version,
+        problems: problems.collect(),
+    }
+}
+
 struct Screen {
     cx: HeadlessAppContext,
     window: WindowHandle<Workspace>,
+    takod: Arc<FakeTakod>,
+    file: PathBuf,
 }
 
 impl Screen {
@@ -102,7 +127,7 @@ impl Screen {
             Arc::new(AppleTextSystem::new()),
             Arc::new(assets::source()),
         );
-        let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
+        let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(Arc::clone(&takod), true));
         cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
         cx.run_until_parked();
         let window = cx
@@ -111,7 +136,12 @@ impl Screen {
                 cx.new(|cx| Workspace::new(connection, window, cx))
             })
             .unwrap();
-        let mut screen = Screen { cx, window };
+        let mut screen = Screen {
+            cx,
+            window,
+            takod,
+            file: file.to_path_buf(),
+        };
         screen.settle();
         let session = Selection::Session(SessionId(SAMPLE_SESSION.to_string()));
         let opened = OpenInEditor {
@@ -168,10 +198,51 @@ impl Screen {
         })
     }
 
+    fn open_the_problems(&mut self) {
+        let window: AnyWindowHandle = self.window.into();
+        let editor = self.editor();
+        self.cx
+            .update_window(window, |_, window, cx| {
+                window.dispatch_keystroke(Keystroke::parse("shift-cmd-m").unwrap(), cx)
+            })
+            .unwrap();
+        self.settle();
+        self.cx
+            .update_window(window, |_, window, cx| {
+                editor.update(cx, |editor, cx| editor.come_to_the_front(window, cx));
+            })
+            .unwrap();
+        self.settle();
+    }
+
+    fn problems_arrive(&mut self, key: usize) {
+        let folder = self.file.parent().unwrap();
+        let closed = (0..MAX_PROBLEMS_IN_CLOSED_FILES / MAX_PROBLEMS)
+            .map(|number| folder.join(format!("closed-{number}.rs")));
+        let version = i32::try_from(key).unwrap() + 1;
+        let open = problems_after(self.file.clone(), Some(version), key);
+        let closed = closed.map(|file| problems_after(file, None, key));
+        for found in [open].into_iter().chain(closed) {
+            let found = serde_json::to_value(found).unwrap();
+            self.takod
+                .notify_app(method::LANGUAGE_SERVER_PROBLEMS, Some(found));
+        }
+    }
+
+    fn listed_problems(&mut self) -> Vec<String> {
+        let editor = self.editor();
+        self.cx.update(|cx| {
+            let listed = editor.read(cx).problems_text();
+            listed.expect("the list of problems isn't open")
+        })
+    }
+
     fn press_each_key(&mut self) -> Summary {
         let window: AnyWindowHandle = self.window.into();
         let mut times = Vec::with_capacity(KEYS);
-        for key in keys() {
+        for (number, key) in keys().enumerate() {
+            self.problems_arrive(number);
+            self.cx.run_until_parked();
             let time = self
                 .cx
                 .update_window(window, |_, window, cx| {
@@ -193,10 +264,21 @@ impl Screen {
 fn measure(file: PathBuf) -> bool {
     let mut screen = Screen::open(&file);
     let length = screen.text_length();
+    screen.open_the_problems();
     let summary = screen.press_each_key();
     assert!(screen.text_length() >= length + KEYS);
+    let listed = screen.listed_problems();
+    let is_from_the_last_key = |row: &String| row.contains(&format!("after key {}:", KEYS - 1));
+    assert!(
+        listed
+            .iter()
+            .skip(2)
+            .step_by(MAX_PROBLEMS + 1)
+            .all(is_from_the_last_key)
+    );
     let name = file.file_name().unwrap().display();
-    println!("{name}: {}", summary.as_line());
+    let count = listed.first().map_or("no problems", String::as_str);
+    println!("{name}: {}, with {count}", summary.as_line());
     summary.percentile_99 < TARGET
 }
 

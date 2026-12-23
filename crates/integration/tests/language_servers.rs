@@ -388,7 +388,7 @@ fn typescript_problems_show_for_your_unsaved_text() {
         setup.editor.edit(&setup.typescript, version, edit).unwrap();
     }
     let found = setup.editor.next_problems();
-    assert_eq!((found.path, found.version), (setup.typescript, 3));
+    assert_eq!((found.path, found.version), (setup.typescript, Some(3)));
     assert_eq!(found.problems.len(), 1);
     assert_eq!(found.problems[0].start, place(2, 0));
 }
@@ -400,7 +400,7 @@ fn takod_asks_for_typescript_problems_again_after_another_file_changes() {
     setup.editor.next_problems();
     write(setup.repo.path(), "web/other.ts", SCRIPT);
     let again = setup.editor.next_problems();
-    assert_eq!((again.path, again.version), (setup.typescript, 1));
+    assert_eq!((again.path, again.version), (setup.typescript, Some(1)));
 }
 
 #[test]

@@ -15,6 +15,7 @@ icon_assets!(
         Maximize2,
         Minimize2,
         Trash,
+        TriangleAlert,
         UnfoldVertical,
         X,
         Zap

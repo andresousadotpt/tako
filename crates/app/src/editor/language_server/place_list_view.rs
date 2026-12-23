@@ -19,11 +19,11 @@ use crate::parts::place_list::{self as part, Message, PlaceLine};
 impl EditorView {
     pub(in crate::editor) fn render_list(&self, cx: &Context<EditorView>) -> Option<AnyElement> {
         let list = self.shown_list()?;
-        let close = part::close_button(cx)
+        let close = part::close_button("close-places", cx)
             .on_click(cx.listener(|view, _, window, cx| view.close_list(window, cx)));
         let head = part::head(
             labels::places_of(list.kind),
-            list.asked.name.clone(),
+            Some(list.asked.name.clone()),
             list.count().map(SharedString::from),
             close,
             cx,

@@ -1,6 +1,7 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, Div, InteractiveElement, ParentElement, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, div, px,
+    App, ClickEvent, Div, InteractiveElement, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -19,11 +20,14 @@ pub enum StatusTone {
     Bad,
 }
 
+pub type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
 pub struct StatusNote {
     pub text: SharedString,
     pub tone: StatusTone,
     pub command: Option<SharedString>,
     pub button: Option<Stateful<Div>>,
+    pub on_click: Option<OnClick>,
 }
 
 impl StatusNote {
@@ -33,6 +37,7 @@ impl StatusNote {
             tone: StatusTone::Plain,
             command: None,
             button: None,
+            on_click: None,
         }
     }
 }
@@ -68,10 +73,14 @@ fn status_note(note: StatusNote, cx: &App) -> Div {
         .min_w_0()
         .child(
             div()
+                .id("status-note")
                 .debug_selector(|| "status-note".to_string())
                 .min_w_0()
                 .truncate()
                 .text_color(hsla(color))
+                .when_some(note.on_click, |text, on_click| {
+                    text.cursor_pointer().on_click(on_click)
+                })
                 .child(note.text),
         )
         .children(note.command.map(|command| {

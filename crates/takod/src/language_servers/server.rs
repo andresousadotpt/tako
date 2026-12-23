@@ -1,5 +1,4 @@
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
@@ -16,10 +15,12 @@ use super::answers;
 use super::check::{Check, Checked, Outcome, Watching};
 use super::choices::{NeedsRepoCode, Verdict};
 use super::client::{Client, Event, Start};
+use super::closed_files::{ClosedFile, WithProblems};
 use super::list;
 use super::place::Place;
 use super::pool::{AfterCrash, ServerKey};
 use super::running::Running;
+use super::start_options;
 use super::watch::Change;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
@@ -110,7 +111,7 @@ pub struct Server {
     ending: Option<Ending>,
     waiting: Vec<Ask>,
     replies: Vec<Reply>,
-    with_problems: BTreeSet<PathBuf>,
+    with_problems: WithProblems,
 }
 
 pub fn not_asked_yet(place: &Place, language: Language) -> LanguageServer {
@@ -150,7 +151,7 @@ impl Server {
             ending: None,
             waiting: Vec::new(),
             replies: Vec::new(),
-            with_problems: BTreeSet::new(),
+            with_problems: WithProblems::default(),
         };
         tokio::spawn(server.serve());
         sender
@@ -220,7 +221,11 @@ impl Server {
                 if let Some(running) = &mut self.running {
                     running.close(&file);
                 }
-                self.with_problems.remove(&file);
+                if self.checks_the_whole_repo() {
+                    self.with_problems.closed(&file);
+                } else {
+                    self.with_problems.forget(&file);
+                }
             }
             Command::Ask(ask) => self.ask(daemon, ask),
             Command::Check { reply } => {
@@ -238,9 +243,10 @@ impl Server {
         }
     }
 
-    fn open(&mut self, daemon: &Arc<Daemon>, place: Place, file: &std::path::Path, reply: Reply) {
+    fn open(&mut self, daemon: &Arc<Daemon>, place: Place, file: &Path, reply: Reply) {
         self.place = place;
         self.replies.push(reply);
+        self.with_problems.opened(file);
         if let Some(running) = &mut self.running {
             if let Some(text) = daemon.language_servers().text(file) {
                 running.open(file, &text);
@@ -434,6 +440,9 @@ impl Server {
             }
             Event::HasReadTheRepo => running.has_read_the_repo(),
             Event::Problems(problems) => return self.show_problems(daemon, problems),
+            Event::ProblemsInAClosedFile(file) => {
+                return self.show_problems_of_a_closed_file(daemon, file);
+            }
             Event::Ended => return self.crashed(daemon),
         }
         self.answer_waiting_if_ready(daemon);
@@ -597,7 +606,7 @@ impl Server {
             return;
         };
         let Some(text) = daemon.language_servers().text(&file) else {
-            return;
+            return self.read_a_closed_file(&file, published);
         };
         let version = published.version.unwrap_or(text.document.version);
         let is_current = version == text.document.version
@@ -609,27 +618,54 @@ impl Server {
             return;
         }
         let problems = answers::problems(published.diagnostics, &text.document.text);
-        if problems.is_empty() {
-            self.with_problems.remove(&file);
-        } else {
-            self.with_problems.insert(file);
-        }
+        self.with_problems
+            .sent_for_an_open_file(file, problems.len());
         let problems = LanguageServerProblems {
             path: text.path,
-            version,
+            version: Some(version),
+            problems,
+        };
+        daemon.notify_apps(method::LANGUAGE_SERVER_PROBLEMS, problems);
+    }
+
+    fn checks_the_whole_repo(&self) -> bool {
+        start_options::checks_the_whole_repo(self.key.language, self.shown.repo_code)
+    }
+
+    fn read_a_closed_file(&self, file: &Path, published: PublishDiagnosticsParams) {
+        let running = self.running.as_ref();
+        let closed_files = running.and_then(|running| running.closed_files());
+        if let Some(closed_files) = closed_files
+            && file.starts_with(&self.place.real_folder)
+        {
+            closed_files.read(published);
+        }
+    }
+
+    fn show_problems_of_a_closed_file(&mut self, daemon: &Arc<Daemon>, found: ClosedFile) {
+        let ClosedFile { path, problems } = found;
+        if daemon.language_servers().text(&path).is_some() {
+            return;
+        }
+        let to_send = self.with_problems.add_a_closed_file(&path, problems);
+        let Some(problems) = to_send else {
+            return;
+        };
+        let problems = LanguageServerProblems {
+            path,
+            version: None,
             problems,
         };
         daemon.notify_apps(method::LANGUAGE_SERVER_PROBLEMS, problems);
     }
 
     fn clear_problems(&mut self, daemon: &Arc<Daemon>) {
-        for file in std::mem::take(&mut self.with_problems) {
-            let Some(text) = daemon.language_servers().text(&file) else {
-                continue;
-            };
+        for file in self.with_problems.take() {
+            let text = daemon.language_servers().text(&file);
+            let version = text.as_ref().map(|text| text.document.version);
             let none = LanguageServerProblems {
-                path: text.path,
-                version: text.document.version,
+                path: text.map_or(file, |text| text.path),
+                version,
                 problems: Vec::new(),
             };
             daemon.notify_apps(method::LANGUAGE_SERVER_PROBLEMS, none);

@@ -22,6 +22,7 @@ use tako_protocol::language_server::Language;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use super::closed_files::ClosedFile;
 use super::documents::Document;
 use super::start_options;
 use super::watched_files::WatchedFiles;
@@ -47,6 +48,7 @@ pub enum Event {
     Initialized,
     HasReadTheRepo,
     Problems(PublishDiagnosticsParams),
+    ProblemsInAClosedFile(ClosedFile),
     Ended,
 }
 

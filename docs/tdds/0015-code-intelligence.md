@@ -233,7 +233,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Symbols in the file** is the tree of names, with a word for each kind, like "method". The names around your caret show in a row under the file's path. A click on that row opens the tree there. See [Symbols in the file](#symbols-in-the-file).
 - **Same symbol.** When your caret rests for 150 ms, the other uses in the file get a `nav_highlight` background. Ice blue stays for the selection and for matches. The contrast check of the syntax themes ([TDD 0012](0012-editor.md#syntax-themes)) has `nav_highlight` too. tako asks only when your caret is on a name: `tsc` also answers on a keyword. One use alone lights nothing.
 - **Folding** is the library's, from tree-sitter, in every language with highlighting. In a file with highlighting off, the arrows and their column are gone. A folded block shows how many lines it hides, like "4 lines". Folding moves your caret to the end of the block's first line when it would be hidden. A place that opens in a folded block unfolds it.
-- **Problems list.** All problems of the files you have open in this session. Both servers give problems for open files only, so tako says "in open files". Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 moves your caret to the next problem and opens a card with its message. The status line says "Problem 2 of 3".
+- **Problems list.** All problems of the files you have open in this session. Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 goes to the next one, also in another file. See [Problems list](#problems-list).
 - **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types. ⌘T opens the palette with only this group. ⌘K shows its first rows, with "⌘T shows more". It shows no total.
 - **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it.
 - **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
@@ -257,6 +257,32 @@ The row and the tree show in Rust, TypeScript, and JavaScript files with highlig
 - **"The tree shows when rust-analyzer has read the repo."** shows under the list only while the server starts.
 
 **With no names in the file,** the tree says "No symbols in this file". "It only passes on names from other files." shows only when every line passes on names, like `export * from './sync'`.
+
+### Problems list
+
+**Which files.** Both servers give problems for open files only, so the head says "3 in open files". Where `cargo check` runs, it says "4 in the repo", and the list has files you didn't open. When you close a file, its problems leave the list, except where `cargo check` runs.
+
+**The order** is by path, then by place in the file. Each problem shows the first line of its message, and its code: `ts(2339)` in TypeScript, `E0382` in Rust.
+
+**F8** goes to the first problem at or after your caret, then to the one after it. After the last one, it starts again at the first. ⇧F8 goes the other way. ↵ or a click on a row goes to that problem.
+
+- **The card** under the text has the whole message and the code. It goes above the line in the lower half of the window. It closes when you type, move your caret, or press Esc. **Quick fixes** comes to the card in step 9 of the [Plan](#plan).
+- **The status line** says "Problem 2 of 3" until your caret moves. Else it counts every problem in the list. A click on it opens the list.
+
+**With no problems,** the list says why:
+
+| When                      | What it says                                                                                                    |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| TypeScript                | "No problems in open files. TypeScript checks only the files you have open."                                    |
+| Rust, no `cargo check`    | "No problems in open files. cargo check is off for this repo, so most Rust errors don't show.", with **Change** |
+| Rust, with `cargo check`  | "No problems in the repo. cargo check runs on each save."                                                       |
+| The server reads the repo | "rust-analyzer is reading the repo… Problems show here when it's done."                                         |
+| The server is off         | The words and the button of the status line, like "rust-analyzer is off until you choose" and **Choose**        |
+| No server for this file   | "No language server is running"                                                                                 |
+
+**The limits, in `takod`:** 1,000 problems per file, errors first. For the files you didn't open, 5,000 in all per server.
+
+Nobody has tested the whole repo's problems with the real rust-analyzer yet.
 
 ### Go to definition, or find uses
 
@@ -388,7 +414,7 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Symbols        | `symbols/`                                                             | The names in the file: when to ask, the row, the tree with its filter, and the list from tree-sitter |
 | Same symbol    | `language_server/same_symbol.rs`                                       | Light the other uses of the name at your caret                                                       |
 | Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                     |
-| Problems list  | `problems.rs`                                                          | The list, and the step to the next one                                                               |
+| Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card          |
 | Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                      |
 | Completion     | `completion.rs`                                                        | When to ask. Fill the library's list                                                                 |
 | Signature help | `signature.rs`                                                         | The card above your caret                                                                            |
@@ -402,6 +428,7 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Found places | `language_servers/found_places.rs` | Group, sort, and cap the places, and read the line of each one |
 | Same symbol  | `language_servers/same_symbol.rs`  | Check the uses, and keep the ones nearest to your caret. Pure  |
 | Symbols      | `language_servers/symbols.rs`      | Turn a server's symbols into tako's tree, and cap it. Pure     |
+| Closed files | `language_servers/closed_files.rs` | Read the problems of files you didn't open, and cap them       |
 | Requests     | `language_servers/requests.rs`     | One request per kind and file. Cancel the older one            |
 | Features     | `language_servers/features.rs`     | What each server can do, from its answer at start              |
 | Completion   | `language_servers/completion.rs`   | Filter, rank, and cap. Pure                                    |
@@ -447,6 +474,8 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 An edit set is `files`, and each has a `path`, `base` (the `version` of an open text, or the `hash` of a file on disk), `edits`, and `create` or `rename_from` when it does that.
 
 `path` in `places` is the path you opened the text with, when that file is open. `name` is where the name is in `text`, as a start and an end in bytes. `text` has no indentation. A long line is cut to about 300 bytes around the name. `total` counts all the places, also the ones past 500.
+
+`language_server.problems` from TDD 0012 gets a `code` on each problem. It has no `version` when the file isn't open.
 
 `LanguageServer` from TDD 0012 gets `features`: the list of what this server can do. It comes with the first step that needs it. Step 2 doesn't: **Go to declaration** follows the language of the file.
 
@@ -498,12 +527,14 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 
 The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, median under 30 ms in CI, and 99th percentile under 16 ms on your Mac before each release. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
 
-**So far, the fake server is only in `make check-typing`,** the same keys with no window. Before each key, the largest list of symbols and the most uses of one name arrive. The time to put an answer on the screen isn't in the numbers. On an M4 Pro with other builds running, on 2026-12-23:
+**So far, the fake server is only in `make check-typing`,** the same keys with no window. Before each key, the largest list of symbols, the most uses of one name, and the most problems arrive: 1,000 in the open file and 5,000 in others, with the problems list open. The time to put an answer on the screen isn't in the numbers. On an M4 Pro on 2026-12-23:
 
 | File                       | Key, median | Key, 99th percentile | Slowest key |
 | -------------------------- | ----------- | -------------------- | ----------- |
-| Rust, 1,000 lines          | 1.5 ms      | 3.8 ms               | 4.1 ms      |
-| Rust, 34,000 lines, 999 KB | 2.4 ms      | 8.4 ms               | 8.7 ms      |
+| Rust, 1,000 lines          | 3.1 ms      | 5.1 ms               | 6.3 ms      |
+| Rust, 34,000 lines, 999 KB | 2.4 ms      | 8.2 ms               | 9.8 ms      |
+
+**Measure on a Mac that does nothing else.** Next to several big builds, the 99th percentile went over 16 ms, with and without problems. The keys waited for a free core.
 
 Also measured, as targets and not as a gate: completion shows within 100 ms of the key, and the list of uses within 300 ms, once the server is ready.
 
@@ -522,6 +553,7 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 - **Unit, edit sets:** random edits in random order give the same text as one by one. Overlaps, an emoji before the edit, `\r\n`, a new file, a renamed file, a path outside, and a link that leaves the worktree. The caret stays on its word. Undo gives back the exact text.
 - **Go to definition, or find uses:** a click on a use, on a definition with several uses, with one use, and with none. Each one with Cmd+click and with F12, with a server that answers the definition's own place, and with one that answers nothing.
 - **Format with Prettier or Biome:** the menu has no **Format**, ⇧⌥F changes nothing and says why, and a Rust file still formats.
+- **Problems list:** F8 and ⇧F8 through several files, past the last one, and with two problems in one place. A closed file, a file you didn't open, an old answer, a new `takod`, and each reason for no problems.
 - **Symbols, same symbol, and folding:** the names around your caret, the filter, the flat list, a server that stops, an old answer, the limits, and places outside the file. A caret on a keyword and on a name with one use. A caret in a block you fold.
 - **Unit, completion:** filter, ranking, the cap, and what opens the list, also in a blank.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
@@ -551,7 +583,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                   |
 | 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                      |
 
-**New shared parts:** the list of places (step 2), the tree (step 3), and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
+**New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
 

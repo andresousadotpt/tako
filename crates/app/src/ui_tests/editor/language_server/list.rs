@@ -13,7 +13,7 @@ fn with_uses(cx: &mut TestAppContext) -> Repo {
 }
 
 impl Repo {
-    fn click_at(&self, text: &str, cx: &mut TestAppContext) {
+    pub(super) fn click_at(&self, text: &str, cx: &mut TestAppContext) {
         let place = self.place_of(text, cx);
         self.mouse(cx, |window| {
             window.simulate_click(place, Modifiers::default())
@@ -24,7 +24,7 @@ impl Repo {
         self.harness.takod.fail_with(PLACES, not_ready(server));
     }
 
-    fn typescript_server(&self, state: &str) -> Value {
+    pub(super) fn typescript_server(&self, state: &str) -> Value {
         server(&self.worktree, "typescript", state)
     }
 

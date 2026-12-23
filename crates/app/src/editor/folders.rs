@@ -18,6 +18,11 @@ pub struct SessionFolders {
     folders: Vec<SessionFolder>,
 }
 
+#[derive(Debug, Default)]
+pub struct RealFolders {
+    folders: Vec<(PathBuf, SessionFolder)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub folder: SessionFolder,
@@ -79,15 +84,26 @@ impl SessionFolders {
     }
 
     pub fn place_of(&self, real_path: &Path) -> Option<Place> {
-        self.folders
-            .iter()
-            .filter_map(|folder| {
-                let real_folder = real_folder(folder)?;
-                let path = real_path.strip_prefix(real_folder).ok()?.to_path_buf();
-                let folder = folder.clone();
-                Some(Place { folder, path })
+        self.real().place_of(real_path)
+    }
+
+    pub fn real(&self) -> RealFolders {
+        let real = |folder: &SessionFolder| Some((real_folder(folder)?, folder.clone()));
+        RealFolders {
+            folders: self.folders.iter().filter_map(real).collect(),
+        }
+    }
+}
+
+impl RealFolders {
+    pub fn place_of(&self, real_path: &Path) -> Option<Place> {
+        let holds_it = |(real_folder, folder): &(PathBuf, SessionFolder)| {
+            Some(Place {
+                folder: folder.clone(),
+                path: real_path.strip_prefix(real_folder).ok()?.to_path_buf(),
             })
-            .min_by_key(depth)
+        };
+        self.folders.iter().filter_map(holds_it).min_by_key(depth)
     }
 }
 

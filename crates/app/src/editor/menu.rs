@@ -8,7 +8,8 @@ use gpui::{
 use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::actions::{
-    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition, ShowSymbols,
+    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
+    NextProblem, PreviousProblem, ShowProblems, ShowSymbols,
 };
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
@@ -33,6 +34,7 @@ pub struct OpenMenu {
     is_rust: bool,
     a_server_answers: bool,
     has_symbols: bool,
+    lists_problems: bool,
     new_terminal: Option<NewTerminalHere>,
 }
 
@@ -142,6 +144,32 @@ impl OpenMenu {
         }
     }
 
+    fn problem_rows(&self) -> [Row; 3] {
+        let row = |id, label, keys, action| Row {
+            shown: MenuRow {
+                id,
+                label,
+                keys,
+                is_on: self.lists_problems,
+            },
+            action,
+        };
+        [
+            row("editor-problems", labels::PROBLEMS_LIST, "⇧⌘M", || {
+                Box::new(ShowProblems)
+            }),
+            row("editor-next-problem", labels::NEXT_PROBLEM, "F8", || {
+                Box::new(NextProblem)
+            }),
+            row(
+                "editor-previous-problem",
+                labels::PREVIOUS_PROBLEM,
+                "⇧F8",
+                || Box::new(PreviousProblem),
+            ),
+        ]
+    }
+
     pub fn render(&self, cx: &Context<EditorView>) -> AnyElement {
         let menu = menu_box("editor-menu", WIDTH, cx)
             .track_focus(&self.focus)
@@ -156,6 +184,8 @@ impl OpenMenu {
             .children(self.place_rows().into_iter().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .child(self.symbols_row().render(cx))
+            .child(menu_line(cx))
+            .children(self.problem_rows().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .child(self.new_terminal_row(cx));
         deferred(
@@ -208,6 +238,7 @@ impl EditorView {
             is_rust,
             a_server_answers: self.a_server_answers(cx),
             has_symbols,
+            lists_problems: self.lists_problems(cx),
             new_terminal,
         });
         cx.notify();

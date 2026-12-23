@@ -166,7 +166,8 @@ impl EditorView {
             .hover
             .as_ref()
             .is_some_and(|card| card.word == word || card.is_under(mouse));
-        let is_covered = self.menu.is_some() || self.language.card.is_some();
+        let is_covered =
+            self.menu.is_some() || self.language.card.is_some() || self.shows_a_problem_card();
         if is_shown_already || is_covered || !self.a_server_answers(cx) || !self.shows(file) {
             return None;
         }
@@ -311,14 +312,6 @@ impl EditorView {
         let card = self.language.hover.as_ref()?;
         let file = self.shown_file().filter(|file| file.key == card.file)?;
         let word = file.text.read(cx).range_to_bounds(&card.word)?;
-        let is_in_the_lower_half = word.center().y > window.viewport_size().height / 2.;
-        let (anchor, corner) = if is_in_the_lower_half {
-            let above = point(word.left(), word.top() - FROM_THE_WORD);
-            (Anchor::BottomLeft, above)
-        } else {
-            let below = point(word.left(), word.bottom() + FROM_THE_WORD);
-            (Anchor::TopLeft, below)
-        };
         let start = card.word.start;
         let about = crate::markdown::markdown("hover-text", card.about.text.clone())
             .on_link_click(open_https_links);
@@ -345,18 +338,30 @@ impl EditorView {
             .debug_selector(|| "hover-card".to_string())
             .occlude()
             .child(watch_the_mouse(word, card.drawn.clone(), cx));
-        Some(
-            deferred(
-                anchored()
-                    .position(corner)
-                    .anchor(anchor)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(shown),
-            )
-            .with_priority(PRIORITY)
-            .into_any_element(),
-        )
+        Some(beside(word, FROM_THE_WORD, shown, window))
     }
+}
+
+pub(super) fn beside(
+    text: Bounds<Pixels>,
+    gap: Pixels,
+    card: impl IntoElement,
+    window: &Window,
+) -> AnyElement {
+    let is_in_the_lower_half = text.center().y > window.viewport_size().height / 2.;
+    let (anchor, corner) = if is_in_the_lower_half {
+        let above = point(text.left(), text.top() - gap);
+        (Anchor::BottomLeft, above)
+    } else {
+        let below = point(text.left(), text.bottom() + gap);
+        (Anchor::TopLeft, below)
+    };
+    let card = anchored()
+        .position(corner)
+        .anchor(anchor)
+        .snap_to_window_with_margin(px(8.))
+        .child(card);
+    deferred(card).with_priority(PRIORITY).into_any_element()
 }
 
 fn watch_the_mouse(

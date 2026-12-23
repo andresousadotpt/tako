@@ -2,7 +2,7 @@ use super::*;
 use crate::palette::rows::Row;
 
 impl Repo {
-    fn type_in_the_palette(&self, text: &str, cx: &mut TestAppContext) {
+    pub(super) fn type_in_the_palette(&self, text: &str, cx: &mut TestAppContext) {
         self.press("cmd-k", cx);
         let palette = self.palette(cx);
         let window = self.harness.window(cx);
@@ -29,7 +29,7 @@ impl Repo {
         })
     }
 
-    fn why_it_waits(&self, title: &str, cx: &mut TestAppContext) -> Option<String> {
+    pub(super) fn why_it_waits(&self, title: &str, cx: &mut TestAppContext) -> Option<String> {
         self.type_in_the_palette(title, cx);
         let row = self.row(title, cx).unwrap();
         self.press("cmd-k", cx);

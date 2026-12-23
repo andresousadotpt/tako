@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::{self, BufRead, Write};
 use std::thread;
 use std::time::Duration;
@@ -8,7 +9,7 @@ use serde_json::{Value, json};
 use super::text::{self, apply, find, word_at};
 use super::{
     Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION, LAST_WORDS,
-    NEVER_ANSWERS, PROBLEM, framing,
+    NEVER_ANSWERS, OUTSIDE_THE_REPO, PROBLEM, PROBLEM_CODE, framing,
 };
 
 const CONFIGURATION: u64 = 1;
@@ -118,6 +119,7 @@ impl<O: Write> Server<'_, O> {
                 self.texts.remove(&uri);
                 return Ok(());
             }
+            "textDocument/didSave" => return self.check_the_closed_files(),
             _ => return Ok(()),
         }
         self.publish_problems(&uri, &document["version"])
@@ -164,6 +166,26 @@ impl<O: Write> Server<'_, O> {
         }
         let problems = problems_in(text);
         let published = json!({ "uri": uri, "version": version, "diagnostics": problems });
+        self.notify("textDocument/publishDiagnostics", &published)
+    }
+
+    fn check_the_closed_files(&mut self) -> io::Result<()> {
+        self.publish_for_a_closed_file(OUTSIDE_THE_REPO, PROBLEM)?;
+        let sources = std::env::current_dir()?.canonicalize()?.join("src");
+        for file in fs::read_dir(sources)? {
+            let path = file?.path();
+            let text = fs::read_to_string(&path)?;
+            self.publish_for_a_closed_file(&path.to_string_lossy(), &text)?;
+        }
+        Ok(())
+    }
+
+    fn publish_for_a_closed_file(&mut self, path: &str, text: &str) -> io::Result<()> {
+        let uri = format!("file://{path}");
+        if self.texts.contains_key(&uri) {
+            return Ok(());
+        }
+        let published = json!({ "uri": uri, "diagnostics": problems_in(text) });
         self.notify("textDocument/publishDiagnostics", &published)
     }
 
@@ -256,7 +278,7 @@ fn problems_in(text: &str) -> Vec<Value> {
                 "character": start["character"].as_u64().unwrap_or_default() + 9,
             });
             let range = json!({ "start": start, "end": end });
-            json!({ "range": range, "severity": 1, "message": "This is a problem." })
+            json!({ "range": range, "severity": 1, "code": PROBLEM_CODE, "message": "This is a problem." })
         })
         .into_iter()
         .collect()

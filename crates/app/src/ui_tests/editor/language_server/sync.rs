@@ -18,13 +18,13 @@ fn problem(severity: &str) -> Value {
 }
 
 impl Repo {
-    fn found(&self, found: Value, cx: &mut TestAppContext) {
+    pub(super) fn found(&self, found: Value, cx: &mut TestAppContext) {
         let takod = &self.harness.takod;
         takod.notify_app(method::LANGUAGE_SERVER_PROBLEMS, Some(found));
         cx.run_until_parked();
     }
 
-    fn underlined(&self, cx: &mut TestAppContext) -> usize {
+    pub(super) fn underlined(&self, cx: &mut TestAppContext) -> usize {
         let editor = self.editor(cx);
         let text = cx.read_entity(&editor, |editor, _| {
             editor.shown_file().unwrap().text.clone()

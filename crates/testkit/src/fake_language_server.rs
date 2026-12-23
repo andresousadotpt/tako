@@ -15,6 +15,8 @@ pub const CRASHES_ON_HOVER: &str = "crash_on_hover";
 pub const NEVER_ANSWERS: &str = "never_answers";
 pub const HAS_NO_DEFINITION: &str = "no_definition";
 pub const PROBLEM: &str = "a_problem";
+pub const PROBLEM_CODE: u32 = 2304;
+pub const OUTSIDE_THE_REPO: &str = "/elsewhere/src/lib.rs";
 pub const LAST_WORDS: &str = "The fake server broke.";
 pub const STARTED: &str = "started";
 

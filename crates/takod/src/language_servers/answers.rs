@@ -2,13 +2,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lsp_types::{Diagnostic, DiagnosticSeverity, Hover, HoverContents, MarkedString, Url};
+use lsp_types::{
+    Diagnostic, DiagnosticSeverity, Hover, HoverContents, MarkedString, NumberOrString, Url,
+};
 use tako_protocol::language_server::{MAX_PROBLEMS, Problem, Severity};
 
 use super::documents::to_place;
 
 const FILE: &str = "file";
 const LONGEST_MESSAGE: usize = 1_000;
+const LONGEST_CODE: usize = 100;
 const LONGEST_HOVER: usize = 100_000;
 const BIGGEST_FILE: u64 = 20 * 1024 * 1024;
 
@@ -57,10 +60,18 @@ pub fn problems(mut diagnostics: Vec<Diagnostic>, text: &str) -> Vec<Problem> {
             end: to_place(text, diagnostic.range.end),
             severity: severity(diagnostic.severity),
             message: shortened(&diagnostic.message, LONGEST_MESSAGE),
+            code: diagnostic.code.map(code),
         })
         .collect();
     problems.sort_by_key(|problem| (problem.start, problem.severity));
     problems
+}
+
+fn code(code: NumberOrString) -> String {
+    match code {
+        NumberOrString::Number(number) => number.to_string(),
+        NumberOrString::String(name) => shortened(&name, LONGEST_CODE),
+    }
 }
 
 fn severity(severity: Option<DiagnosticSeverity>) -> Severity {
@@ -129,5 +140,21 @@ mod tests {
         assert!(problems.is_sorted_by_key(|problem| problem.start));
         let length = problems[0].message.chars().count();
         assert_eq!(length, LONGEST_MESSAGE + 1);
+    }
+
+    #[test]
+    fn a_problem_keeps_its_code() {
+        let code_of = |code| {
+            let diagnostic = Diagnostic {
+                code,
+                ..Diagnostic::default()
+            };
+            problems(vec![diagnostic], "")[0].code.clone()
+        };
+        let named = NumberOrString::String("unused_imports".to_string());
+        assert_eq!(code_of(Some(named)).as_deref(), Some("unused_imports"));
+        let number = code_of(Some(NumberOrString::Number(2339)));
+        assert_eq!(number.as_deref(), Some("2339"));
+        assert_eq!(code_of(None), None);
     }
 }

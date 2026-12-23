@@ -242,6 +242,11 @@ impl OpenFiles {
             .retain(|file| &file.key.session != session);
     }
 
+    pub fn of_session(&self, session: &SessionId) -> impl Iterator<Item = &OpenFile> {
+        let files = self.oldest_first.iter();
+        files.filter(move |file| &file.key.session == session)
+    }
+
     pub fn unsaved(&self) -> impl Iterator<Item = &OpenFile> {
         self.oldest_first.iter().filter(|file| file.is_unsaved())
     }

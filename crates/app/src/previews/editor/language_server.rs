@@ -102,6 +102,13 @@ pub(super) fn rust(state: &'static str) -> Shown {
     }
 }
 
+pub(super) fn checked_rust() -> Shown {
+    Shown {
+        repo_code: true,
+        ..rust("running")
+    }
+}
+
 fn off(reason: &'static str) -> Shown {
     Shown {
         reason: Some(reason),
@@ -359,10 +366,7 @@ fn every_state() -> Vec<Shown> {
         with_install(rust("not_installed"), "rustup component add rust-analyzer"),
         rust("starting"),
         rust("running"),
-        Shown {
-            repo_code: true,
-            ..rust("running")
-        },
+        checked_rust(),
         rust("stopped"),
         Shown {
             reason: Some("memory allocation of 1610612736 bytes failed"),

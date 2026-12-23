@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::answers;
 use super::client::{Client, Event, url};
+use super::closed_files::ClosedFiles;
 use super::documents::{Document, to_position};
 use super::found_places::{Files, FoundPlaces, found_places, locations, without};
 use super::place::Place;
@@ -75,6 +76,7 @@ pub struct Running {
     has_read_the_repo: bool,
     opened: HashMap<PathBuf, Opened>,
     problem_requests: Option<ProblemRequests>,
+    closed_files: Option<ClosedFiles>,
     requests: Requests,
 }
 
@@ -87,7 +89,9 @@ impl Running {
         found_problems: mpsc::UnboundedSender<Event>,
     ) -> Running {
         let problem_requests = start_options::sends_problems_only_when_asked(language)
-            .then(|| ProblemRequests::new(client.clone(), found_problems));
+            .then(|| ProblemRequests::new(client.clone(), found_problems.clone()));
+        let closed_files = start_options::checks_the_whole_repo(language, repo_code)
+            .then(|| ClosedFiles::new(found_problems));
         Running {
             client,
             repo_code,
@@ -97,6 +101,7 @@ impl Running {
             has_read_the_repo: language == Language::Typescript,
             opened: HashMap::new(),
             problem_requests,
+            closed_files,
             requests: Requests::default(),
         }
     }
@@ -134,6 +139,10 @@ impl Running {
         };
         self.opened.insert(file.to_path_buf(), opened);
         self.ask_for_problems();
+    }
+
+    pub fn closed_files(&self) -> Option<&ClosedFiles> {
+        self.closed_files.as_ref()
     }
 
     fn ask_for_problems(&mut self) {

@@ -13,6 +13,7 @@ pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 pub const RUST_ANALYZER_TOML: &str = "rust-analyzer.toml";
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 pub const MAX_PROBLEMS: usize = 1_000;
+pub const MAX_PROBLEMS_IN_CLOSED_FILES: usize = 5_000;
 pub const MAX_PLACES: usize = 500;
 pub const MAX_SAME_SYMBOL: usize = 1_000;
 pub const MAX_SYMBOLS: usize = 2_000;
@@ -331,12 +332,13 @@ pub struct Problem {
     pub end: TextPlace,
     pub severity: Severity,
     pub message: String,
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerProblems {
     pub path: PathBuf,
-    pub version: i32,
+    pub version: Option<i32>,
     pub problems: Vec<Problem>,
 }
 

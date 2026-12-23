@@ -153,7 +153,7 @@ fn edits_reach_the_server_and_problems_come_back() {
         .unwrap();
     let problems = loop {
         let published = setup.editor.next_problems();
-        if published.version == 2 {
+        if published.version == Some(2) {
             break published.problems;
         }
     };
@@ -161,9 +161,40 @@ fn edits_reach_the_server_and_problems_come_back() {
     assert_eq!(problems[0].start, place(5, 9));
     assert_eq!(problems[0].end, place(5, 18));
     assert_eq!(problems[0].severity, Severity::Error);
+    assert_eq!(problems[0].code.as_deref(), Some("2304"));
     setup.choose(RunIn::Off, RunIn::Off);
     let cleared = setup.editor.next_problems();
     assert!(cleared.problems.is_empty());
+}
+
+#[test]
+fn a_check_of_the_repo_finds_problems_in_files_you_didnt_open() {
+    let setup = setup(&[
+        ("src/jobs.rs", "/* é */ a_problem\n"),
+        ("src/fine.rs", "\n"),
+    ]);
+    let jobs = setup
+        .repo
+        .path()
+        .join("src/jobs.rs")
+        .canonicalize()
+        .unwrap();
+    setup.run(RunIn::YourFolder);
+    setup.editor.next_problems();
+    setup.editor.app().text_saved(&setup.code).unwrap();
+    let found = setup.editor.next_problems();
+    assert_eq!((&found.path, found.version), (&jobs, None));
+    assert_eq!(found.problems.len(), 1);
+    assert_eq!(found.problems[0].start, place(0, 9));
+    setup.editor.open_text(&jobs);
+    let opened = setup.editor.next_problems();
+    assert_eq!((&opened.path, opened.problems.len()), (&jobs, 1));
+    assert!(opened.version.is_some());
+    setup.editor.app().close_text(&jobs).unwrap();
+    setup.choose(RunIn::Off, RunIn::Off);
+    let cleared = setup.editor.next_problems();
+    assert_eq!((cleared.path, cleared.version), (jobs, None));
+    assert_eq!(cleared.problems, []);
 }
 
 #[test]

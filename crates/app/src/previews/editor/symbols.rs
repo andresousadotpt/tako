@@ -5,8 +5,8 @@ use super::*;
 
 const SYMBOLS: &str = "code-intelligence/143-symbols-in-the-file";
 const FOLDS: &str = "code-intelligence/144-same-symbol-and-folding";
-const QUEUE: &str = "src/sync/queue.ts";
-const QUEUE_TEXT: &str = r#"import { push, type Batch } from './client'
+pub(super) const QUEUE: &str = "src/sync/queue.ts";
+pub(super) const QUEUE_TEXT: &str = r#"import { push, type Batch } from './client'
 import { withRetry } from '../lib/net'
 
 export interface QueueOptions {
@@ -38,8 +38,8 @@ export class SyncQueue {
 "#;
 const WORDS: &str = "src/i18n/en.ts";
 const WORDS_TEXT: &str = "export * from './sync'\nexport * from './notes'\n";
-const RETRY: &str = "src/retry.rs";
-const RETRY_TEXT: &str = r#"use std::time::Duration;
+pub(super) const RETRY: &str = "src/retry.rs";
+pub(super) const RETRY_TEXT: &str = r#"use std::time::Duration;
 
 const MAX_DELAY: Duration = Duration::from_secs(5);
 
@@ -100,7 +100,7 @@ fn named(
     }
 }
 
-fn queue_symbols() -> Vec<FileSymbol> {
+pub(super) fn queue_symbols() -> Vec<FileSymbol> {
     use SymbolKind::{Class, Constructor, Interface, Method, Property};
     let leaf = |name, kind, lines| named(QUEUE_TEXT, (name, kind), lines, Vec::new());
     let options = vec![
@@ -162,7 +162,7 @@ impl Preview {
         self.a_second_later();
     }
 
-    fn caret_at(&mut self, line: u32, column: u32) {
+    pub(super) fn caret_at(&mut self, line: u32, column: u32) {
         self.in_window(|window, _| window.activate_window());
         self.update(|workspace, window, cx| {
             let editor = workspace.session_view().read(cx).editor().read(cx);

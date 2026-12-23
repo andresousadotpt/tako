@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"language_server.problems","params":{"path":"/Users/example/repos/api/src/retry.rs","problems":[{"code":null,"end":{"column":23,"line":0},"message":"unused import: `std::time::Duration`","severity":"warning","start":{"column":4,"line":0}}],"version":null}}

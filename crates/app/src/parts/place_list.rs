@@ -20,8 +20,8 @@ const TALLEST: f32 = 240.;
 const PART_OF_THE_EDITOR: f32 = 0.32;
 const HEAD: f32 = 36.;
 const MARGIN: f32 = 14.;
-const LINE_NUMBER_ENDS_AT: f32 = 66.;
-const CODE_STARTS_AT: f32 = 82.;
+pub const LINE_NUMBER_ENDS_AT: f32 = 66.;
+pub const CODE_STARTS_AT: f32 = 82.;
 const BESIDE_THE_PICKED_ROW: f32 = 6.;
 const NAME_BOX: f32 = 16.;
 const SCROLL_BAR_WIDTH: Pixels = px(5.);
@@ -60,7 +60,7 @@ pub fn place_list(head: Div, body: AnyElement, cx: &App) -> Div {
 
 pub fn head(
     title: &'static str,
-    name: SharedString,
+    name: Option<SharedString>,
     count: Option<SharedString>,
     close: Stateful<Div>,
     cx: &App,
@@ -93,15 +93,15 @@ pub fn head(
                         .text_color(hsla(palette.text))
                         .child(title),
                 )
-                .child(
+                .children(name.map(|name| {
                     div()
                         .min_w_0()
                         .truncate()
                         .ml(px(5.))
                         .text_role(TextRole::Mono, cx)
                         .text_color(hsla(palette.text))
-                        .child(name),
-                )
+                        .child(name)
+                }))
                 .children(count.map(|count| {
                     div()
                         .flex_none()
@@ -122,12 +122,12 @@ pub fn head(
         )
 }
 
-pub fn close_button(cx: &App) -> Stateful<Div> {
+pub fn close_button(id: &'static str, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
     let (fill, hover) = (hsla(palette.nav_highlight), hsla(palette.text));
     div()
-        .id("close-places")
-        .debug_selector(|| "close-places".to_string())
+        .id(id)
+        .debug_selector(move || id.to_string())
         .flex()
         .items_center()
         .justify_center()
@@ -187,12 +187,6 @@ pub fn file_row(
 
 pub fn place_row(line: PlaceLine, cx: &App) -> Div {
     let palette = cx.palette();
-    let hover = hsla(palette.nav_highlight);
-    let number = if line.is_picked {
-        palette.label
-    } else {
-        palette.muted
-    };
     let part = |range: Range<usize>| {
         let colors = line.colors.iter().filter_map(|(colored, style)| {
             let (start, end) = (colored.start.max(range.start), colored.end.min(range.end));
@@ -201,24 +195,8 @@ pub fn place_row(line: PlaceLine, cx: &App) -> Div {
         let text = line.text.get(range.clone()).unwrap_or_default();
         StyledText::new(text.to_string()).with_highlights(colors.collect::<Vec<_>>())
     };
-    let row = div()
-        .flex()
-        .items_center()
-        .size_full()
-        .rounded(px(6.))
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_role(TextRole::Mono, cx)
-        .text_color(hsla(palette.text))
-        .child(
-            div()
-                .flex_none()
-                .w(px(LINE_NUMBER_ENDS_AT - BESIDE_THE_PICKED_ROW))
-                .text_right()
-                .text_color(hsla(number))
-                .child(line.number.clone()),
-        )
-        .child(
+    row_box(line.number.clone(), line.is_picked, cx, |row| {
+        row.child(
             div()
                 .flex_none()
                 .ml(px(CODE_STARTS_AT - LINE_NUMBER_ENDS_AT))
@@ -242,8 +220,42 @@ pub fn place_row(line: PlaceLine, cx: &App) -> Div {
                 .min_w_0()
                 .truncate()
                 .child(part(line.name.end..line.text.len())),
+        )
+    })
+}
+
+pub fn row_box(
+    number: SharedString,
+    is_picked: bool,
+    cx: &App,
+    fill: impl FnOnce(Div) -> Div,
+) -> Div {
+    let palette = cx.palette();
+    let hover = hsla(palette.nav_highlight);
+    let number_color = if is_picked {
+        palette.label
+    } else {
+        palette.muted
+    };
+    let row = div()
+        .flex()
+        .items_center()
+        .size_full()
+        .rounded(px(6.))
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_role(TextRole::Mono, cx)
+        .text_color(hsla(palette.text))
+        .child(
+            div()
+                .flex_none()
+                .w(px(LINE_NUMBER_ENDS_AT - BESIDE_THE_PICKED_ROW))
+                .text_right()
+                .text_color(hsla(number_color))
+                .child(number),
         );
-    let row = if line.is_picked {
+    let row = fill(row);
+    let row = if is_picked {
         row.bg(hsla(palette.fill))
     } else {
         row.hover(move |style| style.bg(hover))

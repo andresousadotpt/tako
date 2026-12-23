@@ -692,12 +692,30 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                 method::LANGUAGE_SERVER_PROBLEMS,
                 LanguageServerProblems {
                     path: rust_file(),
-                    version: 2,
+                    version: Some(2),
                     problems: vec![Problem {
                         start: place(6, 9),
                         end: place(6, 18),
                         severity: Severity::Error,
                         message: "cannot find value `MAX_DELAY` in this scope".to_string(),
+                        code: Some("E0425".to_string()),
+                    }],
+                },
+            ),
+        ),
+        (
+            "language-server-problems-closed-file",
+            notification(
+                method::LANGUAGE_SERVER_PROBLEMS,
+                LanguageServerProblems {
+                    path: rust_file(),
+                    version: None,
+                    problems: vec![Problem {
+                        start: place(0, 4),
+                        end: place(0, 23),
+                        severity: Severity::Warning,
+                        message: "unused import: `std::time::Duration`".to_string(),
+                        code: None,
                     }],
                 },
             ),

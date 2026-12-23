@@ -217,6 +217,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Same symbol    | `language_server/same_symbol.rs`                                          | Light the other uses of a name ([TDD 0015](0015-code-intelligence.md#parts))                       |
 | Symbols        | `symbols/`                                                                | The names in the file ([TDD 0015](0015-code-intelligence.md#symbols-in-the-file))                  |
 | Folding        | `folding.rs`                                                              | Fold, unfold, and the count of hidden lines                                                        |
+| Problems list  | `language_server/problems/`                                               | The list, F8, and the card ([TDD 0015](0015-code-intelligence.md#problems-list))                   |
 | Hover card     | `language_server/hover.rs`                                                | Ask about the name under the mouse, and show the card                                              |
 | Server's state | `language_server/status.rs`, `labels.rs`                                  | The words and the button of the status line for each state. Pure                                   |
 | Choice         | `language_server/choice.rs`                                               | Your picks, and what they mean for this file. Pure                                                 |
@@ -236,6 +237,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Check            | `language_servers/check.rs`, `installed.rs`                 | Ask the rules, then find the program and its version                                                 |
 | Client           | `language_servers/client.rs`, `start_options.rs`            | One program over `async-lsp`: what tako sends at the start, the texts, and the requests              |
 | Problem requests | `language_servers/problem_requests.rs`                      | Ask `tsc` for the problems of each open text                                                         |
+| Closed files     | `language_servers/closed_files.rs`                          | Read the problems of files you didn't open, and cap them                                             |
 | Answers          | `language_servers/answers.rs`                               | Turn places, hovers, and problems into tako's messages                                               |
 | Symbols          | `language_servers/symbols.rs`, `same_symbol.rs`             | Check and cap the names in a file, and the uses of one ([TDD 0015](0015-code-intelligence.md#parts)) |
 | Watch            | `language_servers/watch.rs`, `watched_files.rs`             | Watch the folder of a running server: program files, and the files `tsc` asks for                    |
@@ -444,7 +446,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 - **Without it,** the editor misses most Rust errors, like borrow errors `[AI INFERRED]`. So the status line never says "No problems" for Rust. It says "No problems · cargo check is off".
 - **What it costs:** CPU on each save, and disk space. With `cargo.targetDir`, the check gets its own build folder in each worktree, so it doesn't make an arm's build wait.
 
-**`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself.
+**`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself. Where `cargo check` runs, `takod` also passes on the problems of files you didn't open.
 
 **A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. @andresousadotpt decided to test tako's sandbox after the servers work ([Plan](#plan), step 9).
 
@@ -476,7 +478,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 - **Cmd+hover** underlines a name that has a definition. **Cmd+click** or F12 opens it. With several, you pick one in the [list of places](0015-code-intelligence.md#read-code). On the definition itself, [they find its uses](0015-code-intelligence.md#go-to-definition-or-find-uses).
 - **Hover** shows a card with the type, its docs, the file, and how many places use the name. **Go to definition** and **Find uses** are on it. It closes when the mouse leaves the name and the card, or when you type, scroll, or press Esc.
-- **Problems** get a line under the text and a count in the status line: "No problems", "2 problems". The count is red when one of them is an error, and amber when none is. @andresousadotpt decided on the amber on 2026-12-23. For Rust, `cargo check` finds most of them, and [only where you allowed it](#what-tako-sends).
+- **Problems** get a line under the text and a count in the status line: "No problems", "2 problems". It counts the whole [problems list](0015-code-intelligence.md#problems-list), and a click on it opens the list. The count is red when one of them is an error, and amber when none is. @andresousadotpt decided on the amber on 2026-12-23. For Rust, `cargo check` finds most of them, and [only where you allowed it](#what-tako-sends).
 - **While you haven't chosen:** "rust-analyzer is off until you choose", with **Choose**.
 - **Where you chose Off:** "rust-analyzer is off", or "rust-analyzer is off in worktrees", with **Change**.
 - **While it reads the repo:** "rust-analyzer is reading the repo…". A request in that time waits up to 10 seconds.
@@ -668,10 +670,10 @@ language_servers:
 | `language_server.start`       | `worktree`, `language`: for **Try again**                                          | A `LanguageServer`                                                                                                                |
 | `ghost_prediction.ask`        | `session`, `path`, `line`, `before`, `after`                                       | `text` and `from` (the arm or agent), or `null`                                                                                   |
 
-| Notification               | What it carries                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `language_server.changed`  | A `LanguageServer`: `worktree`, `language`, `program`, `state`, `reason`, `file`, `install`, and `repo_code` |
-| `language_server.problems` | `path`, `version`, and at most 1,000 `problems`: `start`, `end`, `severity`, and `message`                   |
+| Notification               | What it carries                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `language_server.changed`  | A `LanguageServer`: `worktree`, `language`, `program`, `state`, `reason`, `file`, `install`, and `repo_code`                               |
+| `language_server.problems` | `path`, `version`, and at most 1,000 `problems`: `start`, `end`, `severity`, `message`, and `code`. With no `version`, the file isn't open |
 
 `state` is one of these:
 

@@ -12,6 +12,7 @@ mod place_list;
 mod place_list_view;
 mod place_rows;
 pub(super) mod places;
+pub(super) mod problems;
 mod review_card;
 pub(super) mod same_symbol;
 mod status;
@@ -29,6 +30,7 @@ use self::hover::HoverCard;
 use self::kept_answers::KeptAnswers;
 use self::link::Link;
 use self::place_list::{LitName, PlaceList};
+use self::problems::Problems;
 
 pub use self::labels::name as program_name;
 
@@ -44,6 +46,7 @@ pub struct LanguageTools {
     asking: Option<Asking>,
     list: Option<PlaceList>,
     lit_name: Option<LitName>,
+    problems: Problems,
     wait_for_takod: Vec<oneshot::Sender<()>>,
 }
 
