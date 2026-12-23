@@ -175,6 +175,10 @@ impl Preview {
         self.files
             .write("sync-service", RETRY, RETRY_TEXT.as_bytes());
         self.files.write("sync-service", TIME, TIME_TEXT.as_bytes());
+        self.open_text(file, line, shown);
+    }
+
+    pub(super) fn open_text(&mut self, file: &str, line: u32, shown: &Shown) {
         let server = self.server(shown);
         self.takod.set_reply(method::LANGUAGE_SERVER_OPEN, server);
         self.open("sync-service", file, line);

@@ -57,6 +57,7 @@ use self::language_servers::LanguageServers;
 pub use self::language_servers::ServerKey;
 use crate::appearance::{self, Appearance};
 use crate::connector::{Connector, StartError};
+use crate::editor::language_server::completion::setting::{self as completion, CompletionSetting};
 use crate::link_state::LinkState;
 use crate::menus;
 use crate::parts::repo_badge;
@@ -102,6 +103,7 @@ pub struct Connection {
     restart_after_stop: bool,
     appearance_shown: Value,
     your_model: Option<ModelSetting>,
+    completion_setting: CompletionSetting,
     trust: TrustReports,
     live: LiveSessions,
     changes_heard: u64,
@@ -161,6 +163,7 @@ impl Connection {
             restart_after_stop: false,
             appearance_shown: Value::Null,
             your_model: None,
+            completion_setting: CompletionSetting::default(),
             trust: TrustReports::default(),
             live: LiveSessions::default(),
             changes_heard: 0,
@@ -233,6 +236,10 @@ impl Connection {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    pub fn completion_setting(&self) -> CompletionSetting {
+        self.completion_setting
     }
 
     pub fn your_model(&self) -> Option<&ModelSetting> {
@@ -955,6 +962,7 @@ impl Connection {
         self.loading_syntax_themes = syntax::load(Picked::from_settings(values), cx);
         menus::set(cx);
         shortcut::use_setting(values.get(shortcut::SETTING), cx);
+        self.completion_setting = CompletionSetting::from_setting(values.get(completion::SETTING));
         self.appearance_shown = shown;
         self.your_model = values
             .get(YOUR_MODEL)
@@ -1276,13 +1284,14 @@ async fn keep_trying(
     }
 }
 
-const SETTINGS_THE_APP_USES: [&str; 6] = [
+const SETTINGS_THE_APP_USES: [&str; 7] = [
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,
     syntax_themes::SETTING,
     shortcut::SETTING,
     YOUR_MODEL,
+    completion::SETTING,
 ];
 
 fn touches_the_app(changed: &SettingsChanged) -> bool {

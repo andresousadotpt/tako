@@ -12,6 +12,7 @@ use crate::link_state::LinkState;
 use crate::shell;
 
 mod cards;
+mod completion;
 mod definition;
 mod hover;
 mod list;
@@ -19,6 +20,7 @@ mod menu;
 mod palette;
 mod problems;
 mod same_symbol;
+mod signature;
 mod symbols;
 mod sync;
 
@@ -143,6 +145,30 @@ impl Repo {
         let mut window = VisualTestContext::from_window(self.harness.window(cx).into(), cx);
         act(&mut window);
         cx.run_until_parked();
+    }
+
+    fn type_and_wait(&self, text: &str, cx: &mut TestAppContext) {
+        for letter in text.chars() {
+            self.type_text(&letter.to_string(), cx);
+            self.wait_for_the_answers(cx);
+        }
+    }
+
+    fn press_and_wait(&self, keys: &str, cx: &mut TestAppContext) {
+        self.press(keys, cx);
+        self.wait_for_the_answers(cx);
+    }
+
+    fn wait_for_the_answers(&self, cx: &mut TestAppContext) {
+        for _ in 0..2 {
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+    }
+
+    fn reason(&self, cx: &mut TestAppContext) -> Option<String> {
+        let editor = self.editor(cx);
+        cx.read_entity(&editor, |editor, _| editor.reason_text())
     }
 
     fn rest_on(&self, text: &str, cx: &mut TestAppContext) {

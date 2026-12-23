@@ -3,7 +3,7 @@ use gpui_kit_assets::IconName;
 
 use crate::actions::{
     FindUses, Fold, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    NextProblem, PreviousProblem, ShowProblems, ShowSymbols, Unfold,
+    NextProblem, PreviousProblem, ShowCompletion, ShowProblems, ShowSignature, ShowSymbols, Unfold,
 };
 use crate::editor::labels;
 use crate::editor::language_server::go_to::wanted_by;
@@ -76,6 +76,20 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         action: || Box::new(PreviousProblem),
     },
     PaletteAction {
+        name: labels::COMPLETION,
+        keywords: &["autocomplete", "suggest", "names"],
+        icon: IconName::TextCursorInput,
+        when: When::WhereNamesComplete,
+        action: || Box::new(ShowCompletion),
+    },
+    PaletteAction {
+        name: labels::SIGNATURE_HELP,
+        keywords: &["parameters", "arguments"],
+        icon: IconName::Parentheses,
+        when: When::OnCode,
+        action: || Box::new(ShowSignature),
+    },
+    PaletteAction {
         name: labels::FOLD,
         keywords: &["collapse"],
         icon: IconName::FoldVertical,
@@ -105,6 +119,7 @@ impl EditorView {
             can_fold: self.can_fold(cx),
             can_unfold: self.can_unfold(cx),
             lists_problems: self.lists_problems(cx),
+            completion_is_off: self.completion_is_off(cx),
         })
     }
 
@@ -125,6 +140,10 @@ impl EditorView {
             self.step_to_a_problem(Neighbor::Next, window, cx);
         } else if action.partial_eq(&PreviousProblem) {
             self.step_to_a_problem(Neighbor::Previous, window, cx);
+        } else if action.partial_eq(&ShowCompletion) {
+            self.show_completion(cx);
+        } else if action.partial_eq(&ShowSignature) {
+            self.show_signature(cx);
         } else if action.partial_eq(&Fold) {
             self.fold_here(window, cx);
         } else if action.partial_eq(&Unfold) {

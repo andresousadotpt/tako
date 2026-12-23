@@ -18,7 +18,9 @@ impl Requests {
         request: impl Future<Output = ()> + Send + 'static,
     ) {
         let newer = tokio::spawn(request).abort_handle();
-        let older = self.newest.insert((file.to_path_buf(), question), newer);
+        let older = self
+            .newest
+            .insert((file.to_path_buf(), question.family()), newer);
         if let Some(older) = older {
             older.abort();
         }
@@ -37,7 +39,7 @@ impl Requests {
 
 #[cfg(test)]
 mod tests {
-    use tako_protocol::language_server::PlaceKind;
+    use tako_protocol::language_server::{CompletionAsked, PlaceKind};
     use tokio::sync::oneshot;
 
     use super::*;
@@ -82,6 +84,17 @@ mod tests {
         for asked in [&mut hover, &mut elsewhere, &mut newer] {
             assert!(!is_cancelled(asked).await);
         }
+    }
+
+    #[tokio::test]
+    async fn a_key_for_completion_cancels_what_typing_asked() {
+        let mut requests = Requests::default();
+        let typing = Question::Complete(CompletionAsked::Typing);
+        let mut older = ask(&mut requests, "/work/a.rs", typing);
+        let key = Question::Complete(CompletionAsked::Key);
+        let mut newer = ask(&mut requests, "/work/a.rs", key);
+        assert!(is_cancelled(&mut older).await);
+        assert!(!is_cancelled(&mut newer).await);
     }
 
     #[tokio::test]

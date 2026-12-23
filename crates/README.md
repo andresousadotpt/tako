@@ -684,39 +684,41 @@ Stack trace:
 
 `takod` starts and stops the programs that know your code ([TDD 0012](../docs/tdds/0012-editor.md#language-servers)). Each worktree and language has one server at most. All of it is in `takod/src/language_servers/`, except the first file.
 
-| File                         | Job                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------ |
-| `language_servers.rs`        | Every server and open text, behind one lock. The methods and the server tasks use it       |
-| `list.rs`                    | The program of each language, its arguments, and its install command                       |
-| `place.rs`                   | Which folder of the session a file is in: yours or an arm's worktree                       |
-| `choices.rs`                 | Your choice in the repo's `settings.yaml`, and the rules that say whether a server may run |
-| `program_files.rs`           | Find the program files of a folder, and keep the versions you accepted                     |
-| `program_files/named.rs`     | Read which programs a program file names. `named/` has one file per kind of text           |
-| `program_files/repo_code.rs` | Whether such a program is from the repo                                                    |
-| `check.rs`                   | Read the facts for the rules, then find the program                                        |
-| `installed.rs`               | Find the program on your `PATH`, and check its version                                     |
-| `pool.rs`                    | The limits and the crash rule, as pure code                                                |
-| `server.rs`                  | The task of one server: its state, and each step from the check to the stop                |
-| `running.rs`                 | A program that runs: the texts it has, and the requests it answers                         |
-| `client.rs`                  | The connection over `async-lsp`, and its process group                                     |
-| `problem_requests.rs`        | Asks `tsc` for the problems of each open text                                              |
-| `closed_files.rs`            | Reads the problems of files you didn't open, and caps them                                 |
-| `start_options.rs`           | What tako tells each server at the start                                                   |
-| `texts.rs`                   | The open texts, by file                                                                    |
-| `documents.rs`               | One text: its edits, and byte columns to UTF-16 and back                                   |
-| `answers.rs`                 | Turn a server's hover text and problems into tako's messages                               |
-| `found_places.rs`            | Turn a server's places into tako's: group, sort, and cap them, with the line of each one   |
-| `same_symbol.rs`             | Check the uses of a name in one file, and keep the ones nearest to your caret              |
-| `symbols.rs`                 | Turn a server's symbols into tako's tree, and cap it                                       |
-| `requests.rs`                | One request per kind and file. A newer one cancels the older one                           |
-| `watch.rs`                   | Watch a server's folder for program files and other changes                                |
-| `watched_files.rs`           | Match a changed file with the patterns `tsc` asked for                                     |
+| File                           | Job                                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `language_servers.rs`          | Every server and open text, behind one lock. The methods and the server tasks use it                       |
+| `list.rs`                      | The program of each language, its arguments, and its install command                                       |
+| `place.rs`                     | Which folder of the session a file is in: yours or an arm's worktree                                       |
+| `choices.rs`                   | Your choice in the repo's `settings.yaml`, and the rules that say whether a server may run                 |
+| `program_files.rs`             | Find the program files of a folder, and keep the versions you accepted                                     |
+| `program_files/named.rs`       | Read which programs a program file names. `named/` has one file per kind of text                           |
+| `program_files/repo_code.rs`   | Whether such a program is from the repo                                                                    |
+| `check.rs`                     | Read the facts for the rules, then find the program                                                        |
+| `installed.rs`                 | Find the program on your `PATH`, and check its version                                                     |
+| `pool.rs`                      | The limits and the crash rule, as pure code                                                                |
+| `server.rs`                    | The task of one server: its state, and each step from the check to the stop                                |
+| `running.rs`                   | A program that runs: the texts it has, and the requests it answers                                         |
+| `client.rs`                    | The connection over `async-lsp`, and its process group                                                     |
+| `problem_requests.rs`          | Asks `tsc` for the problems of each open text                                                              |
+| `closed_files.rs`              | Reads the problems of files you didn't open, and caps them                                                 |
+| `start_options.rs`             | What tako tells each server at the start                                                                   |
+| `texts.rs`                     | The open texts, by file                                                                                    |
+| `documents.rs`                 | One text: its edits, and byte columns to UTF-16 and back                                                   |
+| `answers.rs`                   | Turn a server's hover text and problems into tako's messages                                               |
+| `found_places.rs`              | Turn a server's places into tako's: group, sort, and cap them, with the line of each one                   |
+| `same_symbol.rs`               | Check the uses of a name in one file, and keep the ones nearest to your caret                              |
+| `symbols.rs`                   | Turn a server's symbols into tako's tree, and cap it                                                       |
+| `completion.rs`, `completion/` | Reads a server's names, ranks and caps them, keeps the last answer for the next letter, and reads the docs |
+| `signature.rs`                 | Turns a server's signature into tako's                                                                     |
+| `requests.rs`                  | One request per kind and file. A newer one cancels the older one                                           |
+| `watch.rs`                     | Watch a server's folder for program files and other changes                                                |
+| `watched_files.rs`             | Match a changed file with the patterns `tsc` asked for                                                     |
 
 - **One lock, one task each.** A method changes the texts under the lock and sends the server a command, so edits and requests keep their order. The task never waits while it holds the lock.
 - **No text in a log.** Log paths, states, and errors.
 - **`Config::language_servers`** holds the time limits, so tests can use short ones.
-- **In the app,** `editor::language_server` sends each text to `takod`, and draws the answers: problems and their list, the list of places, the other uses of a name, the hover card, the words in the status line, and the cards for your choice and a changed program file. `connection::language_servers` makes the calls, and keeps the newest state of each server.
-- **Tests.** The `fake-language-server` program plays both servers. It answers from the texts it gets, and writes each message to a log that the test reads. [integration/tests/language_server_choices.rs](integration/tests/language_server_choices.rs) checks when a server may run, and the problems of files you didn't open. [integration/tests/language_servers.rs](integration/tests/language_servers.rs) checks crashes, stops, the limits, and two worktrees with the same path. [integration/tests/language_server_places.rs](integration/tests/language_server_places.rs) checks each kind of place, the most it sends, and a request that a newer one cancels. [integration/tests/language_server_symbols.rs](integration/tests/language_server_symbols.rs) checks the symbols in a file and the same symbol. The fake server refuses a `null` in the params, as `tsc` does. `Editor` in [integration/src/language_servers.rs](integration/src/language_servers.rs) sets them up.
+- **In the app,** `editor::language_server` sends each text to `takod`, and draws the answers: problems and their list, the list of places, the other uses of a name, the hover card, completion, signature help, the words in the status line, and the cards for your choice and a changed program file. `connection::language_servers` makes the calls, and keeps the newest state of each server.
+- **Tests.** The `fake-language-server` program plays both servers. It answers from the texts it gets, and writes each message to a log that the test reads. [integration/tests/language_server_choices.rs](integration/tests/language_server_choices.rs) checks when a server may run, and the problems of files you didn't open. [integration/tests/language_servers.rs](integration/tests/language_servers.rs) checks crashes, stops, the limits, and two worktrees with the same path. [integration/tests/language_server_places.rs](integration/tests/language_server_places.rs) checks each kind of place, the most it sends, and a request that a newer one cancels. [integration/tests/language_server_symbols.rs](integration/tests/language_server_symbols.rs) checks the symbols in a file and the same symbol. [integration/tests/language_server_completion.rs](integration/tests/language_server_completion.rs) checks completion, its docs, and signature help. The fake server refuses a `null` in the params, as `tsc` does. `Editor` in [integration/src/language_servers.rs](integration/src/language_servers.rs) sets them up.
 
 ## Terminals
 
@@ -813,9 +815,9 @@ make check
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, the [comment check](#code-comments), then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
 - **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
-- **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. It also runs [integration/tests/mac_language_servers.rs](integration/tests/mac_language_servers.rs), which needs `rust-analyzer` and TypeScript 7 on your `PATH`: definitions, uses, types, implementations, and whether the project's own code runs. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
+- **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. It also runs [integration/tests/mac_language_servers.rs](integration/tests/mac_language_servers.rs), which needs `rust-analyzer` and TypeScript 7 on your `PATH`: definitions, uses, types, implementations, completion, signature help, and whether the project's own code runs. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
-- **`make previews`** renders the parts sheet and screens 1, 2, 6, 8, 10 to 12, 23, 37 to 40, 42 to 52, 54, 56 to 62, 68 to 71, 73 to 77, 89 to 91, 101 to 107, 112 to 117, 122 to 126, 133 to 146, 148, 164 to 190, and 192 to 199 offscreen, in light and dark, and next to their mockups, as PNGs in `target/previews/`. A person compares them. It needs Metal, so run it outside a sandbox that hides the GPU ([TDD 0009](../docs/tdds/0009-theme.md#visual-check)).
+- **`make previews`** renders the parts sheet and screens 1, 2, 6, 8, 10 to 12, 23, 37 to 40, 42 to 52, 54, 56 to 62, 68 to 71, 73 to 77, 89 to 91, 101 to 107, 112 to 117, 122 to 126, 133 to 146, 148 to 150, 164 to 190, and 192 to 199 offscreen, in light and dark, and next to their mockups, as PNGs in `target/previews/`. A person compares them. It needs Metal, so run it outside a sandbox that hides the GPU ([TDD 0009](../docs/tdds/0009-theme.md#visual-check)).
 - **`make run-takod`** and **`make run-app`** build, then start `takod` or the app from a private copy, with the flags in `ARGS`. [scripts/copy-build.sh](../scripts/copy-build.sh) makes and signs the copy. Only the copy has terminals ([TDD 0016](../docs/tdds/0016-terminal.md#the-private-copy)).
 - **`make check-speed`** builds release and checks the [speed budget](../docs/adrs/README.md#speed-budget) with `scripts/check-speed.sh`: redaction, start, typing, the terminal, the CLI to a session, and memory. It starts its own `takod` on a temp home. It opens the app's window once for the CLI and memory, once for each of the four files it types in, and once for the terminal. `tako-app --measure-start` and `--measure-start-window` print the start time and quit. `tako-app --measure-typing <file>` types 500 keys in a file of the newest session, prints how long they took, and quits without saving. It needs `--features measure`, which turns on GPUI's frame journal ([TDD 0012](../docs/tdds/0012-editor.md#speed)). `--measure-terminal` types 1,000 characters into a terminal, prints how long they took to show, and quits ([TDD 0016](../docs/tdds/0016-terminal.md#speed)).
 - **`make check-scroll`** builds release and draws a 10,000-line diff while it scrolls, with no window. It fails when a frame takes over 8.3 ms ([TDD 0011](../docs/tdds/0011-git.md#checks)). It isn't in CI. Run it when the Mac is quiet.

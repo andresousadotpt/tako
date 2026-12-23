@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, write};
 use tako_protocol::language_server::{
-    FilePlace, FileSymbol, LanguageServerPlaces, LanguageServerProblems, PlaceKind, RunIn,
-    ServerState, Severity, TextPlace,
+    CompletionAsked, FilePlace, FileSymbol, LanguageServerPlaces, LanguageServerProblems,
+    PlaceKind, RunIn, ServerState, Severity, TextPlace,
 };
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
@@ -179,6 +179,72 @@ fn tsc_shows_the_problems_of_your_unsaved_text_and_of_other_files() {
 
     std::fs::write(&tools, "export function delay(_: string) {}\n").unwrap();
     assert_eq!(project.problems_of(2).problems, []);
+}
+
+impl Project {
+    fn row_docs(&self, file: &Path, at: TextPlace, name: &str) -> (Option<String>, String) {
+        let editor = &self.editor;
+        let asked = CompletionAsked::Typing;
+        let rows = editor.complete(file, 1, at, asked).unwrap();
+        let row = rows.iter().position(|row| row.label == name);
+        let row = row.unwrap_or_else(|| panic!("no {name} in {rows:?}"));
+        let docs = editor.completion_docs(file, 1).unwrap().swap_remove(row);
+        let detail = rows[row].detail.clone().or(docs.detail);
+        (detail, docs.docs.unwrap_or_default())
+    }
+}
+
+const SLEEP_IN_TYPESCRIPT: [(&str, &str); 3] = [
+    ("tsconfig.json", "{ \"include\": [\"src\"] }"),
+    (
+        "src/time.ts",
+        "/** Waits. */\nexport function sleep(ms: number, why = \"\") {}\n",
+    ),
+    (
+        "src/net.ts",
+        "import { sleep } from \"./time\";\nsleep(1, );\nsle\n",
+    ),
+];
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_completes_a_name_and_shows_its_signature() {
+    let project = project(&SLEEP_IN_TYPESCRIPT);
+    let net = project.run("src/net.ts");
+    project.definition(&net, place(1, 1));
+    let (detail, docs) = project.row_docs(&net, place(2, 3), "sleep");
+    assert!(detail.unwrap().contains("ms: number"));
+    assert_eq!(docs, "Waits.");
+    let signature = project.editor.signature(&net, 1, place(1, 9)).unwrap();
+    let signature = signature.unwrap();
+    assert_eq!((signature.parameters.len(), signature.active), (2, Some(1)));
+    assert!(signature.label.starts_with("sleep("));
+}
+
+const SLEEP_IN_RUST: [(&str, &str); 3] = [
+    ("Cargo.toml", CARGO),
+    (
+        "src/tools.rs",
+        "/// Waits.\npub fn sleep(ms: u64, why: &str) {}\n",
+    ),
+    (
+        "src/main.rs",
+        "mod tools;\nfn main() {\n    tools::sleep(1, );\n    tools::\n}\n",
+    ),
+];
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_completes_a_name_and_shows_its_signature() {
+    let project = project(&SLEEP_IN_RUST);
+    let main = project.run("src/main.rs");
+    project.definition(&main, place(2, 12));
+    let (detail, docs) = project.row_docs(&main, place(3, 11), "sleep");
+    assert_eq!(detail.as_deref(), Some("fn(u64, &str)"));
+    assert_eq!(docs, "Waits.");
+    let signature = project.editor.signature(&main, 1, place(2, 20)).unwrap();
+    let signature = signature.unwrap();
+    assert_eq!((signature.parameters.len(), signature.active), (2, Some(1)));
 }
 
 fn lines(found: &LanguageServerPlaces) -> Vec<(String, u32, &str, &str)> {

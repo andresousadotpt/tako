@@ -5,10 +5,12 @@ use gpui::{Context, Task};
 use tako_protocol::CallError;
 use tako_protocol::language_server::{
     Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletion,
+    LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
     LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams,
 };
 use tako_protocol::types::Empty;
 
@@ -171,6 +173,30 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LanguageServerSymbols, CallError>> {
         self.call(cx, move |takod| takod.file_symbols(&params))
+    }
+
+    pub fn complete(
+        &self,
+        params: LanguageServerCompleteParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerCompletion, CallError>> {
+        self.call(cx, move |takod| takod.complete(&params))
+    }
+
+    pub fn completion_docs(
+        &self,
+        params: LanguageServerCompletionDocsParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerCompletionDocs, CallError>> {
+        self.call(cx, move |takod| takod.completion_docs(&params))
+    }
+
+    pub fn signature(
+        &self,
+        params: LanguageServerSignatureParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerSignature, CallError>> {
+        self.call(cx, move |takod| takod.signature(&params))
     }
 
     pub fn language_server_choices(

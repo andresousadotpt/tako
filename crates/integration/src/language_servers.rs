@@ -8,11 +8,13 @@ use std::time::{Duration, Instant};
 
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
-    FilePlace, FileSymbol, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHoverParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSymbolsParams, PlaceKind,
-    RunIn, ServerState, TextEdit, TextPlace, TextSpan,
+    CompletionAsked, CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, LanguageServer,
+    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerCompleteParams, LanguageServerCompletionDocsParams, LanguageServerEditParams,
+    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbolParams,
+    LanguageServerSignatureParams, LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState,
+    Signature, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -233,6 +235,52 @@ impl Editor {
         let found = self.app().file_symbols(&params)?;
         assert_eq!(found.version, version);
         Ok(found.symbols)
+    }
+
+    pub fn complete(
+        &self,
+        path: &Path,
+        version: i32,
+        at: TextPlace,
+        asked: CompletionAsked,
+    ) -> Result<Vec<CompletionRow>, CallError> {
+        let params = LanguageServerCompleteParams {
+            path: path.to_path_buf(),
+            version,
+            at,
+            asked,
+        };
+        let found = self.app().complete(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.rows)
+    }
+
+    pub fn completion_docs(
+        &self,
+        path: &Path,
+        version: i32,
+    ) -> Result<Vec<CompletionRowDocs>, CallError> {
+        let params = LanguageServerCompletionDocsParams {
+            path: path.to_path_buf(),
+            version,
+        };
+        self.app().completion_docs(&params).map(|found| found.rows)
+    }
+
+    pub fn signature(
+        &self,
+        path: &Path,
+        version: i32,
+        at: TextPlace,
+    ) -> Result<Option<Signature>, CallError> {
+        let params = LanguageServerSignatureParams {
+            path: path.to_path_buf(),
+            version,
+            at,
+        };
+        let found = self.app().signature(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.signature)
     }
 
     pub fn next_state(&self, state: ServerState) -> LanguageServer {

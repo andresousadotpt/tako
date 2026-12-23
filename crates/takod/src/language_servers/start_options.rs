@@ -40,6 +40,10 @@ pub fn takes_saves(language: Language, repo_code: bool) -> bool {
     checks_the_whole_repo(language, repo_code)
 }
 
+pub fn sends_docs_only_when_asked(language: Language) -> bool {
+    language == Language::Typescript
+}
+
 pub fn sends_problems_only_when_asked(language: Language) -> bool {
     language == Language::Typescript
 }
@@ -60,6 +64,21 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
             "synchronization": { "didSave": takes_saves(language, repo_code) },
             "definition": { "linkSupport": false },
             "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
+            "completion": {
+                "contextSupport": true,
+                "completionItem": {
+                    "snippetSupport": false,
+                    "labelDetailsSupport": true,
+                    "documentationFormat": ["markdown", "plaintext"],
+                },
+            },
+            "signatureHelp": {
+                "signatureInformation": {
+                    "documentationFormat": ["markdown", "plaintext"],
+                    "parameterInformation": { "labelOffsetSupport": true },
+                    "activeParameterSupport": true,
+                },
+            },
             "hover": { "contentFormat": ["markdown", "plaintext"] },
             "publishDiagnostics": { "versionSupport": true },
             "diagnostic": { "dynamicRegistration": false },
@@ -72,6 +91,7 @@ pub fn configuration(section: Option<&str>) -> Value {
     match section {
         Some("js/ts") => json!({
             "tsserver": { "automaticTypeAcquisition": { "enabled": false } },
+            "suggest": { "autoImports": false },
         }),
         _ => Value::Null,
     }
@@ -117,6 +137,18 @@ mod tests {
         );
         assert_eq!(configuration(Some("editor")), Value::Null);
         assert_eq!(configuration(None), Value::Null);
+    }
+
+    #[test]
+    fn completion_leaves_out_snippets_and_imports() {
+        for language in [Language::Rust, Language::Typescript] {
+            let params = initialize_params(language, Path::new("/repos/api"), true).unwrap();
+            let item = &params["capabilities"]["textDocument"]["completion"]["completionItem"];
+            assert_eq!(item["snippetSupport"], false);
+            assert_eq!(item["resolveSupport"], Value::Null);
+        }
+        let settings = configuration(Some("js/ts"));
+        assert_eq!(settings["suggest"]["autoImports"], false);
     }
 
     #[test]

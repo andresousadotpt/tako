@@ -18,12 +18,14 @@ use tako_protocol::file::{
 };
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
-    FilePlace, FileSymbol, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind,
-    TextSpan,
+    CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, LanguageServer, LanguageServerChoices,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
+    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
+    LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams, PlaceKind, Signature, TextSpan,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -83,6 +85,9 @@ struct State {
     same_symbol: Vec<TextSpan>,
     symbols: Vec<FileSymbol>,
     text_searches: u64,
+    completion_rows: Vec<CompletionRow>,
+    completion_docs: Vec<CompletionRowDocs>,
+    signature: Option<Signature>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -226,6 +231,16 @@ impl FakeTakod {
 
     pub fn set_same_symbol(&self, spans: Vec<TextSpan>) {
         self.state().same_symbol = spans;
+    }
+
+    pub fn set_completion(&self, rows: Vec<CompletionRow>, docs: Vec<CompletionRowDocs>) {
+        let mut state = self.state();
+        state.completion_rows = rows;
+        state.completion_docs = docs;
+    }
+
+    pub fn set_signature(&self, signature: Option<Signature>) {
+        self.state().signature = signature;
     }
 
     pub fn set_symbols(&self, symbols: Vec<FileSymbol>) {
@@ -859,6 +874,46 @@ impl Takod for FakeTakod {
             Ok(LanguageServerSymbols {
                 version: params.version,
                 symbols: self.state().symbols.clone(),
+            })
+        })
+    }
+
+    fn complete(
+        &self,
+        params: &LanguageServerCompleteParams,
+    ) -> Result<LanguageServerCompletion, CallError> {
+        self.answer(method::LANGUAGE_SERVER_COMPLETE, json!(params), || {
+            Ok(LanguageServerCompletion {
+                version: params.version,
+                rows: self.state().completion_rows.clone(),
+            })
+        })
+    }
+
+    fn completion_docs(
+        &self,
+        params: &LanguageServerCompletionDocsParams,
+    ) -> Result<LanguageServerCompletionDocs, CallError> {
+        self.answer(
+            method::LANGUAGE_SERVER_COMPLETION_DOCS,
+            json!(params),
+            || {
+                Ok(LanguageServerCompletionDocs {
+                    version: params.version,
+                    rows: self.state().completion_docs.clone(),
+                })
+            },
+        )
+    }
+
+    fn signature(
+        &self,
+        params: &LanguageServerSignatureParams,
+    ) -> Result<LanguageServerSignature, CallError> {
+        self.answer(method::LANGUAGE_SERVER_SIGNATURE, json!(params), || {
+            Ok(LanguageServerSignature {
+                version: params.version,
+                signature: self.state().signature.clone(),
             })
         })
     }

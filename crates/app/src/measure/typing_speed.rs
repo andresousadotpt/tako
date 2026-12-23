@@ -7,11 +7,13 @@ use std::time::{Duration, Instant};
 use gpui::{
     AnyWindowHandle, AppContext, Entity, HeadlessAppContext, Keystroke, WindowHandle, px, size,
 };
+use gpui_component::input::RopeExt;
 use gpui_platform_apple::AppleTextSystem;
 use serde_json::json;
 use tako_protocol::language_server::{
-    FileSymbol, LanguageServerProblems, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES,
-    MAX_SAME_SYMBOL, MAX_SYMBOLS, Problem, Severity, SymbolKind, TextPlace, TextSpan,
+    CompletionRow, CompletionRowDocs, FileSymbol, LanguageServerProblems, LineSpan,
+    MAX_COMPLETION_ROWS, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES, MAX_SAME_SYMBOL, MAX_SYMBOLS,
+    Problem, Severity, Signature, SymbolKind, TextPlace, TextSpan,
 };
 use tako_protocol::method;
 use tako_protocol::types::SessionId;
@@ -29,12 +31,11 @@ use crate::workspace::{Selection, Workspace};
 
 const TARGET: Duration = Duration::from_millis(16);
 const YOUR_CARET_RESTS: Duration = Duration::from_millis(150);
-const SAMPLES: [&str; 4] = [
-    "lines-1000.rs",
-    "lines-34000.rs",
-    "lines-2000.md",
-    "one-long-line.rs",
-];
+const TARGET_FOR_THE_LIST: Duration = Duration::from_millis(100);
+const LONGEST_WAIT_TO_SEND_AN_EDIT: Duration = Duration::from_millis(50);
+const EVERY_WORD_YOU_TYPE: &str = "let_value_call_first_second_if_return";
+const WITH_A_SERVER: [&str; 2] = ["lines-1000.rs", "lines-34000.rs"];
+const WITH_NO_SERVER: [&str; 2] = ["lines-2000.md", "one-long-line.rs"];
 
 fn write_samples(folder: &Path) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/typing-samples.sh");
@@ -78,7 +79,53 @@ fn answer_as_much_as_a_server_may(takod: &FakeTakod, file: &Path) {
         }),
     );
     takod.set_symbols((0..MAX_SYMBOLS).map(a_symbol_on).collect());
+    takod.set_signature(Some(a_long_signature()));
     takod.set_same_symbol((0..MAX_SAME_SYMBOL).map(first_letter_of).collect());
+}
+
+fn a_name_at(caret: TextPlace, number: usize) -> CompletionRow {
+    let name = format!("{EVERY_WORD_YOU_TYPE}_{number}");
+    CompletionRow {
+        label: name.clone(),
+        detail: Some("fn(&str, Option<Duration>) -> Result<usize, Error>".to_string()),
+        span: TextSpan {
+            start: caret,
+            end: caret,
+        },
+        text: name,
+    }
+}
+
+fn docs_of_a_name() -> CompletionRowDocs {
+    CompletionRowDocs {
+        detail: None,
+        code: Some("pub fn call(input: &str) -> Result<usize, Error>".to_string()),
+        docs: Some("Sends the text and waits. ".repeat(12)),
+    }
+}
+
+fn a_long_signature() -> Signature {
+    let parameters: Vec<String> = (0..12)
+        .map(|number| format!("parameter_{number}: Option<Duration>"))
+        .collect();
+    let mut label = "call(".to_string();
+    let mut spans = Vec::new();
+    for parameter in &parameters {
+        let start = label.len() as u32;
+        label.push_str(parameter);
+        spans.push(LineSpan {
+            start,
+            end: label.len() as u32,
+        });
+        label.push_str(", ");
+    }
+    label.push_str(") -> Result<usize, Error>");
+    Signature {
+        label,
+        parameters: spans,
+        active: Some(1),
+        docs: Some("Sends the text and waits. ".repeat(12)),
+    }
 }
 
 fn a_problem_on(line: usize, key: usize) -> Problem {
@@ -212,12 +259,18 @@ impl Screen {
         self.settle();
     }
 
+    fn sent_version(&self) -> Option<i32> {
+        let sent = self.takod.sent(method::LANGUAGE_SERVER_EDIT);
+        let version = sent.last()?["version"].as_i64()?;
+        i32::try_from(version).ok()
+    }
+
     fn problems_arrive(&mut self, key: usize) {
         let folder = self.file.parent().unwrap();
         let closed = (0..MAX_PROBLEMS_IN_CLOSED_FILES / MAX_PROBLEMS)
             .map(|number| folder.join(format!("closed-{number}.rs")));
-        let version = i32::try_from(key).unwrap() + 1;
-        let open = problems_after(self.file.clone(), Some(version), key);
+        let version = self.sent_version();
+        let open = problems_after(self.file.clone(), version, key);
         let closed = closed.map(|file| problems_after(file, None, key));
         for found in [open].into_iter().chain(closed) {
             let found = serde_json::to_value(found).unwrap();
@@ -234,11 +287,53 @@ impl Screen {
         })
     }
 
-    fn press_each_key(&mut self) -> Summary {
+    fn the_most_names_match(&mut self) {
+        let editor = self.editor();
+        let caret = self.cx.update(|cx| {
+            let state = editor.read(cx).shown_file().unwrap().text.read(cx);
+            let caret = state.text().offset_to_point(state.cursor());
+            TextPlace {
+                line: caret.row as u32,
+                column: caret.column as u32,
+            }
+        });
+        let names = (0..MAX_COMPLETION_ROWS).map(|number| a_name_at(caret, number));
+        let docs = vec![docs_of_a_name(); MAX_COMPLETION_ROWS];
+        self.takod.set_completion(names.collect(), docs);
+    }
+
+    fn open_the_signature_on_an_empty_line(&mut self) {
+        let window: AnyWindowHandle = self.window.into();
+        for key in ["enter", "up", "shift-cmd-space"] {
+            self.cx
+                .update_window(window, |_, window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+                })
+                .unwrap();
+            self.cx.advance_clock(YOUR_CARET_RESTS);
+            self.settle();
+        }
+    }
+
+    fn shows(&mut self) -> Shown {
+        let editor = self.editor();
+        self.cx.update(|cx| {
+            let editor = editor.read(cx);
+            Shown {
+                names: editor.names_text(cx).map_or(0, |names| names.len()),
+                has_a_signature: editor.signature_text().is_some(),
+            }
+        })
+    }
+
+    fn press_each_key(&mut self) -> Times {
         let window: AnyWindowHandle = self.window.into();
         let mut times = Vec::with_capacity(KEYS);
+        let mut list_times = Vec::new();
+        let mut all_have_a_signature = true;
         for (number, key) in keys().enumerate() {
             self.problems_arrive(number);
+            self.the_most_names_match();
             self.cx.run_until_parked();
             let time = self
                 .cx
@@ -250,19 +345,46 @@ impl Screen {
                 })
                 .unwrap();
             times.push(time);
+            let answered = Instant::now();
             self.cx.run_until_parked();
+            self.cx.advance_clock(LONGEST_WAIT_TO_SEND_AN_EDIT);
+            self.cx.run_until_parked();
+            self.draw();
+            let list_time = time + LONGEST_WAIT_TO_SEND_AN_EDIT + answered.elapsed();
+            let shown = self.shows();
+            all_have_a_signature &= shown.has_a_signature;
+            if shown.names > 0 {
+                assert_eq!(shown.names, MAX_COMPLETION_ROWS);
+                list_times.push(list_time);
+            }
             self.cx.advance_clock(YOUR_CARET_RESTS);
             self.cx.run_until_parked();
         }
-        Summary::of(times).unwrap()
+        Times {
+            keys: Summary::of(times).unwrap(),
+            lists: Summary::of(list_times),
+            all_have_a_signature,
+        }
     }
 }
 
-fn measure(file: PathBuf) -> bool {
-    let mut screen = Screen::open(&file);
+struct Shown {
+    names: usize,
+    has_a_signature: bool,
+}
+
+struct Times {
+    keys: Summary,
+    lists: Option<Summary>,
+    all_have_a_signature: bool,
+}
+
+fn measure(file: &Path) -> Times {
+    let mut screen = Screen::open(file);
     let length = screen.text_length();
     screen.open_the_problems();
-    let summary = screen.press_each_key();
+    screen.open_the_signature_on_an_empty_line();
+    let times = screen.press_each_key();
     assert!(screen.text_length() >= length + KEYS);
     let listed = screen.listed_problems();
     let is_from_the_last_key = |row: &String| row.contains(&format!("after key {}:", KEYS - 1));
@@ -275,8 +397,11 @@ fn measure(file: PathBuf) -> bool {
     );
     let name = file.file_name().unwrap().display();
     let count = listed.first().map_or("no problems", String::as_str);
-    println!("{name}: {}, with {count}", summary.as_line());
-    summary.percentile_99 < TARGET
+    println!("{name}: {}, with {count}", times.keys.as_line());
+    if let Some(lists) = &times.lists {
+        println!("{name}, from a key to its list: {}", lists.as_line());
+    }
+    times
 }
 
 #[test]
@@ -285,6 +410,15 @@ fn a_key_shows_in_under_16_ms() {
     let folder = tempfile::tempdir().unwrap();
     let folder = folder.path().canonicalize().unwrap();
     write_samples(&folder);
-    let in_time = SAMPLES.map(|sample| measure(folder.join(sample)));
-    assert_eq!(in_time, [true; SAMPLES.len()], "a key took 16 ms or more");
+    for sample in WITH_A_SERVER {
+        let times = measure(&folder.join(sample));
+        assert!(times.keys.percentile_99 < TARGET, "{sample}");
+        let lists = times.lists.expect("no key opened the list of names");
+        assert!(lists.percentile_99 < TARGET_FOR_THE_LIST, "{sample}");
+        assert!(times.all_have_a_signature, "{sample}");
+    }
+    for sample in WITH_NO_SERVER {
+        let times = measure(&folder.join(sample));
+        assert!(times.keys.percentile_99 < TARGET, "{sample}");
+    }
 }

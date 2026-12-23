@@ -474,7 +474,10 @@ impl EditorView {
         if event.keystroke.key != "escape" || self.menu.is_some() {
             return;
         }
-        if self.language.hover.is_some() || self.language.card.is_some() {
+        if self.language.reason.take().is_some() || self.language.signature.take().is_some() {
+            cx.stop_propagation();
+            cx.notify();
+        } else if self.language.hover.is_some() || self.language.card.is_some() {
             cx.stop_propagation();
             self.close_hover_card(cx);
             self.close_card(window, cx);

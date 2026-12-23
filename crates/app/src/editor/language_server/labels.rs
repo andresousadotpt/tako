@@ -14,6 +14,11 @@ pub const SAVE: &str = "Save";
 pub const READY: &str = "Language server ready";
 pub const WAITING_FOR_TAKOD: &str = "Waiting for takod…";
 pub const NO_SERVER_RUNS: &str = "No language server is running";
+pub const NO_NAMES_FOUND: &str = "No names found";
+pub const NO_FUNCTION_CALL_HERE: &str = "No function call here";
+pub const NO_PARAMETERS: &str = "It has no parameters.";
+pub const COMPLETION_KEYS: &str = "⌃Space";
+pub const SIGNATURE_KEYS: &str = "⇧⌘Space";
 pub const WHERE_IT_RUNS: &str = "Where it runs";
 pub const THE_REPOS_OWN_CODE: &str = "Run the repo's own code";
 pub const CHANGE_IT_LATER: &str = "You can change this later, here or in Repos.";
@@ -89,6 +94,10 @@ pub fn show_when_done(kind: PlaceKind) -> String {
 
 pub fn reads_the_repo(language: Language) -> String {
     format!("{} is reading the repo…", name(language))
+}
+
+pub fn press_again(keys: &str) -> String {
+    format!("Press {keys} again when it's done.")
 }
 
 pub fn why_no_answer(language: Language, has_stopped: bool) -> String {

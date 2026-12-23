@@ -178,7 +178,7 @@ The most useful ones that can't break anything come first. "Work" compares the f
 | 3   | **Problems list**                                         | Yes                  | Small  | Nothing more than TDD 0012                                             |
 | 4   | **Symbols in the repo**                                   | Yes                  | Small  | One request per pause in the palette                                   |
 | 5   | **Text search in the repo**                               | No                   | Medium | One pass over the files per search                                     |
-| 6   | **Completion**                                            | Yes                  | Large  | The most requests of all: one per word you type                        |
+| 6   | **Completion**                                            | Yes                  | Large  | The most requests of all: one per word, and in Rust one per letter     |
 | 7   | **Signature help**                                        | Yes                  | Small  | One request per `(` and `,`                                            |
 | 8   | **Edits in one file:** format, quick fixes, imports       | Yes                  | Large  | Builds the edit set, which 9 and 10 need                               |
 | 9   | **Edits in many files:** rename, and fixes that reach out | Yes                  | Large  | A preview each time                                                    |
@@ -341,11 +341,18 @@ The index of `code.search` isn't used here. It finds words, and a search in an e
 
 **It works like in today's IDEs.** @andresousadotpt decided this on 2026-12-23. VS Code and Zed take a row with Tab or Enter, and open the list as you type or with ⌃Space ([VS Code][vscode-intellisense], [Zed][zed-languages]).
 
-1. It opens from the first letter of a word, after `.` or `::`, or when you press ⌃Space.
-2. `takod` asks the server once per word. While you go on typing that word, `takod` filters the same answer. It asks again when the server says the answer isn't complete.
-3. `takod` ranks by how well the letters match, then by the server's own order. It sends at most 50 rows.
-4. Enter or Tab takes a row. Esc closes the list. With no list open, Tab does what it did before.
-5. With no names, nothing opens while you type. After ⌃Space, a small card says "No names found".
+1. It opens from the first letter of a word, after `.` or `::`, or when you press ⌃Space. Typing inside a word or in a number opens nothing.
+2. `takod` asks the server once per word. While you go on typing that word, `takod` filters the same answer. It asks again when the server says the answer isn't complete. rust-analyzer always says that, so in Rust each key asks.
+3. `takod` ranks by how well the letters match, then by the server's own order. It sends at most 50 rows. While the next answer is on its way, the app keeps the rows that still match.
+4. Enter or Tab takes a row. Esc closes the list, and typing opens it again only in the next word. With no list open, Tab does what it did before. When the only name is the one you typed, the list closes, so Enter makes a new line.
+5. With no names, nothing opens while you type. After ⌃Space, a small card says "No names found". It also says when the server still reads the repo, when none runs, and when it didn't answer.
+6. The docs of the rows come in a second request, after the list shows. `tsc` sends the types only then, so in TypeScript they show a moment later.
+
+**The library draws the list,** and it differs from [screen 149](../../design/previews/code-intelligence/149-completion.png):
+
+- **The type is at the right edge of the row,** not next to the name.
+- **The docs have the color of normal text,** and the code in them has syntax colors.
+- **Near the right edge of the window, the list gets narrower.** It doesn't move to the left. It's at least 120 px wide.
 
 **What it leaves out:** whole lines, code snippets, and filled-in arguments.
 
@@ -361,7 +368,16 @@ The index of `code.search` isn't used here. It finds words, and a search in an e
 
 The blank and its rule ship with the learning loop.
 
-**Signature help** shows the parameters after you type `(`, and the first line of the function's docs. It stays on in a blank: it tells you what a function needs, not what to write.
+### Signature help
+
+**It shows the parameters of the function you call,** and the first paragraph of its docs. It stays on in a blank: it tells you what a function needs, not what to write.
+
+- **It opens** after you type `(` or `,`, or when you press ⇧⌘Space.
+- **It asks again** when you type `,`, or when your caret moves to another parameter or call. The app finds the call around your caret in the last 5,000 characters.
+- **It closes** with Esc, and when you leave the call.
+- **The card is above your line,** so the completion list can be below it. It goes below when there's no room above. If the list is there, the card waits until the list closes.
+- **A long signature** has one parameter per line.
+- **Outside a call,** only ⇧⌘Space says "No function call here".
 
 ### Edits from the server
 
@@ -428,25 +444,27 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                     |
 | Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card          |
 | Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                      |
-| Completion     | `completion.rs`                                                        | When to ask. Fill the library's list                                                                 |
-| Signature help | `signature.rs`                                                         | The card above your caret                                                                            |
+| Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, its keys, and the setting. Fills the library's list          |
+| Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                 |
+| Reasons        | `language_server/reason.rs`                                            | The small card with why there's nothing to show                                                      |
 | Edit sets      | `edit_sets.rs`                                                         | Check, apply, and undo a set. Pure rules, with the file store passed in                              |
 | Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)                             |
 
 **In `takod`:**
 
-| Part         | Where                              | Job                                                            |
-| ------------ | ---------------------------------- | -------------------------------------------------------------- |
-| Found places | `language_servers/found_places.rs` | Group, sort, and cap the places, and read the line of each one |
-| Same symbol  | `language_servers/same_symbol.rs`  | Check the uses, and keep the ones nearest to your caret. Pure  |
-| Symbols      | `language_servers/symbols.rs`      | Turn a server's symbols into tako's tree, and cap it. Pure     |
-| Closed files | `language_servers/closed_files.rs` | Read the problems of files you didn't open, and cap them       |
-| Requests     | `language_servers/requests.rs`     | One request per kind and file. Cancel the older one            |
-| Features     | `language_servers/features.rs`     | What each server can do, from its answer at start              |
-| Completion   | `language_servers/completion.rs`   | Filter, rank, and cap. Pure                                    |
-| Edit sets    | `language_servers/edit_sets.rs`    | Turn a server's edit into an edit set, and check it. Pure      |
-| Text search  | `files/text_search.rs`             | Search the files, next to `file.find`                          |
-| Its calls    | `text_search_methods.rs`           | One search per connection. Cancel the older one                |
+| Part         | Where                              | Job                                                                                        |
+| ------------ | ---------------------------------- | ------------------------------------------------------------------------------------------ |
+| Found places | `language_servers/found_places.rs` | Group, sort, and cap the places, and read the line of each one                             |
+| Same symbol  | `language_servers/same_symbol.rs`  | Check the uses, and keep the ones nearest to your caret. Pure                              |
+| Symbols      | `language_servers/symbols.rs`      | Turn a server's symbols into tako's tree, and cap it. Pure                                 |
+| Closed files | `language_servers/closed_files.rs` | Read the problems of files you didn't open, and cap them                                   |
+| Requests     | `language_servers/requests.rs`     | One request per kind and file. Cancel the older one                                        |
+| Features     | `language_servers/features.rs`     | What each server can do, from its answer at start                                          |
+| Completion   | `language_servers/completion/`     | Read a server's names, filter, rank, and cap them, keep the last answer, and read the docs |
+| Signature    | `language_servers/signature.rs`    | Turn a server's signature into tako's. Pure                                                |
+| Edit sets    | `language_servers/edit_sets.rs`    | Turn a server's edit into an edit set, and check it. Pure                                  |
+| Text search  | `files/text_search.rs`             | Search the files, next to `file.find`                                                      |
+| Its calls    | `text_search_methods.rs`           | One search per connection. Cancel the older one                                            |
 
 ### Data
 
@@ -458,27 +476,27 @@ inlay_hints: off
 semantic_colors: off
 ```
 
-`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`. In [Settings](../product/settings.md#general), they are "As you type", "Only with ⌃Space", and "Off" ([screen 162](../../design/previews/code-intelligence/162-settings-editor-states.png)). All three settings are in General, in the group "Editor". The one for semantic colors ships only if you keep the feature after step 14.
+`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`. With `off`, ⌃Space does nothing, and Completion is gray in the menu and the palette. The setting doesn't change signature help. In [Settings](../product/settings.md#general), they are "As you type", "Only with ⌃Space", and "Off" ([screen 162](../../design/previews/code-intelligence/162-settings-editor-states.png)). All three settings are in General, in the group "Editor". The one for semantic colors ships only if you keep the feature after step 14.
 
 ### Interfaces
 
 A place in the text is a line and a byte column, as in TDD 0012. Every request about a file has its `path` and `version`, and an answer for an old version is dropped. `PROTOCOL` goes up in each step that adds a message.
 
-| Method                         | Params besides `path` and `version`                                                                        | Result                                                                                         |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`            | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`         |
-| `language_server.same_symbol`  | `at`                                                                                                       | `spans`                                                                                        |
-| `language_server.symbols`      |                                                                                                            | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                    |
-| `language_server.find_symbols` | `session` and `query`, with no `path`                                                                      | At most 50: `name`, `kind`, `path`, and `at`                                                   |
-| `language_server.calls`        | `at`, `direction`: `callers` or `callees`                                                                  | `places`, each with its function's name                                                        |
-| `language_server.complete`     | `at`, `asked`: `typing` or `key`                                                                           | At most 50 `items`: `label`, `kind`, `detail`, `span`, and `text`                              |
-| `language_server.item_docs`    | `item`                                                                                                     | `docs` in Markdown                                                                             |
-| `language_server.signature`    | `at`                                                                                                       | `label`, the `parameters`, the `active` one, and `docs`: the first line of the function's docs |
-| `language_server.hints`        | `lines`                                                                                                    | `hints`: `at` and `text`                                                                       |
-| `language_server.colors`       | `lines`                                                                                                    | Spans with a name from the syntax theme                                                        |
-| `language_server.fixes`        | `span`                                                                                                     | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                               |
-| `language_server.make_edits`   | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`                  | An edit set                                                                                    |
-| `file.search_text`             | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path` | `search`: an ID                                                                                |
+| Method                            | Params besides `path` and `version`                                                                        | Result                                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `language_server.places`          | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`            | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`                                          |
+| `language_server.same_symbol`     | `at`                                                                                                       | `spans`                                                                                                                         |
+| `language_server.symbols`         |                                                                                                            | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                                                     |
+| `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                      | At most 50: `name`, `kind`, `path`, and `at`                                                                                    |
+| `language_server.calls`           | `at`, `direction`: `callers` or `callees`                                                                  | `places`, each with its function's name                                                                                         |
+| `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                           | At most 50 `rows`: `label`, `detail`, `span`, and `text`                                                                        |
+| `language_server.completion_docs` |                                                                                                            | `rows`, one for each row of the last list: `detail`, `code`, and `docs`                                                         |
+| `language_server.signature`       | `at`                                                                                                       | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs. Or `null` |
+| `language_server.hints`           | `lines`                                                                                                    | `hints`: `at` and `text`                                                                                                        |
+| `language_server.colors`          | `lines`                                                                                                    | Spans with a name from the syntax theme                                                                                         |
+| `language_server.fixes`           | `span`                                                                                                     | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                |
+| `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`                  | An edit set                                                                                                                     |
+| `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path` | `search`: an ID                                                                                                                 |
 
 | Notification      | What it carries                                                   |
 | ----------------- | ----------------------------------------------------------------- |
@@ -552,16 +570,23 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 
 The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, median under 30 ms in CI, and 99th percentile under 16 ms on your Mac before each release. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
 
-**So far, the fake server is only in `make check-typing`,** the same keys with no window. Before each key, the largest list of symbols, the most uses of one name, and the most problems arrive: 1,000 in the open file and 5,000 in others, with the problems list open. The time to put an answer on the screen isn't in the numbers. On an M4 Pro on 2026-12-23:
+**So far, the fake server is only in `make check-typing`,** the same keys with no window. Before each key, the largest list of symbols, the most uses of one name, and the most problems arrive: 1,000 in the open file and 5,000 in others, with the problems list open. Each key also gets 50 names with their docs, and a signature with 12 parameters stays open. On an M4 Pro on 2026-12-23:
 
 | File                       | Key, median | Key, 99th percentile | Slowest key |
 | -------------------------- | ----------- | -------------------- | ----------- |
-| Rust, 1,000 lines          | 3.1 ms      | 5.1 ms               | 6.3 ms      |
-| Rust, 34,000 lines, 999 KB | 2.4 ms      | 8.2 ms               | 9.8 ms      |
+| Rust, 1,000 lines          | 3.4 ms      | 6.0 ms               | 6.5 ms      |
+| Rust, 34,000 lines, 999 KB | 2.6 ms      | 13.8 ms              | 28.4 ms     |
 
 **Measure on a Mac that does nothing else.** Next to several big builds, the 99th percentile went over 16 ms, with and without problems. The keys waited for a free core.
 
-Also measured, as targets and not as a gate: completion shows within 100 ms of the key, and the list of uses within 300 ms, once the server is ready.
+**From a key to the list of names,** the target is 100 ms at the 99th percentile, and `make check-typing` fails above it. The time includes the longest wait before the app sends your edit, 50 ms, and drawing the list. It doesn't include the server and `takod`. `takod` needs 14 ms to read, filter, and rank 10,000 names.
+
+| File                       | List, median | List, 99th percentile | Slowest list |
+| -------------------------- | ------------ | --------------------- | ------------ |
+| Rust, 1,000 lines          | 55.8 ms      | 59.0 ms               | 60.0 ms      |
+| Rust, 34,000 lines, 999 KB | 55.1 ms      | 67.9 ms               | 73.7 ms      |
+
+Also a target, and not a gate: the list of uses shows within 300 ms, once the server is ready.
 
 **Text search** ran on an M4 Pro on 2026-12-23, next to other builds. The fastest of five runs in `takod`, from the start of the search:
 
@@ -594,7 +619,8 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 - **Format with Prettier or Biome:** the menu has no **Format**, ⇧⌥F changes nothing and says why, and a Rust file still formats.
 - **Problems list:** F8 and ⇧F8 through several files, past the last one, and with two problems in one place. A closed file, a file you didn't open, an old answer, a new `takod`, and each reason for no problems.
 - **Symbols, same symbol, and folding:** the names around your caret, the filter, the flat list, a server that stops, an old answer, the limits, and places outside the file. A caret on a keyword and on a name with one use. A caret in a block you fold.
-- **Unit, completion:** filter, ranking, the cap, and what opens the list, also in a blank.
+- **Completion:** filter, ranking, the cap, and what opens the list, also in a blank. Tab, Enter, Esc, and ⌃Space, each value of the setting, a late answer, and a row you take before the next answer.
+- **Signature help:** after `(` and `,`, with ⇧⌘Space, in a call inside a call, outside a call, and a late answer.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
 - **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
@@ -622,7 +648,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                   |
 | 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                      |
 
-**New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
+**New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), and the signature card and the reason card (steps 7 and 8). They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
 

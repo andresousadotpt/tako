@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"signature":{"active":0,"docs":"How long to wait.","label":"fn delay(attempt: u32) -> Duration","parameters":[{"end":21,"start":9}]},"version":2}}

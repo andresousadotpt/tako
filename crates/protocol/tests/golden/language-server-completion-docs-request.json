@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"language_server.completion_docs","params":{"path":"/Users/example/repos/api/src/retry.rs","version":2}}

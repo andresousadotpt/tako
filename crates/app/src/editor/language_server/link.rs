@@ -15,6 +15,7 @@ use tako_protocol::language_server::{
 };
 
 use super::Shown;
+use super::change::Change;
 use super::hover::Hooks;
 use super::lookup::Lookups;
 use super::places::{edit_of, position_of};
@@ -93,6 +94,9 @@ impl EditorView {
             cx.observe_self(|view, cx| {
                 view.follow_the_open_texts(cx);
                 view.follow_the_caret(cx);
+                view.close_the_names_you_left(cx);
+                view.close_the_reason_you_left(cx);
+                view.follow_the_signature(cx);
             }),
             cx.observe(connection, |view, _, cx| view.follow_takod(cx)),
             cx.subscribe(connection, |view, _, event, cx| {
@@ -182,9 +186,16 @@ impl EditorView {
         self.leave_a_problem_in(path);
         self.unlight_the_name(cx);
         if let Some(link) = self.language.links.get_mut(path) {
-            let edits = edits.iter().map(|(edit, after)| edit_of(edit, after));
-            link.sync.edited(edits);
+            let sent = edits.iter().map(|(edit, after)| edit_of(edit, after));
+            link.sync.edited(sent);
             link.wake();
+        }
+        let text = self.shown_file().filter(|file| file.key.path == path);
+        if let Some(text) = text.map(|file| file.text.clone()) {
+            let change = Change::of(edits, text.read(cx).cursor());
+            self.language.reason = None;
+            self.complete_after_an_edit(path, change, cx);
+            self.show_the_signature_after(change, cx);
         }
     }
 

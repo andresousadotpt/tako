@@ -9,7 +9,7 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div, px,
 };
-use gpui_component::input::{Editor, GutterStyle};
+use gpui_component::input::{Editor, Enter, Escape, GutterStyle, IndentInline, MoveDown, MoveUp};
 use gpui_component::{Rope, Theme};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -18,7 +18,8 @@ use tako_protocol::language_server::{FilePlace, TextPlace};
 use tako_protocol::types::SessionId;
 
 use crate::actions::{
-    Fold, GoBackAFile, NextProblem, PreviousProblem, SaveFile, ShowProblems, ShowSymbols, Unfold,
+    Fold, GoBackAFile, NextProblem, PreviousProblem, SaveFile, ShowCompletion, ShowProblems,
+    ShowSignature, ShowSymbols, Unfold,
 };
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
@@ -179,7 +180,10 @@ impl EditorView {
             symbols_row: Rc::default(),
             _window_activation: window_activation,
             _takod: takod,
-            _theme: cx.observe_global::<Theme>(EditorView::unlight_every_symbol),
+            _theme: cx.observe_global::<Theme>(|view, cx| {
+                view.unlight_every_symbol(cx);
+                view.color_the_signature(cx);
+            }),
         }
     }
 
@@ -889,6 +893,7 @@ fn ask_button(id: &'static str, cx: &Context<EditorView>) -> Stateful<Div> {
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
         self.refresh_the_problems(cx);
+        self.close_what_needs_your_caret(window, cx);
         let content = match self.shown_now() {
             Some(Shown::File(key)) => self.files.get(key).map(|file| self.render_file(file, cx)),
             Some(Shown::CantOpen(file)) => Some(self.render_cant_open(file, cx)),
@@ -923,6 +928,19 @@ impl Render for EditorView {
             .on_action(cx.listener(|view, _: &PreviousProblem, window, cx| {
                 view.step_to_a_problem(Neighbor::Previous, window, cx);
             }))
+            .on_action(cx.listener(|view, _: &ShowCompletion, _, cx| view.show_completion(cx)))
+            .on_action(cx.listener(|view, _: &ShowSignature, _, cx| view.show_signature(cx)))
+            .capture_action(cx.listener(|view, _: &IndentInline, window, cx| {
+                view.tab_takes_a_name(window, cx);
+            }))
+            .capture_action(cx.listener(|view, _: &Enter, _, cx| view.enter_takes_a_name(cx)))
+            .capture_action(cx.listener(|view, _: &Escape, _, cx| {
+                view.escape_closes_the_names(cx);
+            }))
+            .capture_action(cx.listener(|view, _: &MoveUp, _, cx| view.you_moved_in_the_names(cx)))
+            .capture_action(
+                cx.listener(|view, _: &MoveDown, _, cx| view.you_moved_in_the_names(cx)),
+            )
             .on_action(cx.listener(|view, _: &Fold, window, cx| view.fold_here(window, cx)))
             .on_action(cx.listener(|view, _: &Unfold, _, cx| view.unfold_here(cx)))
             .capture_key_down(
@@ -935,6 +953,8 @@ impl Render for EditorView {
             .bg(hsla(cx.palette().background))
             .children(self.render_hover_card(window, cx))
             .children(self.render_problem_card(window, cx))
+            .children(self.render_signature(window, cx))
+            .children(self.render_reason(window, cx))
             .children(self.render_card(cx))
             .children(self.menu.as_ref().map(|menu| menu.render(cx)))
     }

@@ -10,9 +10,11 @@ use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSear
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
-    LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerStartParams,
+    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams,
 };
 use crate::message::{Notification, Outcome, Request};
@@ -161,6 +163,18 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerSymbolsParams,
     ) -> Result<LanguageServerSymbols, CallError>;
+    fn complete(
+        &self,
+        params: &LanguageServerCompleteParams,
+    ) -> Result<LanguageServerCompletion, CallError>;
+    fn completion_docs(
+        &self,
+        params: &LanguageServerCompletionDocsParams,
+    ) -> Result<LanguageServerCompletionDocs, CallError>;
+    fn signature(
+        &self,
+        params: &LanguageServerSignatureParams,
+    ) -> Result<LanguageServerSignature, CallError>;
     fn language_server_choices(
         &self,
         params: &LanguageServerChoicesParams,
@@ -477,6 +491,27 @@ impl Takod for Client {
         params: &LanguageServerSymbolsParams,
     ) -> Result<LanguageServerSymbols, CallError> {
         Client::file_symbols(self, params)
+    }
+
+    fn complete(
+        &self,
+        params: &LanguageServerCompleteParams,
+    ) -> Result<LanguageServerCompletion, CallError> {
+        Client::complete(self, params)
+    }
+
+    fn completion_docs(
+        &self,
+        params: &LanguageServerCompletionDocsParams,
+    ) -> Result<LanguageServerCompletionDocs, CallError> {
+        Client::completion_docs(self, params)
+    }
+
+    fn signature(
+        &self,
+        params: &LanguageServerSignatureParams,
+    ) -> Result<LanguageServerSignature, CallError> {
+        Client::signature(self, params)
     }
 
     fn language_server_choices(

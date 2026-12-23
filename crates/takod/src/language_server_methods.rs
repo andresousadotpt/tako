@@ -5,7 +5,8 @@ use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
     Language, LanguageServer, LanguageServerChoices, LanguageServerChooseParams,
-    LanguageServerEditParams, LanguageServerHover, LanguageServerPlaces, LanguageServerSameSymbol,
+    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerEditParams,
+    LanguageServerHover, LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature,
     LanguageServerSymbols, MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace,
 };
 use tako_protocol::storage::RepoId;
@@ -86,6 +87,20 @@ pub fn ask_symbols(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, Rpc
     ask(daemon, params, TextPlace::default(), Question::Symbols)
 }
 
+pub fn ask_completion(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let question = Question::Complete(field(params, "asked")?);
+    ask(daemon, params, field(params, "at")?, question)
+}
+
+pub fn ask_completion_docs(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let question = Question::CompletionDocs;
+    ask(daemon, params, TextPlace::default(), question)
+}
+
+pub fn ask_signature(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    ask(daemon, params, field(params, "at")?, Question::Signature)
+}
+
 fn ask(
     daemon: &Daemon,
     params: Option<&Value>,
@@ -147,6 +162,42 @@ pub async fn symbols(
         return Err(another_answer());
     };
     Ok(LanguageServerSymbols { version, symbols })
+}
+
+pub async fn completion(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerCompletion, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::Completion(rows) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerCompletion { version, rows })
+}
+
+pub async fn completion_docs(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerCompletionDocs, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::CompletionDocs(rows) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerCompletionDocs { version, rows })
+}
+
+pub async fn signature(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerSignature, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::Signature(signature) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerSignature { version, signature })
 }
 
 async fn answer(daemon: &Daemon, asked: Asked) -> Result<Answer, RpcError> {

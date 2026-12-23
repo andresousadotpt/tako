@@ -13,6 +13,10 @@ const FILE: &str = "file";
 const LONGEST_MESSAGE: usize = 1_000;
 const LONGEST_CODE: usize = 100;
 const LONGEST_HOVER: usize = 100_000;
+const LONGEST_PART: usize = 300;
+const HEADING: &str = "#";
+const CODE_BLOCK: &str = "```";
+const CODE: char = '`';
 const BIGGEST_FILE: u64 = 20 * 1024 * 1024;
 
 pub fn file_path(url: &Url) -> Option<PathBuf> {
@@ -39,6 +43,15 @@ pub fn hover_text(answer: Option<Hover>) -> Option<String> {
     };
     let text = shortened(text.trim(), LONGEST_HOVER);
     (!text.is_empty()).then_some(text)
+}
+
+pub fn first_part(docs: &str) -> String {
+    let lines = docs.trim().lines().map(str::trim);
+    let text = lines.take_while(|line| {
+        !line.is_empty() && !line.starts_with(HEADING) && !line.starts_with(CODE_BLOCK)
+    });
+    let text = text.collect::<Vec<_>>().join(" ").replace(CODE, "");
+    shortened(&text, LONGEST_PART)
 }
 
 fn markdown(marked: MarkedString) -> String {
@@ -83,7 +96,7 @@ fn severity(severity: Option<DiagnosticSeverity>) -> Severity {
     }
 }
 
-fn shortened(text: &str, most: usize) -> String {
+pub fn shortened(text: &str, most: usize) -> String {
     match text.char_indices().nth(most) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_string(),
@@ -119,6 +132,16 @@ mod tests {
         };
         assert_eq!(hover(HoverContents::Markup(empty)), None);
         assert_eq!(hover_text(None), None);
+    }
+
+    #[test]
+    fn the_first_part_of_the_docs_is_one_paragraph() {
+        let docs = "\nMakes a `Duration`\nfrom seconds.\n\n# Examples\n";
+        assert_eq!(first_part(docs), "Makes a Duration from seconds.");
+        assert_eq!(first_part("Waits.\n```rust\nwait()\n```"), "Waits.");
+        assert_eq!(first_part("# Panics"), "");
+        let long = first_part(&"word ".repeat(LONGEST_PART));
+        assert_eq!(long.chars().count(), LONGEST_PART + 1);
     }
 
     #[test]

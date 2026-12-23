@@ -31,20 +31,22 @@ fn number(value: &Value) -> usize {
 
 pub fn word_at(text: &str, position: &Value) -> String {
     let at = offset(text, position);
-    let is_part = |character: char| character.is_alphanumeric() || character == '_';
-    let before: String = text[..at]
-        .chars()
-        .rev()
-        .take_while(|character| is_part(*character))
-        .collect();
     let after = text[at..]
         .chars()
         .take_while(|character| is_part(*character));
-    before.chars().rev().chain(after).collect()
+    word_ending(&text[..at]).chars().chain(after).collect()
+}
+
+fn word_ending(text: &str) -> &str {
+    &text[text.trim_end_matches(is_part).len()..]
+}
+
+fn is_part(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
 }
 
 pub fn definition(text: &str, word: &str) -> Option<Value> {
-    ["fn ", "function ", "const "]
+    NAME_STARTS
         .iter()
         .find_map(|keyword| find(text, &format!("{keyword}{word}"), keyword.len()))
         .map(|start| json!({ "start": start, "end": end_of_the_word(text, &start) }))
@@ -62,6 +64,68 @@ pub fn end_of_the_word(text: &str, start: &Value) -> Value {
     json!({
         "line": start["line"],
         "character": number(&start["character"]) + length,
+    })
+}
+
+const NAME_STARTS: [&str; 3] = ["fn ", "function ", "const "];
+const FUNCTION_COMPLETION: u32 = 3;
+
+pub fn names(text: &str) -> Value {
+    let names = declared_names(text).enumerate().map(|(order, name)| {
+        json!({
+            "label": name,
+            "kind": FUNCTION_COMPLETION,
+            "sortText": format!("{order:04}"),
+            "insertText": format!("{name}(arguments)"),
+            "data": { "name": name },
+        })
+    });
+    names.collect()
+}
+
+fn declared_names(text: &str) -> impl Iterator<Item = String> {
+    text.lines().filter_map(|line| {
+        let start = NAME_STARTS
+            .iter()
+            .find_map(|keyword| line.strip_prefix(keyword))?;
+        let name = start.chars().take_while(|character| is_part(*character));
+        Some(name.collect())
+    })
+}
+
+pub fn signature(text: &str, position: &Value) -> Value {
+    let before = &text[..offset(text, position)];
+    let Some((called, arguments)) = before.rsplit_once('(') else {
+        return Value::Null;
+    };
+    let name = word_ending(called);
+    let declares_it = |line: &&str| {
+        NAME_STARTS
+            .iter()
+            .any(|keyword| line.starts_with(&format!("{keyword}{name}(")))
+    };
+    let Some(line) = text.lines().find(declares_it) else {
+        return Value::Null;
+    };
+    let label = line.split(" {").next().unwrap_or(line);
+    let inside = label
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(inside, _)| inside)
+        .filter(|inside| !inside.is_empty());
+    let parameters: Vec<Value> = inside
+        .into_iter()
+        .flat_map(|inside| inside.split(", "))
+        .map(|parameter| json!({ "label": parameter }))
+        .collect();
+    json!({
+        "signatures": [{
+            "label": label,
+            "documentation": format!("Docs of {name}."),
+            "parameters": parameters,
+        }],
+        "activeSignature": 0,
+        "activeParameter": arguments.matches(',').count(),
     })
 }
 

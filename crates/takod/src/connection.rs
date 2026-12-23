@@ -375,6 +375,21 @@ impl Connection {
                 let daemon = Arc::clone(&self.daemon);
                 self.reply_later(id, language_server_methods::symbols(daemon, asked));
             }
+            method::LANGUAGE_SERVER_COMPLETE => {
+                let asked = language_server_methods::ask_completion(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::completion(daemon, asked));
+            }
+            method::LANGUAGE_SERVER_COMPLETION_DOCS => {
+                let asked = language_server_methods::ask_completion_docs(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::completion_docs(daemon, asked));
+            }
+            method::LANGUAGE_SERVER_SIGNATURE => {
+                let asked = language_server_methods::ask_signature(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::signature(daemon, asked));
+            }
             method::LANGUAGE_SERVER_CHOICES => self.reply_later(
                 id,
                 language_server_methods::choices(Arc::clone(&self.daemon), params.cloned()),

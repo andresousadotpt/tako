@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 pub const CRASHES_WHEN_OPEN: &str = "crash_when_open";
 pub const CRASHES_ON_HOVER: &str = "crash_on_hover";
 pub const NEVER_ANSWERS: &str = "never_answers";
+pub const INCOMPLETE: &str = "in";
 pub const HAS_NO_DEFINITION: &str = "no_definition";
 pub const PROBLEM: &str = "a_problem";
 pub const PROBLEM_CODE: u32 = 2304;

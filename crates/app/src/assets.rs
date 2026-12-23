@@ -14,6 +14,8 @@ icon_assets!(
         LogOut,
         Maximize2,
         Minimize2,
+        Parentheses,
+        TextCursorInput,
         Trash,
         TriangleAlert,
         UnfoldVertical,

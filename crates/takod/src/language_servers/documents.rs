@@ -135,7 +135,12 @@ pub fn byte_column(line: &str, utf16_units: u32) -> usize {
         .map_or(line.len(), |(column, _)| column)
 }
 
-fn line_of(text: &str, line: u32) -> &str {
+pub fn line_start(text: &str, line: u32) -> usize {
+    let lines = text.split_inclusive('\n').take(line as usize);
+    lines.map(str::len).sum()
+}
+
+pub fn line_of(text: &str, line: u32) -> &str {
     without_return(text.split('\n').nth(line as usize).unwrap_or_default())
 }
 

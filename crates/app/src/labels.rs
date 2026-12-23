@@ -119,6 +119,7 @@ pub const ONLY_WHERE_TAKO_LISTS_SYMBOLS: &str = "Only in a Rust, TypeScript, or 
 pub const NOTHING_TO_FOLD: &str = "Nothing to fold here";
 pub const NOTHING_TO_UNFOLD: &str = "Nothing to unfold here";
 pub const NO_LANGUAGE_SERVER_IS_RUNNING: &str = "No language server is running";
+pub const COMPLETION_IS_OFF: &str = "Completion is off";
 pub const NO_ARM_OFFERS_IT: &str = "No arm offers it";
 pub const PAGES: &str = "Pages";
 pub const COMMAND_PALETTE: &str = "Command palette";

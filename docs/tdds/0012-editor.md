@@ -194,37 +194,39 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File                                                                      | Job                                                                                                |
-| -------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Editor view    | `view.rs`                                                                 | The head, the text, the banner, and the status line. In the right pane, or expanded                |
-| Open files     | `open_files.rs`                                                           | One entry per open file: its text, its state on disk, and where you were                           |
-| File store     | `file_store.rs`                                                           | Read, check, and save a file. No UI                                                                |
-| Folders        | `folders.rs`                                                              | The session's folders and worktrees, and which of them holds a path                                |
-| Text           | `text.rs`                                                                 | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                            |
-| Menu           | `menu.rs`                                                                 | The rows of the right-click menu, and which ones are gray                                          |
-| Can't open     | `cant_open.rs`                                                            | Why a file can't open, and its buttons                                                             |
-| Question       | `question.rs`                                                             | The question about unsaved text                                                                    |
-| Disk edits     | `disk_edits.rs`                                                           | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure             |
-| Disk look      | `disk_look.rs`                                                            | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI |
-| On disk        | `on_disk.rs`                                                              | Look every second, take new text, and show the banner and its buttons                              |
-| Who changed it | `who.rs`                                                                  | The arm whose tool call changed the file. No UI                                                    |
-| Compare        | `compare.rs`                                                              | The disk on the left and your text on the right                                                    |
-| Languages      | `languages.rs`                                                            | Path to language, highlighting on or off, soft wrap on or off. Pure                                |
-| Text sync      | `language_server/sync.rs`                                                 | What to send to `takod` next for one text: open, edits, a save, or a close. Pure                   |
-| Places         | `language_server/places.rs`                                               | Byte columns to the library's positions and back. Pure                                             |
-| Language link  | `language_server/link.rs`                                                 | One task per open text that sends its calls in order. Shows the problems                           |
-| Go to          | `language_server/go_to.rs`, `lookup.rs`, `place_list.rs`, `place_rows.rs` | Cmd+click, F12, and the list of places ([TDD 0015](0015-code-intelligence.md#parts))               |
-| Same symbol    | `language_server/same_symbol.rs`                                          | Light the other uses of a name ([TDD 0015](0015-code-intelligence.md#parts))                       |
-| Symbols        | `symbols/`                                                                | The names in the file ([TDD 0015](0015-code-intelligence.md#symbols-in-the-file))                  |
-| Folding        | `folding.rs`                                                              | Fold, unfold, and the count of hidden lines                                                        |
-| Problems list  | `language_server/problems/`                                               | The list, F8, and the card ([TDD 0015](0015-code-intelligence.md#problems-list))                   |
-| Hover card     | `language_server/hover.rs`                                                | Ask about the name under the mouse, and show the card                                              |
-| Server's state | `language_server/status.rs`, `labels.rs`                                  | The words and the button of the status line for each state. Pure                                   |
-| Choice         | `language_server/choice.rs`                                               | Your picks, and what they mean for this file. Pure                                                 |
-| Cards          | `language_server/card.rs`, `choice_card.rs`, `review_card.rs`             | Load, draw, and send the choice and the review                                                     |
-| Finished lines | `finished_line.rs`                                                        | Decide when you finished a line. Pure                                                              |
-| Ghost row      | `ghost_row.rs`                                                            | The spacer, the gray line, and its chip                                                            |
-| Syntax themes  | `../theme/syntax/`                                                        | Read the built-in themes and yours, check them, and give the library the one you picked            |
+| Part           | File                                                                      | Job                                                                                                     |
+| -------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Editor view    | `view.rs`                                                                 | The head, the text, the banner, and the status line. In the right pane, or expanded                     |
+| Open files     | `open_files.rs`                                                           | One entry per open file: its text, its state on disk, and where you were                                |
+| File store     | `file_store.rs`                                                           | Read, check, and save a file. No UI                                                                     |
+| Folders        | `folders.rs`                                                              | The session's folders and worktrees, and which of them holds a path                                     |
+| Text           | `text.rs`                                                                 | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                                 |
+| Menu           | `menu.rs`                                                                 | The rows of the right-click menu, and which ones are gray                                               |
+| Can't open     | `cant_open.rs`                                                            | Why a file can't open, and its buttons                                                                  |
+| Question       | `question.rs`                                                             | The question about unsaved text                                                                         |
+| Disk edits     | `disk_edits.rs`                                                           | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure                  |
+| Disk look      | `disk_look.rs`                                                            | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI      |
+| On disk        | `on_disk.rs`                                                              | Look every second, take new text, and show the banner and its buttons                                   |
+| Who changed it | `who.rs`                                                                  | The arm whose tool call changed the file. No UI                                                         |
+| Compare        | `compare.rs`                                                              | The disk on the left and your text on the right                                                         |
+| Languages      | `languages.rs`                                                            | Path to language, highlighting on or off, soft wrap on or off. Pure                                     |
+| Text sync      | `language_server/sync.rs`                                                 | What to send to `takod` next for one text: open, edits, a save, or a close. Pure                        |
+| Places         | `language_server/places.rs`                                               | Byte columns to the library's positions and back. Pure                                                  |
+| Language link  | `language_server/link.rs`                                                 | One task per open text that sends its calls in order. Shows the problems                                |
+| Go to          | `language_server/go_to.rs`, `lookup.rs`, `place_list.rs`, `place_rows.rs` | Cmd+click, F12, and the list of places ([TDD 0015](0015-code-intelligence.md#parts))                    |
+| Same symbol    | `language_server/same_symbol.rs`                                          | Light the other uses of a name ([TDD 0015](0015-code-intelligence.md#parts))                            |
+| Symbols        | `symbols/`                                                                | The names in the file ([TDD 0015](0015-code-intelligence.md#symbols-in-the-file))                       |
+| Folding        | `folding.rs`                                                              | Fold, unfold, and the count of hidden lines                                                             |
+| Problems list  | `language_server/problems/`                                               | The list, F8, and the card ([TDD 0015](0015-code-intelligence.md#problems-list))                        |
+| Completion     | `language_server/completion/`                                             | When the list of names opens, its rows, and its keys ([TDD 0015](0015-code-intelligence.md#completion)) |
+| Signature help | `language_server/signature/`                                              | The card with the parameters ([TDD 0015](0015-code-intelligence.md#signature-help))                     |
+| Hover card     | `language_server/hover.rs`                                                | Ask about the name under the mouse, and show the card                                                   |
+| Server's state | `language_server/status.rs`, `labels.rs`                                  | The words and the button of the status line for each state. Pure                                        |
+| Choice         | `language_server/choice.rs`                                               | Your picks, and what they mean for this file. Pure                                                      |
+| Cards          | `language_server/card.rs`, `choice_card.rs`, `review_card.rs`             | Load, draw, and send the choice and the review                                                          |
+| Finished lines | `finished_line.rs`                                                        | Decide when you finished a line. Pure                                                                   |
+| Ghost row      | `ghost_row.rs`                                                            | The spacer, the gray line, and its chip                                                                 |
+| Syntax themes  | `../theme/syntax/`                                                        | Read the built-in themes and yours, check them, and give the library the one you picked                 |
 
 **In `takod`:**
 
@@ -238,6 +240,8 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Client           | `language_servers/client.rs`, `start_options.rs`            | One program over `async-lsp`: what tako sends at the start, the texts, and the requests              |
 | Problem requests | `language_servers/problem_requests.rs`                      | Ask `tsc` for the problems of each open text                                                         |
 | Closed files     | `language_servers/closed_files.rs`                          | Read the problems of files you didn't open, and cap them                                             |
+| Completion       | `language_servers/completion/`                              | Filter, rank, and cap a server's names, and read their docs                                          |
+| Signature        | `language_servers/signature.rs`                             | Turn a server's signature into tako's                                                                |
 | Answers          | `language_servers/answers.rs`                               | Turn places, hovers, and problems into tako's messages                                               |
 | Symbols          | `language_servers/symbols.rs`, `same_symbol.rs`             | Check and cap the names in a file, and the uses of one ([TDD 0015](0015-code-intelligence.md#parts)) |
 | Watch            | `language_servers/watch.rs`, `watched_files.rs`             | Watch the folder of a running server: program files, and the files `tsc` asks for                    |

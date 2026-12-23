@@ -9,7 +9,7 @@ use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::actions::{
     FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    NextProblem, PreviousProblem, ShowProblems, ShowSymbols,
+    NextProblem, PreviousProblem, ShowCompletion, ShowProblems, ShowSignature, ShowSymbols,
 };
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
@@ -35,6 +35,7 @@ pub struct OpenMenu {
     a_server_answers: bool,
     has_symbols: bool,
     lists_problems: bool,
+    completion_is_off: bool,
     new_terminal: Option<NewTerminalHere>,
 }
 
@@ -170,6 +171,34 @@ impl OpenMenu {
         ]
     }
 
+    fn typing_rows(&self) -> [Row; 2] {
+        let row = |id, label, keys, is_on, action| Row {
+            shown: MenuRow {
+                id,
+                label,
+                keys,
+                is_on,
+            },
+            action,
+        };
+        [
+            row(
+                "editor-completion",
+                labels::COMPLETION,
+                "⌃Space",
+                self.a_server_answers && !self.completion_is_off,
+                || Box::new(ShowCompletion),
+            ),
+            row(
+                "editor-signature",
+                labels::SIGNATURE_HELP,
+                "⇧⌘Space",
+                self.a_server_answers,
+                || Box::new(ShowSignature),
+            ),
+        ]
+    }
+
     pub fn render(&self, cx: &Context<EditorView>) -> AnyElement {
         let menu = menu_box("editor-menu", WIDTH, cx)
             .track_focus(&self.focus)
@@ -186,6 +215,8 @@ impl OpenMenu {
             .child(self.symbols_row().render(cx))
             .child(menu_line(cx))
             .children(self.problem_rows().map(|row| row.render(cx)))
+            .child(menu_line(cx))
+            .children(self.typing_rows().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .child(self.new_terminal_row(cx));
         deferred(
@@ -239,6 +270,7 @@ impl EditorView {
             a_server_answers: self.a_server_answers(cx),
             has_symbols,
             lists_problems: self.lists_problems(cx),
+            completion_is_off: self.completion_is_off(cx),
             new_terminal,
         });
         cx.notify();

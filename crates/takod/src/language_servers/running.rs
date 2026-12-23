@@ -2,22 +2,29 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use futures::future::join_all;
 use lsp_types::request::{
-    DocumentHighlightRequest, DocumentSymbolRequest, GotoDeclaration, GotoDefinition,
+    Completion, DocumentHighlightRequest, DocumentSymbolRequest, GotoDeclaration, GotoDefinition,
     GotoImplementation, GotoTypeDefinition, HoverRequest, References, Request as ServerRequest,
+    ResolveCompletionItem, SignatureHelpRequest,
 };
 use lsp_types::{
-    DocumentHighlightParams, DocumentSymbolParams, FileChangeType, GotoDefinitionParams,
-    GotoDefinitionResponse, HoverParams, Location, ReferenceContext, ReferenceParams,
-    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentPositionParams,
+    CompletionParams, CompletionResponse, DocumentHighlightParams, DocumentSymbolParams,
+    FileChangeType, GotoDefinitionParams, GotoDefinitionResponse, HoverParams, Location,
+    ReferenceContext, ReferenceParams, SignatureHelpParams, TextDocumentContentChangeEvent,
+    TextDocumentIdentifier, TextDocumentPositionParams,
 };
 use tako_protocol::RpcError;
-use tako_protocol::language_server::{FileSymbol, Language, PlaceKind, TextPlace, TextSpan};
+use tako_protocol::language_server::{
+    CompletionAsked, CompletionRow, CompletionRowDocs, FileSymbol, Language, PlaceKind, Signature,
+    TextPlace, TextSpan,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use super::answers;
 use super::client::{Client, Event, url};
 use super::closed_files::ClosedFiles;
+use super::completion::{Kept, KeptCompletion, ShownRow, Word, context, row_docs};
 use super::documents::{Document, to_position};
 use super::found_places::{Files, FoundPlaces, found_places, locations, without};
 use super::place::Place;
@@ -25,6 +32,7 @@ use super::pool::ServerKey;
 use super::problem_requests::ProblemRequests;
 use super::requests::Requests;
 use super::same_symbol::same_symbol;
+use super::signature::signature;
 use super::start_options;
 use super::symbols::file_symbols;
 use super::texts::OpenText;
@@ -36,6 +44,22 @@ pub enum Question {
     Hover,
     SameSymbol,
     Symbols,
+    Complete(CompletionAsked),
+    CompletionDocs,
+    Signature,
+}
+
+impl Question {
+    pub fn replaces(self, older: Question) -> bool {
+        self.family() == older.family()
+    }
+
+    pub fn family(self) -> Question {
+        match self {
+            Question::Complete(_) => Question::Complete(CompletionAsked::Typing),
+            question => question,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +68,9 @@ pub enum Answer {
     Hover(Option<String>),
     SameSymbol(Vec<TextSpan>),
     Symbols(Vec<FileSymbol>),
+    Completion(Vec<CompletionRow>),
+    CompletionDocs(Vec<CompletionRowDocs>),
+    Signature(Option<Signature>),
 }
 
 pub struct Ask {
@@ -57,7 +84,7 @@ pub struct Ask {
 
 impl Ask {
     pub fn is_newer_than(&self, older: &Ask) -> bool {
-        self.file == older.file && self.question == older.question
+        self.file == older.file && self.question.replaces(older.question)
     }
 }
 
@@ -77,6 +104,7 @@ pub struct Running {
     opened: HashMap<PathBuf, Opened>,
     problem_requests: Option<ProblemRequests>,
     closed_files: Option<ClosedFiles>,
+    completion: KeptCompletion,
     requests: Requests,
 }
 
@@ -102,6 +130,7 @@ impl Running {
             opened: HashMap::new(),
             problem_requests,
             closed_files,
+            completion: KeptCompletion::default(),
             requests: Requests::default(),
         }
     }
@@ -208,6 +237,7 @@ impl Running {
             daemon: Arc::clone(daemon),
             client: self.client.clone(),
             place: place.clone(),
+            completion: self.completion.clone(),
         };
         let (daemon, key) = (Arc::clone(daemon), key.clone());
         let (file, question) = (ask.file.clone(), ask.question);
@@ -225,6 +255,7 @@ struct Request {
     daemon: Arc<Daemon>,
     client: Client,
     place: Place,
+    completion: KeptCompletion,
 }
 
 struct Gone;
@@ -267,6 +298,9 @@ impl Request {
             Question::Hover => self.hover(at).await,
             Question::SameSymbol => self.same_symbol(ask, at).await,
             Question::Symbols => self.symbols(ask, at.text_document).await,
+            Question::Complete(asked) => self.complete(asked, ask, at).await,
+            Question::CompletionDocs => self.completion_docs(ask).await,
+            Question::Signature => self.signature(at).await,
         }
     }
 
@@ -364,10 +398,96 @@ impl Request {
         let (text, language) = (Arc::clone(&ask.document.text), self.language);
         Ok(read(move || Answer::Symbols(file_symbols(language, found, &text))).await)
     }
+
+    async fn complete(
+        self,
+        asked: CompletionAsked,
+        ask: &Ask,
+        at: TextDocumentPositionParams,
+    ) -> Result<Result<Answer, RpcError>, Gone> {
+        let word = Word::new(Arc::clone(&ask.document.text), ask.at);
+        let kept = self.completion.take().filter(|kept| {
+            asked == CompletionAsked::Typing && kept.answers(&ask.file, ask.opening, &word)
+        });
+        let version = ask.document.version;
+        let listed = match kept {
+            Some(mut kept) => blocking(move || (kept.rows(version, &word), kept)).await,
+            None => {
+                let answer = self.ask_for_names(asked, &word, at).await?;
+                let (file, opening) = (ask.file.clone(), ask.opening);
+                blocking(move || {
+                    let mut kept = Kept::new(file, opening, word.clone(), answer);
+                    (kept.rows(version, &word), kept)
+                })
+                .await
+            }
+        };
+        Ok(listed.map(|(rows, kept)| {
+            self.completion.keep(kept);
+            Answer::Completion(rows)
+        }))
+    }
+
+    async fn ask_for_names(
+        &self,
+        asked: CompletionAsked,
+        word: &Word,
+        at: TextDocumentPositionParams,
+    ) -> Result<Option<CompletionResponse>, Gone> {
+        let params = CompletionParams {
+            text_document_position: at,
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+            context: Some(context(self.language, asked, word.before_the_caret())),
+        };
+        or_nothing(self.client.request::<Completion>(params).await)
+    }
+
+    async fn completion_docs(self, ask: &Ask) -> Result<Result<Answer, RpcError>, Gone> {
+        let version = ask.document.version;
+        let shown = self.completion.shown(&ask.file, version);
+        let rows = join_all(shown.into_iter().map(|row| self.docs_of(row))).await;
+        self.completion
+            .keep_docs(&ask.file, version, rows.iter().cloned());
+        let docs = rows.into_iter().map(|(_, docs)| docs).collect();
+        Ok(Ok(Answer::CompletionDocs(docs)))
+    }
+
+    async fn docs_of(&self, row: ShownRow) -> (usize, CompletionRowDocs) {
+        let docs = match row.docs {
+            Some(docs) => docs,
+            None if start_options::sends_docs_only_when_asked(self.language) => {
+                let item = self.client.request::<ResolveCompletionItem>(row.item).await;
+                item.map(|item| row_docs(self.language, &item))
+                    .unwrap_or_default()
+            }
+            None => row_docs(self.language, &row.item),
+        };
+        (row.index, docs)
+    }
+
+    async fn signature(
+        self,
+        at: TextDocumentPositionParams,
+    ) -> Result<Result<Answer, RpcError>, Gone> {
+        let params = SignatureHelpParams {
+            context: None,
+            text_document_position_params: at,
+            work_done_progress_params: Default::default(),
+        };
+        let found = or_nothing(self.client.request::<SignatureHelpRequest>(params).await)?;
+        Ok(Ok(Answer::Signature(signature(found))))
+    }
 }
 
 async fn read(answer: impl FnOnce() -> Answer + Send + 'static) -> Result<Answer, RpcError> {
-    tokio::task::spawn_blocking(answer)
+    blocking(answer).await
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, RpcError> {
+    tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| RpcError::internal(error.to_string()))
 }

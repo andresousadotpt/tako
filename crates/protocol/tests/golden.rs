@@ -28,14 +28,16 @@ use tako_protocol::index::{
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
 use tako_protocol::language_server::{
-    FilePlace, FileSymbol, Language, LanguageServer, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerEditParams,
-    LanguageServerHover, LanguageServerHoverParams, LanguageServerOpenParams,
-    LanguageServerPathParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerProblems, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan,
-    OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RunIn, ServerState, Severity,
-    SymbolKind, TextEdit, TextPlace, TextSpan,
+    CompletionAsked, CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, Language,
+    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPathParams,
+    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerProblems,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams, LineSpan, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram,
+    RunIn, ServerState, Severity, Signature, SymbolKind, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -607,6 +609,74 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                         children: Vec::new(),
                     }],
                 }],
+            }),
+        ),
+        (
+            "language-server-complete-request",
+            request(
+                method::LANGUAGE_SERVER_COMPLETE,
+                Some(value(LanguageServerCompleteParams {
+                    path: rust_file(),
+                    version: 2,
+                    at: place(6, 11),
+                    asked: CompletionAsked::Typing,
+                })),
+            ),
+        ),
+        (
+            "language-server-complete-result",
+            result(LanguageServerCompletion {
+                version: 2,
+                rows: vec![CompletionRow {
+                    label: "from_secs".to_string(),
+                    detail: Some("fn(u64) -> Duration".to_string()),
+                    span: span(place(6, 9), place(6, 11)),
+                    text: "from_secs".to_string(),
+                }],
+            }),
+        ),
+        (
+            "language-server-completion-docs-request",
+            request(
+                method::LANGUAGE_SERVER_COMPLETION_DOCS,
+                Some(value(LanguageServerCompletionDocsParams {
+                    path: rust_file(),
+                    version: 2,
+                })),
+            ),
+        ),
+        (
+            "language-server-completion-docs-result",
+            result(LanguageServerCompletionDocs {
+                version: 2,
+                rows: vec![CompletionRowDocs {
+                    detail: Some("(ms: number): Promise<void>".to_string()),
+                    code: Some("function sleep(ms: number): Promise<void>".to_string()),
+                    docs: Some("Waits.".to_string()),
+                }],
+            }),
+        ),
+        (
+            "language-server-signature-request",
+            request(
+                method::LANGUAGE_SERVER_SIGNATURE,
+                Some(value(LanguageServerSignatureParams {
+                    path: rust_file(),
+                    version: 2,
+                    at: place(6, 11),
+                })),
+            ),
+        ),
+        (
+            "language-server-signature-result",
+            result(LanguageServerSignature {
+                version: 2,
+                signature: Some(Signature {
+                    label: "fn delay(attempt: u32) -> Duration".to_string(),
+                    parameters: vec![LineSpan { start: 9, end: 21 }],
+                    active: Some(0),
+                    docs: Some("How long to wait.".to_string()),
+                }),
             }),
         ),
         (

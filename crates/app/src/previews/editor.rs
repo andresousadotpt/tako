@@ -16,8 +16,10 @@ use crate::editor::view::OpenInEditor;
 
 use super::*;
 
+mod completion;
 mod language_server;
 mod problems;
+mod signature;
 mod symbols;
 
 const NET: &str = "lib/net.ts";

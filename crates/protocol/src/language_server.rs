@@ -17,6 +17,7 @@ pub const MAX_PROBLEMS_IN_CLOSED_FILES: usize = 5_000;
 pub const MAX_PLACES: usize = 500;
 pub const MAX_SAME_SYMBOL: usize = 1_000;
 pub const MAX_SYMBOLS: usize = 2_000;
+pub const MAX_COMPLETION_ROWS: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -259,6 +260,75 @@ pub struct LanguageServerSymbols {
     pub symbols: Vec<FileSymbol>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompletionAsked {
+    Typing,
+    Key,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCompleteParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub at: TextPlace,
+    pub asked: CompletionAsked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompletionRow {
+    pub label: String,
+    pub detail: Option<String>,
+    pub span: TextSpan,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCompletion {
+    pub version: i32,
+    pub rows: Vec<CompletionRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCompletionDocsParams {
+    pub path: PathBuf,
+    pub version: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompletionRowDocs {
+    pub detail: Option<String>,
+    pub code: Option<String>,
+    pub docs: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCompletionDocs {
+    pub version: i32,
+    pub rows: Vec<CompletionRowDocs>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerSignatureParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub at: TextPlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    pub label: String,
+    pub parameters: Vec<LineSpan>,
+    pub active: Option<usize>,
+    pub docs: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerSignature {
+    pub version: i32,
+    pub signature: Option<Signature>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerChoicesParams {
     pub session: SessionId,
@@ -398,6 +468,31 @@ impl Client {
         params: &LanguageServerSymbolsParams,
     ) -> Result<LanguageServerSymbols, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_SYMBOLS, params)
+    }
+
+    pub fn complete(
+        &self,
+        params: &LanguageServerCompleteParams,
+    ) -> Result<LanguageServerCompletion, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_COMPLETE, params)
+    }
+
+    pub fn completion_docs(
+        &self,
+        params: &LanguageServerCompletionDocsParams,
+    ) -> Result<LanguageServerCompletionDocs, CallError> {
+        self.call_with_within(
+            ANSWER_TIMEOUT,
+            method::LANGUAGE_SERVER_COMPLETION_DOCS,
+            params,
+        )
+    }
+
+    pub fn signature(
+        &self,
+        params: &LanguageServerSignatureParams,
+    ) -> Result<LanguageServerSignature, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_SIGNATURE, params)
     }
 
     pub fn language_server_choices(

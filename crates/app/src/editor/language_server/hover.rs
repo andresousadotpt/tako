@@ -16,6 +16,7 @@ use gpui_component::input::{DefinitionProvider, EditorState, HoverProvider, Rope
 use tako_protocol::language_server::{FilePlace, LanguageServerHoverParams, PlaceKind};
 use tako_terminal::address_to_open;
 
+use super::completion::light_the_letters_you_typed;
 use super::go_to::{Wanted, is_the_place};
 use super::labels;
 use super::lookup::AskedBy;
@@ -68,6 +69,7 @@ impl Hooks {
             lsp.hover_provider = Some(hooks.clone());
             lsp.definition_provider = Some(hooks);
             lsp.show_document = Some(Rc::new(|_, _, _| true));
+            light_the_letters_you_typed(state);
         });
     }
 }
@@ -166,8 +168,12 @@ impl EditorView {
             .hover
             .as_ref()
             .is_some_and(|card| card.word == word || card.is_under(mouse));
-        let is_covered =
-            self.menu.is_some() || self.language.card.is_some() || self.shows_a_problem_card();
+        let is_covered = self.menu.is_some()
+            || self.language.card.is_some()
+            || self.shows_a_problem_card()
+            || self.language.signature.is_some()
+            || self.language.reason.is_some()
+            || self.names_show(cx);
         if is_shown_already || is_covered || !self.a_server_answers(cx) || !self.shows(file) {
             return None;
         }

@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use super::text::{self, apply, find, word_at};
 use super::{
-    Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION, LAST_WORDS,
-    NEVER_ANSWERS, OUTSIDE_THE_REPO, PROBLEM, PROBLEM_CODE, framing,
+    Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION, INCOMPLETE,
+    LAST_WORDS, NEVER_ANSWERS, OUTSIDE_THE_REPO, PROBLEM, PROBLEM_CODE, framing,
 };
 
 const CONFIGURATION: u64 = 1;
@@ -82,6 +82,17 @@ impl<O: Write> Server<'_, O> {
                 self.same_symbol(params)
             }
             "textDocument/documentSymbol" => text::symbols(self.text(params)),
+            "textDocument/completion" => {
+                if self.word(params) == NEVER_ANSWERS {
+                    return Ok(());
+                }
+                json!({
+                    "isIncomplete": self.word(params).starts_with(INCOMPLETE),
+                    "items": text::names(self.text(params)),
+                })
+            }
+            "completionItem/resolve" => resolved(params),
+            "textDocument/signatureHelp" => text::signature(self.text(params), &params["position"]),
             "textDocument/hover" => {
                 let word = self.word(params);
                 if word == CRASHES_ON_HOVER {
@@ -259,6 +270,14 @@ impl<O: Write> Server<'_, O> {
     fn send(&mut self, message: &Value) -> io::Result<()> {
         framing::write(&mut self.output, message)
     }
+}
+
+fn resolved(item: &Value) -> Value {
+    let name = item["data"]["name"].as_str().unwrap_or_default();
+    let mut item = item.clone();
+    item["detail"] = json!(format!("function {name}(ms: number): void"));
+    item["documentation"] = json!(format!("Docs of {name}."));
+    item
 }
 
 fn has_null(params: &Value) -> bool {

@@ -1,0 +1,88 @@
+use lsp_types::{CompletionItem, Documentation};
+use tako_protocol::language_server::{CompletionRowDocs, Language};
+use tako_protocol::name_match::is_part_of_a_word;
+
+use crate::language_servers::answers::{first_part, shortened};
+
+const LONGEST_CODE: usize = 300;
+const LONGEST_DETAIL: usize = 200;
+
+pub fn row_docs(language: Language, item: &CompletionItem) -> CompletionRowDocs {
+    let docs = item.documentation.as_ref().map(|docs| match docs {
+        Documentation::String(text) => first_part(text),
+        Documentation::MarkupContent(markup) => first_part(&markup.value),
+    });
+    let code = item
+        .detail
+        .as_deref()
+        .filter(|detail| language == Language::Typescript && !detail.is_empty());
+    CompletionRowDocs {
+        detail: code.and_then(|code| type_in(code, &item.label)),
+        code: code.map(|code| shortened(code, LONGEST_CODE)),
+        docs: docs.filter(|docs| !docs.is_empty()),
+    }
+}
+
+fn type_in(code: &str, label: &str) -> Option<String> {
+    let name = label.trim_end_matches('?');
+    let after_the_name = code.match_indices(name).find_map(|(start, _)| {
+        let before = code[..start].chars().next_back();
+        let after = &code[start + name.len()..];
+        let is_the_name = !before.is_some_and(is_part_of_a_word);
+        (is_the_name && after.starts_with([':', '(', '<', '?'])).then_some(after)
+    })?;
+    let after_the_name = after_the_name.trim_start_matches(['?', ':']);
+    let on_one_line: Vec<&str> = after_the_name.split_whitespace().collect();
+    let found = shortened(&on_one_line.join(" "), LONGEST_DETAIL);
+    (!found.is_empty()).then_some(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_shows_the_type_behind_its_name() {
+        for (code, label, expected) in [
+            ("(property) width: number", "width", Some("number")),
+            ("(property) width?: number", "width?", Some("number")),
+            (
+                "(method) Array<Batch>.splice(start: number): Batch[]",
+                "splice",
+                Some("(start: number): Batch[]"),
+            ),
+            (
+                "function withRetry<T>(\n  fn: () => T,\n): T",
+                "withRetry",
+                Some("<T>( fn: () => T, ): T"),
+            ),
+            ("(property) a.value: value", "value", Some("value")),
+            ("interface Window", "Window", None),
+            ("const", "const", None),
+        ] {
+            assert_eq!(type_in(code, label).as_deref(), expected, "{code}");
+        }
+    }
+
+    #[test]
+    fn only_tsc_sends_code() {
+        let item = CompletionItem {
+            label: "sleep".to_string(),
+            detail: Some("function sleep(ms: number): void".to_string()),
+            documentation: Some(Documentation::String("Waits.\n\nMore.".to_string())),
+            ..CompletionItem::default()
+        };
+        let docs = row_docs(Language::Typescript, &item);
+        assert_eq!(docs.detail.as_deref(), Some("(ms: number): void"));
+        assert_eq!(docs.code, item.detail);
+        assert_eq!(docs.docs.as_deref(), Some("Waits."));
+        let docs = row_docs(Language::Rust, &item);
+        assert_eq!((docs.detail, docs.code), (None, None));
+        let empty = CompletionItem {
+            documentation: Some(Documentation::String(" ".to_string())),
+            ..CompletionItem::default()
+        };
+        let nothing = CompletionRowDocs::default();
+        assert_eq!(row_docs(Language::Rust, &empty), nothing);
+    }
+}

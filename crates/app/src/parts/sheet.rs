@@ -34,7 +34,9 @@ use crate::parts::problem_card::problem_card;
 use crate::parts::problem_row::{ProblemLine, problem_row};
 use crate::parts::pull_request_chip::pull_request_chip;
 use crate::parts::radio_list::{RadioRow, radio_list};
+use crate::parts::reason_card::reason_card;
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
+use crate::parts::signature_card::{Piece, signature_card};
 use crate::parts::status_line::{StatusNote, StatusTone, status_button, status_line};
 use crate::parts::step_mark::{StepMark, step_mark};
 use crate::parts::story_row::{heading_row, side_effect_file_row, side_effect_row};
@@ -120,6 +122,7 @@ impl Render for PartsSheet {
             .child(language_server_parts(cx))
             .child(places(cx))
             .child(problems(cx))
+            .child(signatures_and_reasons(cx))
             .child(trees(cx))
     }
 }
@@ -707,6 +710,34 @@ fn problems(cx: &App) -> Div {
                 Severity::Warning,
                 "unused import: `std::fmt`",
                 "unused_imports",
+            )),
+        cx,
+    )
+}
+
+fn signatures_and_reasons(cx: &App) -> Div {
+    let piece = |text: &'static str, is_lit| Piece {
+        text: text.into(),
+        is_lit,
+        ..Piece::default()
+    };
+    let signature = vec![
+        piece("withRetry(", false),
+        piece("run: Task", true),
+        piece(", tries?: number): void", false),
+    ];
+    let docs = "Tries a call again when it fails.";
+    let waits = "Press ⌃Space again when it's done.";
+    section(
+        "Signature card and reason cards",
+        row()
+            .items_start()
+            .child(signature_card(vec![signature], Some(docs.into()), cx))
+            .child(reason_card("No names found".into(), None, cx))
+            .child(reason_card(
+                "rust-analyzer is reading the repo…".into(),
+                Some(waits.into()),
+                cx,
             )),
         cx,
     )

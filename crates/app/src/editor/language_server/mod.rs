@@ -1,11 +1,14 @@
 pub mod card;
+mod change;
 mod choice;
 mod choice_card;
+pub mod completion;
 mod failed_save;
 pub mod go_to;
 mod hover;
 mod kept_answers;
 mod labels;
+mod letters;
 mod link;
 mod lookup;
 mod place_list;
@@ -13,8 +16,10 @@ mod place_list_view;
 mod place_rows;
 pub(super) mod places;
 pub(super) mod problems;
+mod reason;
 mod review_card;
 pub(super) mod same_symbol;
+mod signature;
 mod status;
 mod sync;
 
@@ -25,12 +30,15 @@ use futures::channel::oneshot;
 use tako_protocol::language_server::LanguageServer;
 
 use self::card::Card;
+use self::completion::Completion;
 use self::go_to::{Asking, FoundNone};
 use self::hover::HoverCard;
 use self::kept_answers::KeptAnswers;
 use self::link::Link;
 use self::place_list::{LitName, PlaceList};
 use self::problems::Problems;
+use self::reason::ShownReason;
+use self::signature::OpenSignature;
 
 pub use self::labels::name as program_name;
 
@@ -47,6 +55,9 @@ pub struct LanguageTools {
     list: Option<PlaceList>,
     lit_name: Option<LitName>,
     problems: Problems,
+    completion: Completion,
+    signature: Option<OpenSignature>,
+    reason: Option<ShownReason>,
     wait_for_takod: Vec<oneshot::Sender<()>>,
 }
 

@@ -28,6 +28,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.dark_theme = components::config(ThemeMode::Dark, &fonts, &syntax);
     });
     Theme::change(mode, None, cx);
+    let letters_you_typed = hsla(cx.palette().tako_blue_text);
+    Theme::update(cx, |theme| theme.blue = letters_you_typed);
 }
 
 pub fn choose_fonts(fonts: Fonts, cx: &mut App) {
