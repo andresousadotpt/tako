@@ -96,19 +96,19 @@ A **task** is one piece of work in a session: your prompt, its **plan**, and its
 
 ### Parts
 
-| Part           | Where                                                              | Job                                                                                     |
-| -------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| Task types     | `crates/protocol/src/task.rs`                                      | `Task`, `Plan`, `Step`, `Compare`, the params, and `Compare::outcome`                   |
-| Change rules   | `crates/takod/src/tasks/change.rs`                                 | Apply one change to a plan, or refuse it. Pure                                          |
-| Task store     | `crates/takod/src/tasks.rs`, `tasks/file.rs`, `tasks/redaction.rs` | Keep each session's newest task. Redact it, write its file, and tell the app            |
-| Methods        | `crates/takod/src/task_methods.rs`                                 | `task.change_plan`, `task.start`, `task.close_compare`                                  |
-| Live task      | `crates/app/src/live_sessions.rs`                                  | The task of each session the app opened                                                 |
-| Plan card      | `crates/app/src/plan_card.rs`                                      | The two looks of the plan: waiting and running                                          |
-| Loop panel     | `crates/app/src/loop_panel.rs`                                     | Which loop runs, and its arms with their models. In the right pane while the plan waits |
-| Compare card   | `crates/app/src/compare_card.rs`                                   | The outcome, the reason, the two columns, and the buttons                               |
-| Pins           | `crates/app/src/pins.rs`                                           | Find the diff line each pin sits on. Pure                                               |
-| Labels         | `crates/app/src/labels.rs`                                         | Every text built from the data, like "sync-service first, then web". Pure               |
-| Tag, step mark | `crates/app/src/parts/`                                            | Two new [shared parts](0009-theme.md#shared-parts)                                      |
+| Part                      | Where                                                              | Job                                                                                     |
+| ------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Task types                | `crates/protocol/src/task.rs`                                      | `Task`, `Plan`, `Step`, `Compare`, the params, and `Compare::outcome`                   |
+| Change rules              | `crates/takod/src/tasks/change.rs`                                 | Apply one change to a plan, or refuse it. Pure                                          |
+| Task store                | `crates/takod/src/tasks.rs`, `tasks/file.rs`, `tasks/redaction.rs` | Keep each session's newest task. Redact it, write its file, and tell the app            |
+| Methods                   | `crates/takod/src/task_methods.rs`                                 | `task.change_plan`, `task.start`, `task.close_compare`                                  |
+| Live task                 | `crates/app/src/live_sessions.rs`                                  | The task of each session the app opened                                                 |
+| Plan card                 | `crates/app/src/plan_card.rs`                                      | The two looks of the plan: waiting and running                                          |
+| Loop panel                | `crates/app/src/loop_panel.rs`                                     | Which loop runs, and its arms with their models. In the right pane while the plan waits |
+| Compare card              | `crates/app/src/compare_card.rs`                                   | The outcome, the reason, the two columns, and the buttons                               |
+| Pins                      | `crates/app/src/pins.rs`                                           | Find the diff line each pin sits on. Pure                                               |
+| Labels                    | `crates/app/src/labels.rs`                                         | Every text built from the data, like "sync-service first, then web". Pure               |
+| Tag, step mark, All badge | `crates/app/src/parts/`                                            | Three new [shared parts](0009-theme.md#shared-parts)                                    |
 
 The cards aren't shared parts: only the session view uses them.
 
@@ -387,12 +387,14 @@ From `design/mockups.figcraft`, frames 10, 1, and 2. Sizes in px.
 | Tag (new part)       | Padding 3 8, full radius. Filled: `tako_blue_text` on `ice_strong`. Outline: `tako_blue_text` on `background`, with a `tako_blue` border                     |
 | Step mark (new part) | Done: ✓ in `success`, or a `success` dot while its compare is open. Running: a `tako_blue` ring. Waiting: a `border_strong` ring. Skipped: a dash in `muted` |
 
-Three text pairs are new, and go on `contrast::TEXT_PAIRS`. All pass AA:
+These text pairs are new on `contrast::TEXT_PAIRS`. All pass AA:
 
 | Text             | On       | Light | Dark  |
 | ---------------- | -------- | ----- | ----- |
 | `soon`           | `subtle` | 4.81  | 9.95  |
-| `tako_blue_text` | `subtle` | 8.06  | 8.09  |
+| `tako_blue_text` | `raised` | 8.42  | 8.00  |
+| `success`        | `raised` | 5.02  | 9.43  |
+| `text`           | `subtle` | 16.97 | 15.11 |
 | `text`           | `ice`    | 16.68 | 15.00 |
 
 ### Flow: change a plan and go

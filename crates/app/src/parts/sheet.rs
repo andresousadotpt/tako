@@ -22,11 +22,13 @@ use crate::parts::key_cap::key_cap;
 use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
-use crate::parts::repo_badge::{BadgeSize, badge_chip, folder_chip, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
 use crate::parts::status_line::status_line;
+use crate::parts::step_mark::{StepMark, step_mark};
 use crate::parts::story_row::{heading_row, side_effect_file_row, side_effect_row};
 use crate::parts::story_why::why_row;
 use crate::parts::tabs::{tab, tab_bar};
+use crate::parts::tag::{TagKind, tag};
 use crate::parts::toggle::toggle;
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::story_list::LineCounts;
@@ -61,7 +63,13 @@ impl Render for PartsSheet {
                     .child(type_sample(cx))
                     .child(controls(cx)),
             )
-            .child(badges_and_ring(cx))
+            .child(
+                row()
+                    .items_start()
+                    .gap_8()
+                    .child(badges_and_ring(cx))
+                    .child(tags_and_step_marks(cx)),
+            )
             .child(cards(cx))
             .child(section(
                 "Error with Ask an agent",
@@ -192,8 +200,26 @@ fn badges_and_ring(cx: &App) -> Div {
             ))
             .child(folder_chip("web", None, cx))
             .child(badge_chip("web", cx))
+            .child(all_repos_badge(cx))
             .child(context_ring(0.42, cx))
             .child(context_ring(0.86, cx)),
+        cx,
+    )
+}
+
+fn tags_and_step_marks(cx: &App) -> Div {
+    let marks = [
+        StepMark::Done,
+        StepMark::DoneWithACompare,
+        StepMark::Running,
+        StepMark::Waiting,
+    ];
+    section(
+        "Tags and step marks",
+        row()
+            .child(tag("Close · 1 surprise", TagKind::Filled, cx))
+            .child(tag("Gap", TagKind::Outline, cx))
+            .children(marks.map(|mark| step_mark(mark, cx))),
         cx,
     )
 }

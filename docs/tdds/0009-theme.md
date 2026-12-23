@@ -208,6 +208,8 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `text`             | `nav_highlight` | 14.62 Pass    | 12.64 Pass    |
 | `text`             | `fill`          | 16.12 Pass    | 13.55 Pass    |
 | `text`             | `raised`        | 17.72 Pass    | 14.94 Pass    |
+| `text`             | `subtle`        | 16.97 Pass    | 15.11 Pass    |
+| `text`             | `ice`           | 16.68 Pass    | 15.00 Pass    |
 | `text`             | `ice_strong`    | 13.52 Pass    | 10.25 Pass    |
 | `text_soft`        | `background`    | 10.44 Pass    | 11.99 Pass    |
 | `text_soft`        | `sidebar`       | 9.75 Pass     | 12.76 Pass    |
@@ -234,6 +236,7 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `tako_blue_text`   | `background`    | 8.42 Pass     | 8.62 Pass     |
 | `tako_blue_text`   | `sidebar`       | 7.86 Pass     | 9.18 Pass     |
 | `tako_blue_text`   | `nav_highlight` | 6.94 Pass     | 6.76 Pass     |
+| `tako_blue_text`   | `raised`        | 8.42 Pass     | 8.00 Pass     |
 | `tako_blue_text`   | `subtle`        | 8.06 Pass     | 8.09 Pass     |
 | `tako_blue_text`   | `fill`          | 7.66 Pass     | 7.25 Pass     |
 | `tako_blue_text`   | `ice`           | 7.92 Pass     | 8.03 Pass     |
@@ -246,9 +249,11 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `error`            | `error_box`     | 5.91 Pass     | 6.27 Pass     |
 | `soon`             | `background`    | 5.02 Pass     | 10.61 Pass    |
 | `soon`             | `sidebar`       | 4.69 Pass     | 11.30 Pass    |
+| `soon`             | `subtle`        | 4.81 Pass     | 9.95 Pass     |
 | `soon`             | `soon_badge`    | 4.51 Pass     | 8.30 Pass     |
 | `success`          | `background`    | 5.02 Pass     | 10.17 Pass    |
 | `success`          | `sidebar`       | 4.68 Pass     | 10.82 Pass    |
+| `success`          | `raised`        | 5.02 Pass     | 9.43 Pass     |
 | `success`          | `subtle`        | 4.81 Pass     | 9.53 Pass     |
 | `success`          | `fill`          | 4.56 Pass     | 8.55 Pass     |
 | `success`          | `success_box`   | 4.79 Pass     | 8.82 Pass     |
@@ -430,6 +435,9 @@ Each part is a function or a small view in `crates/app/src/parts/`. It reads onl
 | Toggle                      | `toggle.rs`            | `Switch` with `tako_blue` when on, `border_strong` when off                                                                                                                                                                                                                                                                                                          | #130           |
 | Dropdown                    | `dropdown.rs`          | `Select` with tako's border, radius, and text roles. "Auto ⌄"                                                                                                                                                                                                                                                                                                        | #130           |
 | Repo badge                  | `repo_badge.rs`        | The two-letter code in a colored square: 14, 16, or 18 px. See [the rule](#repo-badge-rule)                                                                                                                                                                                                                                                                          | #130           |
+| All badge                   | `repo_badge.rs`        | "All" in bold 9 px `muted`, with no box, in the place of a repo badge. A plan step for every repo has it                                                                                                                                                                                                                                                             | #41            |
+| Tag                         | `tag.rs`               | A short word in a pill, in `button` `tako_blue_text`. **Filled:** on `ice_strong`. **Outline:** on `background`, with a `tako_blue` border                                                                                                                                                                                                                           | #41            |
+| Step mark                   | `step_mark.rs`         | Where a plan step is, 10 px. Done: a bold ✓ in `success`, or a `success` dot while its compare is open. Running: a ring in `tako_blue`. Waiting: a ring in `border_strong`                                                                                                                                                                                           | #41            |
 | Folder chip                 | `repo_badge.rs`        | A repo badge, the folder name, and, in the top bar, its branch in `mono_small`. In a window under 1,180 px, the top bar shows only the badge                                                                                                                                                                                                                         | #130           |
 | Model cell                  | `model_cell.rs`        | Two lines: "Sonnet 5.5 · low" in `detail` `text_soft`, "from the arm" in `small` `muted`                                                                                                                                                                                                                                                                             | #130           |
 | Context ring                | `context_ring.rs`      | A 14 px ring, 55% inner radius, filling clockwise from the top. `tako_blue` on `border`; at 80% and up, `soon` on `soon_badge`. Drawn with `PathBuilder`                                                                                                                                                                                                             | #130, data #50 |

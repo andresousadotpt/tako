@@ -129,6 +129,16 @@ pub fn repo_badge(repo_or_folder: &str, size: BadgeSize, cx: &App) -> Div {
         .child(badge_code(repo_or_folder, cx))
 }
 
+pub fn all_repos_badge(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .text_role(TextRole::BadgeCode, cx)
+        .text_size(px(9.))
+        .line_height(px(11.))
+        .text_color(hsla(cx.palette().muted))
+        .child("All")
+}
+
 pub fn badge_chip(repo_or_folder: &str, cx: &App) -> Div {
     div()
         .flex()
