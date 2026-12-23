@@ -22,7 +22,6 @@ use crate::sessions::folder_name;
 use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
 use crate::terminal_tab::TerminalTab;
-use crate::theme::{TakoTheme, hsla};
 use crate::unlisted_changes::{older_changes_band, unlisted_changes};
 
 const FILES_PADDING: f32 = 4.;
@@ -341,8 +340,6 @@ fn too_many_files(files: &TooManyFiles, cx: &App) -> AnyElement {
     let text = labels::too_many_files(files.changed, files.listed);
     repo_note(&files.repo.0, text.into(), cx)
         .debug_selector(move || selector)
-        .border_b_1()
-        .border_color(hsla(cx.palette().border))
         .into_any_element()
 }
 

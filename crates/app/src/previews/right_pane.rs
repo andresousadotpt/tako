@@ -1,6 +1,6 @@
 use std::env;
 
-use gpui::{Modifiers, MouseMoveEvent, PlatformInput, Point, point};
+use gpui::{Modifiers, MouseMoveEvent, PlatformInput, Point, ScrollDelta, ScrollEvent, point};
 use tako_protocol::diff::{ChangedWords, FileDiff, NoText};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::DiffSide;
@@ -12,8 +12,9 @@ use super::*;
 
 const CLIENT: &str = "src/sync/client.ts";
 const BANNER: &str = "src/components/SyncBanner.tsx";
-const SYNC: &str = "sync-service";
-const WEB: &str = "web";
+pub(super) const SYNC: &str = "sync-service";
+pub(super) const WEB: &str = "web";
+const HEADING_AND_SIDE_EFFECT: f32 = 72.;
 const LISTED_FILES: usize = 5_000;
 const LINES_ABOVE_THE_CHANGE: usize = 37;
 const LINES_BETWEEN_THE_CHANGES: usize = 20;
@@ -94,13 +95,13 @@ pub fn sample_changed_file(path: &str, added: usize, removed: usize) -> Value {
     })
 }
 
-fn with_worktrees(worktrees: &[Value]) -> Arc<FakeTakod> {
+pub(super) fn with_worktrees(worktrees: &[Value]) -> Arc<FakeTakod> {
     let takod = sample_takod();
     takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": worktrees}));
     takod
 }
 
-fn patch(text: &str) -> FileDiff {
+pub(super) fn patch(text: &str) -> FileDiff {
     FileDiff {
         patch: text.to_string(),
         revision: 1,
@@ -108,7 +109,7 @@ fn patch(text: &str) -> FileDiff {
     }
 }
 
-fn set_counted_diffs(takod: &FakeTakod, repo: &str, files: &Value) {
+pub(super) fn set_counted_diffs(takod: &FakeTakod, repo: &str, files: &Value) {
     let folder = sample_worktree_folder(repo);
     for file in files.as_array().expect("the files are a list") {
         let path = file["path"].as_str().expect("a file has a path");
@@ -149,7 +150,7 @@ fn client_diff() -> FileDiff {
     }
 }
 
-fn banner_diff() -> FileDiff {
+pub(super) fn banner_diff() -> FileDiff {
     let above = " \n".repeat(LINES_ABOVE_THE_BANNER);
     patch(&format!("@@ -1,14 +1,17 @@\n{above}{BANNER_CHANGE}"))
 }
@@ -265,24 +266,26 @@ fn too_many_files() -> Arc<FakeTakod> {
 }
 
 #[derive(Clone, Copy)]
-struct Look {
-    window: (f32, f32),
-    tab: Option<Tab>,
-    pointer: Option<Point<f32>>,
-    tries_again: bool,
+pub(super) struct Look {
+    pub(super) window: (f32, f32),
+    pub(super) tab: Option<Tab>,
+    pub(super) pointer: Option<Point<f32>>,
+    pub(super) tries_again: bool,
+    pub(super) opens: Option<(&'static str, &'static str)>,
 }
 
-const DIFF: Look = Look {
+pub(super) const DIFF: Look = Look {
     window: (SCREEN_WIDTH, SCREEN_HEIGHT),
     tab: Some(Tab::Story),
     pointer: None,
     tries_again: false,
+    opens: None,
 };
 const FILES: Look = Look {
     tab: Some(Tab::Files),
     ..DIFF
 };
-const NARROW: (f32, f32) = (900., 780.);
+pub(super) const NARROW: (f32, f32) = (900., 780.);
 
 fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
     let mut cx = headless_app();
@@ -320,6 +323,32 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
         cx.run_until_parked();
         image = picture(&mut cx);
     }
+    if let Some((repo, path)) = look.opens {
+        let worktree = sample_worktree_folder(repo);
+        cx.update(|cx| {
+            window.update(cx, |workspace, _, cx| {
+                let pane = workspace.session_view().read(cx).side_pane().clone();
+                let story = pane.read(cx).story().clone();
+                story.update(cx, |story, cx| story.scroll_to(&worktree, path, None, cx));
+            })
+        })
+        .expect("can't open the file");
+        cx.run_until_parked();
+        picture(&mut cx);
+        let up_to_the_heading = PlatformInput::Scroll(ScrollEvent {
+            position: point(px(look.window.0 - 200.), px(400.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(HEADING_AND_SIDE_EFFECT))),
+            ..ScrollEvent::default()
+        });
+        cx.update(|cx| {
+            window.update(cx, |_, window, cx| {
+                window.dispatch_event(up_to_the_heading, cx)
+            })
+        })
+        .expect("can't scroll the diff");
+        cx.run_until_parked();
+        image = picture(&mut cx);
+    }
     if look.tries_again {
         takod.close_on(method::WORKTREE_WATCH);
         cx.update(|cx| {
@@ -351,7 +380,7 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
     }
 }
 
-fn preview_pane(name: &str, mockup: &str, takod: fn() -> Arc<FakeTakod>, look: Look) {
+pub(super) fn preview_pane(name: &str, mockup: &str, takod: fn() -> Arc<FakeTakod>, look: Look) {
     let folder = output_folder();
     let light = render_pane(ThemeMode::Light, takod(), look);
     let dark = render_pane(ThemeMode::Dark, takod(), look);

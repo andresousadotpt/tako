@@ -351,20 +351,21 @@ pub trait TextRoleExt: Styled { fn text_role(self, role: TextRole, cx: &App) -> 
 
 The main `ThemeColor` fields and their roles. `components.rs` sets the rest the same way, and a test checks that no field keeps gpui-component's default:
 
-| `ThemeColor` field                                                  | Role                                              |
-| ------------------------------------------------------------------- | ------------------------------------------------- |
-| `background`, `popover`                                             | `background`, `raised`                            |
-| `foreground`, `popover_foreground`                                  | `text`                                            |
-| `muted`, `muted_foreground`                                         | `fill`, `muted`                                   |
-| `border`, `input`                                                   | `border`, `border_strong`                         |
-| `primary`, `button_primary`, `primary_foreground`                   | `primary`, `primary_text`                         |
-| `secondary`, `button`, `button_foreground`                          | `fill`, `background`, `text_soft`                 |
-| `accent`, `list_hover`, `list_active`                               | `fill`                                            |
-| `ring`, `selection`                                                 | `active`, `ice_strong`                            |
-| `link`, `info`, `progress_bar`                                      | `tako_blue_text`, `tako_blue_text`, `tako_blue`   |
-| `switch`, `switch_thumb`                                            | `border_strong`, `#FFFFFF`                        |
-| `sidebar`, `sidebar_accent`, `sidebar_border`, `sidebar_foreground` | `sidebar`, `nav_highlight`, `border`, `text_soft` |
-| `danger`, `warning`, `success`                                      | `error`, `soon`, `success`                        |
+| `ThemeColor` field                                                  | Role                                                        |
+| ------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `background`, `popover`                                             | `background`, `raised`                                      |
+| `foreground`, `popover_foreground`                                  | `text`                                                      |
+| `muted`, `muted_foreground`                                         | `fill`, `muted`                                             |
+| `border`, `input`                                                   | `border`, `border_strong`                                   |
+| `primary`, `button_primary`, `primary_foreground`                   | `primary`, `primary_text`                                   |
+| `secondary`, `button`, `button_foreground`                          | `fill`, `background`, `text_soft`                           |
+| `accent`, `list_hover`, `list_active`                               | `fill`                                                      |
+| `ring`, `selection`                                                 | `active`, `ice_strong`                                      |
+| `link`, `info`, `progress_bar`                                      | `tako_blue_text`, `tako_blue_text`, `tako_blue`             |
+| `switch`, `switch_thumb`                                            | `border_strong`, `#FFFFFF`                                  |
+| `sidebar`, `sidebar_accent`, `sidebar_border`, `sidebar_foreground` | `sidebar`, `nav_highlight`, `border`, `text_soft`           |
+| `danger`, `warning`, `success`                                      | `error`, `soon`, `success`                                  |
+| `scrollbar`, `scrollbar_thumb`                                      | Transparent, so it floats over the content, `border_strong` |
 
 **Colors that aren't in `ThemeColor`** (repo badges, `ice`, `soon_badge`, `error_box`, `tako_blue` as a fill) come from `cx.palette()`. A widget that would pick the wrong field gets a thin wrapper in `parts/`: the toggle wraps `Switch` with `.color(tako_blue)`, because `Switch` paints `primary`, and tako's `primary` is black.
 
@@ -446,6 +447,7 @@ Each part is a function or a small view in `crates/app/src/parts/`. It reads onl
 | Empty tab                   | `empty_tab.rs`         | A tab with nothing to show yet, 24 px from the left and 56 px under the tabs. A title of 16 px, one line in `body` `muted`, and buttons under it. An error that takes the whole tab looks the same, with the output in `mono_small` `muted` over the buttons. A long output scrolls in a box of 130 px, with `subtle`, `border`, and a scroll bar in `border_strong` | #32            |
 | File header                 | `file_header.rs`       | A 36 px row on `subtle`: a repo badge, the path in `mono`, then the counts in `success` and `error`, or "Writer is on it" in `tako_blue_text`. With a note in `detail` in place of the path, it says something about a repo                                                                                                                                          | #37            |
 | File row                    | `file_header.rs`       | The same content in a 32 px row on `background`. On hover, a `fill` box with radius 6, and the path in `text`                                                                                                                                                                                                                                                        | #37            |
+| Rows of a diff story        | `story_row.rs`         | 36 px rows on `background`. A heading: "2 MAIN CHANGE" in `section` `muted`. The why: its heading, "From your prompt" in `small` `muted`, and the text in `body` with 20 px lines, after a repo badge when each repo has its own. A side effect: a repo badge, the `what` in `detail` or the path with its counts, and an arrow in `muted`                           |
 | Question                    | `question.rs`          | A 460 px dialog that asks something: a title, one line of text, an optional list, and the buttons. Esc answers no                                                                                                                                                                                                                                                    | #32            |
 | Terminal                    | `terminal.rs`          | The rows of a screen, 18 px high in `mono`, with a fixed cell width, and the cursor: the shape the program asks for, or an outline without focus. Selected text and links too                                                                                                                                                                                        | #32            |
 | Confidence picker           | Later                  | Guessing, Fairly sure, Certain: a segmented control, the pick in `tako_blue`                                                                                                                                                                                                                                                                                         | #53            |

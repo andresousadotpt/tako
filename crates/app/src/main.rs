@@ -45,6 +45,7 @@ mod sidebar;
 mod story_body;
 mod story_files;
 mod story_list;
+mod story_order;
 mod story_view;
 mod terminal_tab;
 mod theme;

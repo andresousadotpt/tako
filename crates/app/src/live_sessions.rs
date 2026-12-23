@@ -13,6 +13,7 @@ use tako_protocol::mode::ArmMode;
 use tako_protocol::model::{ArmModel, ModelSetting};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed, PermissionId};
 use tako_protocol::session::{ArmPause, ArmState, SessionArm, SessionInfo};
+use tako_protocol::story::StoryChanged;
 use tako_protocol::task::TaskChanged;
 use tako_protocol::types::{NotFoundData, SessionId};
 use tako_protocol::worktree::Worktree;
@@ -26,6 +27,7 @@ pub struct LiveSessions {
     sessions: BTreeMap<SessionId, LiveSession>,
     prompts: BTreeMap<SessionId, BTreeMap<PermissionId, PermissionAsked>>,
     worktrees: LiveWorktrees,
+    stories: BTreeMap<SessionId, u64>,
 }
 
 #[derive(Debug)]
@@ -87,6 +89,7 @@ impl LiveSessions {
         self.sessions.clear();
         self.prompts.clear();
         self.worktrees.clear();
+        self.stories.clear();
     }
 
     pub fn worktrees(&self, session: &SessionId) -> impl Iterator<Item = &Worktree> {
@@ -105,6 +108,10 @@ impl LiveSessions {
         self.worktrees.older_changes(session)
     }
 
+    pub fn story_revision(&self, session: &SessionId) -> u64 {
+        self.stories.get(session).copied().unwrap_or_default()
+    }
+
     pub fn start_listing_worktrees(&mut self, session: &SessionId) -> bool {
         self.worktrees.start_listing(session)
     }
@@ -120,6 +127,7 @@ impl LiveSessions {
     pub fn forget(&mut self, session: &SessionId) {
         self.sessions.remove(session);
         self.prompts.remove(session);
+        self.stories.remove(session);
     }
 
     pub fn prompts(&self, session: &SessionId) -> impl Iterator<Item = &PermissionAsked> {
@@ -269,11 +277,19 @@ impl LiveSessions {
             method::WORKTREE_CHANGED => read(params)
                 .map(|worktree| self.worktrees.change(worktree))
                 .is_some(),
+            method::STORY_CHANGED => read(params)
+                .map(|changed| self.story_changed(changed))
+                .is_some(),
             method::PERMISSION_ASKED => read(params).map(|asked| self.ask(asked)).is_some(),
             method::PERMISSION_CLOSED => read::<PermissionClosed>(params)
                 .is_some_and(|closed| self.close(&closed.permission)),
             _ => false,
         }
+    }
+
+    fn story_changed(&mut self, changed: StoryChanged) {
+        let newest = self.stories.entry(changed.session).or_default();
+        *newest = changed.revision.max(*newest);
     }
 
     fn task_changed(&mut self, changed: TaskChanged) -> bool {

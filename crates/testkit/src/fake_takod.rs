@@ -22,6 +22,7 @@ use tako_protocol::session::{
 use tako_protocol::storage::{
     RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
 };
+use tako_protocol::story::DiffStory;
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::terminal::{
     GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams, TerminalStart,
@@ -465,6 +466,12 @@ impl Takod for FakeTakod {
             Some(DiffReply::Failed(error)) => Err(CallError::Rpc(error)),
             Some(DiffReply::Closed) => Err(CallError::Closed),
             None => Ok(FileDiff::default()),
+        })
+    }
+
+    fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError> {
+        self.answer(method::STORY_GET, json!({"session": session}), || {
+            Ok(DiffStory::default())
         })
     }
 

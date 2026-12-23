@@ -1,13 +1,14 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::env;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription,
-    Window, canvas, div, px,
+    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
 };
 use gpui_component::diff::{
     Diff, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffLineRange, DiffSide,
@@ -15,11 +16,13 @@ use gpui_component::diff::{
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use tako_app::live_sessions::LiveSession;
 use tako_app::worktrees::{CantList, Listing, OlderChanges};
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::diff::FileDiff;
+use tako_protocol::session::{ArmState, SessionInfo};
+use tako_protocol::storage::RepoId;
+use tako_protocol::story::DiffStory;
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
@@ -28,18 +31,19 @@ use crate::connection::Connection;
 use crate::editor::view::OpenInEditor;
 use crate::labels;
 use crate::link_state::LinkState;
-use crate::parts::file_header::{self, FileNote, file_header};
+use crate::parts::file_header::{FileNote, file_header};
+use crate::parts::pinned::pinned_to_the_left;
+use crate::parts::story_row::{heading_row, side_effect_file_row, side_effect_row, why_row};
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
 use crate::story_files::{self, ChangedRow, ChangedRows, FileContent, TextDiff};
 use crate::story_list::{self, Entry, LineCounts, StoryFile, StoryList};
+use crate::story_order::{Fold, Row, StoryOrder, Told};
 use crate::theme::{TakoTheme, hsla};
 use crate::unlisted_changes;
 
 const LINES_AROUND_A_CHANGE: usize = 3;
-const VIEWS_CHEVRON: Pixels = px(28.);
-const VIEWS_RIGHT_EDGE: Pixels = px(12.);
-const VIEWS_HEADER_PADDING: Pixels = px(4.);
+const LESS_THAN_A_LINE: Pixels = px(1.);
 
 pub struct StoryView {
     connection: Entity<Connection>,
@@ -47,11 +51,15 @@ pub struct StoryView {
     watched: Option<(SessionId, u64)>,
     seen: Seen,
     list: StoryList,
+    story: ReadStory,
+    opened: HashSet<SharedString>,
+    order: StoryOrder,
     contents: HashMap<SharedString, ReadContent>,
     reading: HashMap<SharedString, u64>,
     rows: ChangedRows,
     diff: Entity<DiffState>,
-    top_header: Rc<RefCell<Option<TopHeader>>>,
+    top_row: Rc<RefCell<Option<TopRow>>>,
+    width: Rc<Cell<Pixels>>,
     scrolling_to: Option<Reading>,
     listing: Option<Listing>,
     older: Option<OlderChanges>,
@@ -65,6 +73,26 @@ pub struct StoryView {
 struct Seen {
     worktrees: Vec<(PathBuf, u64, Watching)>,
     working: Vec<ArmId>,
+    is_open_in_a_cli: bool,
+}
+
+#[derive(Default)]
+struct ReadStory {
+    told: Option<DiffStory>,
+    asked: Option<StoryVersion>,
+    asking: Option<Task<()>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StoryVersion {
+    generation: u64,
+    revision: u64,
+}
+
+impl StoryVersion {
+    fn covers(self, other: StoryVersion) -> bool {
+        self.generation == other.generation && self.revision >= other.revision
+    }
 }
 
 struct ReadContent {
@@ -72,15 +100,15 @@ struct ReadContent {
     content: FileContent,
 }
 
-struct TopHeader {
-    top: Pixels,
-    file: SharedString,
+struct TopRow {
+    space_above: Pixels,
+    row: SharedString,
 }
 
 #[derive(Clone)]
 enum Reading {
     Start,
-    File(SharedString),
+    Row(SharedString),
     Line(DiffLinePosition),
 }
 
@@ -102,11 +130,15 @@ impl StoryView {
             watched: None,
             seen: Seen::default(),
             list: StoryList::default(),
+            story: ReadStory::default(),
+            opened: HashSet::new(),
+            order: StoryOrder::default(),
             contents: HashMap::new(),
             reading: HashMap::new(),
             rows: ChangedRows::default(),
             diff,
-            top_header: Rc::default(),
+            top_row: Rc::default(),
+            width: Rc::default(),
             scrolling_to: None,
             listing: None,
             older: None,
@@ -138,6 +170,9 @@ impl StoryView {
         self.changes_ask_error = None;
         self.output_scroll = ScrollHandle::new();
         self.list = StoryList::default();
+        self.story = ReadStory::default();
+        self.opened.clear();
+        self.order = StoryOrder::default();
         self.show_files(Reading::Start, cx);
     }
 
@@ -184,11 +219,42 @@ impl StoryView {
         cx: &mut Context<StoryView>,
     ) {
         let key = story_list::key_of(worktree, path);
+        if self.order.row_that_holds(&key).is_none() {
+            return;
+        }
+        if !self.order.shows_lines_of(&key) {
+            self.opened.insert(key.clone());
+            self.change_order(cx);
+        }
         let target = match line {
             Some((side, line)) => Reading::Line(DiffLinePosition::new(key, side, line)),
-            None => Reading::File(key),
+            None => match self.order.row_that_holds(&key) {
+                Some(row) => Reading::Row(row.clone()),
+                None => Reading::Start,
+            },
         };
         self.go_to(target, cx);
+    }
+
+    fn open_or_close(&mut self, row: &SharedString, cx: &mut Context<StoryView>) {
+        let Some(row) = self.order.row(row) else {
+            return;
+        };
+        let files = row.files();
+        if row.is_open() {
+            let list = &self.list;
+            self.opened
+                .retain(|file| list.place(file).is_some() && !files.contains(file));
+        } else {
+            self.opened.extend(files.iter().cloned());
+        }
+        self.change_order(cx);
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn rows(&self) -> impl Iterator<Item = &SharedString> {
+        self.order.rows().map(|(key, _)| key)
     }
 
     #[cfg(test)]
@@ -228,9 +294,7 @@ impl StoryView {
         let (Some(session), Some(cant)) = (&self.session, self.cant_list()) else {
             return;
         };
-        let live = self.connection.read(cx).live_sessions().session(session);
-        let info = live.map(LiveSession::info);
-        let ask = unlisted_changes::ask_about(cant, session.clone(), info);
+        let ask = unlisted_changes::ask_about(cant, session.clone(), self.info(cx));
         cx.emit(ask);
     }
 
@@ -326,6 +390,10 @@ impl StoryView {
             return;
         }
         let worktrees: Vec<_> = live.worktrees(session).collect();
+        let arms = || {
+            let live = live.session(session).into_iter();
+            live.flat_map(|live| &live.info().arms)
+        };
         let seen = Seen {
             worktrees: worktrees
                 .iter()
@@ -337,21 +405,106 @@ impl StoryView {
                     )
                 })
                 .collect(),
-            working: live
-                .session(session)
-                .into_iter()
-                .flat_map(|live| &live.info().arms)
+            working: arms()
                 .filter(|arm| arm.in_turn)
                 .map(|arm| arm.arm.clone())
                 .collect(),
+            is_open_in_a_cli: arms().any(|arm| arm.state == ArmState::Attached),
         };
-        if seen == self.seen {
+        if seen != self.seen {
+            let list = StoryList::a_to_z(worktrees);
+            self.seen = seen;
+            self.change_list(list, cx);
+            cx.notify();
+        }
+        self.read_story(cx);
+    }
+
+    fn shows_the_story(&self) -> bool {
+        self.seen.working.is_empty() && !self.seen.is_open_in_a_cli
+    }
+
+    fn read_story(&mut self, cx: &mut Context<StoryView>) {
+        let connection = self.connection.read(cx);
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let version = StoryVersion {
+            generation: connection.generation(),
+            revision: connection.live_sessions().story_revision(&session),
+        };
+        let can_read = connection.state() == LinkState::Connected
+            && self.shows_the_story()
+            && !self.list.is_empty();
+        let has_it = self.story.asked.is_some_and(|asked| asked.covers(version));
+        if !can_read || has_it || self.story.asking.is_some() {
             return;
         }
-        let list = StoryList::a_to_z(worktrees);
-        self.seen = seen;
-        self.change_list(list, cx);
-        cx.notify();
+        let getting = self
+            .connection
+            .update(cx, |connection, cx| connection.diff_story(session, cx));
+        self.story.asking = Some(cx.spawn(async move |view, cx| {
+            let got = getting.await;
+            view.update(cx, |view, cx| view.finish_reading_story(version, got, cx))
+                .ok();
+        }));
+    }
+
+    fn finish_reading_story(
+        &mut self,
+        asked: StoryVersion,
+        got: Result<DiffStory, CallError>,
+        cx: &mut Context<StoryView>,
+    ) {
+        self.story.asking = None;
+        self.story.asked = Some(asked);
+        if let Ok(story) = got {
+            self.story.asked = Some(StoryVersion {
+                revision: story.revision.max(asked.revision),
+                ..asked
+            });
+            self.story.told = Some(story);
+            self.change_order(cx);
+            cx.notify();
+        }
+        self.read_story(cx);
+    }
+
+    fn info<'a>(&self, cx: &'a App) -> Option<&'a SessionInfo> {
+        let live = self.connection.read(cx).live_sessions();
+        Some(live.session(self.session.as_ref()?)?.info())
+    }
+
+    fn order_now(&self, cx: &App) -> StoryOrder {
+        let story = self.story.told.as_ref();
+        let Some(story) = story.filter(|_| self.shows_the_story()) else {
+            return StoryOrder::a_to_z(&self.list);
+        };
+        let repos: Vec<RepoId> = self
+            .info(cx)
+            .into_iter()
+            .flat_map(|info| &info.repos)
+            .map(|listed| listed.repo.clone())
+            .collect();
+        let told = Told {
+            story,
+            repos: &repos,
+            opened: &self.opened,
+        };
+        StoryOrder::of_story(&self.list, &told)
+    }
+
+    fn change_order(&mut self, cx: &mut Context<StoryView>) {
+        let order = self.order_now(cx);
+        self.opened
+            .extend(order.files_of_open_side_effects().cloned());
+        if order.has_the_same_rows_as(&self.order) {
+            self.order = order;
+            return;
+        }
+        let reading = self.reading_now(cx);
+        let before = mem::replace(&mut self.order, order);
+        self.show_files(self.where_it_is_now(reading, &before), cx);
     }
 
     fn sync_listing(&mut self, cx: &mut Context<StoryView>) {
@@ -414,17 +567,17 @@ impl StoryView {
     }
 
     fn change_list(&mut self, list: StoryList, cx: &mut Context<StoryView>) {
-        if list.keys().eq(self.list.keys()) {
-            self.list = list;
-        } else {
-            let reading = self.reading_now(cx);
-            self.list = list;
-            self.contents
-                .retain(|key, _| self.list.place(key).is_some());
-            self.show_files(reading, cx);
-        }
-        let old: Vec<SharedString> = self.contents.keys().cloned().collect();
-        for key in old {
+        self.list = list;
+        self.contents
+            .retain(|key, _| self.list.place(key).is_some());
+        self.change_order(cx);
+        let shown: Vec<SharedString> = self
+            .contents
+            .keys()
+            .filter(|key| self.order.shows_lines_of(key))
+            .cloned()
+            .collect();
+        for key in shown {
             self.read_file(&key, cx);
         }
     }
@@ -480,15 +633,20 @@ impl StoryView {
     }
 
     fn show_files(&mut self, reading: Reading, cx: &mut Context<StoryView>) {
-        self.rows = ChangedRows::of(self.list.keys().filter_map(|key| self.text(key)));
-        let files: Vec<DiffFile> = self
-            .list
-            .keys()
-            .filter_map(|key| match self.text(key) {
-                Some(text) => Some(text.file.clone()),
-                None => story_files::without_lines(key),
-            })
-            .collect();
+        let mut files: Vec<DiffFile> = Vec::new();
+        let mut shown = Vec::new();
+        for (key, row) in self.order.rows() {
+            files.extend(story_files::without_lines(key));
+            let Row::Entry { entry, fold } = row else {
+                continue;
+            };
+            let text = self.text(entry).filter(|text| !text.rows.is_empty());
+            if let Some(text) = text.filter(|_| fold.shows_lines()) {
+                files.push(text.file.clone());
+                shown.push(text);
+            }
+        }
+        self.rows = ChangedRows::of(shown.into_iter());
         self.diff.update(cx, |diff, cx| diff.set_files(files, cx));
         self.go_to(reading, cx);
     }
@@ -509,13 +667,12 @@ impl StoryView {
             return target.clone();
         }
         let line = self.diff.read(cx).top_visible_line(DiffSide::Modified);
-        let header = self.top_header.borrow();
-        let place = |key: &SharedString| self.list.place(key);
-        match (header.as_ref(), line) {
-            (Some(header), Some(line)) if place(&header.file) > place(line.path()) => {
-                Reading::Line(line)
-            }
-            (Some(header), _) => Reading::File(header.file.clone()),
+        let top = self.top_row.borrow();
+        let is_first = |top: &TopRow| self.order.first_row() == Some(&top.row);
+        match (top.as_ref(), line) {
+            (Some(top), _) if top.space_above >= px(0.) && is_first(top) => Reading::Start,
+            (Some(top), Some(line)) if top.space_above >= LESS_THAN_A_LINE => Reading::Line(line),
+            (Some(top), _) => Reading::Row(top.row.clone()),
             (None, Some(line)) => Reading::Line(line),
             (None, None) => Reading::Start,
         }
@@ -524,12 +681,22 @@ impl StoryView {
     fn go_to(&mut self, reading: Reading, cx: &mut Context<StoryView>) {
         self.diff.update(cx, |diff, cx| match &reading {
             Reading::Start => {}
-            Reading::File(file) => diff.scroll_to_file(file, cx),
+            Reading::Row(row) => diff.scroll_to_file(row, cx),
             Reading::Line(line) => {
                 diff.scroll_to_line(line.clone(), cx);
             }
         });
         self.scrolling_to = Some(reading);
+    }
+
+    fn where_it_is_now(&self, reading: Reading, before: &StoryOrder) -> Reading {
+        let row = match &reading {
+            Reading::Start => return reading,
+            Reading::Line(line) if self.order.shows_lines_of(line.path()) => return reading,
+            Reading::Line(line) => self.order.row_that_holds(line.path()),
+            Reading::Row(row) => self.order.row_like(row, before),
+        };
+        row.map_or(Reading::Start, |row| Reading::Row(row.clone()))
     }
 
     pub fn note(&self, file: &StoryFile) -> Option<FileNote> {
@@ -556,48 +723,116 @@ impl StoryView {
         }
     }
 
-    fn header_in_the_diff(&self, key: &SharedString, cx: &App) -> AnyElement {
-        let Some(entry) = self.list.entry(key) else {
-            return div().into_any_element();
+    fn render_row(&self, key: &SharedString, cx: &Context<StoryView>) -> AnyElement {
+        let content = match self.order.row(key) {
+            Some(Row::Why { number }) => {
+                let whys = self.story.told.as_ref().map_or(&[][..], |story| &story.why);
+                why_row(*number, whys, cx)
+                    .debug_selector(|| "story-why".to_string())
+                    .into_any_element()
+            }
+            Some(Row::Heading { number, section }) => {
+                heading_row(*number, *section, cx).into_any_element()
+            }
+            Some(Row::SideEffect {
+                repo,
+                what,
+                is_open,
+                ..
+            }) => {
+                let row = side_effect_row(&repo.0, what.clone(), *is_open, cx);
+                self.opens_on_click(row, key, cx)
+            }
+            Some(Row::Entry { entry, fold }) => self.render_entry(key, entry, *fold, cx),
+            None => div().into_any_element(),
         };
-        let selector = format!("file-{key}");
         div()
             .relative()
-            .h(px(file_header::HEIGHT) - VIEWS_HEADER_PADDING * 2.)
-            .child(
-                self.header(entry, cx)
-                    .debug_selector(move || selector)
-                    .block_mouse_except_scroll()
-                    .absolute()
-                    .top(-VIEWS_HEADER_PADDING)
-                    .left(-VIEWS_CHEVRON)
-                    .right(-VIEWS_RIGHT_EDGE)
-                    .w_auto()
-                    .child(self.watch_top_header(key.clone())),
-            )
+            .w(self.width.get())
+            .block_mouse_except_scroll()
+            .child(content)
+            .child(self.watch_top_row(key.clone()))
             .into_any_element()
     }
 
-    fn watch_top_header(&self, file: SharedString) -> impl IntoElement {
-        let top_header = Rc::clone(&self.top_header);
+    fn render_entry(
+        &self,
+        row: &SharedString,
+        key: &SharedString,
+        fold: Fold,
+        cx: &Context<StoryView>,
+    ) -> AnyElement {
+        let Some(entry) = self.list.entry(key) else {
+            return div().into_any_element();
+        };
+        let header = match (entry, fold) {
+            (Entry::Gone(_), _) | (_, Fold::AlwaysOpen) => {
+                let selector = format!("file-{key}");
+                self.header(entry, cx)
+                    .debug_selector(move || selector)
+                    .into_any_element()
+            }
+            (Entry::File(file), Fold::Open | Fold::Closed) => {
+                let path = file.changed.path.clone().into();
+                let is_open = fold.shows_lines();
+                let header = side_effect_file_row(&file.repo.0, path, self.note(file), is_open, cx);
+                self.opens_on_click(header, row, cx)
+            }
+        };
+        let body = fold.shows_lines().then(|| self.render_body(key, cx));
+        div()
+            .child(header)
+            .children(body.flatten())
+            .into_any_element()
+    }
+
+    fn opens_on_click(&self, row: Div, key: &SharedString, cx: &Context<StoryView>) -> AnyElement {
+        let (selector, key) = (key.to_string(), key.clone());
+        row.id(key.clone())
+            .debug_selector(move || selector)
+            .on_click(cx.listener(move |view, _, _, cx| view.open_or_close(&key, cx)))
+            .into_any_element()
+    }
+
+    fn watch_top_row(&self, row: SharedString) -> impl IntoElement {
+        let top_row = Rc::clone(&self.top_row);
         canvas(
             move |bounds: Bounds<Pixels>, window, _| {
-                let is_seen = bounds.bottom() > window.content_mask().bounds.top();
-                let mut top_header = top_header.borrow_mut();
-                let is_top = top_header
+                let top_of_view = window.content_mask().bounds.top();
+                let space_above = bounds.top() - top_of_view;
+                let mut top_row = top_row.borrow_mut();
+                let is_top = top_row
                     .as_ref()
-                    .is_none_or(|header| bounds.top() < header.top);
-                if is_seen && is_top {
-                    *top_header = Some(TopHeader {
-                        top: bounds.top(),
-                        file,
-                    });
+                    .is_none_or(|top| space_above < top.space_above);
+                if bounds.bottom() > top_of_view && is_top {
+                    *top_row = Some(TopRow { space_above, row });
                 }
             },
             |_, _, _, _| {},
         )
         .absolute()
+        .top_0()
+        .left_0()
         .size_full()
+    }
+
+    fn measure_width(&self) -> impl IntoElement {
+        let width = Rc::clone(&self.width);
+        canvas(
+            move |bounds, _, _| width.set(bounds.size.width),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    fn read_what_shows(&mut self, row: &SharedString, cx: &mut Context<StoryView>) {
+        if let Some(Row::Entry { entry, fold }) = self.order.row(row)
+            && fold.shows_lines()
+        {
+            let entry = entry.clone();
+            self.read_file(&entry, cx);
+        }
     }
 
     fn body_of(&self, key: &SharedString) -> Option<Body> {
@@ -691,29 +926,26 @@ fn word_colors(row: &ChangedRow, cx: &App) -> impl Iterator<Item = DiffSpanHighl
 
 impl Render for StoryView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<StoryView>) -> impl IntoElement {
-        self.top_header.borrow_mut().take();
+        self.top_row.borrow_mut().take();
         self.scrolling_to = None;
         let tops = [DiffSide::Original, DiffSide::Modified]
             .map(|side| self.diff.read(cx).top_visible_line(side));
         let near = self.rows.near(tops.iter().flatten());
-        let header = cx.entity();
-        let body = cx.entity();
-        div().size_full().child(
+        let view = cx.entity();
+        div().size_full().child(self.measure_width()).child(
             Diff::new(&self.diff)
                 .border_0()
-                .sticky_header(false)
+                .header_visible(false)
                 .hunk_separator(DiffHunkSeparator::LineInfo)
                 .change_background(false)
                 .decorations(near.iter().map(|row| line_color(row, cx)))
                 .span_highlights(near.iter().flat_map(|row| word_colors(row, cx)))
-                .render_header(move |file, _, cx| {
-                    header.read(cx).header_in_the_diff(file.path(), cx)
-                })
                 .notice(move |file, _, cx| {
-                    body.update(cx, |view, cx| {
-                        view.read_file(file.path(), cx);
-                        Some(div().children(view.render_body(file.path(), cx)))
-                    })
+                    let row = view.update(cx, |view, cx| {
+                        view.read_what_shows(file.path(), cx);
+                        view.render_row(file.path(), cx)
+                    });
+                    Some(pinned_to_the_left(row))
                 }),
         )
     }

@@ -61,10 +61,12 @@ fn header(repo: &str, cx: &App) -> Div {
         .h(px(HEIGHT))
         .px_4()
         .bg(hsla(cx.palette().subtle))
+        .border_b_1()
+        .border_color(hsla(cx.palette().border))
         .child(repo_badge(repo, BadgeSize::Medium, cx))
 }
 
-fn path_text(path: SharedString, cx: &App) -> Div {
+pub fn path_text(path: SharedString, cx: &App) -> Div {
     div()
         .flex_1()
         .min_w(px(80.))
@@ -74,7 +76,7 @@ fn path_text(path: SharedString, cx: &App) -> Div {
         .child(path)
 }
 
-fn file_note(note: FileNote, cx: &App) -> Div {
+pub fn file_note(note: FileNote, cx: &App) -> Div {
     let palette = cx.palette();
     match note {
         FileNote::Counts(counts) => div()

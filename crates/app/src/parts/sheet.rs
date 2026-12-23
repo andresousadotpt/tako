@@ -4,6 +4,7 @@ use gpui::{
     App, AppContext, Bounds, Context, Div, IntoElement, ParentElement, Render, SharedString,
     Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
+use tako_protocol::story::{Why, WhyFrom};
 
 use crate::appearance;
 use crate::labels;
@@ -23,10 +24,12 @@ use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::repo_badge::{BadgeSize, badge_chip, folder_chip, repo_badge};
 use crate::parts::status_line::status_line;
+use crate::parts::story_row::{heading_row, side_effect_file_row, side_effect_row, why_row};
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::toggle::toggle;
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::story_list::LineCounts;
+use crate::story_order::Section;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
@@ -70,7 +73,13 @@ impl Render for PartsSheet {
                 .w(px(760.)),
                 cx,
             ))
-            .child(tabs_and_file_headers(cx))
+            .child(
+                row()
+                    .items_start()
+                    .gap_8()
+                    .child(tabs_and_file_headers(cx))
+                    .child(diff_story_rows(cx)),
+            )
             .child(
                 row()
                     .items_start()
@@ -263,6 +272,39 @@ fn tabs_and_file_headers(cx: &App) -> Div {
                 Some(counts),
                 cx,
             ))),
+        cx,
+    )
+}
+
+fn diff_story_rows(cx: &App) -> Div {
+    let why = Why {
+        text: "Add retry with backoff to the sync client.".to_string(),
+        repo: None,
+        from: WhyFrom::Prompt,
+    };
+    let counts = FileNote::Counts(LineCounts {
+        added: 1,
+        removed: 1,
+    });
+    section(
+        "The rows of a diff story",
+        div()
+            .w(px(520.))
+            .child(why_row(1, &[why], cx))
+            .child(heading_row(2, Section::SideEffects, cx))
+            .child(side_effect_row(
+                "sync-service",
+                "4 new tests, 1 changed mock".into(),
+                false,
+                cx,
+            ))
+            .child(side_effect_file_row(
+                "sync-service",
+                "src/sync/index.ts".into(),
+                Some(counts),
+                true,
+                cx,
+            )),
         cx,
     )
 }

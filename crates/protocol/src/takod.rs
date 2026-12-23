@@ -15,6 +15,7 @@ use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
 use crate::storage::{RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams};
+use crate::story::DiffStory;
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::terminal::{GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams};
 use crate::trust::RepoTrust;
@@ -95,6 +96,7 @@ pub trait Takod: Send + Sync {
         session: Option<&SessionId>,
     ) -> Result<WorktreeWatchResult, CallError>;
     fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError>;
+    fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
@@ -255,6 +257,10 @@ impl Takod for Client {
 
     fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
         Client::file_diff(self, worktree, path)
+    }
+
+    fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError> {
+        Client::diff_story(self, session)
     }
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {

@@ -42,6 +42,8 @@ fn on_the_window(mut style: HighlightThemeStyle, palette: &Palette) -> Highlight
     style
 }
 
+const TRANSPARENT: &str = "#00000000";
+
 fn hex(color: Color) -> Option<SharedString> {
     Some(format!("#{:06X}", color.0).into())
 }
@@ -97,7 +99,7 @@ fn surfaces(c: &mut ThemeConfigColors, p: &Palette) {
     c.status_bar = hex(p.sidebar);
     c.status_bar_border = hex(p.border);
     c.window_border = hex(p.border);
-    c.scrollbar = hex(p.background);
+    c.scrollbar = Some(TRANSPARENT.into());
     c.scrollbar_thumb = hex(p.border_strong);
     c.scrollbar_thumb_hover = hex(p.faint);
     c.skeleton = hex(p.fill);
@@ -236,6 +238,14 @@ mod tests {
             })
             .map(|(name, _)| name)
             .collect()
+    }
+
+    #[test]
+    fn a_scroll_bar_floats_over_the_content() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let config = config(mode, &Fonts::default(), &SyntaxThemes::default());
+            assert_eq!(config.colors.scrollbar.as_deref(), Some(TRANSPARENT));
+        }
     }
 
     #[test]

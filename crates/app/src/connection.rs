@@ -28,6 +28,7 @@ use tako_protocol::session::{
 use tako_protocol::storage::{
     ListedRepo, RepoBranchResult, RepoListResult, SettingsChanged, SettingsSetParams,
 };
+use tako_protocol::story::DiffStory;
 use tako_protocol::syntax_themes;
 use tako_protocol::terminal::{TerminalChanged, TerminalColors};
 use tako_protocol::trust::{RepoTrust, RepoTrustNotice};
@@ -300,6 +301,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<FileDiff, CallError>> {
         self.call(cx, move |takod| takod.file_diff(&worktree, &path))
+    }
+
+    pub fn diff_story(
+        &mut self,
+        session: SessionId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<DiffStory, CallError>> {
+        self.call(cx, move |takod| takod.diff_story(&session))
     }
 
     pub fn repo_branch(

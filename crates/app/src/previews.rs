@@ -28,6 +28,7 @@ use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
 mod delete_session;
+mod diff_story;
 mod editor;
 mod message_links;
 pub mod right_pane;

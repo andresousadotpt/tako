@@ -24,6 +24,7 @@ mod first_load;
 mod narrow;
 mod older;
 mod states;
+mod story;
 mod unlisted;
 
 const API: &str = "/w/api";
@@ -149,7 +150,10 @@ fn top_line(harness: &Harness, cx: &mut TestAppContext) -> (String, usize) {
 fn added_lines(harness: &Harness, place: usize, cx: &mut TestAppContext) -> usize {
     let story = story(harness, cx);
     cx.read_entity(&story, |story, cx| {
-        story.diff().read(cx).files()[place].additions()
+        let key = story.list().keys().nth(place).expect("no such file");
+        let files = story.diff().read(cx).files();
+        let shown = files.iter().find(|file| file.path() == key);
+        shown.map_or(0, |file| file.additions())
     })
 }
 

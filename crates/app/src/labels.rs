@@ -18,10 +18,12 @@ use tako_terminal::{Address, Link};
 
 use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
+use crate::story_order::Section;
 
 pub const THREAD: &str = "Thread";
 pub const EDITOR: &str = "Editor";
 pub const DIFF: &str = "Diff";
+pub const FROM_YOUR_PROMPT: &str = "From your prompt";
 pub const TERMINAL: &str = "Terminal";
 pub const GO_TO_THE_END: &str = "Go to the end";
 pub const NO_TERMINAL: &str = "No terminal yet";
@@ -260,6 +262,15 @@ pub fn added_lines(lines: u32) -> String {
 
 pub fn removed_lines(lines: u32) -> String {
     format!("−{}", thousands(lines))
+}
+
+pub fn story_heading(number: usize, section: Section) -> String {
+    let name = match section {
+        Section::Why => "WHY",
+        Section::MainChange => "MAIN CHANGE",
+        Section::SideEffects => "SIDE EFFECTS",
+    };
+    format!("{number}  {name}")
 }
 
 pub fn arm_is_on_it(arm: &ArmId) -> String {

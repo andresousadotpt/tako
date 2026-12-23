@@ -70,7 +70,7 @@ impl Entry {
         }
     }
 
-    fn repo(&self) -> &RepoId {
+    pub fn repo(&self) -> &RepoId {
         match self {
             Entry::File(file) => &file.repo,
             Entry::Gone(gone) => &gone.repo,
@@ -122,6 +122,17 @@ impl StoryList {
 
     pub fn keys(&self) -> impl Iterator<Item = &SharedString> {
         self.entries.iter().map(Entry::key)
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn files(&self) -> impl Iterator<Item = (&SharedString, &RepoId)> {
+        self.entries.iter().filter_map(|entry| match entry {
+            Entry::File(file) => Some((&file.key, &file.repo)),
+            Entry::Gone(_) => None,
+        })
     }
 
     pub fn place(&self, key: &SharedString) -> Option<usize> {
