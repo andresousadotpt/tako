@@ -5,14 +5,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
-## Waiting for approval
-
-Nobody builds these drawings until @andresousadotpt approves them.
-
-| #   | Screen                                                                                                                                                                                 | Plan                                                     |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 199 | [A PR that was reopened, or ended during the push](previews/ship-a-feature/199-pr-opened-again-or-ended.png), [in dark](previews/ship-a-feature/199-pr-opened-again-or-ended-dark.png) | [#39](https://github.com/andresousadotpt/tako/issues/39) |
-
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).

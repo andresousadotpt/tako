@@ -200,6 +200,27 @@ fn a_pr_that_is_open_again_asks_you_to_look(cx: &mut TestAppContext) {
     hear(&harness, &newer(changes_to_push()), cx);
     let shown = reviewed(&harness, cx);
     assert_eq!(shown.title, "Push changes to 2 PRs?");
+    let look = "#212 was reopened after you looked. Look again before you push.";
+    assert_eq!(shown.reason.as_deref(), Some(look));
+    let api = &shown.rows[API];
+    let goes_into = ReviewLine::GoesInto("Goes into #212".to_string());
+    assert_eq!(api.lines.last(), Some(&goes_into));
+    assert_eq!(
+        (shown.push.as_str(), shown.push_state),
+        ("Push changes", PushState::Ready)
+    );
+    assert!(!harness.is_on_screen("show-the-changes", cx));
+    harness.click("push-and-open", cx);
+    assert_eq!(opens(&harness).len(), 1);
+}
+
+#[gpui::test]
+fn changed_files_come_before_a_reopened_pr(cx: &mut TestAppContext) {
+    let harness = review_changes(one_closed_and_one_open(), cx);
+    let mut state = newer(changes_to_push());
+    state.draft.repos[API].worktree_revision += 1;
+    hear(&harness, &state, cx);
+    let shown = reviewed(&harness, cx);
     let look = "api changed after you looked at it. Look again before you push.";
     assert_eq!(shown.reason.as_deref(), Some(look));
     assert_eq!(shown.push_state, PushState::AfterAnotherLook);
@@ -241,7 +262,7 @@ fn says_what_happened_during_the_push(
     let note = "Your commit is on tako/retry, but in no PR. Review again to open a new one.";
     assert_eq!(shown.notes, [note]);
     assert_eq!(labels(&shown), ["Review again", "Cancel"]);
-    assert_in_the_sidebar(Tone::Failed, "Changed since you looked", cx);
+    assert_in_the_sidebar(Tone::Failed, &format!("PR {ended}"), cx);
 }
 
 #[gpui::test]

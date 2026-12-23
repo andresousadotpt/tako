@@ -251,7 +251,7 @@ impl Facts<'_> {
         let look_again = LookAgain::at(looked_at, &draft).filter(|_| reason.is_none());
         let changed = match look_again {
             Some(LookAgain::Changed(repo)) => Some(repo.worktree.clone()),
-            Some(LookAgain::Ended(..)) | None => None,
+            Some(LookAgain::Ended(..) | LookAgain::Reopened(_)) | None => None,
         };
         let push_state = match (&reason, &changed) {
             _ if self.flow.is_busy() => PushState::Off,
@@ -283,14 +283,13 @@ impl Facts<'_> {
     }
 
     fn why_look_again(&self, latest: &PullRequests, look_again: LookAgain) -> String {
-        let (repo, how) = match look_again {
-            LookAgain::Changed(repo) => (repo, None),
-            LookAgain::Ended(repo, how) => (repo, Some(how)),
-        };
-        let pr = latest.pull_request_of(&repo.worktree);
-        match pr.zip(how) {
-            Some((pr, how)) => push::ended_after_you_looked(pr.number, how),
-            None => push::look_again(&self.name(&repo.repo)),
+        let (LookAgain::Changed(repo) | LookAgain::Ended(repo, _) | LookAgain::Reopened(repo)) =
+            look_again;
+        let number = latest.pull_request_of(&repo.worktree).map(|pr| pr.number);
+        match (look_again, number) {
+            (LookAgain::Ended(_, how), Some(number)) => push::ended_after_you_looked(number, how),
+            (LookAgain::Reopened(_), Some(number)) => push::reopened_after_you_looked(number),
+            _ => push::look_again(&self.name(&repo.repo)),
         }
     }
 

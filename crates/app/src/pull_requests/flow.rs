@@ -461,25 +461,25 @@ fn with_new_hosts(mut looked_at: Draft, latest: &Draft) -> Draft {
 pub enum LookAgain<'a> {
     Changed(&'a DraftRepo),
     Ended(&'a DraftRepo, PullRequestEnd),
+    Reopened(&'a DraftRepo),
 }
 
 impl<'a> LookAgain<'a> {
     pub fn at(shown: &Draft, latest: &'a Draft) -> Option<LookAgain<'a>> {
         let changed = included(latest).find(|now| {
             repo_in(shown, now).is_none_or(|before| {
-                before.worktree_revision != now.worktree_revision
-                    || !goes_to_the_same(before, now)
-                    || is_open_again(before, now)
+                before.worktree_revision != now.worktree_revision || !goes_to_the_same(before, now)
             })
         });
-        let ended = || {
-            included(latest).find_map(|now| {
-                let how = now.ended?;
-                let before = repo_in(shown, now)?;
-                (before.ended != now.ended).then_some(LookAgain::Ended(now, how))
-            })
+        let ended_or_reopened = || {
+            included(latest)
+                .find(|now| repo_in(shown, now).is_some_and(|before| before.ended != now.ended))
+                .map(|now| match now.ended {
+                    Some(how) => LookAgain::Ended(now, how),
+                    None => LookAgain::Reopened(now),
+                })
         };
-        changed.map(LookAgain::Changed).or_else(ended)
+        changed.map(LookAgain::Changed).or_else(ended_or_reopened)
     }
 }
 
@@ -531,10 +531,6 @@ fn goes_to_the_same(before: &DraftRepo, now: &DraftRepo) -> bool {
         && before.host == now.host
         && before.project == now.project
         && before.base == now.base
-}
-
-fn is_open_again(before: &DraftRepo, now: &DraftRepo) -> bool {
-    before.ended.is_some() && now.ended.is_none()
 }
 
 fn opens_after_the_end(repo: &DraftRepo) -> bool {

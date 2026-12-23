@@ -32,6 +32,8 @@ pub const COMMITTED_NOT_PUSHED: &str = "Committed, not pushed yet";
 pub const PUSHED: &str = "Pushed";
 pub const CHANGED: &str = "Changed";
 pub const CHANGED_SINCE_YOU_LOOKED: &str = "Changed since you looked";
+pub const PR_MERGED: &str = "PR merged";
+pub const PR_CLOSED: &str = "PR closed";
 pub const PUSH_REJECTED: &str = "Push rejected";
 pub const COMMIT_FAILED: &str = "Commit failed";
 pub const LINKS_MISSING: &str = "Links missing";
@@ -129,6 +131,10 @@ pub fn has_ended_so_a_new_one_opens(number: u64, how: PullRequestEnd) -> String 
 pub fn ended_after_you_looked(number: u64, how: PullRequestEnd) -> String {
     let ended = merged_or_closed(how);
     format!("#{number} was {ended} after you looked. Look again before you push.")
+}
+
+pub fn reopened_after_you_looked(number: u64) -> String {
+    format!("#{number} was reopened after you looked. Look again before you push.")
 }
 
 pub fn ended_while_tako_pushed(repo: &str, how: PullRequestEnd) -> String {

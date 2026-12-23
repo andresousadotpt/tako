@@ -192,6 +192,11 @@ fn api_is_closed_after_you_looked(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.hear(&newer(one_closed_and_one_open()), cx);
 }
 
+fn api_is_reopened_after_you_looked(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+    stage.hear(&newer(changes_to_push()), cx);
+}
+
 fn no_gh(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.refuse(not_ready(NotReadyReason::CliMissing), cx);
 }
@@ -399,6 +404,32 @@ fn closed_or_merged_screens() {
         shot(
             "197-closed-during-the-push",
             ENDED,
+            closed_during_the_push,
+            nothing_more,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn reopened_or_ended_screens() {
+    const REOPENED_OR_ENDED: &str = "199-pr-opened-again-or-ended";
+    preview(&[
+        shot(
+            "199-reopened-after-you-looked",
+            REOPENED_OR_ENDED,
+            one_closed_and_one_open,
+            api_is_reopened_after_you_looked,
+        ),
+        shot(
+            "199-merged-in-the-sidebar",
+            REOPENED_OR_ENDED,
+            merged_during_the_push,
+            nothing_more,
+        ),
+        shot(
+            "199-closed-in-the-sidebar",
+            REOPENED_OR_ENDED,
             closed_during_the_push,
             nothing_more,
         ),

@@ -93,9 +93,11 @@ fn what_failed(flow: &PushFlow, failed: &FailedStep) -> Option<(Tone, String)> {
             let count = failed.secrets.len() + failed.more_secrets as usize;
             (Tone::Working, push::possible_secrets(count))
         }
-        (FailedStepReason::Changed | FailedStepReason::Merged | FailedStepReason::Closed, _) => {
+        (FailedStepReason::Changed, _) => {
             (Tone::Failed, push::CHANGED_SINCE_YOU_LOOKED.to_string())
         }
+        (FailedStepReason::Merged, _) => (Tone::Failed, push::PR_MERGED.to_string()),
+        (FailedStepReason::Closed, _) => (Tone::Failed, push::PR_CLOSED.to_string()),
         (FailedStepReason::Rejected, _) => (Tone::Failed, push::PUSH_REJECTED.to_string()),
         (FailedStepReason::Command, SendStep::Commit) => {
             (Tone::Failed, push::COMMIT_FAILED.to_string())
