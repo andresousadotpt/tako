@@ -3,11 +3,13 @@ use std::path::PathBuf;
 use gpui::TestAppContext;
 use serde_json::json;
 use tako_protocol::arm::ArmId;
+use tako_protocol::types::{SessionId, SessionState};
 use tako_protocol::{RpcError, code, method};
 
 use crate::parts::repo_badge::badge_hue;
 
-use super::{API_FOLDER, Harness, api_session, listed_arm, open_api_session};
+use super::{API_FOLDER, Harness, api_session, listed_arm, open_api_session, session};
+use crate::shell;
 
 const WEB_FOLDER: &str = "/Users/example/repos/web";
 const API_REPO: &str = "github.com/acme/api";
@@ -257,4 +259,51 @@ fn a_folder_takod_refuses_shows_under_the_header(cx: &mut TestAppContext) {
     pick_folder(Some(WEB_FOLDER), cx);
     assert!(harness.is_on_screen("header-error", cx));
     assert!(!harness.is_on_screen("folder-web", cx));
+}
+
+#[gpui::test(iterations = 10)]
+fn a_turn_that_ends_while_the_session_loads_stays_ended(cx: &mut TestAppContext) {
+    let session_with = |in_turn| api_session(vec![listed_arm("codex-1", "codex", in_turn)]);
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    harness
+        .takod
+        .while_it_answers(method::PERMISSION_LIST, move |takod| {
+            takod.set_reply(method::SESSION_GET, session_with(false));
+            let ended = json!({"arm": "codex-1", "stop_reason": "end_turn"});
+            takod.notify_app(method::ARM_TURN_ENDED, Some(ended));
+        });
+    let connection = cx.update(|cx| shell::connection(cx));
+    connection
+        .update(cx, |connection, cx| {
+            connection.load_session(SessionId("api".to_string()), cx)
+        })
+        .detach();
+    cx.run_until_parked();
+    let in_turn = connection.read_with(cx, |connection, _| {
+        let live = connection.live_sessions();
+        let live = live.session(&SessionId("api".to_string())).unwrap();
+        live.info().arms[0].in_turn
+    });
+    assert!(!in_turn);
+}
+
+#[gpui::test(iterations = 10)]
+fn a_session_that_changes_while_the_list_loads_keeps_its_newest_state(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![listed_arm("codex-1", "codex", true)], cx);
+    harness
+        .takod
+        .while_it_answers(method::STATUS, move |takod| {
+            let mut changed = session("api", API_FOLDER);
+            changed.state = SessionState::NeedsYou;
+            takod.set_sessions(vec![changed]);
+            let changed = json!({"session": "api", "state": "needs_you", "waits_for": null});
+            takod.notify_app(method::SESSION_STATE, Some(changed));
+        });
+    let connection = cx.update(|cx| shell::connection(cx));
+    connection
+        .update(cx, |connection, cx| connection.refresh(cx))
+        .detach();
+    cx.run_until_parked();
+    let state = connection.read_with(cx, |connection, _| connection.sessions()[0].state);
+    assert_eq!(state, SessionState::NeedsYou);
 }

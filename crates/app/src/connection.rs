@@ -100,6 +100,7 @@ pub struct Connection {
     your_model: Option<ModelSetting>,
     trust: TrustReports,
     live: LiveSessions,
+    changes_heard: u64,
     terminals: TerminalLists,
     language_servers: LanguageServers,
     refuses_every_terminal: bool,
@@ -116,6 +117,18 @@ pub struct Connection {
 }
 
 impl EventEmitter<ConnectionEvent> for Connection {}
+
+fn can_change_a_session(method: &str) -> bool {
+    !matches!(
+        method,
+        method::ARM_UPDATE
+            | method::INDEX_PROGRESS
+            | method::LANGUAGE_SERVER_CHANGED
+            | method::LANGUAGE_SERVER_PROBLEMS
+            | method::STORY_CHANGED
+            | method::WORKTREE_CHANGED
+    )
+}
 
 pub fn note_changed_agent(agents: &mut [Agent], event: &ConnectionEvent) {
     let ConnectionEvent::AgentChanged(changed) = event else {
@@ -145,6 +158,7 @@ impl Connection {
             your_model: None,
             trust: TrustReports::default(),
             live: LiveSessions::default(),
+            changes_heard: 0,
             terminals: TerminalLists::default(),
             language_servers: LanguageServers::default(),
             refuses_every_terminal: false,
@@ -225,27 +239,56 @@ impl Connection {
         session: SessionId,
         cx: &mut Context<Connection>,
     ) -> Task<Result<(), CallError>> {
-        let getting = session.clone();
-        let info = self.call(cx, move |takod| takod.get_session(&getting));
-        let listing = session.clone();
-        let prompts = self.call(cx, move |takod| takod.list_permissions(Some(&listing)));
-        let generation = self.generation;
-        cx.spawn(async move |this, cx| {
-            let info = info.await?;
-            let prompts = prompts.await;
-            this.update(cx, |connection, cx| {
-                if connection.generation != generation {
-                    return Err(CallError::Closed);
-                }
+        let reading = session.clone();
+        self.read_the_newest(
+            move |takod| {
+                let info = takod.get_session(&reading)?;
+                let prompts = takod.list_permissions(Some(&reading));
+                Ok((info, prompts))
+            },
+            move |connection, (info, prompts), cx| {
                 connection.follow_arm_trust(&info, cx);
                 connection.live.apply_session(info);
                 if let Ok(listed) = prompts {
                     connection.live.apply_prompts(&session, listed.permissions);
                 }
-                cx.notify();
-                Ok(())
-            })
-            .unwrap_or(Err(CallError::Closed))
+            },
+            cx,
+        )
+    }
+
+    fn read_the_newest<R: Send + 'static>(
+        &mut self,
+        read: impl Fn(&dyn Takod) -> Result<R, CallError> + Clone + Send + 'static,
+        apply: impl FnOnce(&mut Connection, R, &mut Context<Connection>) + 'static,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<(), CallError>> {
+        let generation = self.generation;
+        let mut heard_before = self.changes_heard;
+        let mut reading = self.call(cx, read.clone());
+        cx.spawn(async move |this, cx| {
+            let mut apply = Some(apply);
+            loop {
+                let found = reading.await?;
+                let again = this.update(cx, |connection, cx| {
+                    if connection.generation != generation {
+                        return Err(CallError::Closed);
+                    }
+                    if connection.changes_heard != heard_before {
+                        let again = connection.call(cx, read.clone());
+                        return Ok(Some((connection.changes_heard, again)));
+                    }
+                    if let Some(apply) = apply.take() {
+                        apply(connection, found, cx);
+                        cx.notify();
+                    }
+                    Ok(None)
+                });
+                match again.unwrap_or(Err(CallError::Closed))? {
+                    Some(again) => (heard_before, reading) = again,
+                    None => return Ok(()),
+                }
+            }
         })
     }
 
@@ -653,20 +696,11 @@ impl Connection {
     }
 
     fn list_prompts(&mut self, cx: &mut Context<Connection>) {
-        let prompts = self.call(cx, |takod| takod.list_permissions(None));
-        let generation = self.generation;
-        cx.spawn(async move |this, cx| {
-            let Ok(listed) = prompts.await else {
-                return;
-            };
-            this.update(cx, |connection, cx| {
-                if connection.generation == generation {
-                    connection.live.apply_all_prompts(listed.permissions);
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
+        self.read_the_newest(
+            |takod| takod.list_permissions(None),
+            |connection, listed, _| connection.live.apply_all_prompts(listed.permissions),
+            cx,
+        )
         .detach();
     }
 
@@ -816,13 +850,10 @@ impl Connection {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Connection>) -> Task<()> {
-        let sessions = self.call(cx, |takod| takod.list_sessions());
-        let status = self.call(cx, |takod| takod.status());
         self.list_repos(cx);
-        cx.spawn(async move |this, cx| {
-            let sessions = sessions.await;
-            let status = status.await;
-            this.update(cx, |connection, cx| {
+        let refreshing = self.read_the_newest(
+            |takod| Ok((takod.list_sessions(), takod.status())),
+            |connection, (sessions, status), cx| {
                 if let Ok(listed) = sessions {
                     connection.sessions = listed.sessions;
                     connection.sessions_loaded = true;
@@ -831,9 +862,11 @@ impl Connection {
                 if let Ok(status) = status {
                     connection.status = status;
                 }
-                cx.notify();
-            })
-            .ok();
+            },
+            cx,
+        );
+        cx.spawn(async move |_, _| {
+            refreshing.await.ok();
         })
     }
 
@@ -1060,6 +1093,9 @@ impl Connection {
     }
 
     fn note(&mut self, notification: Notification, cx: &mut Context<Connection>) {
+        if can_change_a_session(&notification.method) {
+            self.changes_heard += 1;
+        }
         match notification.method.as_str() {
             method::STATUS_CHANGED => {
                 if let Some(status) = read_params::<Status>(notification.params) {

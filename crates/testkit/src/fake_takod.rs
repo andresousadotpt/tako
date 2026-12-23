@@ -70,6 +70,7 @@ struct State {
     diffs: HashMap<(PathBuf, String), DiffReply>,
     pull_requests: FakePullRequests,
     replies: HashMap<&'static str, Reply>,
+    meanwhile: HashMap<&'static str, Meanwhile>,
     places: HashMap<PlaceKind, Vec<FilePlace>>,
     total_places: Option<usize>,
     sent: Vec<(&'static str, Value)>,
@@ -100,6 +101,8 @@ impl State {
         session
     }
 }
+
+type Meanwhile = Box<dyn FnOnce(&FakeTakod) + Send>;
 
 #[derive(Clone)]
 enum Reply {
@@ -195,6 +198,14 @@ impl FakeTakod {
         self.state().replies.insert(method, Reply::Answer(reply));
     }
 
+    pub fn while_it_answers(
+        &self,
+        method: &'static str,
+        meanwhile: impl FnOnce(&FakeTakod) + Send + 'static,
+    ) {
+        self.state().meanwhile.insert(method, Box::new(meanwhile));
+    }
+
     pub fn set_places(&self, kind: PlaceKind, places: Vec<FilePlace>) {
         self.state().places.insert(kind, places);
     }
@@ -265,6 +276,10 @@ impl FakeTakod {
 
     fn record(&self, method: &'static str) {
         self.state().calls.push(method);
+        let meanwhile = self.state().meanwhile.remove(method);
+        if let Some(meanwhile) = meanwhile {
+            meanwhile(self);
+        }
     }
 
     fn answer<R: DeserializeOwned>(
