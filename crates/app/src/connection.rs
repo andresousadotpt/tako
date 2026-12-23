@@ -63,7 +63,7 @@ const YOUR_MODEL: &str = "model";
 pub enum ConnectionEvent {
     ShowSession { request: u64, session: SessionId },
     AskToRestart,
-    AgentChanged(Agent),
+    AgentChanged(Box<Agent>),
 }
 
 enum Attempt {
@@ -1018,7 +1018,7 @@ impl Connection {
             }
             method::AGENT_CHANGED => {
                 if let Some(agent) = read_params::<Agent>(notification.params) {
-                    cx.emit(ConnectionEvent::AgentChanged(agent));
+                    cx.emit(ConnectionEvent::AgentChanged(Box::new(agent)));
                 }
             }
             method::STOPPING => {
