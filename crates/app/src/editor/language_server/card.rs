@@ -96,8 +96,7 @@ impl EditorView {
             .file
             .as_deref()
             .and_then(|changed| self.who_wrote(file, changed, cx));
-        let problems = link.problems.len();
-        Some(server_note(server, changed_by.as_deref(), problems))
+        Some(server_note(server, changed_by.as_deref(), &link.problems))
     }
 
     pub(in crate::editor) fn language_note(

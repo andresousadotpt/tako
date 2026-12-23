@@ -460,7 +460,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 - **Cmd+hover** underlines a name that has a definition. **Cmd+click** or F12 opens it. With several, tako takes the first until [TDD 0015](0015-code-intelligence.md) adds the list. TDD 0015 also adds what they do on the definition itself: [they find its uses](0015-code-intelligence.md#go-to-definition-or-find-uses).
 - **Hover** shows a card with the type, its docs, and the file. It closes when the mouse leaves the name and the card, or when you type, scroll, or press Esc. TDD 0015 adds the count of uses and **Find uses**.
-- **Problems** get a line under the text and a count in the status line: "No problems", "2 problems". For Rust, `cargo check` finds most of them, and [only where you allowed it](#what-tako-sends).
+- **Problems** get a line under the text and a count in the status line: "No problems", "2 problems". The count is red when one of them is an error, and amber when none is. @andresousadotpt decided on the amber on 2026-12-23. For Rust, `cargo check` finds most of them, and [only where you allowed it](#what-tako-sends).
 - **While you haven't chosen:** "rust-analyzer is off until you choose", with **Choose**.
 - **Where you chose Off:** "rust-analyzer is off", or "rust-analyzer is off in worktrees", with **Change**.
 - **While it reads the repo:** "rust-analyzer is reading the repo…". A request in that time waits up to 10 seconds.

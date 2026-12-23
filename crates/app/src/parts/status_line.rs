@@ -15,6 +15,7 @@ pub enum StatusTone {
     Plain,
     Working,
     Good,
+    Warning,
     Bad,
 }
 
@@ -58,6 +59,7 @@ fn status_note(note: StatusNote, cx: &App) -> Div {
         StatusTone::Plain => palette.label,
         StatusTone::Working => palette.tako_blue_text,
         StatusTone::Good => palette.success,
+        StatusTone::Warning => palette.soon,
         StatusTone::Bad => palette.error,
     };
     div()
