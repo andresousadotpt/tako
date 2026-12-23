@@ -594,23 +594,23 @@ language_servers:
 
 `PROTOCOL` goes up in each plan step that adds a message. A place in the text is a line and a byte column, both from 0. `takod` changes them to UTF-16 for the server.
 
-| Method                    | Params                                                                  | Result                                                                                         |
-| ------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `language_server.open`    | `session`, `path`, `version`, `text`                                    | A `LanguageServer`                                                                             |
-| `language_server.edit`    | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`  | Nothing                                                                                        |
-| `language_server.save`    | `path`                                                                  | Nothing                                                                                        |
-| `language_server.close`   | `path`                                                                  | Nothing                                                                                        |
-| `language_server.places`  | `path`, `version`, `at`, `kind`: `definition`. TDD 0015 adds more kinds | `places`: each a `path` and an `at`                                                            |
-| `language_server.hover`   | `path`, `version`, `at`                                                 | `text` in Markdown, or `null`                                                                  |
-| `language_server.choices` | `session`, `path`                                                       | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path` and its `diff` |
-| `language_server.choose`  | `session`, `path`, `run_in`, `repo_code`, `digest`                      | A `LanguageServer`                                                                             |
-| `language_server.start`   | `worktree`, `language`: for **Try again**                               | A `LanguageServer`                                                                             |
-| `ghost_prediction.ask`    | `session`, `path`, `line`, `before`, `after`                            | `text` and `from` (the arm or agent), or `null`                                                |
+| Method                    | Params                                                                  | Result                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `language_server.open`    | `session`, `path`, `version`, `text`                                    | A `LanguageServer`                                                                                           |
+| `language_server.edit`    | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`  | Nothing                                                                                                      |
+| `language_server.save`    | `path`                                                                  | Nothing                                                                                                      |
+| `language_server.close`   | `path`                                                                  | Nothing                                                                                                      |
+| `language_server.places`  | `path`, `version`, `at`, `kind`: `definition`. TDD 0015 adds more kinds | `version`, and `places`: each a `path` and an `at`                                                           |
+| `language_server.hover`   | `path`, `version`, `at`                                                 | `version`, and `text` in Markdown, or `null`                                                                 |
+| `language_server.choices` | `session`, `path`                                                       | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, and a `problem` |
+| `language_server.choose`  | `session`, `path`, `run_in`, `repo_code`, `digest`                      | A `LanguageServer`                                                                                           |
+| `language_server.start`   | `worktree`, `language`: for **Try again**                               | A `LanguageServer`                                                                                           |
+| `ghost_prediction.ask`    | `session`, `path`, `line`, `before`, `after`                            | `text` and `from` (the arm or agent), or `null`                                                              |
 
-| Notification               | What it carries                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------ |
-| `language_server.changed`  | A `LanguageServer`: `worktree`, `language`, `program`, `state`, `reason`, and `install`    |
-| `language_server.problems` | `path`, `version`, and at most 1,000 `problems`: `start`, `end`, `severity`, and `message` |
+| Notification               | What it carries                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `language_server.changed`  | A `LanguageServer`: `worktree`, `language`, `program`, `state`, `reason`, `install`, and `repo_code` |
+| `language_server.problems` | `path`, `version`, and at most 1,000 `problems`: `start`, `end`, `severity`, and `message`           |
 
 `state` is one of these:
 
@@ -622,11 +622,16 @@ language_servers:
 | `not_installed`                            | The program isn't there, or it's too old                                                                       |
 | `starting`, `running`, `stopped`, `failed` | See the diagram above                                                                                          |
 
+- **`repo_code`** in a `LanguageServer` says whether this server may run the repo's own code here. The status line needs it for "cargo check is off".
+- **`diff`** compares a program file with the version you accepted last. It's all new lines when you accepted none, and empty when you accepted this one. `problem` says why tako can't read the file.
+- **`edits`** apply in order, each to the text the one before left. An edit that doesn't fit, or a `version` that isn't newer, gives `-32602`. Then the app opens the file again.
+- **A `version` in a request** must be the last one the app sent. If not, it gives `-32602`.
+
 `digest` covers the program files that `choices` returned. If one changed since, `choose` gives `-32014`, like `repo_trust.set` ([TDD 0006](0006-gates.md#interfaces)). An arm can't call `choose`: it isn't in tako's MCP server.
 
-**File content goes over the socket here.** TDD 0002 says methods pass paths. But a language server must see text you haven't saved, and so must the ghost prediction. The 1 MB limit keeps every message under the 8 MiB line, even when JSON turns each byte into six. This is an exception to write into TDD 0002.
+**File content goes over the socket here.** TDD 0002 says methods pass paths. But a language server must see text you haven't saved, and so must the ghost prediction. The limit of 1 MiB keeps every message under the 8 MiB line, even when JSON turns each byte into six.
 
-**One new error:** `-32028`, language server not ready. `data` holds the `LanguageServer`. TDDs 0010, 0011, and 0014 plan to use `-32022` to `-32027`. If another TDD takes this one first, this one takes the next free code. A path outside the session gives `-32004`.
+**One new error:** `-32028`, language server not ready. `data` holds the `LanguageServer`. A path outside the session gives `-32004`.
 
 ### Errors
 

@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"install":"npm install -g typescript","language":"typescript","program":"tsc","reason":null,"repo_code":false,"state":"not_installed","worktree":"/Users/example/repos/api"}}

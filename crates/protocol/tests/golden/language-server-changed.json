@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"language_server.changed","params":{"install":null,"language":"rust","program":"rust-analyzer","reason":"rust-toolchain.toml","repo_code":false,"state":"changed","worktree":"/Users/example/repos/api"}}

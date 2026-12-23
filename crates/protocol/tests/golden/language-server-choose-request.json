@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"language_server.choose","params":{"digest":"3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c","path":"/Users/example/repos/api/src/retry.rs","repo_code":"your_folder","run_in":"everywhere","session":"api"}}

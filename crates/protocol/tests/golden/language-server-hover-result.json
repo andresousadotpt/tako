@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"text":"```rust\nconst MAX_DELAY: Duration\n```","version":2}}

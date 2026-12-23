@@ -23,6 +23,14 @@ use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
+use tako_protocol::language_server::{
+    FilePlace, Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPathParams,
+    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerProblems,
+    LanguageServerStartParams, OffReason, PlaceKind, Problem, ProgramFile, RunIn, ServerState,
+    Severity, TextEdit, TextPlace,
+};
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
     McpServerAddToAgentParams, McpServerCopyParams, McpServerList, McpServerListParams,
@@ -367,9 +375,225 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(worktree_messages());
     all.extend(story_messages());
     all.extend(git_host_messages());
+    all.extend(language_server_messages());
     all.extend(app_check_messages());
     all.extend(terminal_messages());
     all
+}
+
+fn rust_file() -> PathBuf {
+    trust_folder().join("src/retry.rs")
+}
+
+fn place(line: u32, column: u32) -> TextPlace {
+    TextPlace { line, column }
+}
+
+fn language_server(state: ServerState) -> LanguageServer {
+    LanguageServer {
+        worktree: trust_folder(),
+        language: Language::Rust,
+        program: "rust-analyzer".to_string(),
+        state,
+        reason: None,
+        install: None,
+        repo_code: false,
+    }
+}
+
+fn language_server_messages() -> Vec<(&'static str, String)> {
+    let path_params = || Some(value(LanguageServerPathParams { path: rust_file() }));
+    vec![
+        (
+            "language-server-open-request",
+            request(
+                method::LANGUAGE_SERVER_OPEN,
+                Some(value(LanguageServerOpenParams {
+                    session: session(),
+                    path: rust_file(),
+                    version: 1,
+                    text: "fn main() {}\n".to_string(),
+                })),
+            ),
+        ),
+        (
+            "language-server-open-result",
+            result(language_server(ServerState::Starting)),
+        ),
+        (
+            "language-server-edit-request",
+            request(
+                method::LANGUAGE_SERVER_EDIT,
+                Some(value(LanguageServerEditParams {
+                    path: rust_file(),
+                    version: 2,
+                    edits: vec![TextEdit {
+                        start: 3,
+                        old_end: 7,
+                        text: "run".to_string(),
+                    }],
+                })),
+            ),
+        ),
+        ("language-server-edit-result", result(Empty {})),
+        (
+            "language-server-save-request",
+            request(method::LANGUAGE_SERVER_SAVE, path_params()),
+        ),
+        ("language-server-save-result", result(Empty {})),
+        (
+            "language-server-close-request",
+            request(method::LANGUAGE_SERVER_CLOSE, path_params()),
+        ),
+        ("language-server-close-result", result(Empty {})),
+        (
+            "language-server-places-request",
+            request(
+                method::LANGUAGE_SERVER_PLACES,
+                Some(value(LanguageServerPlacesParams {
+                    path: rust_file(),
+                    version: 2,
+                    at: place(6, 9),
+                    kind: PlaceKind::Definition,
+                })),
+            ),
+        ),
+        (
+            "language-server-places-result",
+            result(LanguageServerPlaces {
+                version: 2,
+                places: vec![FilePlace {
+                    path: rust_file(),
+                    at: place(2, 6),
+                }],
+            }),
+        ),
+        (
+            "language-server-hover-request",
+            request(
+                method::LANGUAGE_SERVER_HOVER,
+                Some(value(LanguageServerHoverParams {
+                    path: rust_file(),
+                    version: 2,
+                    at: place(6, 9),
+                })),
+            ),
+        ),
+        (
+            "language-server-hover-result",
+            result(LanguageServerHover {
+                version: 2,
+                text: Some("```rust\nconst MAX_DELAY: Duration\n```".to_string()),
+            }),
+        ),
+        (
+            "language-server-choices-request",
+            request(
+                method::LANGUAGE_SERVER_CHOICES,
+                Some(value(LanguageServerChoicesParams {
+                    session: session(),
+                    path: rust_file(),
+                })),
+            ),
+        ),
+        (
+            "language-server-choices-result",
+            result(LanguageServerChoices {
+                language: Language::Rust,
+                run_in: Some(RunIn::Everywhere),
+                repo_code: Some(RunIn::Off),
+                digest: trust_digest(),
+                program_files: vec![
+                    ProgramFile {
+                        path: PathBuf::from("rust-toolchain.toml"),
+                        diff: vec![
+                            diff_line(LineChange::Same, "[toolchain]"),
+                            diff_line(LineChange::Removed, "channel = \"1.92.0\""),
+                            diff_line(LineChange::Added, "channel = \"nightly-2026-12-01\""),
+                        ],
+                        problem: None,
+                    },
+                    ProgramFile {
+                        path: PathBuf::from(".cargo/config.toml"),
+                        diff: Vec::new(),
+                        problem: Some("Permission denied".to_string()),
+                    },
+                ],
+            }),
+        ),
+        (
+            "language-server-choose-request",
+            request(
+                method::LANGUAGE_SERVER_CHOOSE,
+                Some(value(LanguageServerChooseParams {
+                    session: session(),
+                    path: rust_file(),
+                    run_in: RunIn::Everywhere,
+                    repo_code: RunIn::YourFolder,
+                    digest: trust_digest(),
+                })),
+            ),
+        ),
+        (
+            "language-server-choose-result",
+            result(LanguageServer {
+                repo_code: true,
+                ..language_server(ServerState::Starting)
+            }),
+        ),
+        (
+            "language-server-start-request",
+            request(
+                method::LANGUAGE_SERVER_START,
+                Some(value(LanguageServerStartParams {
+                    worktree: trust_folder(),
+                    language: Language::Typescript,
+                })),
+            ),
+        ),
+        (
+            "language-server-start-result",
+            result(LanguageServer {
+                language: Language::Typescript,
+                program: "tsc".to_string(),
+                install: Some("npm install -g typescript".to_string()),
+                ..language_server(ServerState::NotInstalled)
+            }),
+        ),
+        (
+            "language-server-changed",
+            notification(
+                method::LANGUAGE_SERVER_CHANGED,
+                LanguageServer {
+                    reason: Some("rust-toolchain.toml".to_string()),
+                    ..language_server(ServerState::Changed)
+                },
+            ),
+        ),
+        (
+            "language-server-problems",
+            notification(
+                method::LANGUAGE_SERVER_PROBLEMS,
+                LanguageServerProblems {
+                    path: rust_file(),
+                    version: 2,
+                    problems: vec![Problem {
+                        start: place(6, 9),
+                        end: place(6, 18),
+                        severity: Severity::Error,
+                        message: "cannot find value `MAX_DELAY` in this scope".to_string(),
+                    }],
+                },
+            ),
+        ),
+        (
+            "error-language-server-not-ready",
+            error(RpcError::language_server_not_ready(&LanguageServer {
+                reason: Some(OffReason::ArmsWorktree.name().to_string()),
+                ..language_server(ServerState::Off)
+            })),
+        ),
+    ]
 }
 
 fn git_host_messages() -> Vec<(&'static str, String)> {

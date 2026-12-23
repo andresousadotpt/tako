@@ -86,7 +86,7 @@ A socket path can hold at most 103 bytes on macOS (`sun_path[104]` in `sys/un.h`
 
 - **JSON-RPC 2.0.** Requests, results, errors, and notifications as the spec defines them.
 - **One message per line.** UTF-8 JSON, then `\n`. Compact JSON never holds a raw newline, because a newline in a string is written as `\n`.
-- **Size limit.** 8 MiB per line `[AI INFERRED]`. A longer line gets error `-32600` and the connection closes. File content doesn't go over the socket: methods pass paths. One exception: `diff.get` sends one file's patch, at most 4 MiB ([TDD 0011](0011-git.md#what-takod-exposes)).
+- **Size limit.** 8 MiB per line `[AI INFERRED]`. A longer line gets error `-32600` and the connection closes. File content doesn't go over the socket: methods pass paths. Two exceptions: `diff.get` sends one file's patch, at most 4 MiB ([TDD 0011](0011-git.md#what-takod-exposes)), and `language_server.open` and `language_server.edit` send the text you type, at most 1 MiB a file ([TDD 0012](0012-editor.md#interfaces)).
 - **IDs.** Integers, picked by the sender, unique per connection. Never `null`, never a fraction.
 - **Both ways.** A client sends requests to `takod`. `takod` sends notifications to clients, and requests to the app, like `app.show_session`. A client that gets a request it doesn't know answers `-32601`.
 - **Fields.** `snake_case`, the same as the Rust field names, with no rename. One exception: each ACP update in `arm.update` and `arm.history` is ACP's own JSON, with ACP's `camelCase` fields, passed on as is ([TDD 0005](0005-agents.md#interfaces)).
@@ -164,6 +164,7 @@ No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name
 | [TDD 0008](0008-session-view.md)    | `session.set_model` and `repo.branch`. See [TDD 0008](0008-session-view.md#what-takod-adds)                                                                                                                                                   |
 | [TDD 0010](0010-ask-an-agent.md)    | `error.ask`, with error `-32022`. See [TDD 0010](0010-ask-an-agent.md#interfaces)                                                                                                                                                             |
 | [TDD 0011](0011-git.md)             | `worktree.watch`, `worktree.changed`, `diff.get`, `story.get`, `story.changed`, `session.delete`, and `git_host.*`, with errors `-32024` to `-32026`. See [TDD 0011](0011-git.md#what-takod-exposes)                                          |
+| [TDD 0012](0012-editor.md)          | `language_server.*`, with error `-32028`. See [TDD 0012](0012-editor.md#interfaces)                                                                                                                                                           |
 | [TDD 0013](0013-command-palette.md) | `repo.list`. See [TDD 0013](0013-command-palette.md#takod)                                                                                                                                                                                    |
 | [TDD 0014](0014-plan-compare.md)    | `task.changed`, `task.change_plan`, `task.start`, and `task.close_compare`, with error `-32023`. See [TDD 0014](0014-plan-compare.md#interfaces)                                                                                              |
 
