@@ -4,8 +4,7 @@ use tako_protocol::pull_request::{LfsServer, PushPlace, SendStep};
 use super::listed;
 
 pub const WRITE_IT_YOURSELF: &str = "Write the PR summary yourself";
-pub const SAY_WHAT_CHANGED: &str =
-    "Say what changed and why, in your words. tako checks it against the diff.";
+pub const SAY_WHAT_CHANGED: &str = "Say what changed and why, in your words.";
 pub const NEEDS_PROTECTION: &str = "You can write it when System Integrity Protection is on.";
 pub const ASK_ABOUT_THE_DIFF: &str = "Ask about the diff…";
 pub const SUMMARY_TO_WRITE: &str = "PR summary to write";

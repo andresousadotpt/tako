@@ -58,6 +58,12 @@ pub struct Draft {
     pub repos: Vec<DraftRepo>,
 }
 
+impl Draft {
+    pub fn has_no_summary(&self) -> bool {
+        self.summary.trim().is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftRepo {
     pub worktree: PathBuf,

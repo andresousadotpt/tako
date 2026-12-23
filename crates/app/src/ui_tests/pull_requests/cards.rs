@@ -43,7 +43,7 @@ struct Expected {
     title: &'static str,
     note: Option<&'static str>,
     buttons: &'static [&'static str],
-    sidebar: (Tone, &'static str),
+    sidebar: Option<(Tone, &'static str)>,
 }
 
 fn assert_shows(harness: &Harness, expected: Expected, cx: &mut TestAppContext) {
@@ -51,8 +51,8 @@ fn assert_shows(harness: &Harness, expected: Expected, cx: &mut TestAppContext) 
     assert_eq!(told.title, expected.title);
     assert_eq!(told.note.as_deref(), expected.note);
     assert_eq!(labels(&told), expected.buttons);
-    let (tone, text) = expected.sidebar;
-    assert_eq!(in_the_sidebar(cx), line(tone, text));
+    let sidebar = expected.sidebar.and_then(|(tone, text)| line(tone, text));
+    assert_eq!(in_the_sidebar(cx), sidebar);
     assert!(harness.is_on_screen("push-card", cx));
 }
 
@@ -193,7 +193,7 @@ fn without_gh_the_card_says_how_to_install_it(cx: &mut TestAppContext) {
         title: "tako needs gh to open pull requests on GitHub",
         note: Some("Install it, then try again. Your summary is saved."),
         buttons: &["Try again"],
-        sidebar: (Tone::Working, "PR summary to write"),
+        sidebar: None,
     };
     assert_shows(&harness, expected, cx);
     harness.click("push-card-link", cx);
@@ -211,7 +211,7 @@ fn when_gh_is_signed_out_you_can_copy_the_command(cx: &mut TestAppContext) {
         title: "gh isn't signed in to github.com",
         note: Some("Run this in a terminal, then try again. Your summary is saved."),
         buttons: &["Try again"],
-        sidebar: (Tone::Working, "PR summary to write"),
+        sidebar: None,
     };
     assert_shows(&harness, expected, cx);
     harness.click("copy-the-command", cx);
@@ -226,7 +226,7 @@ fn a_possible_secret_stops_the_push(cx: &mut TestAppContext) {
         title: "Possible secret in sync-service",
         note: Some("Nothing was committed or pushed. Remove it, or push if it isn't a secret."),
         buttons: &["Cancel", "Push anyway"],
-        sidebar: (Tone::Working, "Possible secret"),
+        sidebar: Some((Tone::Working, "Possible secret")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -238,7 +238,7 @@ fn several_possible_secrets_show_in_one_card(cx: &mut TestAppContext) {
         title: "3 possible secrets in 2 repos",
         note: Some("Nothing was committed or pushed. Remove them, or push if they aren't secrets."),
         buttons: &["Cancel", "Push anyway"],
-        sidebar: (Tone::Working, "3 possible secrets"),
+        sidebar: Some((Tone::Working, "3 possible secrets")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -250,7 +250,7 @@ fn while_it_runs_each_repo_shows_its_step(cx: &mut TestAppContext) {
         title: "Opening 3 PRs…",
         note: Some("No PR opens until all 3 branches are pushed."),
         buttons: &[],
-        sidebar: (Tone::Quiet, "Opening 3 PRs…"),
+        sidebar: Some((Tone::Quiet, "Opening 3 PRs…")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -264,7 +264,7 @@ fn a_change_before_the_commit_stops_the_push(cx: &mut TestAppContext) {
             "Nothing was pushed, and no PR opened. Look at the new changes, then approve them.",
         ),
         buttons: &["Show the changes", "Review again"],
-        sidebar: (Tone::Failed, "Changed since you looked"),
+        sidebar: Some((Tone::Failed, "Changed since you looked")),
     };
     assert_shows(&harness, expected, cx);
     harness.click("review-again", cx);
@@ -278,7 +278,7 @@ fn a_commit_that_fails_shows_what_git_said(cx: &mut TestAppContext) {
         title: "tako couldn't commit in sync-service",
         note: Some("Nothing was pushed, and no PR opened."),
         buttons: &["Ask an agent", "Try again"],
-        sidebar: (Tone::Failed, "Commit failed"),
+        sidebar: Some((Tone::Failed, "Commit failed")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -290,7 +290,7 @@ fn a_secret_in_the_new_commit_stops_the_push(cx: &mut TestAppContext) {
         title: "Possible secret in sync-service's new commit",
         note: Some("Nothing was pushed. Take it out of the commit, or push if it isn't a secret."),
         buttons: &["Cancel", "Push anyway"],
-        sidebar: (Tone::Working, "Possible secret"),
+        sidebar: Some((Tone::Working, "Possible secret")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -302,7 +302,7 @@ fn a_push_url_that_changed_shows_both_places(cx: &mut TestAppContext) {
         title: "sync-service's push URL changed after you looked at it",
         note: Some("Nothing went to the new URL, and no PR opened. An arm may have changed it."),
         buttons: &["Review again", "Ask an agent"],
-        sidebar: (Tone::Failed, "Changed since you looked"),
+        sidebar: Some((Tone::Failed, "Changed since you looked")),
     };
     assert_shows(&harness, expected, cx);
     assert!(harness.is_on_screen("push-places", cx));
@@ -321,7 +321,7 @@ fn a_large_files_server_that_changed_shows_both_places(cx: &mut TestAppContext) 
         title: "sync-service's Git LFS server changed after you looked at it",
         note: Some("Nothing went to the new server, and no PR opened. An arm may have changed it."),
         buttons: &["Review again", "Ask an agent"],
-        sidebar: (Tone::Failed, "Changed since you looked"),
+        sidebar: Some((Tone::Failed, "Changed since you looked")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -333,7 +333,7 @@ fn a_rejected_push_says_tako_never_forces_one(cx: &mut TestAppContext) {
         title: "Someone else pushed to tako/retry in sync-service",
         note: Some("tako never forces a push. api is pushed, web isn't yet, and no PR opened."),
         buttons: &["Ask an agent", "Try again"],
-        sidebar: (Tone::Failed, "Push rejected"),
+        sidebar: Some((Tone::Failed, "Push rejected")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -345,7 +345,7 @@ fn a_pull_request_that_didnt_open_links_the_open_ones(cx: &mut TestAppContext) {
         title: "sync-service's PR didn't open",
         note: Some("All 3 branches are pushed. Try again goes on from sync-service."),
         buttons: &["Try again", "Ask an agent"],
-        sidebar: (Tone::Failed, "1 of 3 PRs open"),
+        sidebar: Some((Tone::Failed, "1 of 3 PRs open")),
     };
     assert_shows(&harness, expected, cx);
     harness.click("open-pull-request-github.com/acme/api", cx);
@@ -365,7 +365,7 @@ fn missing_links_can_be_added_again(cx: &mut TestAppContext) {
             "tako couldn't add the links to sync-service's PR. Try again adds only the links.",
         ),
         buttons: &["Try again", "Ask an agent"],
-        sidebar: (Tone::Asking, "Links missing"),
+        sidebar: Some((Tone::Asking, "Links missing")),
     };
     assert_shows(&harness, expected, cx);
 }
@@ -377,7 +377,7 @@ fn a_url_tako_cant_read_has_no_try_again(cx: &mut TestAppContext) {
         title: "The PRs are open, but the links are missing",
         note: Some("tako can't read the URL of sync-service's PR, so it can't link it."),
         buttons: &["Ask an agent"],
-        sidebar: (Tone::Asking, "Links missing"),
+        sidebar: Some((Tone::Asking, "Links missing")),
     };
     assert_shows(&harness, expected, cx);
 }

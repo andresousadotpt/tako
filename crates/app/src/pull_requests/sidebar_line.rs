@@ -13,9 +13,7 @@ pub fn of_the_card(flow: &PushFlow) -> Option<StatusLine> {
         Stage::Refused(Refusal::Secrets(secrets)) => {
             (Tone::Working, push::possible_secrets(secrets.count()))
         }
-        Stage::Refused(Refusal::CliMissing(_) | Refusal::SignedOut(_)) => {
-            (Tone::Working, push::SUMMARY_TO_WRITE.to_string())
-        }
+        Stage::Refused(Refusal::CliMissing(_) | Refusal::SignedOut(_)) => return None,
         Stage::Review(_) => {
             let draft = flow.draft()?;
             (Tone::Working, push::to_approve(included(&draft)))
@@ -26,7 +24,8 @@ pub fn of_the_card(flow: &PushFlow) -> Option<StatusLine> {
 }
 
 pub fn of_the_summary(flow: &PushFlow, info: &SessionInfo) -> Option<StatusLine> {
-    has_changes_to_open(flow, info).then(|| StatusLine {
+    let has_no_summary = flow.draft()?.has_no_summary();
+    (has_no_summary && has_changes_to_open(flow, info)).then(|| StatusLine {
         tone: Tone::Working,
         text: push::SUMMARY_TO_WRITE.to_string(),
     })

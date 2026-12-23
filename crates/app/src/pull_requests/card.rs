@@ -242,7 +242,7 @@ impl Facts<'_> {
         if included().next().is_none() {
             return Some(push::CHECK_A_REPO.to_string());
         }
-        if draft.summary.trim().is_empty() {
+        if draft.has_no_summary() {
             return Some(push::WRITE_THE_SUMMARY_FIRST.to_string());
         }
         if let Some(arm) = self.info.arms.iter().find(|arm| arm.in_turn) {

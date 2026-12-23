@@ -35,6 +35,9 @@ fn changes_ask_you_for_the_summary(cx: &mut TestAppContext) {
         text: "PR summary to write".to_string(),
     };
     assert_eq!(in_the_sidebar(cx), Some(expected));
+    harness.click("pr-summary-box", cx);
+    type_text(&harness, "Retry", cx);
+    assert_eq!(in_the_sidebar(cx), None);
 }
 
 #[gpui::test]
