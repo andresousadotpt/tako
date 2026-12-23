@@ -21,6 +21,13 @@ pub struct Redacted {
     pub removed: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecretLine<'t> {
+    pub index: usize,
+    pub exact: &'t str,
+    pub shown: String,
+}
+
 pub fn redact(text: &str, known_values: &[impl AsRef<str>]) -> String {
     redact_counted(text, known_values).text
 }
@@ -32,13 +39,52 @@ pub fn redact_last_lines(text: &str, count: usize, known_values: &[impl AsRef<st
 }
 
 pub fn redact_counted(text: &str, known_values: &[impl AsRef<str>]) -> Redacted {
-    let mut found = GITLEAKS.find(text);
-    found.extend(known_value_ranges(text, known_values));
-    let merged = spans::merge(text, found);
+    let merged = secret_ranges(text, known_values);
     Redacted {
         text: spans::replace(text, &merged, REDACTED),
         removed: merged.len(),
     }
+}
+
+pub fn secret_lines<'t>(text: &'t str, known_values: &[impl AsRef<str>]) -> Vec<SecretLine<'t>> {
+    let secrets = secret_ranges(text, known_values);
+    let mut start = 0;
+    let mut found = Vec::new();
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        let whole = start..start + line.len();
+        start = whole.end;
+        let begin_here: Vec<Range<usize>> = secrets
+            .iter()
+            .filter(|secret| whole.contains(&secret.start))
+            .cloned()
+            .collect();
+        let Some(last) = begin_here.last() else {
+            continue;
+        };
+        found.push(SecretLine {
+            index,
+            exact: &text[whole.start..whole.end.max(last.end)],
+            shown: shown_line(text, whole, &secrets),
+        });
+    }
+    found
+}
+
+fn shown_line(text: &str, line: Range<usize>, secrets: &[Range<usize>]) -> String {
+    let in_the_line: Vec<Range<usize>> = secrets
+        .iter()
+        .map(|secret| secret.start.max(line.start)..secret.end.min(line.end))
+        .filter(|part| part.start < part.end)
+        .map(|part| part.start - line.start..part.end - line.start)
+        .collect();
+    let shown = spans::replace(&text[line], &in_the_line, REDACTED);
+    shown.trim_end().to_string()
+}
+
+fn secret_ranges(text: &str, known_values: &[impl AsRef<str>]) -> Vec<Range<usize>> {
+    let mut found = GITLEAKS.find(text);
+    found.extend(known_value_ranges(text, known_values));
+    spans::merge(text, found)
 }
 
 fn known_value_ranges(text: &str, known_values: &[impl AsRef<str>]) -> Vec<Range<usize>> {
@@ -81,6 +127,43 @@ mod tests {
             "[REDACTED]\nend"
         );
         assert_eq!(redact_last_lines("one\ntwo\n", 5, &NO_VALUES), "one\ntwo");
+    }
+
+    fn lines<'t>(text: &'t str, known: &[&str]) -> Vec<(usize, &'t str, String)> {
+        secret_lines(text, known)
+            .into_iter()
+            .map(|line| (line.index, line.exact, line.shown))
+            .collect()
+    }
+
+    #[test]
+    fn finds_each_line_where_a_secret_begins() {
+        let text = "a = 1\nb = 'blue-door' or 'red-door'\nc = 'blue-door'";
+        assert_eq!(
+            lines(text, &["blue-door", "red-door"]),
+            [
+                (
+                    1,
+                    "b = 'blue-door' or 'red-door'\n",
+                    "b = '[REDACTED]' or '[REDACTED]'".to_string()
+                ),
+                (2, "c = 'blue-door'", "c = '[REDACTED]'".to_string()),
+            ]
+        );
+        assert!(lines(text, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_secret_over_several_lines_shows_its_first_one() {
+        let text = "key = first half\nsecond half;\nend\n";
+        assert_eq!(
+            lines(text, &["first half\nsecond half"]),
+            [(
+                0,
+                "key = first half\nsecond half",
+                "key = [REDACTED]".to_string()
+            )]
+        );
     }
 
     #[test]

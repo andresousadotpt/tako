@@ -388,6 +388,8 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 
 `redact_counted` returns the same text and how many secrets it removed: one for each `[REDACTED]` it wrote.
 
+`secret_lines` finds each line where a secret begins: its number, the line redacted, and the exact text, which only makes the secret's ID.
+
 `redact_last_lines` redacts the text, then keeps its last lines. Use it for a program's output: a cut before the redaction can leave half of a secret.
 
 1. **Keywords.** An `aho-corasick` search finds each rule's keywords. Text with none skips the regexes.
