@@ -11,6 +11,7 @@ use crate::labels;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
+pub const KEY_CONTEXT: &str = "Composer";
 const SHADOW_ALPHA: f32 = 0.05;
 
 pub fn text_state(window: &mut Window, cx: &mut Context<TextareaState>) -> TextareaState {
@@ -35,7 +36,7 @@ pub fn body() -> Stateful<Div> {
     div()
         .id("composer")
         .debug_selector(|| "composer".to_string())
-        .key_context("Composer")
+        .key_context(KEY_CONTEXT)
         .flex()
         .flex_col()
         .gap(px(14.))

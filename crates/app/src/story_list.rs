@@ -154,6 +154,20 @@ impl StoryList {
         }
     }
 
+    pub fn file_in(&self, repo: &RepoId, path: &str, arm: &ArmId) -> Option<&StoryFile> {
+        let mut files: Vec<&StoryFile> = self
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::File(file) => Some(file),
+                Entry::Gone(_) => None,
+            })
+            .filter(|file| file.repo == *repo && file.changed.path == path)
+            .collect();
+        files.sort_by_key(|file| !file.arms.contains(arm));
+        files.first().copied()
+    }
+
     pub fn rows(&self) -> &[FilesRow] {
         &self.rows
     }

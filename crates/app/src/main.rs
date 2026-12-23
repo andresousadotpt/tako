@@ -5,6 +5,7 @@ mod arm_chip;
 mod arm_ending;
 mod assets;
 mod bundle;
+mod compare_card;
 mod composer;
 mod connection;
 mod connector;

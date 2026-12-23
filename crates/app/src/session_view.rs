@@ -31,6 +31,7 @@ use tako_protocol::{CallError, code};
 
 use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
+use crate::compare_card::{AskedTheArm, CompareCards};
 use crate::composer;
 use crate::connection::{Connection, note_changed_agent};
 use crate::editor::open_files::OpenFile;
@@ -61,12 +62,13 @@ use crate::trust::banner;
 use crate::trust::prompt::TrustPrompt;
 use crate::trust::round::Round;
 use crate::trust::stage::{self, Answer, Scene, Stage};
-use crate::{loop_line, loop_panel};
+use crate::{editor, loop_line, loop_panel, terminal_tab};
 
 pub const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
 const NARROW_WINDOW: f32 = 1_180.;
 const KEY_CONTEXT: &str = "SessionView";
+const TEXT_INPUT: &str = "Input";
 const BELOW_THE_COMPOSER: Pixels = px(32.);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +125,7 @@ pub struct SessionView {
     terminal_box: Entity<TerminalBox>,
     editor: Entity<EditorView>,
     plan_card: Entity<PlanCard>,
+    compare_cards: Entity<CompareCards>,
     task_controls: TaskControls,
     loop_is_open: bool,
     session: Option<SessionId>,
@@ -188,8 +191,13 @@ impl SessionView {
         let terminal_box = cx.new(|cx| TerminalBox::new(connection.clone(), terminal.clone(), cx));
         let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
         let plan_card = cx.new(|_| PlanCard::new(connection.clone()));
+        let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
         let subscriptions = vec![
             cx.observe(&plan_card, |view, _, cx| view.remeasure_the_task(cx)),
+            cx.observe(&compare_cards, |view, _, cx| view.remeasure_the_task(cx)),
+            cx.subscribe(&compare_cards, |view, _, asked: &AskedTheArm, cx| {
+                view.pick(Target::Arm(asked.0.clone()), cx);
+            }),
             cx.observe(&terminal_box, |_, _, cx| cx.notify()),
             cx.subscribe(&terminal_box, |_, _, ask: &AskAnAgent, cx| {
                 cx.emit(ask.clone())
@@ -231,6 +239,7 @@ impl SessionView {
             terminal_box,
             editor,
             plan_card,
+            compare_cards,
             task_controls: TaskControls::default(),
             loop_is_open: false,
             session: None,
@@ -276,12 +285,18 @@ impl SessionView {
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
         self.editor.update(cx, |editor, cx| editor.show(None, cx));
         self.plan_card.update(cx, |card, cx| card.show(None, cx));
+        self.compare_cards
+            .update(cx, |cards, cx| cards.show(None, cx));
         self.terminal_box
             .update(cx, |terminal_box, cx| terminal_box.show_session(None, cx));
     }
 
     pub fn editor(&self) -> &Entity<EditorView> {
         &self.editor
+    }
+
+    pub fn compare_cards(&self) -> &Entity<CompareCards> {
+        &self.compare_cards
     }
 
     pub fn plan_card(&self) -> &Entity<PlanCard> {
@@ -343,9 +358,12 @@ impl SessionView {
         let Some(shown) = &self.shown else {
             return;
         };
-        let rows = 0..shown.task_rows.first.len();
-        self.scroller
-            .update(cx, |scroller, cx| scroller.remeasure_items(rows, cx));
+        let first = 0..shown.task_rows.first.len();
+        let last = shown.rows - shown.task_rows.last.len()..shown.rows;
+        self.scroller.update(cx, |scroller, cx| {
+            scroller.remeasure_items(first, cx);
+            scroller.remeasure_items(last, cx);
+        });
         cx.notify();
     }
 
@@ -400,6 +418,8 @@ impl SessionView {
             .update(cx, |editor, cx| editor.show(Some(session.clone()), cx));
         self.plan_card
             .update(cx, |card, cx| card.show(Some(session.clone()), cx));
+        self.compare_cards
+            .update(cx, |cards, cx| cards.show(Some(session.clone()), cx));
         self.terminal_box.update(cx, |terminal_box, cx| {
             terminal_box.show_session(Some(session.clone()), cx)
         });
@@ -1345,11 +1365,13 @@ impl SessionView {
         match grows {
             Some(shown) => {
                 let before = shown.rows;
+                let last = shown.task_rows.last.len();
                 let moved_tail = (shown.tail != tail).then_some(first + shown.tail.entries..before);
                 let has_a_new_task = shown.task != task;
                 self.scroller.update(cx, |scroller, cx| {
                     if has_a_new_task {
                         scroller.remeasure_items(0..first, cx);
+                        scroller.remeasure_items(before - last..before, cx);
                     }
                     let changed = changed.into_iter().map(|index| first + index);
                     for index in changed.filter(|index| *index < before) {
@@ -1389,7 +1411,7 @@ impl SessionView {
             let shows_the_task = task.is_some() && session.info().arms.is_empty();
             return shows_the_task.then(|| RowsNow {
                 arm: None,
-                rows: task_rows.first.len(),
+                rows: task_rows.count(),
                 task,
                 task_rows,
                 revision: 0,
@@ -1414,7 +1436,7 @@ impl SessionView {
                 .map(|arm| arm.arm.clone())
                 .collect(),
         };
-        let rows = task_rows.first.len()
+        let rows = task_rows.count()
             + tail.entries
             + usize::from(tail.waits)
             + tail.endings.len()
@@ -1717,6 +1739,30 @@ impl SessionView {
             .update(cx, |composer, cx| composer.focus(window, cx));
     }
 
+    fn focus_a_new_compare(&self, window: &mut Window, cx: &mut Context<SessionView>) {
+        let new = self
+            .compare_cards
+            .update(cx, |cards, cx| cards.focus_of_a_new_one(cx));
+        if let Some(focus) = new.filter(|_| !self.is_typing(window, cx)) {
+            focus.focus(window, cx);
+        }
+    }
+
+    fn is_typing(&self, window: &Window, cx: &App) -> bool {
+        let contexts = window.context_stack();
+        let is_in = |name: &str| contexts.iter().any(|context| context.contains(name));
+        let is_in_an_empty_composer =
+            is_in(composer::KEY_CONTEXT) && self.composer.read(cx).value().is_empty();
+        let types_text = [
+            TEXT_INPUT,
+            terminal_tab::KEY_CONTEXT,
+            editor::view::KEY_CONTEXT,
+        ]
+        .into_iter()
+        .any(is_in);
+        types_text && !is_in_an_empty_composer
+    }
+
     fn message_card(&self, target: &Target, cx: &Context<SessionView>) -> Option<AnyElement> {
         let session = self.session.as_ref()?;
         let message = self.first_message(target, cx)?;
@@ -1948,6 +1994,10 @@ impl SessionView {
     fn scrolling_thread(&self, arm: Option<Rows>, cx: &Context<SessionView>) -> AnyElement {
         let rows = Rc::new(ThreadRows {
             view: cx.entity().downgrade(),
+            arm_rows: self
+                .shown
+                .as_ref()
+                .map_or(0, |shown| shown.rows - shown.task_rows.count()),
             task: TaskRows::of(self.task(cx)),
             arm,
         });
@@ -2518,6 +2568,7 @@ impl Render for SessionView {
         self.sync_mode_picker(info.as_ref(), window, cx);
         self.sync_unsent(window, cx);
         self.focus_notes(&target, window, cx);
+        self.focus_a_new_compare(window, cx);
         let (question, notice, asks_about_an_arm) = match self.trust_stage(cx) {
             Stage::AsksAboutTheFolder(question) => (Some(question), None, false),
             Stage::AsksAboutTheArm(question) => (Some(question), None, true),

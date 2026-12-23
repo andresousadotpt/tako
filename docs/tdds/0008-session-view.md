@@ -220,7 +220,7 @@ The `Takod` trait gets the M2 calls the view makes. `Client` already has most of
 | `add_rule`          | `permission_rule.add` |
 | `ask_about_error`   | `error.ask`           |
 
-The three `task.*` calls are for the plan view and the compare view ([TDD 0014](0014-plan-compare.md#interfaces)). The plan card uses the first two.
+The three `task.*` calls are for the plan view and the compare view ([TDD 0014](0014-plan-compare.md#interfaces)). The plan card uses the first two, and the compare card the third.
 
 `list_permissions` takes `Option<&SessionId>`. `None` lists the open prompts of every session.
 

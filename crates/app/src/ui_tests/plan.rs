@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use gpui::{Context, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
@@ -32,6 +34,10 @@ pub fn session_info(task: &Task, arms: Vec<Value>) -> Value {
 }
 
 pub fn open_task(task: &Task, arms: Vec<Value>, cx: &mut TestAppContext) -> Harness {
+    open(takod_with(task, arms), cx)
+}
+
+pub fn takod_with(task: &Task, arms: Vec<Value>) -> Arc<FakeTakod> {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![session("retry", FOLDER)]);
     takod.set_reply(method::SESSION_GET, session_info(task, arms));
@@ -40,6 +46,10 @@ pub fn open_task(task: &Task, arms: Vec<Value>, cx: &mut TestAppContext) -> Harn
         json!({"agents": [ready_agent("claude-code")]}),
     );
     takod.set_reply(method::ARM_HISTORY, json!({"updates": []}));
+    takod
+}
+
+pub fn open(takod: Arc<FakeTakod>, cx: &mut TestAppContext) -> Harness {
     let harness = Harness::start_with(cx, takod, true);
     harness.click("session-retry", cx);
     harness

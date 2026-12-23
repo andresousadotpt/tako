@@ -9,7 +9,9 @@ use gpui::{
 use gpui_component::v_virtual_list;
 
 use tako_app::terminal::TerminalKey;
+use tako_protocol::arm::ArmId;
 use tako_protocol::session::SessionInfo;
+use tako_protocol::task::Pin;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
@@ -163,6 +165,17 @@ impl SidePane {
         }
         self.tell_the_terminal(cx);
         cx.notify();
+    }
+
+    pub fn can_show(&self, pin: &Pin, arm: &ArmId, cx: &App) -> bool {
+        let list = self.story.read(cx).list();
+        !self.is_covered && list.file_in(&pin.repo, &pin.path, arm).is_some()
+    }
+
+    pub fn show_pin(&mut self, pin: &Pin, arm: &ArmId, cx: &mut Context<SidePane>) {
+        self.story
+            .update(cx, |story, cx| story.scroll_to_pin(pin, arm, cx));
+        self.pick(Tab::Story, cx);
     }
 
     fn go_to_file(&mut self, place: usize, cx: &mut Context<SidePane>) {

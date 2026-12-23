@@ -1,6 +1,7 @@
 use gpui::{App, Div, InteractiveElement, ParentElement, Pixels, Styled, div, px};
 
 use crate::labels;
+use crate::parts::line_under_a_card::line_under_a_card;
 use crate::plan_card::trouble::Trouble;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -77,11 +78,5 @@ pub fn trouble_line(trouble: &Trouble, cx: &App) -> Div {
     } else {
         palette.error
     };
-    div()
-        .debug_selector(|| "plan-trouble".to_string())
-        .px(px(15.))
-        .pt_2()
-        .text_role(TextRole::Detail, cx)
-        .text_color(hsla(color))
-        .child(trouble.text.clone())
+    line_under_a_card(trouble.text.clone(), color, cx).debug_selector(|| "plan-trouble".to_string())
 }

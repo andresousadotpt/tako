@@ -156,15 +156,21 @@ pub(super) fn banner_diff() -> FileDiff {
 }
 
 pub fn compared() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    show_the_compared_files(&takod);
+    takod
+}
+
+pub fn show_the_compared_files(takod: &FakeTakod) {
     let client = json!([sample_changed_file(CLIENT, 9, 2)]);
     let banner = json!([sample_changed_file(BANNER, 4, 1)]);
-    let takod = with_worktrees(&[
+    let worktrees = [
         sample_worktree(SYNC, "tester", &client),
         sample_worktree(WEB, "writer", &banner),
-    ]);
+    ];
+    takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": worktrees}));
     takod.set_diff(&sample_worktree_folder(SYNC), CLIENT, client_diff());
     takod.set_diff(&sample_worktree_folder(WEB), BANNER, banner_diff());
-    takod
 }
 
 fn changed_words() -> Arc<FakeTakod> {
@@ -398,7 +404,6 @@ pub(super) fn preview_pane(name: &str, mockup: &str, takod: fn() -> Arc<FakeTako
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn diff_screens() {
-    preview_pane("2-compare", "2-compare", compared, DIFF);
     preview_pane(
         "103-changed-words",
         "103-changed-words",

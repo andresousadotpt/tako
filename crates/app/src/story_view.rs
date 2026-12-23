@@ -23,6 +23,7 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::DiffStory;
+use tako_protocol::task::{self, Pin};
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
@@ -235,6 +236,18 @@ impl StoryView {
             },
         };
         self.go_to(target, cx);
+    }
+
+    pub fn scroll_to_pin(&mut self, pin: &Pin, arm: &ArmId, cx: &mut Context<StoryView>) {
+        let Some(file) = self.list.file_in(&pin.repo, &pin.path, arm).cloned() else {
+            return;
+        };
+        let side = match pin.side {
+            task::DiffSide::Old => DiffSide::Original,
+            task::DiffSide::New => DiffSide::Modified,
+        };
+        let line = Some((side, pin.line as usize));
+        self.scroll_to(&file.worktree, &pin.path, line, cx);
     }
 
     fn open_or_close(&mut self, row: &SharedString, cx: &mut Context<StoryView>) {

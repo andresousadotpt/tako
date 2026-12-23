@@ -11,6 +11,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::task::{Plan, PlanChange, PlanState, Step, StepId, StepState, Task};
 use tako_protocol::types::{Empty, SessionId};
 
+use crate::composer;
 use crate::connection::Connection;
 use crate::labels;
 use crate::parts::repo_badge::name_of_repo;
@@ -31,7 +32,6 @@ mod rows;
 mod trouble;
 
 const KEY_CONTEXT: &str = "PlanStep";
-const COMPOSER: &str = "Composer";
 
 actions!(
     plan,
@@ -54,7 +54,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("backspace", SkipOrRestoreStep, context),
         KeyBinding::new("tab", FocusNext, context),
         KeyBinding::new("shift-tab", FocusPrevious, context),
-        KeyBinding::new("shift-tab", FocusPrevious, Some(COMPOSER)),
+        KeyBinding::new("shift-tab", FocusPrevious, Some(composer::KEY_CONTEXT)),
     ]);
 }
 

@@ -10,8 +10,11 @@ use tako_protocol::task::{
 use tako_testkit::sample_task;
 
 use super::model_names::claude_with_model_names;
+use super::right_pane::show_the_compared_files;
 use super::*;
 use crate::task_controls::TaskControls;
+
+mod compare;
 
 const SYNC: &str = "sync-service";
 const WEB: &str = "web";
@@ -84,6 +87,11 @@ fn with_repos_of_acme(mut task: Task) -> Task {
     }
     for level in &mut plan.loop_choice.levels {
         level.repo.iter_mut().for_each(to_acme);
+    }
+    for compare in &mut task.compares {
+        for pin in &mut compare.pins {
+            to_acme(&mut pin.repo);
+        }
     }
     task
 }
@@ -271,6 +279,7 @@ struct Scene {
     arms: Value,
     refusal: Option<(&'static str, RpcError)>,
     acts: Vec<Act>,
+    said: Option<&'static str>,
 }
 
 impl Scene {
@@ -281,6 +290,7 @@ impl Scene {
             arms: splitter(),
             refusal: None,
             acts: Vec::new(),
+            said: None,
         }
     }
 
@@ -298,7 +308,17 @@ impl Scene {
 fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     let mut cx = headless_app();
     let takod = takod_with(&scene.task, scene.arms.clone());
-    takod.set_reply(method::ARM_HISTORY, json!({"updates": []}));
+    let said = scene.said.map(|text| {
+        json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": text},
+        })
+    });
+    let updates: Vec<Value> = said.into_iter().collect();
+    takod.set_reply(method::ARM_HISTORY, json!({"updates": updates}));
+    if !scene.task.compares.is_empty() {
+        show_the_compared_files(&takod);
+    }
     takod.set_settings_file(appearance_setting(mode));
     if let Some((method, error)) = &scene.refusal {
         takod.fail_with(method, error.clone());

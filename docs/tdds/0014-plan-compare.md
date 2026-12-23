@@ -385,14 +385,18 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 
 - **Head,** on `ice`: the outcome's tag, "You were fairly sure", and "Space side by side". A gap says "No guess" in place of the confidence.
 - **Reason first:** "Why it matters", in `message`.
-- **Two columns:** "Your guess", with a ✓ on each part that was right, and "What the Writer did". Several files show as a list, one per line.
-- **Folded,** it's one row: the head. Space or a click opens and folds the card that has the focus. An open compare gets the focus when it arrives, unless you're typing.
+- **Two columns:** "Your guess", with a ✓ when it was right, and "What the Writer did". With one part, a surprise gets a ✦. Several parts that aren't files read as one line, like "push() + a key per batch".
+- **Several files** show as a list, one per line, like [screen 176](../../design/previews/ship-a-feature/176-compare-states.png). The files you got right come first in both columns, so they sit side by side. A ✓ marks each right guess, a ✦ each surprise, and a wrong guess is `muted`. After 5 files comes **Show 3 more**. A long path is cut at its start.
+- **It's a list** when your guess has several parts, or when every part of the result is a path.
+- **Folded,** it's one row: the head. Space folds and opens the card that has the focus, and so does a click on the head. An open compare gets the focus when it arrives, unless you're typing. An empty composer isn't typing.
 - **Never red.** A miss is a surprise, in tako blue ([Design research](../../design/research.md#what-to-avoid)).
-- **Got it** calls `task.close_compare`. The card folds, and the session stops needing you.
-- **The follow-up,** like "Why a key?", sends that text to the arm in `by` with `arm.prompt`, and selects the arm. It's off when the arm is stopped or attached.
-- **"✦ Saved for practice in 2 days"** comes from `practice_due`.
+- **Got it** calls `task.close_compare`. The card folds, and the session stops needing you. A closed compare opens again, with no **Got it**.
+- **The follow-up,** like "Why a key?", sends that text to the arm in `by` with `arm.prompt`, and selects the arm. It's off when the arm works, stopped, or is attached.
+- **"✦ Saved for practice in 2 days"** comes from `practice_due`. It counts days on your calendar: "today", "tomorrow", then "in 2 days".
+- **An error** shows under the card, in red: "tako couldn't close the compare: …". It goes away with the next thing you do on the card.
+- **Click a column,** and the diff scrolls to its first pin. In a narrow window, the **Diff** tab opens.
 
-**Pins** sit on the right edge of a diff line, as in screen 2: "Your guess ✓" filled, "✦ Surprise" with an outline. gpui-component's `Diff` view has no slot there. So tako adds a row with no height under the line, and draws the pin up from it, over the line `[AI INFERRED]`. Step 8 tries that first. If it can't match screen 2, the step stops and asks the user. Click a column in the card, and the diff scrolls to its first pin.
+**Pins** sit on the right edge of a diff line, as in screen 2: "Your guess ✓" filled, "✦ Surprise" with an outline. gpui-component's `Diff` view has no slot there. So tako adds a row with no height under the line, and draws the pin up from it, over the line `[AI INFERRED]`. Step 8 tries that first. If it can't match screen 2, the step stops and asks the user.
 
 To place a pin, `pins.rs` looks at the file in the diff now:
 
@@ -452,7 +456,7 @@ From `design/mockups.figcraft`, frames 10, 1, and 2. Sizes in px.
 | Step you edit        | On `ice`, padding 10 14 12 50. The field has an `active` border                                                                                                      |
 | Step after **Go**    | 24 high, no gap. Mark 10, repo badge 14. On `fill` with radius 5 when you point at it                                                                                |
 | Loop panel           | Padding 28, 14 between. Tables like the plan card, rows 29 and 36. The used level on `ice` in `tako_blue_text`                                                       |
-| Compare card         | Radius 12, `raised`, `border`. Head on `ice`, padding 12 16. Columns on `subtle`, padding 10 12, 8 between. Foot on `subtle`                                         |
+| Compare card         | Radius 12, `raised`, `border`. Head on `ice`, padding 12 16. Columns on `subtle` with a `border`, padding 10 12, 8 between. Foot on `subtle`                         |
 | Tag (new part)       | Padding 3 8, full radius. Filled: `tako_blue_text` on `ice_strong`. Outline: `tako_blue_text` on `background`, with a `tako_blue` border                             |
 | Step mark (new part) | Done: ✓ in `success`, or a `success` dot while its compare is open. Running: a `tako_blue` ring. Waiting: a `border_strong` ring. Skipped: a dash in `muted`         |
 

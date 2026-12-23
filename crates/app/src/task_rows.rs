@@ -10,11 +10,13 @@ pub enum TaskRow {
     Prompt(String),
     Loop,
     Plan,
+    Compares,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskRows {
     pub first: Vec<TaskRow>,
+    pub last: Vec<TaskRow>,
     is_waiting: bool,
 }
 
@@ -34,10 +36,20 @@ impl TaskRows {
                 vec![prompt, TaskRow::Plan]
             }
         };
+        let last = if task.compares.is_empty() {
+            Vec::new()
+        } else {
+            vec![TaskRow::Compares]
+        };
         TaskRows {
             first,
+            last,
             is_waiting: state == Some(PlanState::Waiting),
         }
+    }
+
+    pub fn count(&self) -> usize {
+        self.first.len() + self.last.len()
     }
 
     pub fn gap(&self) -> Pixels {
@@ -94,5 +106,18 @@ mod tests {
             let prompt = TaskRow::Prompt(task.prompt.clone());
             assert_eq!(TaskRows::of(Some(&task)).first, [prompt, TaskRow::Plan]);
         }
+    }
+
+    #[test]
+    fn a_compare_comes_last() {
+        let task = sample_task("compare-open");
+        let rows = TaskRows::of(Some(&task));
+        assert_eq!(rows.last, [TaskRow::Compares]);
+        assert_eq!(rows.count(), 3);
+        assert!(
+            TaskRows::of(Some(&sample_task("plan-running")))
+                .last
+                .is_empty()
+        );
     }
 }
