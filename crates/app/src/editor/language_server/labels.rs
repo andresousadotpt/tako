@@ -70,7 +70,9 @@ pub fn found_none(kind: PlaceKind) -> &'static str {
 }
 
 pub fn nothing_uses(name: &str) -> String {
-    format!("Nothing in this repo uses {name}.")
+    format!(
+        "Nothing in this repo uses {name}. Text search (⇧⌘F) also looks in comments and in other kinds of files."
+    )
 }
 
 pub fn finding(kind: PlaceKind) -> String {

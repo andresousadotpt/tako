@@ -111,9 +111,20 @@ fn shown_from(first: usize, heights: &[Pixels], room: Pixels) -> Range<usize> {
 }
 
 fn last_first(heights: &[Pixels], room: Pixels) -> usize {
-    (0..heights.len())
-        .find(|first| total(&heights[*first..]) <= room)
-        .unwrap_or_default()
+    let mut used = px(0.);
+    let fitting = heights
+        .iter()
+        .rev()
+        .take_while(|height| {
+            used += **height;
+            used <= room
+        })
+        .count();
+    if fitting == 0 {
+        0
+    } else {
+        heights.len() - fitting
+    }
 }
 
 fn first_to_reveal(first: usize, items: Range<usize>, heights: &[Pixels], room: Pixels) -> usize {

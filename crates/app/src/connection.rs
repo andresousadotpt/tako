@@ -21,7 +21,9 @@ use tako_protocol::agent::{Agent, AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::diff::FileDiff;
-use tako_protocol::file::{FileFindParams, FileFindResult};
+use tako_protocol::file::{
+    FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, TextFound,
+};
 use tako_protocol::language_server::{LanguageServer, LanguageServerProblems};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -76,6 +78,7 @@ pub enum ConnectionEvent {
     AskToRestart,
     AgentChanged(Box<Agent>),
     LanguageServerProblems(Box<LanguageServerProblems>),
+    TextFound(Box<TextFound>),
 }
 
 enum Attempt {
@@ -123,6 +126,7 @@ fn can_change_a_session(method: &str) -> bool {
     !matches!(
         method,
         method::ARM_UPDATE
+            | method::FILE_TEXT_FOUND
             | method::INDEX_PROGRESS
             | method::LANGUAGE_SERVER_CHANGED
             | method::LANGUAGE_SERVER_PROBLEMS
@@ -407,6 +411,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<FileFindResult, CallError>> {
         self.call(cx, move |takod| takod.find_files(&params))
+    }
+
+    pub fn search_text(
+        &mut self,
+        params: FileSearchTextParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<FileSearchTextResult, CallError>> {
+        self.call(cx, move |takod| takod.search_text(&params))
     }
 
     pub fn list_agents(
@@ -1155,6 +1167,11 @@ impl Connection {
             method::LANGUAGE_SERVER_PROBLEMS => {
                 if let Some(problems) = read_params::<LanguageServerProblems>(notification.params) {
                     cx.emit(ConnectionEvent::LanguageServerProblems(Box::new(problems)));
+                }
+            }
+            method::FILE_TEXT_FOUND => {
+                if let Some(found) = read_params::<TextFound>(notification.params) {
+                    cx.emit(ConnectionEvent::TextFound(Box::new(found)));
                 }
             }
             method::SESSION_STATE => {

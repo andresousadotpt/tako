@@ -1,9 +1,7 @@
-use gpui::{Action, KeyBinding, actions};
+use gpui::Action;
 use gpui_component::input::{Replace, ReplaceAll, ReplaceNext};
 
 use super::*;
-
-actions!(search_tests, [SearchAllFiles]);
 
 const THREE_TIMES: &str = "wait one\nWait two\nwaiting three\n";
 
@@ -119,20 +117,14 @@ fn a_read_only_file_has_no_replace(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_key_of_text_search_is_free(cx: &mut TestAppContext) {
+fn the_key_of_replace_opens_text_search(cx: &mut TestAppContext) {
     let repo = Repo::with_two_files(cx);
     repo.click("path-0-0", cx);
     repo.press("cmd-shift-f", cx);
     assert_eq!(repo.matches(cx), None);
+    assert!(repo.sees("text-search-switches", cx));
+    repo.press("escape", cx);
     repo.press("cmd-f cmd-shift-f", cx);
     assert!(!repo.offers_replace(cx));
-
-    let searches = std::rc::Rc::new(std::cell::Cell::new(0));
-    let counted = searches.clone();
-    cx.update(|cx| {
-        cx.bind_keys([KeyBinding::new("cmd-shift-f", SearchAllFiles, None)]);
-        cx.on_action(move |_: &SearchAllFiles, _| counted.set(counted.get() + 1));
-    });
-    repo.press("cmd-shift-f", cx);
-    assert_eq!(searches.get(), 1);
+    assert!(repo.sees("text-search-switches", cx));
 }

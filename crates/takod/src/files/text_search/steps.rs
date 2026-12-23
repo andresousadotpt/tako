@@ -1,0 +1,61 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use ignore::WalkBuilder;
+
+pub enum Step {
+    File(FileToSearch),
+    Ended(usize),
+    CantRead(usize, io::Error),
+}
+
+pub struct FileToSearch {
+    pub folder: usize,
+    pub path: PathBuf,
+    pub real_path: PathBuf,
+}
+
+pub fn steps(folders: &[PathBuf]) -> impl Iterator<Item = Step> + Send {
+    (0..folders.len()).flat_map(|folder| {
+        let (real_folder, end) = match real_folder(&folders[folder]) {
+            Ok(real_folder) => (Some(real_folder), Step::Ended(folder)),
+            Err(error) => (None, Step::CantRead(folder, error)),
+        };
+        let files = real_folder.map(|real_folder| {
+            files_in(folders, folder).map(move |path| {
+                Step::File(FileToSearch {
+                    folder,
+                    real_path: real_folder.join(&path),
+                    path,
+                })
+            })
+        });
+        files.into_iter().flatten().chain([end])
+    })
+}
+
+fn real_folder(folder: &Path) -> io::Result<PathBuf> {
+    fs::read_dir(folder)?;
+    fs::canonicalize(folder)
+}
+
+fn files_in(folders: &[PathBuf], folder: usize) -> impl Iterator<Item = PathBuf> + Send + use<> {
+    let root = folders[folder].clone();
+    let shown_on_their_own: Vec<PathBuf> = folders
+        .iter()
+        .filter(|other| **other != root)
+        .cloned()
+        .collect();
+    WalkBuilder::new(&root)
+        .follow_links(false)
+        .sort_by_file_name(|one, other| one.cmp(other))
+        .filter_entry(move |entry| !shown_on_their_own.iter().any(|other| other == entry.path()))
+        .build()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+        .filter_map(move |entry| {
+            let path = entry.path().strip_prefix(&root).ok()?;
+            path.to_str().map(PathBuf::from)
+        })
+}

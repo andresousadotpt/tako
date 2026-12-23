@@ -1,15 +1,9 @@
-use std::collections::HashMap;
 use std::fs;
-use std::ops::Range;
-use std::sync::Arc;
 
-use gpui::{HighlightStyle, SharedString};
-use gpui_component::Rope;
-use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
+use gpui::SharedString;
 use tako_protocol::language_server::FilePlace;
 
 use crate::editor::folders::SessionFolders;
-use crate::editor::languages::language_of;
 use crate::editor::open_files::shown_path;
 
 pub struct PlaceRows {
@@ -29,15 +23,6 @@ pub struct FileRow {
     pub badge: Option<String>,
     pub path: SharedString,
     pub places: usize,
-}
-
-type Styles = Vec<(Range<usize>, HighlightStyle)>;
-
-#[derive(Default)]
-pub struct Colors {
-    theme: Option<Arc<HighlightTheme>>,
-    of_places: HashMap<usize, Styles>,
-    highlighters: HashMap<&'static str, SyntaxHighlighter>,
 }
 
 impl PlaceRows {
@@ -76,31 +61,6 @@ impl PlaceRows {
         let rows = &mut self.rows.iter();
         rows.position(|row| *row == Row::Place(place))
             .unwrap_or_default()
-    }
-}
-
-impl Colors {
-    pub fn of(&mut self, index: usize, place: &FilePlace, theme: &Arc<HighlightTheme>) -> Styles {
-        let is_same_theme = self
-            .theme
-            .as_ref()
-            .is_some_and(|known| Arc::ptr_eq(known, theme));
-        if !is_same_theme {
-            self.of_places.clear();
-            self.theme = Some(Arc::clone(theme));
-        }
-        let highlighters = &mut self.highlighters;
-        self.of_places
-            .entry(index)
-            .or_insert_with(|| {
-                let grammar = language_of(&place.path).grammar;
-                let highlighter = highlighters
-                    .entry(grammar)
-                    .or_insert_with(|| SyntaxHighlighter::new(grammar));
-                highlighter.update(None, &Rope::from(place.text.as_str()), None);
-                highlighter.styles(&(0..place.text.len()), &**theme)
-            })
-            .clone()
     }
 }
 

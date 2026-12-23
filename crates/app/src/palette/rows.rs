@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use gpui::SharedString;
 use gpui_kit_assets::IconName;
 use tako_protocol::file::{FileFindResult, FoundFile};
-use tako_protocol::storage::ListedRepo;
+use tako_protocol::language_server::TextPlace;
+use tako_protocol::storage::{ListedRepo, RepoId};
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_search::rank;
 
@@ -12,6 +13,8 @@ use crate::labels;
 use crate::pages::Page;
 use crate::palette::files::ShownFiles;
 use crate::palette::registry::{self, Now, PaletteAction};
+use crate::palette::text_rows::{self, TextLine};
+use crate::palette::text_search::ShownText;
 use crate::sessions;
 
 pub const ROWS_PER_GROUP: usize = 5;
@@ -26,6 +29,7 @@ pub struct Lists<'a> {
     pub linked: bool,
     pub folder: Option<&'a Path>,
     pub files: &'a ShownFiles,
+    pub text: &'a ShownText,
 }
 
 #[derive(Clone, Copy)]
@@ -53,6 +57,7 @@ pub struct NewTask {
 pub struct PickedFile {
     pub session: SessionId,
     pub path: PathBuf,
+    pub at: Option<TextPlace>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +69,7 @@ pub enum Pick {
     Repo(PathBuf),
     Folder(PathBuf),
     File(PickedFile),
+    Text(TextLine),
     FilesLater,
 }
 
@@ -87,13 +93,15 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
     Info(String),
-    CutShort(String),
+    Detail(String),
     Error(String),
+    ErrorToTryAgain(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     pub heading: SharedString,
+    pub count: Option<String>,
     pub rows: Vec<Row>,
     pub notes: Vec<Note>,
 }
@@ -111,6 +119,7 @@ impl Group {
     fn of_rows(heading: impl Into<SharedString>, rows: Vec<Row>) -> Group {
         Group {
             heading: heading.into(),
+            count: None,
             rows,
             notes: Vec::new(),
         }
@@ -151,6 +160,7 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
     }
     let mut groups = matching(query, lists);
     groups.extend(files_group(lists));
+    groups.extend(text_rows::first_lines(lists.text));
     groups
 }
 
@@ -159,6 +169,7 @@ pub fn folders(query: &str, task: &str, lists: &Lists) -> Group {
     let no_match = Note::Info(labels::no_folder_matches(query.trim()));
     Group {
         heading: labels::folder_for(task).into(),
+        count: None,
         notes: rows.is_empty().then_some(no_match).into_iter().collect(),
         rows,
     }
@@ -510,6 +521,7 @@ fn files_group(lists: &Lists) -> Option<Group> {
     let has_something = !rows.is_empty() || !notes.is_empty();
     has_something.then(|| Group {
         heading: labels::FILES.into(),
+        count: None,
         rows,
         notes,
     })
@@ -518,7 +530,7 @@ fn files_group(lists: &Lists) -> Option<Group> {
 fn folder_notes(found: &FileFindResult, home: Option<&Path>) -> Vec<Note> {
     let unread = |folder| Note::Error(labels::cant_read(&labels::home_path(folder, home)));
     let cut_short = |folder| {
-        Note::CutShort(labels::searches_only_some_files(&sessions::folder_name(
+        Note::Detail(labels::searches_only_some_files(&sessions::folder_name(
             folder,
         )))
     };
@@ -528,14 +540,12 @@ fn folder_notes(found: &FileFindResult, home: Option<&Path>) -> Vec<Note> {
 }
 
 fn file_row(session: &SessionId, file: &FoundFile) -> Row {
-    let badge = match &file.repo {
-        Some(repo) => repo.0.clone(),
-        None => file.folder.display().to_string(),
-    };
+    let badge = badge_of(file.repo.as_ref(), &file.folder);
     Row {
         pick: Pick::File(PickedFile {
             session: session.clone(),
             path: file.folder.join(&file.path),
+            at: None,
         }),
         mark: Mark::Icon(IconName::Menu),
         title: on_one_line(&file.path),
@@ -546,7 +556,14 @@ fn file_row(session: &SessionId, file: &FoundFile) -> Row {
     }
 }
 
-fn on_one_line(path: &Path) -> String {
+pub fn badge_of(repo: Option<&RepoId>, folder: &Path) -> String {
+    match repo {
+        Some(repo) => repo.0.clone(),
+        None => folder.display().to_string(),
+    }
+}
+
+pub fn on_one_line(path: &Path) -> String {
     path.to_string_lossy().replace(
         char::is_control,
         char::REPLACEMENT_CHARACTER.encode_utf8(&mut [0; 4]),
@@ -573,7 +590,7 @@ pub fn only_new_session_matches(groups: &[Group]) -> bool {
     groups
         .iter()
         .flat_map(|group| &group.rows)
-        .filter(|row| !matches!(row.pick, Pick::File(_) | Pick::FilesLater))
+        .filter(|row| !matches!(row.pick, Pick::File(_) | Pick::FilesLater | Pick::Text(_)))
         .all(|row| matches!(row.pick, Pick::NewSession(_)))
 }
 
@@ -647,6 +664,7 @@ mod tests {
             home: None,
             linked: true,
             folder: None,
+            text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
@@ -849,6 +867,7 @@ mod tests {
                 home: None,
                 linked: true,
                 folder: None,
+                text: &ShownText::Nothing,
                 files: &ShownFiles::Nothing,
             };
             names_only_a_blocked_action(query, &lists)
@@ -901,6 +920,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: Some(Path::new("/Users/example/code/api")),
+            text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
@@ -941,6 +961,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: None,
+            text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
         };
         folders(query, TASK, &lists)
@@ -1070,6 +1091,7 @@ mod tests {
 
     fn with_files(query: &str, files: &ShownFiles) -> Vec<Group> {
         let lists = Lists {
+            text: &ShownText::Nothing,
             now: &Now::default(),
             sessions: &[],
             asking: &BTreeMap::new(),
@@ -1121,6 +1143,7 @@ mod tests {
             Pick::File(PickedFile {
                 session: SessionId("web".to_string()),
                 path: PathBuf::from("/Users/example/code/web/src/App.tsx"),
+                at: None,
             })
         );
     }
@@ -1174,7 +1197,7 @@ mod tests {
         assert_eq!(group.rows.len(), 1);
         let part = |name| {
             let words = "has more than 500,000 files, so tako searches only some of them";
-            Note::CutShort(format!("{name} {words}"))
+            Note::Detail(format!("{name} {words}"))
         };
         let error = Note::Error("tako can't read ~/code/api".to_string());
         assert_eq!(group.notes, [error, part("web"), part("docs")]);

@@ -1,3 +1,4 @@
+use std::iter;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -112,8 +113,8 @@ impl EditorView {
         let line = PlaceLine {
             number: labels::line_number(place.at.line),
             text: place.text.replace('\t', " ").into(),
-            name: place.name.start as usize..place.name.end as usize,
-            colors: found.colors.of(index, place, &theme),
+            lit: iter::once(place.name.start as usize..place.name.end as usize).collect(),
+            colors: found.colors.of(index, &place.path, &place.text, &theme),
             is_picked: found.picked == index,
         };
         part::place_row(line, cx)

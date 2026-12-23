@@ -26,6 +26,7 @@ use crate::story_order::Section;
 pub mod compare;
 pub mod push;
 pub mod task;
+pub mod text_search;
 
 pub const THREAD: &str = "Thread";
 pub const EDITOR: &str = "Editor";

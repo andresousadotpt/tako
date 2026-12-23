@@ -10,6 +10,7 @@ mod head;
 mod labels;
 pub mod language_server;
 mod languages;
+pub mod line_colors;
 pub mod menu;
 mod on_disk;
 pub mod open_files;

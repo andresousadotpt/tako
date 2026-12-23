@@ -9,3 +9,7 @@ publish.workspace = true
 
 [dependencies]
 frizbee.workspace = true
+grep-matcher.workspace = true
+grep-regex.workspace = true
+grep-searcher.workspace = true
+regex-syntax.workspace = true

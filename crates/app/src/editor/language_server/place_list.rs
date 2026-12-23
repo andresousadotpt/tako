@@ -8,7 +8,8 @@ use tako_protocol::language_server::{PlaceKind, ServerState};
 
 use super::go_to::{Asked, Asking};
 use super::labels;
-use super::place_rows::{Colors, PlaceRows, Row};
+use super::place_rows::{PlaceRows, Row};
+use crate::editor::line_colors::LineColors;
 use crate::editor::view::{EditorView, Failure};
 use crate::theme::{TakoTheme, hsla};
 
@@ -29,7 +30,7 @@ pub enum Content {
 pub struct Found {
     pub(super) rows: PlaceRows,
     pub(super) picked: usize,
-    pub(super) colors: Colors,
+    pub(super) colors: LineColors,
     pub(super) scroll: VirtualListScrollHandle,
 }
 
@@ -42,7 +43,7 @@ impl Content {
         Content::Found(Box::new(Found {
             rows,
             picked: 0,
-            colors: Colors::default(),
+            colors: LineColors::default(),
             scroll: VirtualListScrollHandle::new(),
         }))
     }

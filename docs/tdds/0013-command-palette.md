@@ -50,7 +50,7 @@ Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scal
 
 ## Non-goals
 
-- **Search inside files and notes.** The palette finds names. `code.search` and `docs.search` keep their own screens.
+- **Search inside notes, or for code by its words.** `docs.search` and `code.search` keep their own screens. [Text search](0015-code-intelligence.md#text-search) finds an exact text in a session's files.
 - **Files of every repo at once.** It searches the folders of one session. See [Open](#open).
 - **Learn from what you pick.** Ranking uses the text, the session state, and how recent a row is. tako stores no history of your searches.
 - **Your own shortcut per action.** Only **Open from any app** can change.
@@ -66,10 +66,11 @@ Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scal
                           ┌─────────────────────────────┴──────────────┐
                           ▼ in the app, same frame                     ▼ in takod, arrives later
              actions, pages, sessions, repos                    file.find: file paths
+             text you haven't saved                             file.search_text: lines in files
                           └──────────────── tako-search ───────────────┘
 ```
 
-One view, two places to show it. The app ranks what it holds in memory. `takod` ranks file paths. Both use the same matcher.
+One view, two places to show it. The app ranks what it holds in memory. `takod` ranks file paths. Both use the same matcher. Text search finds exact text, so it uses `ripgrep`'s library ([TDD 0015](0015-code-intelligence.md#text-search)).
 
 ### Parts
 
@@ -79,6 +80,7 @@ One view, two places to show it. The app ranks what it holds in memory. `takod` 
 | Palette view    | `crates/app/src/palette/view.rs`     | The search field, groups, rows, and footer, on gpui-component's `Input` and `Scrollbar`             |
 | Rows            | `palette/rows.rs`                    | Turns the query and the lists into ordered groups. Pure, so unit tests cover it                     |
 | File search     | `palette/files.rs`                   | Which text to ask `file.find` for next, and what the Files group shows                              |
+| Text search     | `palette/text_search.rs`             | Which text to search for next, and your unsaved text. `palette/text_rows.rs` makes the rows         |
 | Palette actions | `palette/registry.rs`                | Joins each feature's palette actions into one list                                                  |
 | List            | `palette/list.rs`, `palette/row.rs`  | Scrolls by whole rows, and draws one row                                                            |
 | Overlay         | `palette/overlay.rs`                 | Dims the window and shows the view for ⌘K. `Workspace` holds it                                     |
@@ -152,25 +154,26 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 
 ### What the palette lists
 
-| Group              | Rows                                             | Where it comes from                 | Enter                                                                 | Needs    |
-| ------------------ | ------------------------------------------------ | ----------------------------------- | --------------------------------------------------------------------- | -------- |
-| New session        | Your text as a new task                          | What you typed                      | Opens a session in the chip's folder and starts an arm with your text | -        |
-| Actions            | Each [palette action](#add-an-action)            | The app's code                      | Runs it                                                               | -        |
-| Pages              | The sidebar's pages, like "Go to Notes"          | `Page::ALL`                         | Opens the page                                                        | -        |
-| Sessions           | Title, state, and repo badges                    | `session.list`, in the app's memory | Opens the session                                                     | -        |
-| Repos              | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory    | Opens the session with only that folder, or a new one                 | -        |
-| Files              | Path, repo badge, and folder                     | `file.find` in `takod`              | Opens the file in the editor                                          | #33      |
-| Loops              | `/debug`, with one line about it                 | The loop files                      | Puts the loop on the New session row                                  | #43, #45 |
-| Same task, urgent  | Your text, with the urgent loop                  | What you typed                      | Starts it in the urgent loop                                          | #45      |
-| Notes              | Title                                            | `docs.search` in `takod`            | Opens the note                                                        | #59      |
-| Code areas         | "Take a 5-minute tour of api/auth"               | The brain map                       | Starts the tour                                                       | #60      |
-| Ask the Researcher | Your text as a question                          | What you typed                      | Starts the research loop                                              | #46      |
-| Settings           | Each section                                     | The Settings window                 | Opens the section                                                     | #12      |
-| tako's tour        | "Start the tour again"                           | The onboarding tour                 | Starts it                                                             | #16      |
+| Group              | Rows                                             | Where it comes from                 | Enter                                                                 | Needs                             |
+| ------------------ | ------------------------------------------------ | ----------------------------------- | --------------------------------------------------------------------- | --------------------------------- |
+| New session        | Your text as a new task                          | What you typed                      | Opens a session in the chip's folder and starts an arm with your text | -                                 |
+| Actions            | Each [palette action](#add-an-action)            | The app's code                      | Runs it                                                               | -                                 |
+| Pages              | The sidebar's pages, like "Go to Notes"          | `Page::ALL`                         | Opens the page                                                        | -                                 |
+| Sessions           | Title, state, and repo badges                    | `session.list`, in the app's memory | Opens the session                                                     | -                                 |
+| Repos              | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory    | Opens the session with only that folder, or a new one                 | -                                 |
+| Files              | Path, repo badge, and folder                     | `file.find` in `takod`              | Opens the file in the editor                                          | #33                               |
+| Text               | Lines with your text, by file                    | `file.search_text` in `takod`       | Opens the file at the match                                           | [0015](0015-code-intelligence.md) |
+| Loops              | `/debug`, with one line about it                 | The loop files                      | Puts the loop on the New session row                                  | #43, #45                          |
+| Same task, urgent  | Your text, with the urgent loop                  | What you typed                      | Starts it in the urgent loop                                          | #45                               |
+| Notes              | Title                                            | `docs.search` in `takod`            | Opens the note                                                        | #59                               |
+| Code areas         | "Take a 5-minute tour of api/auth"               | The brain map                       | Starts the tour                                                       | #60                               |
+| Ask the Researcher | Your text as a question                          | What you typed                      | Starts the research loop                                              | #46                               |
+| Settings           | Each section                                     | The Settings window                 | Opens the section                                                     | #12                               |
+| tako's tour        | "Start the tour again"                           | The onboarding tour                 | Starts it                                                             | #16                               |
 
 "-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
 
-The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The editor adds Go to definition, Go to declaration, Go to type definition, Go to implementations, Find uses, Symbols in the file, Problems list, Next problem, Previous problem, Fold, and Unfold. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, Delete session a trash can, Find uses a magnifier, each Go to row an arrow, Symbols in the file a tree, Problems list a warning sign, Next and Previous problem an arrow down and up, and Fold and Unfold their own arrows.
+The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The editor adds Go to definition, Go to declaration, Go to type definition, Go to implementations, Find uses, Symbols in the file, Problems list, Next problem, Previous problem, Fold, and Unfold. **Text search** switches the palette to only the Text group. The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, Delete session a trash can, Find uses and Text search a magnifier, each Go to row an arrow, Symbols in the file a tree, Problems list a warning sign, Next and Previous problem an arrow down and up, and Fold and Unfold their own arrows.
 
 **Delete session** deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)). While an arm is in a turn or attached, it can't run.
 
@@ -179,7 +182,7 @@ The first **palette actions**: New session, Add a folder, Set mode (one row per 
 | Reason                                         | When                                                                                                                                            |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting for takod…                             | The link to `takod` is down, and the action needs a session                                                                                     |
-| Open a session first                           | No session is on screen. **Add a folder** also works on the New session page                                                                    |
+| Open a session first                           | No session is on screen. **Add a folder** also works on the New session page. **Text search** works with any session                            |
 | No arm is running                              | Stop all arms in this session, with no running arm                                                                                              |
 | Stop its arms first                            | Delete session, while an arm is in a turn or attached                                                                                           |
 | Claude Code doesn't offer it                   | Set mode, before the first arm: the next arm's agent doesn't have that mode                                                                     |
@@ -207,7 +210,7 @@ pub struct PaletteAction {
 ```
 
 - **`name`** is what the row says, with the same words as the button or menu item. **`keywords`** are other words that find it, like "theme" for Appearance.
-- **`when`** says when the action can run: `Always`, `TakesAFolder` (a session or the New session page is on screen), `ArmRunning`, `NoArmWorks`, `ModeOffered`, `OnCode` (a file is open in the editor, and its language server runs), or `OnRustCode`. When it can't, `when` gives the [reason](#what-the-palette-lists). It reads the app's state, not a window, so it works with the window closed.
+- **`when`** says when the action can run: `Always`, `HasFilesToSearch` (tako has a session with a folder), `TakesAFolder` (a session or the New session page is on screen), `ArmRunning`, `NoArmWorks`, `ModeOffered`, `OnCode` (a file is open in the editor, and its language server runs), or `OnRustCode`. When it can't, `when` gives the [reason](#what-the-palette-lists). It reads the app's state, not a window, so it works with the window closed.
 - **`action`** makes a GPUI action, the kind menus and shortcuts already use. The palette sends it to the main window, or to the editor for an action on code. A row shows the action's shortcut, read from its key binding.
 
 To add one, a feature:
@@ -238,6 +241,7 @@ Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the
 | ------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------- |
 | The app, on the UI thread | Actions, pages, sessions, repos | They're in memory. Ranking takes far less than one frame, so the rows change with the key press |
 | `takod`                   | File paths                      | It owns the disk. The list can be large, and a walk can take a second                           |
+| `takod`                   | Text in files                   | The same. The app searches only the text you haven't saved                                      |
 
 **Matching.** Fuzzy: the letters must appear in order, so "sycl" finds "sync client". Every word in the query must match. Case doesn't count. An action also matches on its keywords, like "dark theme", and a repo on its repo ID.
 
@@ -251,11 +255,11 @@ Actions that can't run go under the ones that can. They must have every word you
 
 **The order of the groups:**
 
-- The group with the best row comes first. Files stay last, since they arrive later and mustn't push rows down. They don't change where New session goes, for the same reason.
+- The group with the best row comes first. Files and then Text stay last, since they arrive later and mustn't push rows down. They don't change where New session goes, for the same reason.
 - **New session goes last** when the query is one word, or when some row has every word you typed, letter for letter. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
 - **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more. It also goes first when nothing else matches.
 - A group with only gray rows goes under the ones that can run. ↑↓ skip gray rows.
-- Each group shows at most 5 rows, and Files 10. A `/` at the start lists only loops.
+- Each group shows at most 5 rows, and Files 10. With only the Text group, it shows 1,000. A `/` at the start lists only loops.
 
 **With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now. With no sessions, the pages come after the actions.
 
@@ -271,6 +275,7 @@ Actions that can't run go under the ones that can. They must have every word you
 | Tab         | Change the New session row's chips                            |
 | Esc         | Go back from the folder list. Else clear the text. Else close |
 | ⌘K, ⌥ Space | Close                                                         |
+| ⇧⌘F         | Show only the Text group. Esc then closes                     |
 
 These keys mean other things in a text field, so the palette binds its own for the field inside its `CommandPalette` key context.
 
@@ -338,6 +343,8 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 | `session.open` fails                 | The palette stays open, with your text and the error under the field, like "tako can't open ~/code/api: the folder is gone."                                    |
 | The shortcut isn't registered        | One line in the footer, with **Change shortcut**                                                                                                                |
 
+Text search has its own states: [Text search](0015-code-intelligence.md#text-search) and [Errors](0015-code-intelligence.md#errors).
+
 An error in the palette is a line in `error` text. **Ask an agent** isn't on it, since these are call errors ([TDD 0010](0010-ask-an-agent.md#open)).
 
 ## Options
@@ -391,7 +398,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 
 - **Security and privacy:**
     - tako gets one shortcut from macOS, and no other key you press.
-    - The palette reads names and paths, never file contents. tako doesn't log or store what you type.
+    - Only [text search](0015-code-intelligence.md#security-and-privacy) reads what's in your files. Everything else in the palette reads names and paths. tako doesn't log or store what you type.
     - Your text goes to an agent only when you press Enter on a row that starts one.
     - `file.find` takes a session, not a path, so it only reads folders you opened. A symlink can't lead it out of them.
     - A file name is text tako doesn't trust. The palette shows a control character, like a line break, as �.

@@ -33,7 +33,7 @@ use crate::editor::language_server::places::{offset_of, position_of};
 use crate::editor::language_server::problems::{Neighbor, ProblemTarget};
 use crate::editor::menu::OpenMenu;
 use crate::editor::on_disk::look_again;
-use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, shown_path};
+use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, YourText, shown_path};
 use crate::editor::symbols::OpenTree;
 use crate::editor::system_settings::open_system_settings;
 use crate::parts::banner::{Banner, Tone, banner};
@@ -51,7 +51,17 @@ const GAP_AFTER_THE_LINE_NUMBER: f32 = 14.;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenInEditor {
     pub path: PathBuf,
-    pub line: Option<u32>,
+    pub at: Option<TextPlace>,
+}
+
+impl OpenInEditor {
+    pub fn at_line(path: PathBuf, line: u32) -> OpenInEditor {
+        let at = TextPlace {
+            line: line.saturating_sub(1),
+            column: 0,
+        };
+        OpenInEditor { path, at: Some(at) }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,6 +250,17 @@ impl EditorView {
         self.files.get_mut(&key)
     }
 
+    pub fn unsaved_texts(&self, session: &SessionId, cx: &App) -> Vec<YourText> {
+        self.files
+            .unsaved()
+            .filter(|file| &file.key.session == session)
+            .map(|file| YourText {
+                real_path: file.key.path.clone(),
+                text: file.text.read(cx).text().clone(),
+            })
+            .collect()
+    }
+
     pub fn unsaved_files(&self) -> Vec<UnsavedFile> {
         self.files.unsaved().map(OpenFile::as_unsaved).collect()
     }
@@ -271,12 +292,8 @@ impl EditorView {
     }
 
     pub fn open(&mut self, file: OpenInEditor, window: &Window, cx: &mut Context<EditorView>) {
-        let at = file.line.map(|line| TextPlace {
-            line: line.saturating_sub(1),
-            column: 0,
-        });
         let target = Target {
-            at,
+            at: file.at,
             kind: TargetKind::Place,
         };
         self.open_file(&file.path, target, Direction::Forward, window, cx);

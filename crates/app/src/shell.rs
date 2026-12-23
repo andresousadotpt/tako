@@ -141,6 +141,28 @@ pub fn toggle_palette(cx: &mut App) {
     });
 }
 
+pub fn search_text(cx: &mut App) {
+    cx.defer(|cx| {
+        if let Panel::Open(panel) = cx.global::<Shell>().panel {
+            panel
+                .update(cx, |panel, window, cx| panel.search_text(window, cx))
+                .ok();
+            return;
+        }
+        let window = main_window(cx);
+        cx.spawn(async move |cx| {
+            if let Some(window) = window.await {
+                window
+                    .update(cx, |workspace, window, cx| {
+                        workspace.search_text(window, cx)
+                    })
+                    .ok();
+            }
+        })
+        .detach();
+    });
+}
+
 pub fn shortcut_pressed(cx: &mut App) {
     cx.defer(|cx| {
         if take_the_panel_away(cx) {
@@ -387,7 +409,9 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
     match event {
         ConnectionEvent::ShowSession { request, session } => show_session(request, session, cx),
         ConnectionEvent::AskToRestart => main_window(cx).detach(),
-        ConnectionEvent::AgentChanged(_) | ConnectionEvent::LanguageServerProblems(_) => {}
+        ConnectionEvent::AgentChanged(_)
+        | ConnectionEvent::LanguageServerProblems(_)
+        | ConnectionEvent::TextFound(_) => {}
     }
 }
 

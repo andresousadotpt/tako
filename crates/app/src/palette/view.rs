@@ -1,6 +1,10 @@
+mod text;
+
+use std::cell::RefCell;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
@@ -10,16 +14,19 @@ use gpui::{
     Pixels, Render, Role, ScrollEvent, SharedString, StatefulInteractiveElement, Styled,
     Subscription, Task, Window, actions, div, point, px,
 };
+use gpui_component::ActiveTheme;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::kbd::Kbd;
 use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit_assets::IconName;
 use tako_protocol::CallError;
-use tako_protocol::file::{FileFindParams, FileFindResult};
+use tako_protocol::file::{FileFindParams, FileFindResult, TextFound};
 use tako_protocol::types::SessionId;
 
-use crate::connection::Connection;
+use crate::actions::SearchText;
+use crate::connection::{Connection, ConnectionEvent};
 use crate::delete_session::has_a_busy_arm;
+use crate::editor::line_colors::LineColors;
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
@@ -31,6 +38,8 @@ use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
 use crate::palette::rows::{
     self, Group, ListedAction, Lists, NewTask, Note, Pick, PickedFile, Row,
 };
+use crate::palette::text_rows::{self, Instead};
+use crate::palette::text_search::{FileLines, TextSearch};
 use crate::parts::button::shortcut_hint;
 use crate::parts::key_cap::key_cap;
 use crate::session_status;
@@ -39,6 +48,8 @@ use crate::shortcut;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::workspace::Selection;
+
+use self::text::Switches;
 
 actions!(
     command_palette,
@@ -51,6 +62,7 @@ const FIELD_HEIGHT: Pixels = px(56.);
 const ERROR_HEIGHT: Pixels = px(29.);
 const FOOTER_HEIGHT: Pixels = px(36.);
 const LIST_PADDING: Pixels = px(8.);
+const BELOW_THE_LINES: Pixels = px(6.);
 const LIST_ROOM: Pixels = px(453.);
 const BELOW_THE_CARD: Pixels = px(24.);
 const RADIUS: Pixels = px(12.);
@@ -113,9 +125,18 @@ pub struct OnScreen {
 
 #[derive(Clone)]
 enum Item {
-    Heading(SharedString, Pixels),
+    Heading {
+        label: SharedString,
+        count: Option<String>,
+    },
+    File(Rc<FileLines>),
     Row(usize),
     Note(Note),
+}
+
+struct Placed {
+    item: Item,
+    height: Pixels,
 }
 
 struct FolderList {
@@ -140,7 +161,12 @@ pub struct PaletteView {
     home: Option<PathBuf>,
     opening: Option<Task<()>>,
     files: FileSearch,
+    text: TextSearch,
+    switches: Option<Switches>,
+    instead_of_rows: Option<Instead>,
+    colors: RefCell<LineColors>,
     enter_waits: Option<Task<()>>,
+    enter_waits_for_text: bool,
     you_picked_the_row: bool,
     says_what_opens_tako: bool,
     scroll: RowScroll,
@@ -162,6 +188,17 @@ impl PaletteView {
         field.update(cx, |field, cx| field.focus(window, cx));
         let subscriptions = vec![
             cx.observe(&connection, |palette, _, cx| palette.refresh(cx)),
+            cx.subscribe(&connection, |palette, _, event, cx| {
+                if let ConnectionEvent::TextFound(found) = event {
+                    palette.heard_of_text(TextFound::clone(found), cx);
+                }
+            }),
+            cx.observe_window_activation(window, |palette, window, cx| {
+                if window.is_window_active() {
+                    palette.window_activated(cx);
+                }
+            }),
+            cx.on_release(PaletteView::stop_the_text_search),
             cx.subscribe(&field, |palette, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     palette.query_changed(cx);
@@ -192,7 +229,12 @@ impl PaletteView {
             home: std::env::home_dir(),
             opening: None,
             files: FileSearch::default(),
+            text: TextSearch::default(),
+            switches: None,
+            instead_of_rows: None,
+            colors: RefCell::default(),
             enter_waits: None,
+            enter_waits_for_text: false,
             you_picked_the_row: false,
             says_what_opens_tako: shortcut::say_once_what_opens_tako(cx),
             scroll: RowScroll::default(),
@@ -219,6 +261,11 @@ impl PaletteView {
     #[cfg(test)]
     pub fn groups(&self) -> &[Group] {
         &self.groups
+    }
+
+    #[cfg(test)]
+    pub fn instead_of_rows(&self) -> Option<&Instead> {
+        self.instead_of_rows.as_ref()
     }
 
     #[cfg(test)]
@@ -261,19 +308,38 @@ impl PaletteView {
         self.connection.read(cx).state() == LinkState::Connected
     }
 
-    fn items(&self) -> Vec<Item> {
-        let mut next_row = 0..;
-        self.groups
-            .iter()
-            .flat_map(|group| {
-                let rows = next_row.by_ref().take(group.rows.len()).map(Item::Row);
-                let heading = Item::Heading(group.heading.clone(), row::heading_height(group));
-                std::iter::once(heading)
-                    .chain(rows)
-                    .chain(group.notes.iter().cloned().map(Item::Note))
-                    .collect::<Vec<Item>>()
-            })
-            .collect()
+    fn items(&self) -> Vec<Placed> {
+        let mut items = Vec::new();
+        let mut index = 0;
+        for group in &self.groups {
+            items.push(Placed {
+                item: Item::Heading {
+                    label: group.heading.clone(),
+                    count: group.count.clone(),
+                },
+                height: row::heading_height(group),
+            });
+            for row in &group.rows {
+                if let Pick::Text(line) = &row.pick
+                    && line.is_first_in_its_file()
+                {
+                    items.push(Placed {
+                        item: Item::File(Rc::clone(&line.file)),
+                        height: row::FILE_HEIGHT,
+                    });
+                }
+                items.push(Placed {
+                    item: Item::Row(index),
+                    height: row::height(row),
+                });
+                index += 1;
+            }
+            items.extend(group.notes.iter().map(|note| Placed {
+                item: Item::Note(note.clone()),
+                height: row::note_height(group),
+            }));
+        }
+        items
     }
 
     fn list_rows(&mut self, cx: &App) {
@@ -291,7 +357,21 @@ impl PaletteView {
             linked: self.linked(cx),
             folder: folder.as_deref(),
             files: self.files.shown(),
+            text: self.text.shown(),
         };
+        if self.switches.is_some() {
+            let session = self.session_to_search(cx);
+            let folders = session.map_or(&[][..], |session| &session.folders);
+            let listed = text_rows::list(&query, lists.text, folders, lists.home);
+            let (groups, instead) = match listed {
+                Ok(group) => (vec![group], None),
+                Err(instead) => (Vec::new(), Some(instead)),
+            };
+            self.groups = groups;
+            self.instead_of_rows = instead;
+            self.names_only_a_blocked_action = false;
+            return;
+        }
         let (groups, names_only_a_blocked_action) = match &self.folder_list {
             Some(list) => (vec![rows::folders(&query, &list.task, &lists)], false),
             None => (
@@ -319,6 +399,7 @@ impl PaletteView {
             window_open: self.session_view.is_some(),
             on_new_session_page: self.on_new_session_page,
             session_open: self.session.is_some(),
+            has_files_to_search: self.session_to_search(cx).is_some(),
             ..Now::default()
         };
         let Some(session_view) = &self.session_view else {
@@ -341,8 +422,9 @@ impl PaletteView {
 
     fn query_changed(&mut self, cx: &mut Context<PaletteView>) {
         self.enter_waits = None;
+        self.enter_waits_for_text = false;
         self.you_picked_the_row = false;
-        self.search_files(cx);
+        self.search(cx);
         self.list_rows(cx);
         self.selected = self.first_row();
         self.error = None;
@@ -351,7 +433,7 @@ impl PaletteView {
     }
 
     fn refresh(&mut self, cx: &mut Context<PaletteView>) {
-        self.search_files(cx);
+        self.search(cx);
         self.list_rows_again(cx);
     }
 
@@ -360,6 +442,13 @@ impl PaletteView {
         self.list_rows(cx);
         self.select_row_named(selected);
         cx.notify();
+    }
+
+    fn search(&mut self, cx: &mut Context<PaletteView>) {
+        if self.switches.is_none() {
+            self.search_files(cx);
+        }
+        self.look_for_the_text(cx);
     }
 
     fn search_files(&mut self, cx: &mut Context<PaletteView>) {
@@ -542,17 +631,22 @@ impl PaletteView {
         let items = self.items();
         let row = items
             .iter()
-            .position(|item| matches!(item, Item::Row(index) if Some(*index) == self.selected))
+            .position(
+                |placed| matches!(placed.item, Item::Row(index) if Some(index) == self.selected),
+            )
             .unwrap_or_default();
-        let under_a_heading = row > 0 && matches!(items[row - 1], Item::Heading(..));
-        if under_a_heading {
-            row - 1..row + 1
-        } else {
-            row..row + 1
-        }
+        let headings = items[..row]
+            .iter()
+            .rev()
+            .take_while(|placed| matches!(placed.item, Item::Heading { .. } | Item::File(_)))
+            .count();
+        row - headings..row + 1
     }
 
     fn enter_pressed(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
+        if self.waits_for_the_newest_text() {
+            return;
+        }
         let on_a_task = self
             .selected_row()
             .is_some_and(|row| matches!(row.pick, Pick::NewSession(_)));
@@ -587,12 +681,17 @@ impl PaletteView {
             return;
         };
         match pick {
+            Pick::Action(action) if (action.0.action)().partial_eq(&SearchText) => {
+                self.type_text("", window, cx);
+                self.search_text(window, cx);
+            }
             Pick::Action(action) => cx.emit(PaletteEvent::RunAction(action)),
             Pick::Page(page) => cx.emit(PaletteEvent::OpenPage(page)),
             Pick::Session(session) => cx.emit(PaletteEvent::OpenSession(session)),
             Pick::Repo(folder) => self.open_folder(folder, None, cx),
             Pick::Folder(folder) => self.use_folder(folder, window, cx),
             Pick::File(file) => self.open_file(file, cx),
+            Pick::Text(line) => self.open_file(line.to_open(), cx),
             Pick::NewSession(task) => self.start_task(task, cx),
             Pick::FilesLater => {}
         }
@@ -726,7 +825,7 @@ impl PaletteView {
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
         if let Some(list) = self.folder_list.take() {
             self.close_folder_list(list, window, cx);
-        } else if self.field.read(cx).value().is_empty() {
+        } else if self.switches.is_some() || self.field.read(cx).value().is_empty() {
             cx.emit(PaletteEvent::Closed);
         } else {
             self.type_text("", window, cx);
@@ -734,22 +833,21 @@ impl PaletteView {
     }
 
     fn fit_list(&self, window: &Window) {
-        let heights = self
-            .items()
-            .iter()
-            .map(|item| match item {
-                Item::Heading(_, height) => *height,
-                Item::Row(index) => self.row_at(*index).map_or(ROW_HEIGHT, row::height),
-                Item::Note(_) => ROW_HEIGHT,
-            })
-            .collect();
+        let heights = self.items().iter().map(|placed| placed.height).collect();
         let error = self.error.as_ref().map_or(px(0.), |_| ERROR_HEIGHT);
+        let switches = self.switches.map_or(px(0.), |_| text::switches_height());
         let above = self.place.room_above();
-        let taken =
-            above + FIELD_HEIGHT + error + LIST_PADDING * 2. + FOOTER_HEIGHT + BELOW_THE_CARD;
+        let taken = above
+            + FIELD_HEIGHT
+            + switches
+            + error
+            + LIST_PADDING * 2.
+            + FOOTER_HEIGHT
+            + BELOW_THE_CARD;
         let free = window.viewport_size().height - taken;
+        let least = HEADING_HEIGHT + ROW_HEIGHT;
         self.scroll
-            .fit(heights, free.clamp(HEADING_HEIGHT + ROW_HEIGHT, LIST_ROOM));
+            .fit(heights, free.clamp(least, LIST_ROOM - switches));
     }
 
     fn render_field(&self, cx: &Context<PaletteView>) -> impl IntoElement {
@@ -760,8 +858,9 @@ impl PaletteView {
             .gap(px(10.))
             .h(FIELD_HEIGHT)
             .px(px(18.))
-            .border_b_1()
-            .border_color(hsla(cx.palette().border))
+            .when(self.switches.is_none(), |field| {
+                field.border_b_1().border_color(hsla(cx.palette().border))
+            })
             .child(row::icon(IconName::Search, cx))
             .child(
                 Input::new(self.shown_field())
@@ -790,12 +889,16 @@ impl PaletteView {
         let items = self.items();
         let shown = self.scroll.shown();
         let scrolls = self.scroll.scrolls();
+        let below = self.switches.map_or(LIST_PADDING, |_| BELOW_THE_LINES);
         let lines: Vec<AnyElement> = items[shown]
             .iter()
-            .map(|item| match item {
-                Item::Heading(label, height) => row::heading(label.clone(), *height, cx),
+            .map(|Placed { item, height }| match item {
+                Item::Heading { label, count } => {
+                    row::heading(label.clone(), count.clone(), *height, cx)
+                }
+                Item::File(file) => row::file(file, cx),
                 Item::Row(index) => self.render_row(*index, window, cx),
-                Item::Note(note) => row::note(note, cx),
+                Item::Note(note) => self.render_note(note, *height, cx),
             })
             .collect();
         div()
@@ -810,8 +913,9 @@ impl PaletteView {
                     .flex()
                     .flex_col()
                     .p(LIST_PADDING)
+                    .pb(below)
                     .when(scrolls, |list| {
-                        list.h(self.scroll.room() + LIST_PADDING * 2.).pr_4()
+                        list.h(self.scroll.room() + LIST_PADDING + below).pr_4()
                     })
                     .children(lines)
                     .on_scroll(cx.listener(|palette, event: &ScrollEvent, _, cx| {
@@ -823,6 +927,17 @@ impl PaletteView {
                     })),
             )
             .when(scrolls, |list| list.child(self.render_scroll_bar(cx)))
+    }
+
+    fn render_note(&self, note: &Note, height: Pixels, cx: &Context<PaletteView>) -> AnyElement {
+        let line = row::note(note, height, cx);
+        if matches!(note, Note::ErrorToTryAgain(_)) {
+            let try_again = row::try_again(cx)
+                .on_click(cx.listener(|palette, _, _, cx| palette.try_the_text_again(cx)));
+            line.child(try_again).into_any_element()
+        } else {
+            line.into_any_element()
+        }
     }
 
     fn render_row(&self, index: usize, window: &Window, cx: &Context<PaletteView>) -> AnyElement {
@@ -838,8 +953,16 @@ impl PaletteView {
         } else {
             shortcut(&row.pick, window)
         };
-        row::row(row, selected, keys, cx)
-            .on_mouse_move(cx.listener(move |palette, _, _, cx| palette.select(index, cx)))
+        let line = if let Pick::Text(found) = &row.pick {
+            let theme = &cx.theme().highlight_theme;
+            let path = &found.file.path_in_folder;
+            let mut colors = self.colors.borrow_mut();
+            let colors = colors.if_ready(found.in_all, path, &row.title, theme);
+            row::line_of_text(row, found, colors, selected, cx)
+        } else {
+            row::row(row, selected, keys, cx)
+        };
+        line.on_mouse_move(cx.listener(move |palette, _, _, cx| palette.select(index, cx)))
             .on_click(cx.listener(move |palette, _, window, cx| {
                 palette.select(index, cx);
                 if palette.selected == Some(index) {
@@ -923,6 +1046,9 @@ impl PaletteView {
     }
 
     pub fn footer_hints(&self) -> Vec<&'static str> {
+        if self.switches.is_some() {
+            return text::footer_hints(self.selected.is_some());
+        }
         let enter = self.selected_row().map(|row| enter_hint(&row.pick));
         let picks_folders = self.folder_list.is_some();
         let moves = !picks_folders || enter.is_some();
@@ -963,9 +1089,12 @@ fn enter_hint(pick: &Pick) -> &'static str {
         Pick::NewSession(_) => labels::START_HINT,
         Pick::Folder(_) => labels::PICK_HINT,
         Pick::Action(_) => labels::RUN_HINT,
-        Pick::Page(_) | Pick::Session(_) | Pick::Repo(_) | Pick::File(_) | Pick::FilesLater => {
-            labels::OPEN_HINT
-        }
+        Pick::Page(_)
+        | Pick::Session(_)
+        | Pick::Repo(_)
+        | Pick::File(_)
+        | Pick::FilesLater
+        | Pick::Text(_) => labels::OPEN_HINT,
     }
 }
 
@@ -1036,8 +1165,23 @@ impl Render for PaletteView {
             .bg(hsla(palette.raised))
             .shadow(shadow(cx))
             .child(self.render_field(cx))
+            .children(
+                self.switches
+                    .map(|switches| self.render_switches(switches, cx)),
+            )
             .children(self.error.clone().map(|error| self.render_error(error, cx)))
-            .child(self.render_list(window, cx))
+            .when(self.shows_a_line_below_the_switches(), |card| {
+                card.child(text::below_the_switches(cx))
+            })
+            .child(match self.instead_of_rows.clone() {
+                None => self.render_list(window, cx).into_any_element(),
+                Some(Instead::Message(message)) => {
+                    text::render_message(message, cx).into_any_element()
+                }
+                Some(Instead::WrongPattern(error)) => {
+                    text::render_wrong_pattern(error, cx).into_any_element()
+                }
+            })
             .child(self.render_footer(cx))
     }
 }

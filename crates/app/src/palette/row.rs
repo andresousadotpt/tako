@@ -7,15 +7,26 @@ use gpui_component::Icon;
 use gpui_kit_assets::IconName;
 use tako_protocol::types::SessionState;
 
+use crate::editor::line_colors::Styles;
 use crate::labels;
-use crate::palette::rows::{Group, Mark, Note, Pick, Row};
+use crate::labels::text_search::WITH_YOUR_UNSAVED_TEXT;
+use crate::palette::rows::{Group, Mark, Note, Pick, Row, badge_of, on_one_line};
+use crate::palette::text_rows::TextLine;
+use crate::palette::text_search::FileLines;
 use crate::parts::button::shortcut_hint;
+use crate::parts::place_list::{PlaceLine, fill_with_code, numbered_row};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::unsaved_dot::unsaved_dot;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 pub const ROW_HEIGHT: Pixels = px(36.);
 pub const HEADING_HEIGHT: Pixels = px(31.);
+const COUNTED_HEADING_HEIGHT: Pixels = px(26.);
+const LINE_HEIGHT: Pixels = px(24.);
+pub const FILE_HEIGHT: Pixels = px(32.);
+const SMALL_NOTE_HEIGHT: Pixels = px(32.);
+const LINE_NUMBER_WIDTH: f32 = 64.;
 const CARD_HEIGHT: Pixels = px(70.);
 const CARD_HEADING_HEIGHT: Pixels = px(25.);
 const MARK_WIDTH: Pixels = px(14.);
@@ -32,22 +43,41 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::Folder(folder) => format!("palette-folder-{}", folder.display()),
         Pick::File(file) => format!("palette-file-{}", file.path.display()),
         Pick::FilesLater => "palette-files-later".to_string(),
+        Pick::Text(line) => {
+            let place = line.to_open();
+            let number = place.at.map_or(0, |at| at.line + 1);
+            format!("palette-text-{}:{number}", place.path.display())
+        }
     }
 }
 
 pub fn height(row: &Row) -> Pixels {
-    if row.card { CARD_HEIGHT } else { ROW_HEIGHT }
+    match row.pick {
+        Pick::Text(_) => LINE_HEIGHT,
+        _ if row.card => CARD_HEIGHT,
+        _ => ROW_HEIGHT,
+    }
+}
+
+pub fn note_height(group: &Group) -> Pixels {
+    if group.count.is_some() {
+        SMALL_NOTE_HEIGHT
+    } else {
+        ROW_HEIGHT
+    }
 }
 
 pub fn heading_height(group: &Group) -> Pixels {
-    if group.rows.iter().any(|row| row.card) {
+    if group.count.is_some() {
+        COUNTED_HEADING_HEIGHT
+    } else if group.rows.iter().any(|row| row.card) {
         CARD_HEADING_HEIGHT
     } else {
         HEADING_HEIGHT
     }
 }
 
-pub fn heading(label: SharedString, height: Pixels, cx: &App) -> AnyElement {
+pub fn heading(label: SharedString, count: Option<String>, height: Pixels, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -57,33 +87,131 @@ pub fn heading(label: SharedString, height: Pixels, cx: &App) -> AnyElement {
         .pb(px(6.))
         .text_role(TextRole::Section, cx)
         .text_color(hsla(cx.palette().muted))
-        .child(div().min_w_0().truncate().child(label))
+        .child(div().flex_1().min_w_0().truncate().child(label))
+        .children(count.map(|count| {
+            div()
+                .debug_selector(|| "palette-count".to_string())
+                .flex_none()
+                .text_role(TextRole::Small, cx)
+                .child(count)
+        }))
         .into_any_element()
 }
 
-pub fn note(note: &Note, cx: &App) -> AnyElement {
+pub fn note(note: &Note, height: Pixels, cx: &App) -> Div {
     let palette = cx.palette();
     let (selector, text, role, color) = match note {
         Note::Info(text) => ("palette-note", text, TextRole::Body, palette.muted),
-        Note::CutShort(text) => (
-            "palette-cut-short-note",
-            text,
-            TextRole::Detail,
-            palette.muted,
-        ),
-        Note::Error(text) => ("palette-error-note", text, TextRole::Detail, palette.error),
+        Note::Detail(text) => ("palette-detail-note", text, TextRole::Detail, palette.muted),
+        Note::Error(text) | Note::ErrorToTryAgain(text) => {
+            ("palette-error-note", text, TextRole::Detail, palette.error)
+        }
     };
     div()
         .debug_selector(|| selector.to_string())
         .flex()
         .flex_none()
         .items_center()
-        .h(ROW_HEIGHT)
-        .px_3()
+        .h(height)
+        .px(if height == SMALL_NOTE_HEIGHT {
+            px(10.)
+        } else {
+            px(12.)
+        })
         .text_role(role, cx)
         .text_color(hsla(color))
         .child(div().min_w_0().truncate().child(text.clone()))
+}
+
+pub fn try_again(cx: &App) -> Stateful<Div> {
+    div()
+        .id("search-text-again")
+        .debug_selector(|| "search-text-again".to_string())
+        .role(Role::Button)
+        .flex_none()
+        .pl_3()
+        .cursor_pointer()
+        .text_role(TextRole::Button, cx)
+        .text_color(hsla(cx.palette().tako_blue_text))
+        .child(labels::TRY_AGAIN)
+}
+
+pub fn file(file: &FileLines, cx: &App) -> AnyElement {
+    let palette = cx.palette();
+    let badge = badge_of(file.repo.as_ref(), &file.folder);
+    let unsaved = file.is_yours.then(|| {
+        div()
+            .debug_selector(|| "text-search-unsaved".to_string())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .text_role(TextRole::Small, cx)
+            .text_color(hsla(palette.muted))
+            .child(unsaved_dot("text-search-unsaved-dot", cx))
+            .child(WITH_YOUR_UNSAVED_TEXT)
+    });
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .h(FILE_HEIGHT)
+        .px(px(10.))
+        .child(repo_badge(&badge, BadgeSize::Medium, cx))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_ellipsis_start()
+                .text_role(TextRole::Mono, cx)
+                .text_color(hsla(palette.text_soft))
+                .child(on_one_line(&file.path_in_folder)),
+        )
+        .children(unsaved)
+        .child(
+            div()
+                .flex_none()
+                .ml_auto()
+                .text_role(TextRole::MonoSmall, cx)
+                .text_color(hsla(palette.label))
+                .child(file.lines.len().to_string()),
+        )
         .into_any_element()
+}
+
+pub fn line_of_text(
+    row: &Row,
+    line: &TextLine,
+    colors: Styles,
+    selected: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let id = row_id(&row.pick);
+    let selector = id.clone();
+    let found = &line.file.lines[line.in_file];
+    let lit = found.spans.iter();
+    let code = PlaceLine {
+        number: (found.at.line + 1).to_string().into(),
+        text: row.title.clone().into(),
+        lit: lit
+            .map(|span| span.start as usize..span.end as usize)
+            .collect(),
+        colors,
+        is_picked: selected,
+    };
+    let numbered = numbered_row(code.number.clone(), LINE_NUMBER_WIDTH, selected, cx);
+    div()
+        .id(SharedString::from(id))
+        .debug_selector(move || selector)
+        .role(Role::ListBoxOption)
+        .aria_label(row.title.clone())
+        .aria_selected(selected)
+        .flex_none()
+        .h(LINE_HEIGHT)
+        .rounded(px(6.))
+        .when(selected, |line| line.bg(hsla(cx.palette().fill)))
+        .child(fill_with_code(numbered, &code, cx))
 }
 
 pub fn row(row: &Row, selected: bool, keys: Option<String>, cx: &App) -> Stateful<Div> {

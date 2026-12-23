@@ -15,7 +15,10 @@ use tako_protocol::arm::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoText};
-use tako_protocol::file::{FileFindParams, FileFindResult, FoundFile};
+use tako_protocol::file::{
+    FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
+    FoundFile, LineWithText, TextFound, TextSearchId, UnreadFolder,
+};
 use tako_protocol::git_host::{
     GitHostCheckParams, GitHostCheckResult, GitHostSetParams, HostNotReadyData, HostType,
     NotReadyReason,
@@ -369,6 +372,28 @@ fn storage_messages() -> Vec<(&'static str, String)> {
                 cut_short: vec![PathBuf::from("/Users/example/repos/api")],
             }),
         ),
+        (
+            "file-search-text-request",
+            request(
+                method::FILE_SEARCH_TEXT,
+                Some(value(FileSearchTextParams {
+                    session: session(),
+                    query: "withRetry".to_string(),
+                    skip: vec![PathBuf::from("/Users/example/repos/api/src/sync/queue.ts")],
+                    case: true,
+                    word: false,
+                    pattern: false,
+                    limit: None,
+                })),
+            ),
+        ),
+        (
+            "file-search-text-result",
+            result(FileSearchTextResult {
+                search: TextSearchId(3),
+            }),
+        ),
+        ("file-text-found", text_found()),
         (
             "filevault-check-request",
             request(method::FILEVAULT_CHECK, None),
@@ -728,6 +753,40 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
             })),
         ),
     ]
+}
+
+fn text_found() -> String {
+    let file = |path: &str, matches| FileWithText {
+        folder: PathBuf::from("/Users/example/repos/api"),
+        path: PathBuf::from(path),
+        repo: Some(RepoId("github.com/acme/api".to_string())),
+        matches,
+    };
+    let line = LineWithText {
+        at: TextPlace {
+            line: 5,
+            column: 22,
+        },
+        text: "export async function withRetry<T>(".to_string(),
+        spans: vec![LineSpan { start: 22, end: 31 }],
+    };
+    notification(
+        method::FILE_TEXT_FOUND,
+        TextFound {
+            search: TextSearchId(3),
+            files: vec![
+                file("lib/net.ts", vec![line]),
+                file("src/sync/queue.ts", Vec::new()),
+            ],
+            searching: vec![PathBuf::from("/Users/example/repos/web")],
+            failed: vec![UnreadFolder {
+                folder: PathBuf::from("/Users/example/notes"),
+                reason: "permission denied".to_string(),
+            }],
+            cut_short: false,
+            done: false,
+        },
+    )
 }
 
 fn git_host_messages() -> Vec<(&'static str, String)> {

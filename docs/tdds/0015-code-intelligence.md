@@ -316,13 +316,22 @@ Nobody has tested rust-analyzer yet. `make test-mac` has the test. tako handles 
 
 ### Text search
 
-`takod` searches the session's repos for a text or a pattern, with the search library of `ripgrep` (`grep-searcher`) and the `ignore` crate that `file.find` also uses. It reads the files on disk. The app searches the texts with unsaved changes itself, and `takod` skips those files.
+`takod` searches the session's folders for a text or a pattern, with the search library of `ripgrep` (`grep-searcher` and `grep-regex`) and the `ignore` crate that `file.find` also uses. It reads the files on disk. The app searches the texts with unsaved changes itself, and `takod` skips those files.
 
-- ⇧⌘F opens the palette with only this group. ⌘K shows its first rows, with "⇧⌘F shows more".
-- Results go by file, like the list of places. **Match case**, **Whole word**, and **Pattern** are switches under the search field.
-- Results come while it searches. A new search cancels the old one. It stops at 1,000 matches.
-- It skips what `.gitignore` skips, binary files, and files over 20 MB.
-- It works in every repo and language, trusted or not: it only reads.
+- **⇧⌘F** opens it from anywhere in tako, and so does the action **Text search** in the palette. In an open palette, ⇧⌘F keeps your text.
+- **Where it looks:** in the folders of the session on screen, or of the newest session. An arm's own worktree isn't searched, as with `file.find`.
+- **Results go by file,** like the list of places: the session's first folder first, then A to Z. One row is one line, with every match in it lit. Enter opens the file at the first match.
+- **Match case**, **Whole word**, and **Pattern** are switches under the search field. They start off each time. A wrong pattern says what's wrong and where, and no search starts.
+- **Results come while it searches,** and new ones never move the rows above them. A new search cancels the old one, and so does closing the palette. It stops at 1,000 lines.
+- **Enter waits** for the first result of what you typed last. So a fast Enter never opens a result of the text before, unless you picked that row yourself.
+- **It skips** what git ignores, hidden files like `.env`, binary files, and files over 20 MB. It follows no link, so it stays in the folder. It leaves out a file whose name isn't UTF-8.
+- **It works in every repo and language,** trusted or not: it only reads.
+
+**⌘K** shows the first 5 lines in the **Text** group, after the files. Case doesn't count there. With more lines, it says "⇧⌘F shows more".
+
+**Your unsaved text** shows with "with your unsaved text" next to the file. `takod` still names that file when it reaches it, and the app puts its own lines there. So the file keeps its place, and an ignored file stays out. A file that's deleted on disk isn't found.
+
+**The panel of ⌥ Space** does the same. With tako's window closed, the app has no unsaved texts. Enter opens tako's window at the match.
 
 The index of `code.search` isn't used here. It finds words, and a search in an editor must find every exact match.
 
@@ -437,6 +446,7 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Completion   | `language_servers/completion.rs`   | Filter, rank, and cap. Pure                                    |
 | Edit sets    | `language_servers/edit_sets.rs`    | Turn a server's edit into an edit set, and check it. Pure      |
 | Text search  | `files/text_search.rs`             | Search the files, next to `file.find`                          |
+| Its calls    | `text_search_methods.rs`           | One search per connection. Cancel the older one                |
 
 ### Data
 
@@ -454,25 +464,34 @@ semantic_colors: off
 
 A place in the text is a line and a byte column, as in TDD 0012. Every request about a file has its `path` and `version`, and an answer for an old version is dropped. `PROTOCOL` goes up in each step that adds a message.
 
-| Method                         | Params besides `path` and `version`                                                              | Result                                                                                         |
-| ------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`  | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`         |
-| `language_server.same_symbol`  | `at`                                                                                             | `spans`                                                                                        |
-| `language_server.symbols`      |                                                                                                  | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                    |
-| `language_server.find_symbols` | `session` and `query`, with no `path`                                                            | At most 50: `name`, `kind`, `path`, and `at`                                                   |
-| `language_server.calls`        | `at`, `direction`: `callers` or `callees`                                                        | `places`, each with its function's name                                                        |
-| `language_server.complete`     | `at`, `asked`: `typing` or `key`                                                                 | At most 50 `items`: `label`, `kind`, `detail`, `span`, and `text`                              |
-| `language_server.item_docs`    | `item`                                                                                           | `docs` in Markdown                                                                             |
-| `language_server.signature`    | `at`                                                                                             | `label`, the `parameters`, the `active` one, and `docs`: the first line of the function's docs |
-| `language_server.hints`        | `lines`                                                                                          | `hints`: `at` and `text`                                                                       |
-| `language_server.colors`       | `lines`                                                                                          | Spans with a name from the syntax theme                                                        |
-| `language_server.fixes`        | `span`                                                                                           | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                               |
-| `language_server.make_edits`   | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`        | An edit set                                                                                    |
-| `file.search_text`             | `session`, `query`, `skip`: paths, and `case`, `word`, and `pattern` as true or false. No `path` | `search`: an ID                                                                                |
+| Method                         | Params besides `path` and `version`                                                                        | Result                                                                                         |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`            | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`         |
+| `language_server.same_symbol`  | `at`                                                                                                       | `spans`                                                                                        |
+| `language_server.symbols`      |                                                                                                            | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                    |
+| `language_server.find_symbols` | `session` and `query`, with no `path`                                                                      | At most 50: `name`, `kind`, `path`, and `at`                                                   |
+| `language_server.calls`        | `at`, `direction`: `callers` or `callees`                                                                  | `places`, each with its function's name                                                        |
+| `language_server.complete`     | `at`, `asked`: `typing` or `key`                                                                           | At most 50 `items`: `label`, `kind`, `detail`, `span`, and `text`                              |
+| `language_server.item_docs`    | `item`                                                                                                     | `docs` in Markdown                                                                             |
+| `language_server.signature`    | `at`                                                                                                       | `label`, the `parameters`, the `active` one, and `docs`: the first line of the function's docs |
+| `language_server.hints`        | `lines`                                                                                                    | `hints`: `at` and `text`                                                                       |
+| `language_server.colors`       | `lines`                                                                                                    | Spans with a name from the syntax theme                                                        |
+| `language_server.fixes`        | `span`                                                                                                     | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                               |
+| `language_server.make_edits`   | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`                  | An edit set                                                                                    |
+| `file.search_text`             | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path` | `search`: an ID                                                                                |
 
-| Notification      | What it carries                                                      |
-| ----------------- | -------------------------------------------------------------------- |
-| `file.text_found` | `search`, `matches`: `path`, `line`, `text`, and `spans`, and `done` |
+| Notification      | What it carries                                                   |
+| ----------------- | ----------------------------------------------------------------- |
+| `file.text_found` | `search`, `files`, `searching`, `failed`, `cut_short`, and `done` |
+
+**`file.search_text`** gives one connection one search. The ID is new for each search, and only that connection gets its `file.text_found`. `limit` is the most lines: 1,000 at most, and by default. An empty `query` only cancels the search that runs. A wrong pattern gives `-32602`, with what's wrong and where. An unknown session gives `-32004`.
+
+**`file.text_found`** comes with the first result, then at most every 50 ms:
+
+- **`files`** has what's new since the last one: `folder`, `path` in that folder, `repo` or `null`, and `matches`. A match is one line: `at`, `text`, and `spans`. `at` is the first match in the file. `spans` are the matches in `text`, as a start and an end in bytes. A file from `skip` has no `matches`.
+- **`searching`** lists the folders that aren't done.
+- **`failed`** lists new folders `takod` couldn't read, each with a `folder` and a `reason`.
+- **`cut_short`** says there are more lines than `limit`. **`done`** says it's the last one.
 
 An edit set is `files`, and each has a `path`, `base` (the `version` of an open text, or the `hash` of a file on disk), `edits`, and `create` or `rename_from` when it does that.
 
@@ -498,6 +517,9 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 | A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                            |
 | A write fails                                      | "tako can't save api.ts: permission denied. Nothing changed."                 |
 | A search pattern is wrong                          | What's wrong and where, under the search field                                |
+| Text search can't read a folder                    | "tako can't read ~/code/api: permission denied", with **Try again**           |
+| Text search fails                                  | "tako can't search text: " and the error, with **Try again**                  |
+| Text search has no link to `takod`                 | "Waiting for takod…". It searches again when the link is back                 |
 
 ## Options
 
@@ -541,6 +563,19 @@ The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` wi
 
 Also measured, as targets and not as a gate: completion shows within 100 ms of the key, and the list of uses within 300 ms, once the server is ready.
 
+**Text search** ran on an M4 Pro on 2026-12-23, next to other builds. The fastest of five runs in `takod`, from the start of the search:
+
+| Folder                                  | Text                   | First result | End   |
+| --------------------------------------- | ---------------------- | ------------ | ----- |
+| tako's repo, 1,800 files                | "PalettePanel"         | 4 ms         | 41 ms |
+| tako's repo, 1,800 files                | No match               | -            | 39 ms |
+| The source of many crates, 73,000 files | "fn main", 1,000 lines | 2 ms         | 0.5 s |
+| The source of many crates, 73,000 files | No match               | -            | 1.7 s |
+
+- `cargo run --release -p takod --example text-search-speed -- <folder> <text>` prints these times.
+- **One thread lists the files,** so the results are always in the same order. That takes most of the time in a very large folder: `rg` lists them in any order, and took 0.5 s for the last row.
+- **Typing never waits for the search.** `make check-typing` types in text search while 1,000 new lines arrive after each key. A key took 0.5 ms, and 0.7 ms at the 99th percentile. 1,000 lines took 1.3 ms to show.
+
 **Memory.** rust-analyzer needs 2.6 to 5.1 GB on tako's repo. TDD 0012 limits how many run. These features add no server.
 
 ### Security and privacy
@@ -548,7 +583,8 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 - **Nothing here starts a program,** except `rustfmt` through rust-analyzer. The rules for that are in TDD 0012.
 - **A server's edit is untrusted data.** The checks in [Edits from the server](#edits-from-the-server) hold for every one.
 - **tako never runs a server's command.**
-- **Nothing leaves your Mac.** Logs hold kinds, counts, and times, and never code.
+- **Nothing leaves your Mac.** Logs hold kinds, counts, and times, and never code. They never hold what you search for, or what it finds.
+- **Text search stays in the session's folders.** It takes a session, not a path. It opens each file without following a link, also when a file becomes one during the search.
 - **Your changes need no permission prompt.** You make them, not an arm.
 
 ### Tests
@@ -561,7 +597,7 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 - **Unit, completion:** filter, ranking, the cap, and what opens the list, also in a blank.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
-- **Text search:** the same matches as `rg` on a sample repo, plus a match in unsaved text.
+- **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
 - **On a real Mac,** in `make test-mac`, with both real servers: uses, Cmd+click and F12 on a definition and on a use, a rename over two files from a use and from the definition, a quick fix, and a format.
 
 ## Plan

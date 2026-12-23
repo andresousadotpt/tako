@@ -226,10 +226,7 @@ impl Preview {
     }
 
     fn open(&mut self, repo: &str, file: &str, line: u32) {
-        let file = OpenInEditor {
-            path: self.files.path(repo, file),
-            line: Some(line),
-        };
+        let file = OpenInEditor::at_line(self.files.path(repo, file), line);
         self.update(|workspace, window, cx| {
             workspace
                 .session_view()

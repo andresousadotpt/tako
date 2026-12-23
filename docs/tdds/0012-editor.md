@@ -345,7 +345,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 - **Buttons** match the case, match whole words, and open **Replace** and **Replace All**.
 - **A replace is an edit like any other.** The text is unsaved until you save it.
 - **A read-only file** has no replace.
-- **⇧⌘F does nothing yet.** The library uses it to open replace. tako turns that off, since [TDD 0015](0015-code-intelligence.md) gives the key to text search.
+- **⇧⌘F opens [text search](0015-code-intelligence.md#text-search)** in the command palette. The library uses it to open replace, so tako turns that off.
 
 ### Language servers
 

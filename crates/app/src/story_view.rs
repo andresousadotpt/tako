@@ -355,7 +355,7 @@ impl StoryView {
         if let Some(file) = self.list.file(key) {
             cx.emit(OpenInEditor {
                 path: file.worktree.join(&file.changed.path),
-                line: None,
+                at: None,
             });
         }
     }

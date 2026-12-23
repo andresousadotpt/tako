@@ -54,9 +54,10 @@ fn open(
 ) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) {
     move |_, window, cx| {
         cx.stop_propagation();
-        let file = OpenInEditor {
-            path: path.clone(),
-            line,
+        let path = path.clone();
+        let file = match line {
+            Some(line) => OpenInEditor::at_line(path, line),
+            None => OpenInEditor { path, at: None },
         };
         view.update(cx, |view, cx| view.open_file(file, window, cx))
             .ok();

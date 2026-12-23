@@ -378,6 +378,16 @@ impl Workspace {
         }
     }
 
+    pub fn search_text(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.palette.is_none() {
+            self.open_palette(window, cx);
+        }
+        if let Some(palette) = &self.palette {
+            let palette = palette.view.clone();
+            palette.update(cx, |palette, cx| palette.search_text(window, cx));
+        }
+    }
+
     fn has_a_question(&self, cx: &Context<Workspace>) -> bool {
         let pane = self.session_view.read(cx).side_pane().read(cx);
         self.delete_session.read(cx).has_dialog()
@@ -463,11 +473,11 @@ impl Workspace {
             PaletteEvent::PickTaskFolder { text } => self.pick_task_folder(text, window, cx),
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
-            PaletteEvent::OpenFile(PickedFile { session, path }) => {
+            PaletteEvent::OpenFile(PickedFile { session, path, at }) => {
                 self.go_to(Selection::Session(session.clone()), window, cx);
                 let file = OpenInEditor {
                     path: path.clone(),
-                    line: None,
+                    at: *at,
                 };
                 self.session_view
                     .update(cx, |view, cx| view.open_file_once_loaded(file, window, cx));

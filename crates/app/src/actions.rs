@@ -34,6 +34,7 @@ actions!(
         StopSessionArms,
         DeleteShownSession,
         ToggleCommandPalette,
+        SearchText,
         StopAllAndQuit,
         InstallCli,
         CopyFromTerminal,
@@ -54,6 +55,7 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-k", ToggleCommandPalette, None),
+        KeyBinding::new("shift-cmd-f", SearchText, None),
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
         KeyBinding::new("cmd-t", OpenInTerminal, Some(OUTSIDE_THE_EDITOR)),
         KeyBinding::new("cmd-c", Copy, Some("Workspace")),
@@ -83,6 +85,7 @@ pub fn register(cx: &mut App) {
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
+    cx.on_action(|_: &SearchText, cx| shell::search_text(cx));
     cx.on_action(|_: &Quit, cx| shell::quit(cx));
     cx.on_action(|_: &StopAllAndQuit, cx| shell::stop_all_and_quit(cx));
     cx.on_action(|_: &InstallCli, cx| shell::install_cli(cx));

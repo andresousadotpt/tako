@@ -22,8 +22,8 @@ use crate::theme::{TakoTheme, hsla};
 use crate::workspace::{Selection, Workspace};
 use tako_protocol::types::SessionId;
 
-struct AnotherApp {
-    panel: Entity<PalettePanel>,
+pub(super) struct AnotherApp {
+    pub(super) panel: Entity<PalettePanel>,
 }
 
 impl Render for AnotherApp {

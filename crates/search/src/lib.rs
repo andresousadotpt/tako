@@ -1,6 +1,11 @@
+mod shown_line;
+pub mod text;
+
 use std::cmp::Reverse;
 
 use frizbee::{CaseMatching, Config, Matcher, Pattern, Scoring, SortStrategy};
+
+pub use shown_line::ShownLine;
 
 const MAX_THREADS: usize = 4;
 const START_BONUS: u32 = 1 << 16;

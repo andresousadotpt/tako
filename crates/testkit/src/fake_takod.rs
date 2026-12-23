@@ -12,7 +12,10 @@ use tako_protocol::arm::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::diff::FileDiff;
-use tako_protocol::file::{FileFindParams, FileFindResult};
+use tako_protocol::file::{
+    FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
+    TextFound, TextSearchId,
+};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
     FilePlace, FileSymbol, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
@@ -79,6 +82,7 @@ struct State {
     total_places: Option<usize>,
     same_symbol: Vec<TextSpan>,
     symbols: Vec<FileSymbol>,
+    text_searches: u64,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -273,6 +277,25 @@ impl FakeTakod {
         self.deliver(Incoming::Notification(Notification::new(method, params)));
     }
 
+    pub fn newest_text_search(&self) -> TextSearchId {
+        TextSearchId(self.state().text_searches)
+    }
+
+    pub fn find_text(&self, files: Vec<FileWithText>) {
+        self.tell_text_found(TextFound {
+            search: self.newest_text_search(),
+            files,
+            searching: Vec::new(),
+            failed: Vec::new(),
+            cut_short: false,
+            done: true,
+        });
+    }
+
+    pub fn tell_text_found(&self, found: TextFound) {
+        self.notify_app(method::FILE_TEXT_FOUND, Some(json!(found)));
+    }
+
     pub fn close(&self) {
         self.deliver(Incoming::Closed);
     }
@@ -369,6 +392,19 @@ impl Takod for FakeTakod {
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError> {
         self.answer(method::FILE_FIND, json!(params), || {
             Ok(FileFindResult::default())
+        })
+    }
+
+    fn search_text(
+        &self,
+        params: &FileSearchTextParams,
+    ) -> Result<FileSearchTextResult, CallError> {
+        self.answer(method::FILE_SEARCH_TEXT, json!(params), || {
+            let mut state = self.state();
+            state.text_searches += 1;
+            Ok(FileSearchTextResult {
+                search: TextSearchId(state.text_searches),
+            })
         })
     }
 

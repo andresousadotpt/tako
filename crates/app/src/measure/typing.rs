@@ -85,10 +85,7 @@ async fn open_file(
     editor: &Entity<EditorView>,
     cx: &mut AsyncApp,
 ) -> Measured {
-    let file = OpenInEditor {
-        path: file.to_path_buf(),
-        line: Some(middle_line(file)?),
-    };
+    let file = OpenInEditor::at_line(file.to_path_buf(), middle_line(file)?);
     window
         .update(cx, |editor, window, cx| {
             window.activate_window();

@@ -1,3 +1,4 @@
+use std::iter;
 use std::rc::Rc;
 
 use gpui::{
@@ -610,7 +611,7 @@ fn places(cx: &App) -> Div {
         let line = PlaceLine {
             number: number.into(),
             text: text.into(),
-            name: start..start + "sleep".len(),
+            lit: iter::once(start..start + "sleep".len()).collect(),
             colors: Vec::new(),
             is_picked,
         };

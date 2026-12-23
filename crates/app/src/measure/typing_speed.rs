@@ -144,10 +144,7 @@ impl Screen {
         };
         screen.settle();
         let session = Selection::Session(SessionId(SAMPLE_SESSION.to_string()));
-        let opened = OpenInEditor {
-            path: file.to_path_buf(),
-            line: Some(middle_line(file).unwrap()),
-        };
+        let opened = OpenInEditor::at_line(file.to_path_buf(), middle_line(file).unwrap());
         screen
             .cx
             .update(|cx| window.update(cx, |workspace, _, cx| workspace.select(session, cx)))

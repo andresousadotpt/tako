@@ -35,6 +35,11 @@ pub struct UnsavedFile {
     pub path: SharedString,
 }
 
+pub struct YourText {
+    pub real_path: PathBuf,
+    pub text: Rope,
+}
+
 pub enum Conflict {
     Changed(Box<DiskText>),
     NotText,

@@ -1,7 +1,11 @@
+use std::iter;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{Modifiers, MouseButton, VisualTestContext, WindowHandle, point, px};
+
+use tako_protocol::file::{FileWithText, LineWithText};
+use tako_protocol::language_server::TextPlace;
 
 use super::*;
 use crate::editor::question::Leaving;
@@ -325,4 +329,53 @@ fn an_action_waits_behind_a_question_in_the_window(cx: &mut TestAppContext) {
     app.press_the_shortcut(cx);
     app.run("Add a folder", cx);
     assert!(!cx.did_prompt_for_paths());
+}
+
+#[gpui::test]
+fn text_search_works_in_the_panel_and_opens_the_match_in_the_window(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().canonicalize().unwrap();
+    std::fs::write(folder.join("net.ts"), "one\nretry\n").unwrap();
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("api", &folder.display().to_string())]);
+    let mut info = crate::ui_tests::api_session(vec![]);
+    info["folders"] = json!([folder]);
+    takod.set_reply(method::SESSION_GET, info);
+    let app = OverAnotherApp::with_the_window_closed(takod, cx);
+    app.run("Text search", cx);
+    assert!(app.is_open(cx));
+    assert!(!window_is_open(cx));
+    app.type_text("retry", cx);
+    let at = TextPlace { line: 1, column: 0 };
+    app.harness.takod.find_text(vec![FileWithText {
+        folder: folder.clone(),
+        path: PathBuf::from("net.ts"),
+        repo: None,
+        matches: vec![LineWithText::new(at, "retry".to_string(), iter::once(0..5))],
+    }]);
+    cx.run_until_parked();
+    app.press("enter", cx);
+    assert!(!app.is_open(cx));
+    let caret = app
+        .harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            let editor = workspace.session_view().read(cx).editor().read(cx);
+            let file = editor.shown_file()?;
+            Some(file.text.read(cx).cursor_position().line)
+        })
+        .unwrap();
+    assert_eq!(caret, Some(1));
+}
+
+#[gpui::test]
+fn the_key_of_text_search_keeps_the_panel_and_its_text(cx: &mut TestAppContext) {
+    let app = OverAnotherApp::with_the_window_open(two_sessions(), cx);
+    app.type_text("retry", cx);
+    app.press("cmd-shift-f", cx);
+    assert!(app.is_open(cx));
+    assert!(!is_open(&app.harness, cx));
+    assert_eq!(app.read(cx, |palette, cx| palette.query(cx)), "retry");
+    let asked = app.harness.takod.sent(method::FILE_SEARCH_TEXT);
+    assert_eq!(asked.last().unwrap()["limit"], json!(1000));
 }

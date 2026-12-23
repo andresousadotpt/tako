@@ -42,6 +42,11 @@ impl PalettePanel {
         }
     }
 
+    pub fn search_text(&self, window: &mut Window, cx: &mut Context<PalettePanel>) {
+        self.view
+            .update(cx, |palette, cx| palette.search_text(window, cx));
+    }
+
     #[cfg(test)]
     pub fn view(&self) -> &Entity<PaletteView> {
         &self.view

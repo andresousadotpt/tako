@@ -6,7 +6,7 @@ use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, Sessio
 use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
 use crate::diff::FileDiff;
-use crate::file::{FileFindParams, FileFindResult};
+use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
@@ -51,6 +51,8 @@ pub trait Takod: Send + Sync {
     fn list_repos(&self) -> Result<RepoListResult, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError>;
+    fn search_text(&self, params: &FileSearchTextParams)
+    -> Result<FileSearchTextResult, CallError>;
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError>;
     fn open_new_session(
         &self,
@@ -198,6 +200,13 @@ impl Takod for Client {
 
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError> {
         Client::find_files(self, params)
+    }
+
+    fn search_text(
+        &self,
+        params: &FileSearchTextParams,
+    ) -> Result<FileSearchTextResult, CallError> {
+        Client::search_text(self, params)
     }
 
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {

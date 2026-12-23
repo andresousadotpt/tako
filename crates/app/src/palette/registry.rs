@@ -5,12 +5,14 @@ use tako_protocol::agent::PermissionMode;
 use crate::delete_session::question::STOP_ITS_ARMS_FIRST;
 use crate::editor::palette_actions as editor;
 use crate::open_in_terminal::labels::START_AN_ARM_FIRST;
+use crate::palette::text_search;
 use crate::{appearance, delete_session, labels, session_header, shell, workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
     Always,
     AWindowIsOpen,
+    HasFilesToSearch,
     TakesAFolder,
     HasAnArm,
     ArmRunning,
@@ -42,11 +44,12 @@ pub struct PaletteAction {
     pub action: fn() -> Box<dyn Action>,
 }
 
-const LISTS: [&[PaletteAction]; 6] = [
+const LISTS: [&[PaletteAction]; 7] = [
     workspace::PALETTE_ACTIONS,
     session_header::PALETTE_ACTIONS,
     delete_session::PALETTE_ACTIONS,
     editor::PALETTE_ACTIONS,
+    text_search::PALETTE_ACTIONS,
     appearance::PALETTE_ACTIONS,
     shell::PALETTE_ACTIONS,
 ];
@@ -66,6 +69,7 @@ pub struct Now {
     pub window_open: bool,
     pub on_new_session_page: bool,
     pub session_open: bool,
+    pub has_files_to_search: bool,
     pub has_an_arm: bool,
     pub arm_running: bool,
     pub arm_works: bool,
@@ -102,7 +106,10 @@ impl When {
         if !now.linked {
             return Some(labels::WAITING_FOR_TAKOD.to_string());
         }
-        if !now.session_open {
+        if self == When::HasFilesToSearch && now.has_files_to_search {
+            return None;
+        }
+        if !now.session_open || self == When::HasFilesToSearch {
             return Some(labels::OPEN_A_SESSION_FIRST.to_string());
         }
         match self {

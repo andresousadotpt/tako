@@ -47,6 +47,7 @@ pub mod pull_requests;
 pub mod right_pane;
 mod start_again;
 mod terminal;
+mod text_search;
 mod trust;
 
 const MOCKUPS: &str = "../../design/previews";

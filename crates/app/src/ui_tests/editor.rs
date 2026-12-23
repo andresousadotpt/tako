@@ -155,7 +155,7 @@ impl Repo {
     }
 
     fn open_path(&self, path: PathBuf, cx: &mut TestAppContext) {
-        let file = OpenInEditor { path, line: None };
+        let file = OpenInEditor { path, at: None };
         self.harness
             .window(cx)
             .update(cx, |workspace, window, cx| {

@@ -1,5 +1,7 @@
 mod frames;
 pub mod keys;
+#[cfg(all(test, target_os = "macos"))]
+mod palette_typing_speed;
 pub mod start;
 pub mod terminal;
 pub mod typing;

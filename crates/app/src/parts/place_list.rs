@@ -31,7 +31,7 @@ const HOW_TO_OPEN: &str = "↵ open";
 pub struct PlaceLine {
     pub number: SharedString,
     pub text: SharedString,
-    pub name: Range<usize>,
+    pub lit: Vec<Range<usize>>,
     pub colors: Vec<(Range<usize>, HighlightStyle)>,
     pub is_picked: bool,
 }
@@ -186,6 +186,12 @@ pub fn file_row(
 }
 
 pub fn place_row(line: PlaceLine, cx: &App) -> Div {
+    row_box(line.number.clone(), line.is_picked, cx, |row| {
+        fill_with_code(row, &line, cx)
+    })
+}
+
+pub fn fill_with_code(row: Div, line: &PlaceLine, cx: &App) -> Div {
     let palette = cx.palette();
     let part = |range: Range<usize>| {
         let colors = line.colors.iter().filter_map(|(colored, style)| {
@@ -195,14 +201,11 @@ pub fn place_row(line: PlaceLine, cx: &App) -> Div {
         let text = line.text.get(range.clone()).unwrap_or_default();
         StyledText::new(text.to_string()).with_highlights(colors.collect::<Vec<_>>())
     };
-    row_box(line.number.clone(), line.is_picked, cx, |row| {
-        row.child(
-            div()
-                .flex_none()
-                .ml(px(CODE_STARTS_AT - LINE_NUMBER_ENDS_AT))
-                .child(part(0..line.name.start)),
-        )
-        .children((!line.name.is_empty()).then(|| {
+    let mut done = 0;
+    let mut parts = Vec::new();
+    for lit in line.lit.iter().filter(|lit| !lit.is_empty()) {
+        parts.push(div().flex_none().child(part(done..lit.start)));
+        parts.push(
             div()
                 .flex()
                 .flex_none()
@@ -212,16 +215,23 @@ pub fn place_row(line: PlaceLine, cx: &App) -> Div {
                 .px(px(1.))
                 .rounded(px(3.))
                 .bg(hsla(palette.ice_strong))
-                .child(part(line.name.clone()))
-        }))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(part(line.name.end..line.text.len())),
-        )
-    })
+                .child(part(lit.clone())),
+        );
+        done = lit.end;
+    }
+    row.child(
+        div()
+            .flex_none()
+            .w(px(CODE_STARTS_AT - LINE_NUMBER_ENDS_AT)),
+    )
+    .children(parts)
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .child(part(done..line.text.len())),
+    )
 }
 
 pub fn row_box(
@@ -232,29 +242,8 @@ pub fn row_box(
 ) -> Div {
     let palette = cx.palette();
     let hover = hsla(palette.nav_highlight);
-    let number_color = if is_picked {
-        palette.label
-    } else {
-        palette.muted
-    };
-    let row = div()
-        .flex()
-        .items_center()
-        .size_full()
-        .rounded(px(6.))
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_role(TextRole::Mono, cx)
-        .text_color(hsla(palette.text))
-        .child(
-            div()
-                .flex_none()
-                .w(px(LINE_NUMBER_ENDS_AT - BESIDE_THE_PICKED_ROW))
-                .text_right()
-                .text_color(hsla(number_color))
-                .child(number),
-        );
-    let row = fill(row);
+    let number_width = LINE_NUMBER_ENDS_AT - BESIDE_THE_PICKED_ROW;
+    let row = fill(numbered_row(number, number_width, is_picked, cx));
     let row = if is_picked {
         row.bg(hsla(palette.fill))
     } else {
@@ -266,6 +255,32 @@ pub fn row_box(
         .px(px(BESIDE_THE_PICKED_ROW))
         .cursor_pointer()
         .child(row)
+}
+
+pub fn numbered_row(number: SharedString, number_width: f32, is_picked: bool, cx: &App) -> Div {
+    let palette = cx.palette();
+    let number_color = if is_picked {
+        palette.label
+    } else {
+        palette.muted
+    };
+    div()
+        .flex()
+        .items_center()
+        .size_full()
+        .rounded(px(6.))
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_role(TextRole::Mono, cx)
+        .text_color(hsla(palette.text))
+        .child(
+            div()
+                .flex_none()
+                .w(px(number_width))
+                .text_right()
+                .text_color(hsla(number_color))
+                .child(number),
+        )
 }
 
 pub fn scrolling_rows(

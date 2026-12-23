@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"file.search_text","params":{"case":true,"limit":null,"pattern":false,"query":"withRetry","session":"api","skip":["/Users/example/repos/api/src/sync/queue.ts"],"word":false}}

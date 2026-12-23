@@ -1,4 +1,5 @@
 mod lists;
+pub mod text_search;
 mod walk;
 
 use std::path::{Path, PathBuf};

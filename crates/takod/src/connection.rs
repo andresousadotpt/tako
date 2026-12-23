@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
+use tako_protocol::file::FileSearchTextResult;
 use tako_protocol::frame::{Frame, FrameError, MAX_LINE_BYTES};
 use tako_protocol::terminal::AppCheckCode;
 use tako_protocol::types::{
@@ -46,6 +47,7 @@ use crate::storage;
 use crate::story_methods;
 use crate::task_methods;
 use crate::terminal_methods::{self, AttachRequest};
+use crate::text_search_methods::TextSearches;
 use crate::trust_methods;
 use crate::worktree_methods;
 
@@ -78,6 +80,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
             daemon.config().app_rule.clone(),
             Arc::clone(&daemon.config().system_protection),
         ),
+        text_searches: TextSearches::default(),
     };
     let attach = connection.run(&mut reader).await;
     attach_methods::unlock_ended(&daemon);
@@ -141,6 +144,7 @@ struct Connection {
     outbox: Outbox,
     phase: Phase,
     gate: AppGate,
+    text_searches: TextSearches,
 }
 
 impl Connection {
@@ -297,6 +301,7 @@ impl Connection {
                 id,
                 file_methods::find(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::FILE_SEARCH_TEXT => self.search_text(id, params),
             method::FILEVAULT_CHECK => {
                 self.reply_later(id, storage::check_filevault(Arc::clone(&self.daemon)))
             }
@@ -590,6 +595,21 @@ impl Connection {
             }
             Err(error) => self.reply::<Empty>(id, Err(error)),
         }
+    }
+
+    fn search_text(&mut self, id: u64, params: Option<&Value>) {
+        let search = match self.text_searches.next(&self.daemon, params) {
+            Ok(search) => search,
+            Err(error) => return self.reply::<Empty>(id, Err(error)),
+        };
+        let outbox = self.outbox.clone();
+        tokio::task::spawn_blocking(move || match search.compile() {
+            Ok(search) => {
+                send_reply(&outbox, id, Ok(FileSearchTextResult { search: search.id }));
+                search.run(&outbox);
+            }
+            Err(error) => send_reply::<Empty>(&outbox, id, Err(error)),
+        });
     }
 
     fn show_then_reply(&self, id: u64, session: SessionId) {
