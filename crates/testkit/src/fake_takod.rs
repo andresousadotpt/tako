@@ -12,6 +12,12 @@ use tako_protocol::arm::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::diff::FileDiff;
+use tako_protocol::language_server::{
+    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerStartParams,
+};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
@@ -269,6 +275,13 @@ impl FakeTakod {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn no_language_server(path: &Path) -> CallError {
+    CallError::Rpc(RpcError::not_found(
+        "language server",
+        &path.display().to_string(),
+    ))
 }
 
 impl Takod for FakeTakod {
@@ -660,6 +673,76 @@ impl Takod for FakeTakod {
     fn close_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
         let params = json!({"terminal": terminal});
         self.answer(method::TERMINAL_CLOSE, params, || Ok(Empty {}))
+    }
+
+    fn open_text(&self, params: &LanguageServerOpenParams) -> Result<LanguageServer, CallError> {
+        self.answer(method::LANGUAGE_SERVER_OPEN, json!(params), || {
+            Err(no_language_server(&params.path))
+        })
+    }
+
+    fn edit_text(&self, params: &LanguageServerEditParams) -> Result<Empty, CallError> {
+        self.answer(method::LANGUAGE_SERVER_EDIT, json!(params), || Ok(Empty {}))
+    }
+
+    fn text_saved(&self, path: &Path) -> Result<Empty, CallError> {
+        self.answer(method::LANGUAGE_SERVER_SAVE, json!({"path": path}), || {
+            Ok(Empty {})
+        })
+    }
+
+    fn close_text(&self, path: &Path) -> Result<Empty, CallError> {
+        self.answer(method::LANGUAGE_SERVER_CLOSE, json!({"path": path}), || {
+            Ok(Empty {})
+        })
+    }
+
+    fn find_places(
+        &self,
+        params: &LanguageServerPlacesParams,
+    ) -> Result<LanguageServerPlaces, CallError> {
+        self.answer(method::LANGUAGE_SERVER_PLACES, json!(params), || {
+            Ok(LanguageServerPlaces {
+                version: params.version,
+                places: Vec::new(),
+            })
+        })
+    }
+
+    fn hover(&self, params: &LanguageServerHoverParams) -> Result<LanguageServerHover, CallError> {
+        self.answer(method::LANGUAGE_SERVER_HOVER, json!(params), || {
+            Ok(LanguageServerHover {
+                version: params.version,
+                text: None,
+            })
+        })
+    }
+
+    fn language_server_choices(
+        &self,
+        params: &LanguageServerChoicesParams,
+    ) -> Result<LanguageServerChoices, CallError> {
+        self.answer(method::LANGUAGE_SERVER_CHOICES, json!(params), || {
+            Err(no_language_server(&params.path))
+        })
+    }
+
+    fn choose_language_server(
+        &self,
+        params: &LanguageServerChooseParams,
+    ) -> Result<LanguageServer, CallError> {
+        self.answer(method::LANGUAGE_SERVER_CHOOSE, json!(params), || {
+            Err(no_language_server(&params.path))
+        })
+    }
+
+    fn start_language_server(
+        &self,
+        params: &LanguageServerStartParams,
+    ) -> Result<LanguageServer, CallError> {
+        self.answer(method::LANGUAGE_SERVER_START, json!(params), || {
+            Err(no_language_server(&params.worktree))
+        })
     }
 
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {

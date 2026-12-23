@@ -6,6 +6,12 @@ use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, Sessio
 use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
 use crate::diff::FileDiff;
+use crate::language_server::{
+    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerStartParams,
+};
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
@@ -129,6 +135,27 @@ pub trait Takod: Send + Sync {
     fn set_terminal_colors(&self, colors: &TerminalColors) -> Result<Empty, CallError>;
     fn clear_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError>;
     fn close_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError>;
+    fn open_text(&self, params: &LanguageServerOpenParams) -> Result<LanguageServer, CallError>;
+    fn edit_text(&self, params: &LanguageServerEditParams) -> Result<Empty, CallError>;
+    fn text_saved(&self, path: &Path) -> Result<Empty, CallError>;
+    fn close_text(&self, path: &Path) -> Result<Empty, CallError>;
+    fn find_places(
+        &self,
+        params: &LanguageServerPlacesParams,
+    ) -> Result<LanguageServerPlaces, CallError>;
+    fn hover(&self, params: &LanguageServerHoverParams) -> Result<LanguageServerHover, CallError>;
+    fn language_server_choices(
+        &self,
+        params: &LanguageServerChoicesParams,
+    ) -> Result<LanguageServerChoices, CallError>;
+    fn choose_language_server(
+        &self,
+        params: &LanguageServerChooseParams,
+    ) -> Result<LanguageServer, CallError>;
+    fn start_language_server(
+        &self,
+        params: &LanguageServerStartParams,
+    ) -> Result<LanguageServer, CallError>;
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError>;
     fn listen(&self, listener: Listener);
 }
@@ -369,6 +396,54 @@ impl Takod for Client {
 
     fn close_terminal(&self, terminal: &TerminalId) -> Result<Empty, CallError> {
         Client::close_terminal(self, terminal)
+    }
+
+    fn open_text(&self, params: &LanguageServerOpenParams) -> Result<LanguageServer, CallError> {
+        Client::open_text(self, params)
+    }
+
+    fn edit_text(&self, params: &LanguageServerEditParams) -> Result<Empty, CallError> {
+        Client::edit_text(self, params)
+    }
+
+    fn text_saved(&self, path: &Path) -> Result<Empty, CallError> {
+        Client::text_saved(self, path)
+    }
+
+    fn close_text(&self, path: &Path) -> Result<Empty, CallError> {
+        Client::close_text(self, path)
+    }
+
+    fn find_places(
+        &self,
+        params: &LanguageServerPlacesParams,
+    ) -> Result<LanguageServerPlaces, CallError> {
+        Client::find_places(self, params)
+    }
+
+    fn hover(&self, params: &LanguageServerHoverParams) -> Result<LanguageServerHover, CallError> {
+        Client::hover(self, params)
+    }
+
+    fn language_server_choices(
+        &self,
+        params: &LanguageServerChoicesParams,
+    ) -> Result<LanguageServerChoices, CallError> {
+        Client::language_server_choices(self, params)
+    }
+
+    fn choose_language_server(
+        &self,
+        params: &LanguageServerChooseParams,
+    ) -> Result<LanguageServer, CallError> {
+        Client::choose_language_server(self, params)
+    }
+
+    fn start_language_server(
+        &self,
+        params: &LanguageServerStartParams,
+    ) -> Result<LanguageServer, CallError> {
+        Client::start_language_server(self, params)
     }
 
     fn respond(&self, id: u64, outcome: Outcome) -> Result<(), CallError> {
