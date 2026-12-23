@@ -16,3 +16,4 @@ Exports of the page "11 Scale" in [mockups.figcraft](../../mockups.figcraft). Th
 12. [94-palette-folder-states.png](94-palette-folder-states.png): edge case: the folder list as you type, no match, a picked folder, and no session yet
 13. [111-palette-gray-actions.png](111-palette-gray-actions.png): edge case: actions that can't run now, each with its reason
 14. [191-palette-file-states.png](191-palette-file-states.png): edge case: the first file search still runs, `takod` can't search, and a file that is gone
+15. [193-palette-large-folder.png](193-palette-large-folder.png): edge case: a folder has more than 500,000 files, so tako searches only some of them

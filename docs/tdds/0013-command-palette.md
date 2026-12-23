@@ -393,9 +393,7 @@ Each step ships on its own and leaves tako working. All are #40.
 
 ## Open
 
-This needs a mockup before a step can build it:
-
-- **A folder with more than 500,000 files.** tako stops there, and the Files group says that the list isn't complete.
+One mockup waits for approval in [fixes.md](../../design/fixes.md#waiting-for-approval): [screen 193](../../design/previews/scale/193-palette-large-folder.png), for a folder with more than 500,000 files.
 
 What @andresousadotpt decided on 2026-12-23, with screen 191:
 
