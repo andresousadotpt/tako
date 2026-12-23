@@ -43,6 +43,7 @@ impl ThreadRows {
             TaskRow::Prompt(text) => Some(you(text.clone(), cx)),
             TaskRow::Loop => view.read(cx).loop_line(cx),
             TaskRow::Compares => Some(view.read(cx).compare_cards().clone().into_any_element()),
+            TaskRow::Summary => Some(view.read(cx).summary().clone().into_any_element()),
             TaskRow::Plan => Some(view.read(cx).plan_card().clone().into_any_element()),
         }
     }

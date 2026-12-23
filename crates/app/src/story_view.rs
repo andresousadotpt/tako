@@ -38,6 +38,7 @@ use crate::parts::pinned::pinned_to_the_left;
 use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, side_effect_row};
 use crate::parts::story_why::why_row;
 use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
+use crate::pull_requests::merge_order::{self, Chip, merge_order};
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
 use crate::story_files::{self, ChangedRow, ChangedRows, FileContent, LineKind, TextDiff};
@@ -58,6 +59,7 @@ pub struct StoryView {
     story: ReadStory,
     opened: HashSet<SharedString>,
     order: StoryOrder,
+    chips: Vec<Chip>,
     contents: HashMap<SharedString, ReadContent>,
     reading: HashMap<SharedString, u64>,
     rows: ChangedRows,
@@ -144,6 +146,7 @@ impl StoryView {
             story: ReadStory::default(),
             opened: HashSet::new(),
             order: StoryOrder::default(),
+            chips: Vec::new(),
             contents: HashMap::new(),
             reading: HashMap::new(),
             rows: ChangedRows::default(),
@@ -185,6 +188,7 @@ impl StoryView {
         self.story = ReadStory::default();
         self.opened.clear();
         self.order = StoryOrder::default();
+        self.chips.clear();
         self.show_files(Reading::Start, cx);
     }
 
@@ -446,6 +450,7 @@ impl StoryView {
             self.change_list(list, cx);
             cx.notify();
         }
+        self.sync_merge_order(cx);
         self.read_story(cx);
     }
 
@@ -471,6 +476,31 @@ impl StoryView {
             })
         };
         self.pins.placed = self.pins.wanted.iter().filter_map(place).collect();
+    }
+
+    #[cfg(test)]
+    pub fn chips(&self) -> &[Chip] {
+        &self.chips
+    }
+
+    fn sync_merge_order(&mut self, cx: &mut Context<StoryView>) {
+        let chips = self.chips_now(cx);
+        if chips != self.chips {
+            self.chips = chips;
+            self.change_order(cx);
+            cx.notify();
+        }
+    }
+
+    fn chips_now(&self, cx: &App) -> Vec<Chip> {
+        let flow = self
+            .session
+            .as_ref()
+            .and_then(|session| self.connection.read(cx).push_flow(session));
+        match (flow, self.info(cx)) {
+            (Some(flow), Some(info)) => merge_order::chips(flow, info),
+            _ => Vec::new(),
+        }
     }
 
     fn shows_the_story(&self) -> bool {
@@ -529,6 +559,14 @@ impl StoryView {
     }
 
     fn order_now(&self, cx: &App) -> StoryOrder {
+        let mut order = self.story_order(cx);
+        if !self.chips.is_empty() && !self.list.is_empty() {
+            order.push_merge_order();
+        }
+        order
+    }
+
+    fn story_order(&self, cx: &App) -> StoryOrder {
         let story = self.story.told.as_ref();
         let Some(story) = story.filter(|_| self.shows_the_story()) else {
             return StoryOrder::a_to_z(&self.list);
@@ -878,6 +916,7 @@ impl StoryView {
                 self.opens_on_click(row, key, cx)
             }
             Some(Row::Entry { entry, fold }) => self.render_entry(key, entry, *fold, window, cx),
+            Some(Row::MergeOrder) => merge_order(&self.chips, cx).into_any_element(),
             None => div().into_any_element(),
         };
         div()

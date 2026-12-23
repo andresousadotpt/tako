@@ -1,0 +1,375 @@
+use tako_protocol::git_host::HostType;
+use tako_protocol::pull_request::{LfsServer, PushPlace, SendStep};
+
+use super::listed;
+
+pub const WRITE_IT_YOURSELF: &str = "Write the PR summary yourself";
+pub const SAY_WHAT_CHANGED: &str =
+    "Say what changed and why, in your words. tako checks it against the diff.";
+pub const NEEDS_PROTECTION: &str = "You can write it when System Integrity Protection is on.";
+pub const ASK_ABOUT_THE_DIFF: &str = "Ask about the diff…";
+pub const SUMMARY_TO_WRITE: &str = "PR summary to write";
+pub const ASKS_IN_EVERY_MODE: &str = "Asks in every mode";
+pub const HOOKS_ARE_OFF: &str = "Git hooks are off, because an arm can change them.";
+pub const WRITE_THE_SUMMARY_FIRST: &str = "Write the PR summary first. It goes into every PR.";
+pub const CHECK_A_REPO: &str = "Check at least one repo.";
+pub const PROTECTION_IS_OFF: &str = "Pushes need System Integrity Protection, and it's off on this Mac. Without it, tako can't tell its own app from another program. Turn it on in macOS Recovery.";
+pub const HOW_TO_TURN_IT_ON: &str = "How to turn it on ↗";
+pub const SHOW_THE_CHANGES: &str = "Show the changes";
+pub const REVIEW_AGAIN: &str = "Review again";
+pub const PUSH_ANYWAY: &str = "Push anyway";
+pub const COPY: &str = "Copy";
+pub const INSTALL_IT: &str = "Install it, then try again. Your summary is saved.";
+pub const RUN_IT_IN_A_TERMINAL: &str =
+    "Run this in a terminal, then try again. Your summary is saved.";
+pub const LARGE_FILES: &str =
+    "Git LFS keeps large files on a server, and only links to them in git.";
+pub const LINKS_ARE_MISSING: &str = "The PRs are open, but the links are missing";
+pub const MERGE_IN_THIS_ORDER: &str = "Merge in this order";
+pub const EACH_PR_LINKS_THE_OTHERS: &str = "Each PR links the others";
+
+pub const COMMITTED: &str = "Committed";
+pub const COMMITTED_NOT_PUSHED: &str = "Committed, not pushed yet";
+pub const PUSHED: &str = "Pushed";
+pub const CHANGED: &str = "Changed";
+pub const CHANGED_SINCE_YOU_LOOKED: &str = "Changed since you looked";
+pub const PUSH_REJECTED: &str = "Push rejected";
+pub const COMMIT_FAILED: &str = "Commit failed";
+pub const LINKS_MISSING: &str = "Links missing";
+
+const SHORT_COMMIT: usize = 7;
+
+pub fn prs(count: usize) -> String {
+    match count {
+        0 => "PRs".to_string(),
+        1 => "1 PR".to_string(),
+        count => format!("{count} PRs"),
+    }
+}
+
+pub fn open_prs(count: usize) -> String {
+    format!("Open {}", prs(count))
+}
+
+pub fn push_and_open(count: usize) -> String {
+    format!("Push and open {}", prs(count))
+}
+
+pub fn push_and_open_question(count: usize) -> String {
+    format!("{}?", push_and_open(count))
+}
+
+pub fn to_approve(count: usize) -> String {
+    format!("{} to approve", prs(count))
+}
+
+pub fn opening(count: usize) -> String {
+    format!("Opening {}…", prs(count))
+}
+
+pub fn some_are_open(open: usize, count: usize) -> String {
+    format!("{open} of {} open", prs(count))
+}
+
+pub fn where_it_goes(branch: &str, project: Option<&str>, base: Option<&str>) -> String {
+    let to: Vec<&str> = project.into_iter().chain(base).collect();
+    if to.is_empty() {
+        return branch.to_string();
+    }
+    format!("{branch} → {}", to.join(" "))
+}
+
+pub fn files_to_commit(first: &str, count: usize) -> String {
+    match count {
+        1 => format!("1 file to commit: {first}"),
+        count => format!("{count} files to commit: {first} and {} more", count - 1),
+    }
+}
+
+pub fn the_branch_goes_to(place: &str) -> String {
+    format!("The branch goes to {place},")
+}
+
+pub fn not_to(place: &str) -> String {
+    format!("not {place}")
+}
+
+pub fn own_commits(count: u32, base: &str) -> String {
+    match count {
+        1 => format!("1 commit of yours isn't on {base} yet"),
+        count => format!("{count} commits of yours aren't on {base} yet"),
+    }
+}
+
+pub fn large_files(server: &LfsServer) -> Option<String> {
+    match server {
+        LfsServer::None => None,
+        LfsServer::Other { place } => Some(format!("Its large files (Git LFS) go to {place}")),
+        LfsServer::Unknown => {
+            Some("tako can't tell which server gets its large files (Git LFS)".to_string())
+        }
+    }
+}
+
+pub fn is_working_in(arm: &str, repo: &str) -> String {
+    format!(
+        "{} is working in {repo}. Wait until it's done, or stop it.",
+        with_a_capital(arm)
+    )
+}
+
+pub fn with_a_capital(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().map(|first| first.to_uppercase().to_string());
+    format!("{}{}", first.unwrap_or_default(), letters.as_str())
+}
+
+pub fn is_on_another_branch(repo: &str, branch: &str) -> String {
+    format!("{repo}'s worktree isn't on {branch}. Switch it back, or uncheck {repo}.")
+}
+
+pub fn has_several_push_urls(repo: &str) -> String {
+    format!("{repo} has more than one push URL. Keep one in git, or uncheck {repo}.")
+}
+
+pub fn look_again(repo: &str) -> String {
+    format!(
+        "{}. Look again before you push.",
+        changed_after_you_looked(repo)
+    )
+}
+
+pub fn changed_after_you_looked(what: &str) -> String {
+    format!("{what} changed after you looked at it")
+}
+
+pub fn place_of(repo: &str, place: PushPlace) -> String {
+    match place {
+        PushPlace::PushUrl => format!("{repo}'s push URL"),
+        PushPlace::LfsServer => format!("{repo}'s Git LFS server"),
+    }
+}
+
+pub fn new_place(place: PushPlace) -> &'static str {
+    match place {
+        PushPlace::PushUrl => "New push URL",
+        PushPlace::LfsServer => "New Git LFS server",
+    }
+}
+
+pub fn nothing_went_there(place: PushPlace) -> &'static str {
+    match place {
+        PushPlace::PushUrl => "Nothing went to the new URL",
+        PushPlace::LfsServer => "Nothing went to the new server",
+    }
+}
+
+pub fn needs_a_cli(host_type: HostType) -> Option<String> {
+    let cli = host_type.cli()?;
+    let host = match host_type {
+        HostType::Github => "GitHub",
+        HostType::Gitlab => "GitLab",
+        HostType::Other => return None,
+    };
+    Some(format!("tako needs {cli} to open pull requests on {host}"))
+}
+
+pub fn how_to_install(cli: &str) -> String {
+    format!("How to install {cli} ↗")
+}
+
+pub fn isnt_signed_in(cli: &str, host: &str) -> String {
+    format!("{cli} isn't signed in to {host}")
+}
+
+pub fn possible_secret_in(place: &str) -> String {
+    format!("Possible secret in {place}")
+}
+
+pub fn new_commit_of(repo: &str) -> String {
+    format!("{repo}'s new commit")
+}
+
+pub fn possible_secrets(count: usize) -> String {
+    match count {
+        1 => "Possible secret".to_string(),
+        count => format!("{count} possible secrets"),
+    }
+}
+
+pub fn possible_secrets_in_repos(count: usize, repos: usize) -> String {
+    let repos = match repos {
+        1 => "1 repo".to_string(),
+        repos => format!("{repos} repos"),
+    };
+    format!("{} in {repos}", possible_secrets(count))
+}
+
+pub fn place_of_a_secret(path: &str, line: u32, commit: Option<&str>) -> String {
+    match commit {
+        Some(commit) => {
+            let short: String = commit.chars().take(SHORT_COMMIT).collect();
+            format!("{path}, line {line}, in commit {short}")
+        }
+        None => format!("{path}, line {line}"),
+    }
+}
+
+pub fn added_line(text: &str) -> String {
+    format!("+ {text}")
+}
+
+pub fn what_to_do_with_secrets(count: usize, in_a_new_commit: bool) -> &'static str {
+    match (count, in_a_new_commit) {
+        (1, true) => "Take it out of the commit, or push if it isn't a secret.",
+        (_, true) => "Take them out of the commit, or push if they aren't secrets.",
+        (1, false) => "Remove it, or push if it isn't a secret.",
+        (_, false) => "Remove them, or push if they aren't secrets.",
+    }
+}
+
+pub fn someone_else_pushed(branch: &str, repo: &str) -> String {
+    format!("Someone else pushed to {branch} in {repo}")
+}
+
+pub fn couldnt_commit(repo: &str) -> String {
+    format!("tako couldn't commit in {repo}")
+}
+
+pub fn didnt_open(repo: &str) -> String {
+    format!("{repo}'s PR didn't open")
+}
+
+pub fn couldnt_add_the_links(repo: &str) -> String {
+    format!("tako couldn't add the links to {repo}'s PR. Try again adds only the links.")
+}
+
+pub fn cant_read_the_url(repo: &str) -> String {
+    format!("tako can't read the URL of {repo}'s PR, so it can't link it.")
+}
+
+pub fn goes_on_from(repo: &str) -> String {
+    format!("Try again goes on from {repo}.")
+}
+
+pub fn are_pushed(branches: usize) -> String {
+    match branches {
+        1 => "The branch is pushed.".to_string(),
+        2 => "Both branches are pushed.".to_string(),
+        count => format!("All {count} branches are pushed."),
+    }
+}
+
+pub fn no_pr_opens_until(branches: usize) -> String {
+    match branches {
+        1 => "No PR opens until the branch is pushed.".to_string(),
+        2 => "No PR opens until both branches are pushed.".to_string(),
+        count => format!("No PR opens until all {count} branches are pushed."),
+    }
+}
+
+pub fn never_forces_a_push(pushed: &[String], waiting: &[String], no_pr_opened: bool) -> String {
+    let mut facts = Vec::new();
+    if !pushed.is_empty() {
+        facts.push(format!("{} {} pushed", listed(pushed), is_or_are(pushed)));
+    }
+    if !waiting.is_empty() {
+        let pushed_yet = if pushed.is_empty() {
+            "pushed yet"
+        } else {
+            "yet"
+        };
+        facts.push(format!(
+            "{} {}n't {pushed_yet}",
+            listed(waiting),
+            is_or_are(waiting)
+        ));
+    }
+    if no_pr_opened {
+        facts.push("no PR opened".to_string());
+    }
+    let never = "tako never forces a push.";
+    let Some((last, before)) = facts.split_last() else {
+        return never.to_string();
+    };
+    let facts = match before {
+        [] if no_pr_opened => with_a_capital(last),
+        [] => last.clone(),
+        before => format!("{}, and {last}", before.join(", ")),
+    };
+    format!("{never} {facts}.")
+}
+
+fn is_or_are(names: &[String]) -> &'static str {
+    if names.len() == 1 { "is" } else { "are" }
+}
+
+pub fn waits_for(repo: &str) -> String {
+    format!("Waits for {repo}")
+}
+
+pub fn doing(step: SendStep) -> &'static str {
+    match step {
+        SendStep::Commit => "Committing…",
+        SendStep::Push => "Pushing…",
+        SendStep::Open => "Opening…",
+        SendStep::Link => "Linking…",
+    }
+}
+
+pub fn number_with_an_arrow(number: u64) -> String {
+    format!("#{number} ↗")
+}
+
+pub fn you_saw(place: &str) -> String {
+    format!("You saw  {place}")
+}
+
+pub fn now(place: &str) -> String {
+    format!("Now      {place}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(names: &[&str]) -> Vec<String> {
+        names.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn the_count_of_prs_is_in_the_words() {
+        assert_eq!(push_and_open_question(3), "Push and open 3 PRs?");
+        assert_eq!(push_and_open_question(1), "Push and open 1 PR?");
+        assert_eq!(push_and_open_question(0), "Push and open PRs?");
+    }
+
+    #[test]
+    fn a_branch_says_where_it_goes() {
+        let goes = where_it_goes("tako/retry", Some("acme/api"), Some("main"));
+        assert_eq!(goes, "tako/retry → acme/api main");
+        assert_eq!(where_it_goes("tako/retry", None, None), "tako/retry");
+    }
+
+    #[test]
+    fn a_rejected_push_says_what_is_pushed() {
+        let api = names(&["api"]);
+        let web = names(&["web"]);
+        assert_eq!(
+            never_forces_a_push(&api, &web, true),
+            "tako never forces a push. api is pushed, web isn't yet, and no PR opened."
+        );
+        assert_eq!(
+            never_forces_a_push(&[], &web, true),
+            "tako never forces a push. web isn't pushed yet, and no PR opened."
+        );
+        assert_eq!(
+            never_forces_a_push(&[], &[], true),
+            "tako never forces a push. No PR opened."
+        );
+        assert_eq!(
+            never_forces_a_push(&names(&["api", "web"]), &[], false),
+            "tako never forces a push. api and web are pushed."
+        );
+    }
+}

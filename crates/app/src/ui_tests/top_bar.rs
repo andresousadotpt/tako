@@ -139,6 +139,7 @@ fn the_widths_that_tako_computes_are_the_drawn_ones(cx: &mut TestAppContext) {
                 mode: "Accept edits",
                 has_stop_all: true,
                 has_go: true,
+                open_prs: None,
             };
             widths(&content, window, cx)
         })

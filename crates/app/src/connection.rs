@@ -1,5 +1,7 @@
+mod pull_requests;
 mod terminals;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +23,7 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
+use tako_protocol::pull_request::PullRequests;
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -50,6 +53,7 @@ use crate::connector::{Connector, StartError};
 use crate::link_state::LinkState;
 use crate::menus;
 use crate::parts::repo_badge;
+use crate::pull_requests::flow::PushFlow;
 use crate::retry::RetryPlan;
 use crate::theme::syntax::{self, Picked};
 use crate::theme::{
@@ -92,6 +96,8 @@ pub struct Connection {
     live: LiveSessions,
     terminals: TerminalLists,
     refuses_every_terminal: bool,
+    push_flows: BTreeMap<SessionId, PushFlow>,
+    refuses_every_push: bool,
     agents: Vec<Agent>,
     terminal_colors: Option<TerminalColors>,
     takod_crashed: bool,
@@ -134,6 +140,8 @@ impl Connection {
             live: LiveSessions::default(),
             terminals: TerminalLists::default(),
             refuses_every_terminal: false,
+            push_flows: BTreeMap::new(),
+            refuses_every_push: false,
             agents: Vec::new(),
             terminal_colors: None,
             takod_crashed: false,
@@ -515,6 +523,7 @@ impl Connection {
                 if deleted.is_ok() {
                     connection.live.forget(&session);
                     connection.terminals.forget(&session);
+                    connection.push_flows.remove(&session);
                     connection
                         .sessions
                         .retain(|summary| summary.session != session);
@@ -832,6 +841,7 @@ impl Connection {
         self.set_session_folders(&info);
         self.follow_arm_trust(&info, cx);
         self.live.apply_session(info);
+        self.forget_approvals_of_working_sessions();
         cx.notify();
     }
 
@@ -911,6 +921,7 @@ impl Connection {
         self.restart_after_stop = false;
         self.mismatch = None;
         self.live.clear();
+        self.start_the_push_flows_over();
         self.incoming = Some(self.listen(takod.as_ref(), cx));
         let hello = self.call(cx, |takod| takod.hello(ClientKind::App));
         let generation = self.generation;
@@ -1069,6 +1080,11 @@ impl Connection {
                     self.terminals_changed(changed, cx);
                 }
             }
+            method::PULL_REQUEST_CHANGED => {
+                if let Some(changed) = read_params::<PullRequests>(notification.params) {
+                    self.pull_requests_changed(changed, cx);
+                }
+            }
             method::SESSION_STATE => {
                 if let Some(changed) = read_params::<SessionStateChanged>(notification.params) {
                     self.set_session_state(changed);
@@ -1077,6 +1093,7 @@ impl Connection {
             }
             _ => {
                 if self.live.note(&notification.method, notification.params) {
+                    self.forget_approvals_of_working_sessions();
                     cx.notify();
                 }
             }

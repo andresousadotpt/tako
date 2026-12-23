@@ -22,6 +22,7 @@ use crate::story_files::Modes;
 use crate::story_order::Section;
 
 pub mod compare;
+pub mod push;
 pub mod task;
 
 pub const THREAD: &str = "Thread";

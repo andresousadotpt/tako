@@ -10,12 +10,14 @@ use crate::labels;
 use crate::labels::task::NameOfRepo;
 use crate::link_state::arms_working;
 use crate::parts::repo_badge::name_of_repo;
+use crate::pull_requests::sidebar_line;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Asking,
     Failed,
     Working,
+    Quiet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +50,11 @@ fn line(summary: &SessionSummary, connection: &Connection, cx: &App) -> Option<S
         });
     }
     let live = connection.live_sessions().session(&summary.session);
-    task_line(summary, live, &|repo| name_of_repo(repo, cx)).or_else(|| arms_line(live?))
+    let flow = connection.push_flow(&summary.session);
+    task_line(summary, live, &|repo| name_of_repo(repo, cx))
+        .or_else(|| sidebar_line::of_the_card(flow?))
+        .or_else(|| arms_line(live?))
+        .or_else(|| sidebar_line::of_the_summary(flow?, live?.info()))
 }
 
 fn task_line(

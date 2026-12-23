@@ -10,6 +10,7 @@ use crate::appearance;
 use crate::labels;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button, shortcut_hint};
+use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dialog::{dialog_box, title_line};
@@ -23,6 +24,7 @@ use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::pin::{PinText, pin};
+use crate::parts::pull_request_chip::pull_request_chip;
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
 use crate::parts::status_line::status_line;
 use crate::parts::step_mark::{StepMark, step_mark};
@@ -72,7 +74,13 @@ impl Render for PartsSheet {
                     .child(badges_and_ring(cx))
                     .child(tags_step_marks_and_pins(cx)),
             )
-            .child(cards(cx))
+            .child(
+                row()
+                    .items_start()
+                    .gap_8()
+                    .child(cards(cx))
+                    .child(pull_request_parts(cx)),
+            )
             .child(section(
                 "Error with Ask an agent",
                 error_line(
@@ -235,6 +243,27 @@ fn tags_step_marks_and_pins(cx: &App) -> Div {
                 PinText::NameAndLineGone,
                 cx,
             )),
+        cx,
+    )
+}
+
+fn pull_request_parts(cx: &App) -> Div {
+    let boxes = [
+        CheckBoxState::On,
+        CheckBoxState::Off,
+        CheckBoxState::Locked { is_checked: true },
+        CheckBoxState::Locked { is_checked: false },
+    ];
+    let boxes = boxes
+        .into_iter()
+        .enumerate()
+        .map(|(place, state)| check_box(("sheet-check-box", place), state, cx));
+    section(
+        "Check boxes and pull request chips",
+        row()
+            .children(boxes)
+            .child(pull_request_chip("api", "api #212", cx))
+            .child(pull_request_chip("web", "web", cx)),
         cx,
     )
 }

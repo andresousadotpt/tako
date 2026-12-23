@@ -11,6 +11,7 @@ pub enum TaskRow {
     Loop,
     Plan,
     Compares,
+    Summary,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -46,6 +47,11 @@ impl TaskRows {
             last,
             is_waiting: state == Some(PlanState::Waiting),
         }
+    }
+
+    pub fn with_the_summary(mut self, is_shown: bool) -> TaskRows {
+        self.last.extend(is_shown.then_some(TaskRow::Summary));
+        self
     }
 
     pub fn count(&self) -> usize {

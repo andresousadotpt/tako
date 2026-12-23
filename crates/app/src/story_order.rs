@@ -8,6 +8,7 @@ use tako_protocol::story::{DiffStory, StoryEntry};
 use crate::story_list::{self, Entry, StoryList};
 
 const WHY: &str = "why";
+const MERGE_ORDER: &str = "merge-order";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -35,6 +36,7 @@ pub enum Row {
         entry: SharedString,
         fold: Fold,
     },
+    MergeOrder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +117,10 @@ impl StoryOrder {
             order.push_side_effect(side_effect, told.opened);
         }
         order
+    }
+
+    pub fn push_merge_order(&mut self) {
+        self.push(MERGE_ORDER.into(), Row::MergeOrder);
     }
 
     fn push_heading(&mut self, number: usize, section: Section) {
@@ -232,7 +238,7 @@ impl Row {
         match self {
             Row::SideEffect { files, .. } => files,
             Row::Entry { entry, .. } => slice::from_ref(entry),
-            Row::Why { .. } | Row::Heading { .. } => &[],
+            Row::Why { .. } | Row::Heading { .. } | Row::MergeOrder => &[],
         }
     }
 
@@ -399,6 +405,7 @@ mod tests {
             Row::Heading { number, section } => format!("{number} {section:?}"),
             Row::SideEffect { what, is_open, .. } => format!("{what}, open: {is_open}"),
             Row::Entry { entry, fold } => format!("{entry} {fold:?}"),
+            Row::MergeOrder => "merge order".to_string(),
         }
     }
 

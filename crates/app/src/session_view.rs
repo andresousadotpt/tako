@@ -49,6 +49,8 @@ use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::plan_card::{FocusNext, FocusPrevious, PlanCard};
+use crate::pull_requests::review_card::ReviewCard;
+use crate::pull_requests::summary::SummaryView;
 use crate::session_header::{self, StopAll};
 use crate::side_pane::{Place, SidePane};
 use crate::task_controls::TaskControls;
@@ -127,6 +129,8 @@ pub struct SessionView {
     editor: Entity<EditorView>,
     plan_card: Entity<PlanCard>,
     compare_cards: Entity<CompareCards>,
+    summary: Entity<SummaryView>,
+    review_card: Entity<ReviewCard>,
     task_controls: TaskControls,
     session: Option<SessionId>,
     loaded: Option<(SessionId, u64)>,
@@ -193,7 +197,13 @@ impl SessionView {
         let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
         let plan_card = cx.new(|_| PlanCard::new(connection.clone()));
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
+        let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
+        let review_card = cx.new(|cx| ReviewCard::new(connection.clone(), side_pane.clone(), cx));
         let subscriptions = vec![
+            cx.observe(&summary, |view, _, cx| view.remeasure_the_task(cx)),
+            cx.subscribe(&review_card, |_, _, ask: &AskAnAgent, cx| {
+                cx.emit(ask.clone())
+            }),
             cx.observe(&plan_card, |view, _, cx| view.remeasure_the_task(cx)),
             cx.observe(&compare_cards, |view, _, cx| view.remeasure_the_task(cx)),
             cx.subscribe(&compare_cards, |view, _, asked: &AskedTheArm, cx| {
@@ -243,6 +253,8 @@ impl SessionView {
             editor,
             plan_card,
             compare_cards,
+            summary,
+            review_card,
             task_controls: TaskControls::default(),
             session: None,
             loaded: None,
@@ -290,6 +302,9 @@ impl SessionView {
         self.plan_card.update(cx, |card, cx| card.show(None, cx));
         self.compare_cards
             .update(cx, |cards, cx| cards.show(None, cx));
+        self.summary
+            .update(cx, |summary, cx| summary.show(None, cx));
+        self.review_card.update(cx, |card, cx| card.show(None, cx));
         self.terminal_box
             .update(cx, |terminal_box, cx| terminal_box.show_session(None, cx));
     }
@@ -300,6 +315,38 @@ impl SessionView {
 
     pub fn compare_cards(&self) -> &Entity<CompareCards> {
         &self.compare_cards
+    }
+
+    pub fn summary(&self) -> &Entity<SummaryView> {
+        &self.summary
+    }
+
+    fn review_the_push(&mut self, cx: &mut Context<SessionView>) {
+        if let Some(session) = self.session.clone() {
+            self.connection.update(cx, |connection, cx| {
+                connection.review_the_push(session, cx);
+            });
+        }
+    }
+
+    fn task_rows(&self, cx: &App) -> TaskRows {
+        TaskRows::of(self.task(cx)).with_the_summary(self.summary.read(cx).is_shown(cx))
+    }
+
+    #[cfg(test)]
+    pub fn review_card(&self) -> &Entity<ReviewCard> {
+        &self.review_card
+    }
+
+    pub fn push_trouble(&self, cx: &App) -> Option<String> {
+        let session = self.session.as_ref()?;
+        let flow = self.connection.read(cx).push_flow(session)?;
+        let asked = self.ask_error.as_ref().filter(|(source, _)| {
+            matches!(source, ErrorSource::Push { session: failed, .. } if failed == session)
+        });
+        asked
+            .map(|(_, error)| error.clone())
+            .or_else(|| flow.trouble().map(str::to_string))
     }
 
     pub fn plan_card(&self) -> &Entity<PlanCard> {
@@ -425,6 +472,10 @@ impl SessionView {
             .update(cx, |card, cx| card.show(Some(session.clone()), cx));
         self.compare_cards
             .update(cx, |cards, cx| cards.show(Some(session.clone()), cx));
+        self.summary
+            .update(cx, |summary, cx| summary.show(Some(session.clone()), cx));
+        self.review_card
+            .update(cx, |card, cx| card.show(Some(session.clone()), cx));
         self.terminal_box.update(cx, |terminal_box, cx| {
             terminal_box.show_session(Some(session.clone()), cx)
         });
@@ -1428,7 +1479,7 @@ impl SessionView {
     fn rows_now(&self, cx: &Context<SessionView>) -> Option<RowsNow> {
         let session = self.live(cx)?;
         let task = session.info().task.clone();
-        let task_rows = TaskRows::of(task.as_ref());
+        let task_rows = self.task_rows(cx);
         let Target::Arm(arm) = self.target(cx) else {
             let shows_the_task = task.is_some() && session.info().arms.is_empty();
             return shows_the_task.then(|| RowsNow {
@@ -1938,7 +1989,7 @@ impl SessionView {
                 .shown
                 .as_ref()
                 .map_or(0, |shown| shown.rows - shown.task_rows.count()),
-            task: TaskRows::of(self.task(cx)),
+            task: self.task_rows(cx),
             arm,
         });
         div()
@@ -2014,6 +2065,9 @@ impl SessionView {
                 view.update(cx, |view, cx| view.send(window, cx)).ok();
             }
         };
+        let shows_the_review = self.review_card.read(cx).card(cx).is_some();
+        let review_card = shows_the_review.then(|| self.review_card.clone());
+        let push_trouble = self.push_trouble(cx);
         let picks = ModelPicks::new(
             cx.entity(),
             SessionView::refresh_agents,
@@ -2030,6 +2084,7 @@ impl SessionView {
                     .when(asks, |card| card.min_h_0())
                     .when(is_read_only, |card| card.bg(subtle).shadow_none())
                     .children(self.prompt_cards(target, cx))
+                    .children(review_card)
                     .child(
                         composer::body()
                             .on_action(cx.listener(SessionView::escape))
@@ -2061,6 +2116,7 @@ impl SessionView {
                     .clone()
                     .map(|error| composer::error("composer-error", error, cx)),
             )
+            .children(push_trouble.map(|error| composer::error("push-error", error, cx)))
             .children(
                 self.model_error
                     .clone()
@@ -2415,6 +2471,8 @@ impl SessionView {
                     .map_or(Composer::Free, Composer::of);
                 let placeholder = if state == Composer::InItsCli {
                     labels::EXIT_THE_CLI.to_string()
+                } else if self.summary.read(cx).is_shown(cx) {
+                    labels::push::ASK_ABOUT_THE_DIFF.to_string()
                 } else {
                     labels::composer_placeholder(arm)
                 };

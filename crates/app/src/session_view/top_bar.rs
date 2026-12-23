@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     App, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, Window, div, px,
@@ -15,7 +16,9 @@ use super::{SessionView, is_narrow};
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::open_in_terminal;
+use crate::parts::button::{ButtonKind, button};
 use crate::plan_card::foot::go_button;
+use crate::pull_requests::card;
 use crate::session_header::fit::{Shape, Widths};
 use crate::session_header::folders::{BarFolder, folder_badge, more_folders};
 use crate::session_header::widths::{BarContent, widths};
@@ -23,6 +26,25 @@ use crate::session_header::{self, StopAll};
 use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+struct OpenPrs {
+    label: String,
+    is_on: bool,
+}
+
+fn open_prs_button(open_prs: OpenPrs, cx: &Context<SessionView>) -> impl IntoElement {
+    let kind = if open_prs.is_on {
+        ButtonKind::Primary
+    } else {
+        ButtonKind::Disabled
+    };
+    button("open-prs", open_prs.label, kind, cx)
+        .debug_selector(|| "open-prs".to_string())
+        .text_role(TextRole::Button, cx)
+        .when(open_prs.is_on, |button| {
+            button.on_click(cx.listener(|view, _, _, cx| view.review_the_push(cx)))
+        })
+}
 
 impl SessionView {
     pub(super) fn header(
@@ -40,6 +62,7 @@ impl SessionView {
         };
         let folders = self.bar_folders(info);
         let go = self.go_in_the_top_bar(cx);
+        let open_prs = self.open_prs_in_the_top_bar(cx);
         let stop_all = StopAll::of(&info.arms, self.stopping_all);
         let content = BarContent {
             room: f32::from(window.viewport_size().width) - sidebar::WIDTH,
@@ -48,6 +71,7 @@ impl SessionView {
             mode: self.setting_mode.unwrap_or(info.mode).name(),
             has_stop_all: stop_all.shows,
             has_go: go.is_some(),
+            open_prs: open_prs.as_ref().map(|button| button.label.as_str()),
         };
         let widths = widths(&content, window, cx);
         let shape = widths.shape(is_narrow(window));
@@ -76,6 +100,7 @@ impl SessionView {
                     cx.listener(|view, _, _, cx| view.plan_card.update(cx, |card, cx| card.go(cx))),
                 )
             }))
+            .children(open_prs.map(|open_prs| open_prs_button(open_prs, cx)))
     }
 
     fn add_folder_button(&self, cx: &Context<SessionView>) -> impl IntoElement {
@@ -149,6 +174,20 @@ impl SessionView {
     fn go_in_the_top_bar(&self, cx: &App) -> Option<bool> {
         let card = self.plan_card.read(cx);
         (card.state(cx)? != PlanState::Approved).then(|| card.has_something_to_run(cx))
+    }
+
+    fn open_prs_in_the_top_bar(&self, cx: &App) -> Option<OpenPrs> {
+        let session = self.session.as_ref()?;
+        let flow = self.connection.read(cx).push_flow(session)?;
+        if !self.summary.read(cx).is_shown(cx) {
+            return None;
+        }
+        let draft = flow.draft()?;
+        let count = draft.repos.iter().filter(|repo| repo.included).count();
+        Some(OpenPrs {
+            label: labels::push::open_prs(count),
+            is_on: !card::shows(flow) && !flow.is_busy(),
+        })
     }
 
     fn bar_folders(&self, info: &SessionInfo) -> Vec<BarFolder> {

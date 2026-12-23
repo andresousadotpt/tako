@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
@@ -218,6 +218,21 @@ impl SidePane {
         self.story
             .update(cx, |story, cx| story.scroll_to_pin(pin, arm, cx));
         self.pick(Tab::Story, cx);
+    }
+
+    pub fn show_changes_in(&mut self, worktree: &Path, cx: &mut Context<SidePane>) {
+        if let Some(path) = self.first_change_in(worktree, cx) {
+            self.story
+                .update(cx, |story, cx| story.scroll_to(worktree, &path, None, cx));
+        }
+        self.pick(Tab::Story, cx);
+    }
+
+    fn first_change_in(&self, worktree: &Path, cx: &App) -> Option<String> {
+        let list = self.story.read(cx).list();
+        let mut files = list.files().filter_map(|(key, _)| list.file(key));
+        let first = files.find(|file| file.worktree == worktree)?;
+        Some(first.changed.path.clone())
     }
 
     fn go_to_file(&mut self, place: usize, cx: &mut Context<SidePane>) {

@@ -69,6 +69,7 @@ pub struct Widths {
     pub terminal: TerminalWidths,
     pub stop_all: Option<f32>,
     pub go: Option<f32>,
+    pub open_prs: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +132,8 @@ impl Widths {
         let right = [mode, self.terminal.of(shape.terminal)]
             .into_iter()
             .chain(self.stop_all)
-            .chain(self.go);
+            .chain(self.go)
+            .chain(self.open_prs);
         let taken: f32 = left.chain(right).map(|width| GAP + width).sum();
         self.room - LEFT_SIDE - AFTER_THE_TITLE - taken - GAP - RIGHT_SIDE
     }
@@ -189,6 +191,7 @@ mod tests {
             },
             stop_all,
             go,
+            open_prs: None,
         }
     }
 

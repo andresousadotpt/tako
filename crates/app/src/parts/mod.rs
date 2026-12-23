@@ -1,5 +1,6 @@
 pub mod banner;
 pub mod button;
+pub mod check_box;
 pub mod composed_text;
 pub mod context_card;
 pub mod context_ring;
@@ -18,6 +19,7 @@ pub mod menu;
 pub mod model_cell;
 pub mod pin;
 pub mod pinned;
+pub mod pull_request_chip;
 pub mod question;
 pub mod raised;
 pub mod repo_badge;

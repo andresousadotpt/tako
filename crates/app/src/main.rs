@@ -34,6 +34,7 @@ mod path_link;
 mod permission_prompt;
 mod pins;
 mod plan_card;
+mod pull_requests;
 #[cfg(all(test, debug_assertions))]
 mod real_takod;
 mod restart_question;
