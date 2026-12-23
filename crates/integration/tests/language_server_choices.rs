@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use serde_json::json;
 use tako_integration::arms::rpc_error;
@@ -358,6 +359,32 @@ fn a_program_that_isnt_installed_says_how_to_install_it() {
     assert_eq!(shown.state, ServerState::NotInstalled);
     let install = "rustup component add rust-analyzer";
     assert_eq!(shown.install.as_deref(), Some(install));
+}
+
+#[test]
+fn only_one_server_waits_for_a_slow_version() {
+    let setup = setup(&[("web/app.ts", "let a = 1;\n")]);
+    let bin = setup.editor.bin.path();
+    let slow = format!(
+        "#!/bin/sh\n: > {0}/asked\nuntil [ -e {0}/go ]; do /bin/sleep 0.05; done\nexit 1\n",
+        bin.display()
+    );
+    fs::write(bin.join("rust-analyzer"), slow).unwrap();
+    let typescript = setup.repo.path().join("web/app.ts");
+    setup.editor.open_text(&setup.code);
+    thread::scope(|threads| {
+        let rust = threads.spawn(|| setup.choose(RunIn::YourFolder, RunIn::Off));
+        wait_until("takod asks for the version", || bin.join("asked").exists());
+        setup.editor.open_text(&typescript);
+        let shown = setup
+            .editor
+            .choose(&typescript, RunIn::YourFolder, RunIn::Off);
+        assert_eq!(shown.state, ServerState::Starting);
+        setup.editor.next_state(ServerState::Running);
+        assert!(!rust.is_finished());
+        fs::write(bin.join("go"), "").unwrap();
+        assert_eq!(rust.join().unwrap().state, ServerState::NotInstalled);
+    });
 }
 
 #[test]

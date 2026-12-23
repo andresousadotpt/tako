@@ -50,7 +50,7 @@ impl Default for Limits {
             unused: Duration::from_secs(10 * 60),
             without_an_app: Duration::from_secs(30),
             answer: Duration::from_secs(10),
-            version: Duration::from_secs(2),
+            version: Duration::from_secs(10),
         }
     }
 }

@@ -342,7 +342,7 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 | Rust                   | `rust-analyzer`                                 | `rustup component add rust-analyzer` |
 | TypeScript, JavaScript | `tsc --lsp --stdio`, from TypeScript 7 or later | `npm install -g typescript`          |
 
-`takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 2 seconds. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the session's folders or from an arm's worktree, like the one in `node_modules`. A link into one of them counts too.
+`takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 10 seconds. Only the requests for that server wait for it. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the session's folders or from an arm's worktree, like the one in `node_modules`. A link into one of them counts too.
 
 - **The rules come first.** `takod` asks for the version only after every rule below holds. It asks in the folder where the server runs, since `rustup` picks the version by folder.
 - **The `PATH` the server gets** leaves out relative entries, and folders in the session or in an arm's worktree.

@@ -270,7 +270,7 @@ impl Client {
         &self,
         params: &LanguageServerOpenParams,
     ) -> Result<LanguageServer, CallError> {
-        self.call_with(method::LANGUAGE_SERVER_OPEN, params)
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_OPEN, params)
     }
 
     pub fn edit_text(&self, params: &LanguageServerEditParams) -> Result<Empty, CallError> {
@@ -310,14 +310,14 @@ impl Client {
         &self,
         params: &LanguageServerChooseParams,
     ) -> Result<LanguageServer, CallError> {
-        self.call_with(method::LANGUAGE_SERVER_CHOOSE, params)
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_CHOOSE, params)
     }
 
     pub fn start_language_server(
         &self,
         params: &LanguageServerStartParams,
     ) -> Result<LanguageServer, CallError> {
-        self.call_with(method::LANGUAGE_SERVER_START, params)
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_START, params)
     }
 }
 
