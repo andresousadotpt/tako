@@ -28,3 +28,5 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 24. [190-language-server-choice-states-dark.png](190-language-server-choice-states-dark.png): the same in dark
 25. [196-changed-program-file-not-saved.png](196-changed-program-file-not-saved.png): tako can't save your answer about a changed program file
 26. [196-changed-program-file-not-saved-dark.png](196-changed-program-file-not-saved-dark.png): the same in dark
+27. [198-answers-not-saved-yet.png](198-answers-not-saved-yet.png): your answers about a language server are still in the card, and aren't saved yet
+28. [198-answers-not-saved-yet-dark.png](198-answers-not-saved-yet-dark.png): the same in dark

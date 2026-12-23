@@ -119,3 +119,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 115. [194-left-out-repo-dark.png](194-left-out-repo-dark.png): edge case: the same in dark
 116. [195-cancel-host-questions.png](195-cancel-host-questions.png): edge case: **Cancel** on the questions about an unknown host and a missing remote
 117. [195-cancel-host-questions-dark.png](195-cancel-host-questions-dark.png): edge case: the same in dark
+118. [197-pr-closed-or-merged.png](197-pr-closed-or-merged.png): edge case: a PR that was closed, or merged after you looked
+119. [197-pr-closed-or-merged-dark.png](197-pr-closed-or-merged-dark.png): edge case: the same in dark
