@@ -1,20 +1,21 @@
-use std::io::{self, Chain, Cursor, Read};
-use std::os::unix::net::UnixStream;
+use std::io::{Chain, Cursor, Read};
 
-pub type TerminalOutput = Chain<Cursor<Vec<u8>>, UnixStream>;
+use crate::socket::SharedSocket;
+
+pub type TerminalOutput = Chain<Cursor<Vec<u8>>, SharedSocket>;
 
 #[derive(Debug)]
 pub struct TerminalChannel {
     snapshot_bytes: u64,
     read_ahead: Vec<u8>,
-    socket: UnixStream,
+    socket: SharedSocket,
 }
 
 impl TerminalChannel {
     pub(crate) fn new(
         snapshot_bytes: u64,
         read_ahead: Vec<u8>,
-        socket: UnixStream,
+        socket: SharedSocket,
     ) -> TerminalChannel {
         TerminalChannel {
             snapshot_bytes,
@@ -27,8 +28,8 @@ impl TerminalChannel {
         self.snapshot_bytes
     }
 
-    pub fn split(self) -> io::Result<(TerminalOutput, UnixStream)> {
-        let keys = self.socket.try_clone()?;
-        Ok((Cursor::new(self.read_ahead).chain(self.socket), keys))
+    pub fn split(self) -> (TerminalOutput, SharedSocket) {
+        let keys = self.socket.clone();
+        (Cursor::new(self.read_ahead).chain(self.socket), keys)
     }
 }

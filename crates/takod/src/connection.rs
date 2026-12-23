@@ -33,6 +33,7 @@ use crate::language_server_methods;
 use crate::mcp;
 use crate::mcp_methods;
 use crate::mode_methods;
+use crate::only_holder::close_unless_only_holder;
 use crate::params::field;
 use crate::peer;
 use crate::pull_request_methods;
@@ -59,6 +60,9 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
     if !is_allowed(&daemon, &stream) {
         return;
     }
+    let Some(stream) = close_unless_only_holder(stream).await else {
+        return;
+    };
     let process = process_of(&stream);
     let (read_half, write_half) = stream.into_split();
     let (outbox, lines) = mpsc::unbounded_channel();
@@ -213,12 +217,14 @@ impl Connection {
             let code = self.gate.send_code(socket, wanted.as_deref()).await;
             return self.reply(id, code.map(|code| AppCheckCode { code }));
         }
-        let passed = field::<String>(request.params.as_ref(), "code").and_then(|code| {
-            self.gate
-                .take_answer(socket, &code, reader.buffer().len())
-                .map(|()| Empty {})
-        });
-        self.reply(id, passed);
+        let passed = match field::<String>(request.params.as_ref(), "code") {
+            Ok(code) => {
+                let bytes_read_ahead = reader.buffer().len();
+                self.gate.take_answer(socket, &code, bytes_read_ahead).await
+            }
+            Err(error) => Err(error),
+        };
+        self.reply(id, passed.map(|()| Empty {}));
     }
 
     fn handle_app_request(
@@ -636,4 +642,37 @@ fn send_reply<T: Serialize>(outbox: &Outbox, id: u64, result: Result<T, RpcError
 
 fn to_result<T: Serialize>(result: T) -> Result<Value, RpcError> {
     serde_json::to_value(result).map_err(|error| RpcError::internal(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::Shutdown;
+    use std::os::unix::net::UnixStream as BlockingStream;
+
+    use tako_protocol::frame;
+
+    use super::*;
+    use crate::config::Config;
+
+    async fn answer_to_ping(is_held_twice: bool) -> String {
+        let daemon = Arc::new(Daemon::new(Config::new(PathBuf::from("/unused"))));
+        let (mut client, accepted) = BlockingStream::pair().unwrap();
+        let _copy = is_held_twice.then(|| accepted.try_clone().unwrap());
+        let ping = frame::encode_line(&Request::new(1, method::PING, None)).unwrap();
+        client.write_all(&ping).unwrap();
+        client.shutdown(Shutdown::Write).unwrap();
+        accepted.set_nonblocking(true).unwrap();
+        serve_connection(daemon, UnixStream::from_std(accepted).unwrap()).await;
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    #[tokio::test]
+    async fn takod_answers_only_as_the_only_holder_of_its_end() {
+        assert!(answer_to_ping(false).await.contains("\"id\":1"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(answer_to_ping(true).await, "");
+    }
 }

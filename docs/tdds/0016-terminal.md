@@ -128,7 +128,8 @@ Both sides run a **terminal core**, or core for short: libghostty-vt's parser an
 | --------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Core            | `crates/terminal/` (new, `tako-terminal`) | The `TerminalCore` trait, the libghostty-vt binding, and the types of a screen. All `unsafe` for the library stays in one module |
 | PTY             | `crates/platform/src/pty.rs`              | Open, resize, the program in front, and the processes on a PTY. With `portable-pty` 0.9.0                                        |
-| Caller          | `crates/platform/src/caller.rs`           | The audit token of the program at the other end of a socket, and what macOS knows about that program                             |
+| Caller          | `crates/platform/src/caller.rs`           | The audit token of the program at the other end of a socket, what macOS knows about that program, and who holds a socket         |
+| Only holder     | `tako_platform::only_holder`              | Connect, and connect again until the app is [the only holder](#the-only-holder)                                                  |
 | App check       | `takod::app_check`                        | [Only the app](#the-app-check) may call `terminal.*`                                                                             |
 | Terminals       | `takod::terminals`                        | Start and end shells and arms' CLIs, own the cores, the limits, and the list per session                                         |
 | Channel         | `takod::terminals::channel`               | `terminal.attach`: the snapshot, live output, and the keys                                                                       |
@@ -187,8 +188,9 @@ So the app proves itself once per connection, with a code:
 
 1. The app sends `app_check.start`, with the method it wants to call next. `takod` reads the token and checks that the program is the app. It sends back a random code that works once.
 2. The app sends the code back in `app_check.finish`. The token must be the same as in step 1.
-3. `takod` reads the token again after it reads each `terminal.*` request, and before it acts. The whole token must still be the same.
-4. On the binary channel, `takod` does the same each time it reads keys. Another token closes the channel, and those keys never reach the shell.
+3. `takod` asks macOS who holds the app's end of the connection. The app must be [its only holder](#the-only-holder).
+4. `takod` reads the token again after it reads each `terminal.*` request, and before it acts. The whole token must still be the same.
+5. On the binary channel, `takod` does the same each time it reads keys. Another token closes the channel, and those keys never reach the shell.
 
 Everything else gets `-32033`:
 
@@ -198,17 +200,28 @@ Everything else gets `-32033`:
 | Start the app with the socket, and answer in its place  | The answer comes with another token                                                                                     |
 | Make the app print a request to the socket              | `takod` refuses a socket that is the app's input, output, or errors                                                     |
 | Send a request early, so it waits behind the app's code | `takod` refuses every byte that came before the check was done                                                          |
-| Use a copy of the app's own connection                  | The token names the program with the copy                                                                               |
+| Use a copy of the app's own connection                  | The app must be the only holder of its connection, and the token names the program that writes                          |
 | Start the app with a library of your own inside it      | The app runs with the Hardened Runtime, which keeps it out. `takod` refuses [an app without it](#other-code-in-the-app) |
 | Any case where macOS gives no token                     | No token, no terminal                                                                                                   |
-
-One case is left. If a program had a copy of the app's checked connection, and the app wrote to it or read from it right after, `takod` would see the app's token. So no other program may get a copy: the connection closes in every program the app starts, and a test holds that. macOS leaves a few microseconds open: a program that the app starts just as it connects can get a copy.
 
 **Which program is the app** depends on the build:
 
 - **A signed build** has the team ID in it, from `TAKO_TEAM_ID` when it's built. The caller's signature must have tako's bundle ID and that team. The signed `tako` CLI has another ID, so an arm can't use it.
 - **A development build** is signed ad hoc, which needs no certificate. `takod` must run from [the private copy](#the-private-copy). The caller's program must be the `tako-app` next to it, and pass the check for [other code](#other-code-in-the-app). Any other app gets `-32033`, with a message that names the commands to use. The rest of that app works.
 - **A release build with no team ID** refuses every program, so its terminals stay off. The check for development builds is compiled only with debug assertions, and no feature turns it on. A build that has both a team ID and that check stops with an error.
+
+#### The only holder
+
+The app must be the only holder of its connection, and [`takod` of its own end](0002-takod.md#peer-check). That means two things:
+
+- **It closes in every program that the app starts.** `takod` looks at this first.
+- **It's open once, in the app.** Then `takod` looks at this. `proc_pidfdinfo` says when a file is open more than once (`PROC_FP_SHARED`).
+
+How the two sides do it:
+
+- **`takod` looks again for up to 1 second,** every 2 ms, then refuses with `-32033`. On a Mac that starts many programs, it can take a few looks. No answer from macOS means refuse.
+- **The app shares one socket between its threads.** It never duplicates it.
+- **The app looks too, right after it connects.** If it isn't the only holder within 1 second, it connects again. After 3 connections it goes on with the last one, and `takod` decides.
 
 #### Other code in the app
 
@@ -641,6 +654,7 @@ A link's text can say anything, so the box shows where it goes. What opens is ex
     - A program that ignores SIGHUP and SIGTERM ends on close. One that never reads its input doesn't block `takod`.
     - **Stop all and quit,** `session.delete` with a running shell and with a change that isn't committed too, and 51 terminals.
     - A caller that isn't the app gets `-32033`, for every `terminal.*` method and each trick in [the app check](#the-app-check). Copies of a test program, signed in different ways, stand in for the app of a signed build and of a development build. `make test-e2e` does it with the real `takod` in a private copy. A program with a copy of the channel can't type.
+    - The app must be the only holder of its connection. It can use terminals while it and `takod` start programs all the time.
 - **UI,** with the fake `takod`: open, switch, close with a program running, a shell that ends with code 0 and one that fails, a paste with line breaks, selecting and copying, the mouse for programs, each rule for links and the clipboard, and composed text, also at the right edge with macOS's list.
 
 ## Plan
@@ -702,5 +716,6 @@ After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
 - Ghostty's defaults for the clipboard, paste, and ⌥, `src/config/Config.zig`: https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/config/Config.zig
 - kitty's `clipboard_control`: https://sw.kovidgoyal.net/kitty/conf/
 - `LOCAL_PEERTOKEN`: `sys/un.h` in the macOS SDK
+- `proc_pidfdinfo` and `PROC_FP_SHARED`: `libproc.h` and `sys/proc_info.h` in the macOS SDK
 - The status of a running program, `kSecCodeInfoStatus`: `Security/SecCode.h` and `CSCommon.h` in the macOS SDK
 - Hardened Runtime and its entitlements: https://developer.apple.com/documentation/security/hardened-runtime

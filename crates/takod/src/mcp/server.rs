@@ -19,6 +19,7 @@ use tokio::task::JoinHandle;
 use super::check::{self, Refusal};
 use super::handler::{Caller, TakoServer};
 use crate::daemon::Daemon;
+use crate::only_holder::close_unless_only_holder;
 
 pub const PATH: &str = "/mcp";
 
@@ -80,6 +81,9 @@ async fn accept(listener: TcpListener, daemon: Arc<Daemon>, service: McpService)
 }
 
 async fn serve_connection(stream: TcpStream, daemon: Arc<Daemon>, service: McpService) {
+    let Some(stream) = close_unless_only_holder(stream).await else {
+        return;
+    };
     let Ok(address) = stream.local_addr() else {
         return;
     };
@@ -141,6 +145,8 @@ fn plain(status: StatusCode, message: &'static str) -> Reply {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::os::fd::AsFd;
     use std::path::PathBuf;
 
     use http::header::{ACCEPT, AUTHORIZATION, HOST, ORIGIN};
@@ -195,6 +201,33 @@ mod tests {
         let status = reply.status();
         let bytes = reply.into_body().collect().await.unwrap().to_bytes();
         (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    async fn answer_to_a_connection(is_held_twice: bool) -> String {
+        let server = server();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut client = std::net::TcpStream::connect(address).unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let _copy = is_held_twice.then(|| stream.as_fd().try_clone_to_owned().unwrap());
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        serve_connection(stream, server.daemon, server.service).await;
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    #[tokio::test]
+    async fn takod_answers_only_as_the_only_holder_of_its_end() {
+        assert!(
+            answer_to_a_connection(false)
+                .await
+                .starts_with("HTTP/1.1 404")
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(answer_to_a_connection(true).await, "");
     }
 
     async fn call(server: &Server, method: &str, params: Value) -> Value {

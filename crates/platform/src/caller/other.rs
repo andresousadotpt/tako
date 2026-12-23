@@ -24,6 +24,14 @@ pub fn has_as_standard_stream(_: u32, _: SocketEnd) -> io::Result<bool> {
     Err(unsupported())
 }
 
+pub fn is_only_holder(_: u32, _: SocketEnd) -> io::Result<bool> {
+    Err(unsupported())
+}
+
+pub fn is_own_only_holder(_: BorrowedFd<'_>) -> io::Result<bool> {
+    Ok(true)
+}
+
 pub fn other_end(_: BorrowedFd<'_>) -> io::Result<u64> {
     Err(unsupported())
 }

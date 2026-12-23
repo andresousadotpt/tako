@@ -10,6 +10,8 @@ use tako_platform::caller::{AuditToken, SocketEnd, waiting_bytes};
 use tako_platform::system_protection::SystemProtection;
 use tako_protocol::RpcError;
 
+use crate::only_holder::becomes_true;
+
 #[cfg(debug_assertions)]
 mod development;
 mod refusal;
@@ -149,7 +151,7 @@ impl AppGate {
         Ok(code)
     }
 
-    pub fn take_answer(
+    pub async fn take_answer(
         &mut self,
         socket: BorrowedFd<'_>,
         answer: &str,
@@ -164,6 +166,13 @@ impl AppGate {
             return Err(refuse_caller(
                 &caller,
                 Refusal::because("the code is wrong"),
+            ));
+        }
+        let app_end = SocketEnd::of_caller(socket).map_err(refuse)?;
+        if !becomes_true(|| caller.is_only_holder_of(app_end)).await {
+            return Err(refuse_caller(
+                &caller,
+                Refusal::because("the app isn't the only holder of its connection"),
             ));
         }
         let waiting = waiting_bytes(socket).map_err(refuse)?;
@@ -263,6 +272,7 @@ mod tests {
 
     fn run<T>(future: impl Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread()
+            .enable_time()
             .build()
             .unwrap()
             .block_on(future)
@@ -304,7 +314,7 @@ mod tests {
         let (ours, _theirs) = connection_with_one_byte();
         let mut gate = gate_for_this_program();
         let code = run(gate.send_code(ours.as_fd(), None)).unwrap();
-        gate.take_answer(ours.as_fd(), &code, 0).unwrap();
+        run(gate.take_answer(ours.as_fd(), &code, 0)).unwrap();
         let line = gate.note_line(10);
         gate.admit(ours.as_fd(), line).unwrap();
     }
@@ -314,10 +324,10 @@ mod tests {
     fn a_code_works_once_and_only_when_it_is_right() {
         let (ours, _theirs) = connection_with_one_byte();
         let mut gate = gate_for_this_program();
-        assert_refused(gate.take_answer(ours.as_fd(), "", 0));
+        assert_refused(run(gate.take_answer(ours.as_fd(), "", 0)));
         let code = run(gate.send_code(ours.as_fd(), None)).unwrap();
-        assert_refused(gate.take_answer(ours.as_fd(), "wrong", 0));
-        assert_refused(gate.take_answer(ours.as_fd(), &code, 0));
+        assert_refused(run(gate.take_answer(ours.as_fd(), "wrong", 0)));
+        assert_refused(run(gate.take_answer(ours.as_fd(), &code, 0)));
         let line = gate.note_line(10);
         assert_refused(gate.admit(ours.as_fd(), line));
     }
@@ -359,7 +369,7 @@ mod tests {
         let mut gate = gate_for_this_program();
         let code = run(gate.send_code(ours.as_fd(), None)).unwrap();
         theirs.write_all(b"0123456789").unwrap();
-        gate.take_answer(ours.as_fd(), &code, 5).unwrap();
+        run(gate.take_answer(ours.as_fd(), &code, 5)).unwrap();
         for (bytes, is_early) in [(5, true), (10, true), (5, false)] {
             let line = gate.note_line(bytes);
             assert_eq!(gate.admit(ours.as_fd(), line).is_err(), is_early);

@@ -219,12 +219,14 @@ fn a_program_with_a_copy_of_the_channel_cant_type() {
     let terminal = setup.open();
     let mut attached = setup.attach(&terminal);
     let copy = OwnedFd::from(attached.keys.try_clone().unwrap());
-    let status = Command::new("/bin/sh")
-        .args(["-c", "echo stolen"])
+    let mut program = Command::new("/bin/sh")
+        .args(["-c", "echo stolen; cat <&1 >/dev/null"])
         .stdout(Stdio::from(copy))
-        .status()
+        .spawn()
         .unwrap();
-    assert!(status.success());
+    wait_until("the end of the channel", || {
+        program.try_wait().unwrap().is_some()
+    });
     attached.read_to_the_end();
     assert!(!setup.file("typed").exists());
     let mut again = setup.attach(&terminal);
@@ -258,7 +260,7 @@ fn bytes_read_with_the_attach_result_reach_the_terminal() {
         .attach_terminal(&TerminalId("1".to_string()), SIZE)
         .unwrap();
     assert_eq!(channel.snapshot_bytes(), 8);
-    let (mut output, mut keys) = channel.split().unwrap();
+    let (mut output, mut keys) = channel.split();
     keys.write_all(b"typed\n").unwrap();
     assert_eq!(takod.join().unwrap(), "typed");
     let mut text = String::new();

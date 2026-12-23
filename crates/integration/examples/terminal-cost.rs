@@ -73,7 +73,7 @@ mod measure {
             let channel = app.attach_terminal(&terminal.terminal, SCREEN).unwrap();
             result.push(milliseconds(started));
             let snapshot_bytes = channel.snapshot_bytes();
-            let (output, _keys) = channel.split().unwrap();
+            let (output, _keys) = channel.split();
             let mut snapshot = output.take(snapshot_bytes);
             let core = GhosttyCore::restore(&mut snapshot, &mut |_| {
                 ready.push(milliseconds(started));
@@ -136,7 +136,7 @@ mod measure {
         let app = setup.new_app();
         let channel = app.attach_terminal(&terminal.terminal, SCREEN).unwrap();
         let snapshot_bytes = channel.snapshot_bytes();
-        let (mut output, keys) = channel.split().unwrap();
+        let (mut output, keys) = channel.split();
         io::copy(&mut output.by_ref().take(snapshot_bytes), &mut io::sink()).unwrap();
         (output, keys)
     }

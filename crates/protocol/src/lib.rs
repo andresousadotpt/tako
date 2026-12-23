@@ -20,6 +20,7 @@ pub mod permission;
 pub mod pull_request;
 pub mod rule;
 pub mod session;
+pub mod socket;
 pub mod start;
 pub mod storage;
 pub mod story;

@@ -1,7 +1,7 @@
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
+use tako_protocol::socket::SharedSocket;
 use tako_protocol::terminal::{TerminalChannel, TerminalOutput};
 use tako_terminal::{GhosttyCore, Screen, TerminalCore};
 
@@ -9,7 +9,7 @@ use crate::WAIT;
 
 pub struct Attached {
     pub snapshot_bytes: u64,
-    pub keys: UnixStream,
+    pub keys: SharedSocket,
     output: TerminalOutput,
     core: GhosttyCore,
     screen: Screen,
@@ -18,7 +18,7 @@ pub struct Attached {
 impl Attached {
     pub fn restore(channel: TerminalChannel) -> Attached {
         let snapshot_bytes = channel.snapshot_bytes();
-        let (mut output, keys) = channel.split().expect("can't split the channel");
+        let (mut output, keys) = channel.split();
         keys.set_read_timeout(Some(WAIT)).unwrap();
         let mut snapshot = Vec::new();
         output

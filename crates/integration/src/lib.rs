@@ -13,7 +13,6 @@ pub mod terminals;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -21,6 +20,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tako_platform::only_holder;
+use tako_protocol::socket::SharedSocket;
 use tako_protocol::storage::FileVaultState;
 use tako_protocol::types::{ClientKind, StopReason};
 use tako_protocol::{Client, Notification, Request};
@@ -88,7 +89,7 @@ impl TestTakod {
     }
 
     pub fn connect(&self) -> Client {
-        Client::connect(&self.socket_path()).expect("can't connect to takod")
+        only_holder::connect(&self.socket_path()).expect("can't connect to takod")
     }
 
     pub fn connect_as(&self, kind: ClientKind) -> Client {
@@ -98,10 +99,10 @@ impl TestTakod {
     }
 
     pub fn connect_raw(&self) -> RawConnection {
-        let stream = UnixStream::connect(self.socket_path()).expect("can't connect to takod");
+        let stream = SharedSocket::connect(&self.socket_path()).expect("can't connect to takod");
         stream.set_read_timeout(Some(WAIT)).unwrap();
         RawConnection {
-            reader: BufReader::new(stream.try_clone().unwrap()),
+            reader: BufReader::new(stream.clone()),
             writer: stream,
         }
     }
@@ -165,8 +166,8 @@ impl DiskEncryption for FixedFileVault {
 }
 
 pub struct RawConnection {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<SharedSocket>,
+    writer: SharedSocket,
 }
 
 impl RawConnection {

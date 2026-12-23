@@ -45,12 +45,20 @@ impl AuditToken {
     pub fn has_as_standard_stream(&self, end: SocketEnd) -> io::Result<bool> {
         system::has_as_standard_stream(self.process_id(), end)
     }
+
+    pub fn is_only_holder_of(&self, end: SocketEnd) -> io::Result<bool> {
+        system::is_only_holder(self.process_id(), end)
+    }
 }
 
 impl SocketEnd {
     pub fn of_caller(socket: BorrowedFd<'_>) -> io::Result<SocketEnd> {
         system::other_end(socket).map(SocketEnd)
     }
+}
+
+pub fn is_only_holder(socket: BorrowedFd<'_>) -> io::Result<bool> {
+    system::is_own_only_holder(socket)
 }
 
 pub fn waiting_bytes(socket: BorrowedFd<'_>) -> io::Result<usize> {

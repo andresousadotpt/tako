@@ -243,9 +243,13 @@ For each new connection, before it reads a byte:
 
 1. `takod` gets the peer's user ID with tokio's `UnixStream::peer_cred()`. On macOS the kernel fills these credentials (`LOCAL_PEERCRED`), so the peer can't fake them.
 2. If the user ID isn't `takod`'s own, it closes the connection with no reply, and logs the peer's process ID.
-3. A client must send `takod.hello` within 5 seconds `[AI INFERRED]`, or `takod` closes the connection.
+3. `takod` must be the only holder of its end of the connection ([TDD 0016](0016-terminal.md#the-only-holder)). If macOS doesn't confirm that within 1 second, it closes the connection with no reply.
+4. A client must send `takod.hello` within 5 seconds `[AI INFERRED]`, or `takod` closes the connection.
 
 The socket mode and the `0700` folder stop other users from reaching the socket at all. The peer check is the second wall.
+
+- **tako's MCP server** follows step 3 too, for each connection to its [listener](0007-mcp.md#takos-mcp-server).
+- **On Linux,** a new connection closes in every program that `takod` starts, from its first moment. So `takod` skips step 3.
 
 ### Start
 
@@ -380,6 +384,7 @@ takod 0.1.0 (protocol 3)
 - **Tests:**
     - Framing: a split line, two messages in one read, a line at and over the limit, a batch, bad JSON.
     - Peer check: a connection from another user ID is closed with no reply. Run it as a second user in CI, or fake the peer check behind one function `[AI INFERRED]`.
+    - Only holder: `takod` closes a connection with no reply when it isn't the only holder of its end.
     - Two clients at once: both call `takod.ping`, and both get `takod.status_changed`.
     - Hello: a method before hello gets `-32001`. A mismatch gets `-32002`, and the stable core still works.
     - Drain: with a fake arm running, `takod.quit_when_idle` refuses new sessions, holds a bot trigger, and `takod` quits when the arm ends.

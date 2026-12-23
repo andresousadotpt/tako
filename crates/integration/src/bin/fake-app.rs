@@ -1,18 +1,22 @@
 use std::env;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tako_protocol::socket::SharedSocket;
 use tako_protocol::types::ClientKind;
 use tako_protocol::{CallError, Client, PROTOCOL, method};
 
 const LONGEST_LIFE: Duration = Duration::from_secs(20);
+const PROGRAM_STARTERS: usize = 4;
+const BUSY_CONNECTIONS: usize = 20;
 const TERMINAL_REQUEST: &str = "terminal.list";
 const CHILD_SCRIPT: &str = r#"
 printf '{"jsonrpc":"2.0","id":9,"method":"terminal.attach"}\n'
@@ -37,6 +41,8 @@ fn main() -> ExitCode {
         ["ask", socket] => print_refusal(Path::new(socket)),
         ["queue", socket] => queue_behind_the_answer(Path::new(socket)),
         ["share", socket] => share_with_a_child(Path::new(socket)),
+        ["held-twice", socket] => use_a_connection_that_a_child_holds_too(Path::new(socket)),
+        ["busy", socket] => use_terminals_while_programs_start(Path::new(socket)),
         ["children", socket] => count_sockets_of_children(Path::new(socket)),
         ["say", file, line] => say(&PathBuf::from("/dev/fd").join(file), line),
         ["wait"] => thread::sleep(LONGEST_LIFE),
@@ -88,13 +94,48 @@ fn queue_behind_the_answer(socket: &Path) {
 
 fn share_with_a_child(socket: &Path) {
     let mut app = AppConnection::open(socket);
-    let code = app.ask(2, method::APP_CHECK_START, json!({}))["result"]["code"].clone();
-    app.ask(3, method::APP_CHECK_FINISH, json!({ "code": code }));
-    let mut child = child_with(app.stream.try_clone().unwrap());
+    app.pass_the_check(2);
+    let mut child = child_with(app.socket.try_clone().unwrap());
     println!("{}", outcome(&answer_of(&mut child)));
     println!("{}", outcome(&app.ask(5, TERMINAL_REQUEST, json!({}))));
     drop(child.stdin.take());
     child.wait().unwrap();
+}
+
+fn use_a_connection_that_a_child_holds_too(socket: &Path) {
+    let mut app = AppConnection::open(socket);
+    let mut child = Command::new("/bin/cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(OwnedFd::from(app.socket.try_clone().unwrap())))
+        .spawn()
+        .unwrap();
+    println!("{}", outcome(&app.pass_the_check(2)));
+    println!("{}", outcome(&app.ask(4, TERMINAL_REQUEST, json!({}))));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    println!("{}", outcome(&app.pass_the_check(5)));
+    println!("{}", outcome(&app.ask(7, TERMINAL_REQUEST, json!({}))));
+}
+
+fn use_terminals_while_programs_start(socket: &Path) {
+    let is_done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        for _ in 0..PROGRAM_STARTERS {
+            scope.spawn(|| {
+                while !is_done.load(Ordering::Relaxed) {
+                    Command::new("/usr/bin/true").status().unwrap();
+                }
+            });
+        }
+        for _ in 0..BUSY_CONNECTIONS {
+            let started = Instant::now();
+            let mut app = AppConnection::open(socket);
+            app.pass_the_check(2);
+            let answer = outcome(&app.ask(4, TERMINAL_REQUEST, json!({})));
+            println!("{answer} {}", started.elapsed().as_millis());
+        }
+        is_done.store(true, Ordering::Relaxed);
+    });
 }
 
 fn count_sockets_of_children(socket: &Path) {
@@ -134,21 +175,26 @@ fn answer_of(child: &mut Child) -> Value {
 }
 
 struct AppConnection {
-    stream: UnixStream,
-    reader: BufReader<Box<dyn Read>>,
+    socket: SharedSocket,
+    reader: BufReader<SharedSocket>,
 }
 
 impl AppConnection {
     fn open(socket: &Path) -> AppConnection {
-        let stream = UnixStream::connect(socket).unwrap();
-        let reader: Box<dyn Read> = Box::new(stream.try_clone().unwrap());
+        let socket = SharedSocket::connect(socket).unwrap();
         let mut app = AppConnection {
-            stream,
-            reader: BufReader::new(reader),
+            reader: BufReader::new(socket.clone()),
+            socket,
         };
         let hello = json!({ "protocol": PROTOCOL, "client": "app", "version": "0.1.0" });
         app.ask(1, method::HELLO, hello);
         app
+    }
+
+    fn pass_the_check(&mut self, id: u64) -> Value {
+        let answer = self.ask(id, method::APP_CHECK_START, json!({}));
+        let code = answer["result"]["code"].clone();
+        self.ask(id + 1, method::APP_CHECK_FINISH, json!({ "code": code }))
     }
 
     fn ask(&mut self, id: u64, method: &str, params: Value) -> Value {
@@ -157,7 +203,7 @@ impl AppConnection {
     }
 
     fn write(&mut self, text: &str) {
-        self.stream.write_all(text.as_bytes()).unwrap();
+        self.socket.write_all(text.as_bytes()).unwrap();
     }
 
     fn read(&mut self) -> Value {

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use tako_app::terminal::Channel;
 use tako_protocol::Takod;
+use tako_protocol::socket::SharedSocket;
 use tako_protocol::terminal::GridSize;
 use tako_protocol::types::TerminalId;
 use tako_terminal::{GhosttyCore, TerminalCore};
@@ -51,13 +52,13 @@ impl Connector for FakeConnector {
         let output = self.outputs.lock().unwrap().get(&terminal.0).cloned();
         let snapshot = snapshot_of(&output.unwrap_or_default(), size);
         let (app, takod) = UnixStream::pair().map_err(|error| error.to_string())?;
-        let live = app.try_clone().map_err(|error| error.to_string())?;
+        let app = SharedSocket::from(app);
         self.shells.lock().unwrap().push(FakeShell {
             size,
             socket: takod,
         });
         let snapshot_bytes = snapshot.len() as u64;
-        let output = Cursor::new(snapshot).chain(live);
+        let output = Cursor::new(snapshot).chain(app.clone());
         Ok(Channel::new(snapshot_bytes, Box::new(output), app))
     }
 }

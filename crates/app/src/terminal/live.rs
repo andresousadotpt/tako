@@ -1,11 +1,11 @@
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use tako_protocol::socket::SharedSocket;
 use tako_protocol::terminal::{GridSize, TerminalChannel, TerminalColors};
 use tako_terminal::{
     Cell, GhosttyCore, KeyPress, Link, Modifiers, MouseEvent, Screen, Scroll, SelectStep,
@@ -22,11 +22,11 @@ pub type Output = Box<dyn Read + Send>;
 pub struct Channel {
     snapshot_bytes: u64,
     output: Output,
-    socket: UnixStream,
+    socket: SharedSocket,
 }
 
 impl Channel {
-    pub fn new(snapshot_bytes: u64, output: Output, socket: UnixStream) -> Channel {
+    pub fn new(snapshot_bytes: u64, output: Output, socket: SharedSocket) -> Channel {
         Channel {
             snapshot_bytes,
             output,
@@ -35,13 +35,11 @@ impl Channel {
     }
 }
 
-impl TryFrom<TerminalChannel> for Channel {
-    type Error = io::Error;
-
-    fn try_from(channel: TerminalChannel) -> io::Result<Channel> {
+impl From<TerminalChannel> for Channel {
+    fn from(channel: TerminalChannel) -> Channel {
         let snapshot_bytes = channel.snapshot_bytes();
-        let (output, socket) = channel.split()?;
-        Ok(Channel::new(snapshot_bytes, Box::new(output), socket))
+        let (output, socket) = channel.split();
+        Channel::new(snapshot_bytes, Box::new(output), socket)
     }
 }
 
@@ -140,7 +138,7 @@ impl Shared {
 pub struct LiveTerminal {
     inbox: Arc<Inbox>,
     shared: Arc<Shared>,
-    socket: UnixStream,
+    socket: SharedSocket,
 }
 
 impl LiveTerminal {
@@ -156,7 +154,7 @@ impl LiveTerminal {
             copied: Mutex::default(),
             events,
         });
-        let socket = channel.socket.try_clone()?;
+        let socket = channel.socket.clone();
         let running = Running {
             inbox: Arc::clone(&inbox),
             shared: Arc::clone(&shared),
@@ -228,7 +226,7 @@ impl Running {
 
 fn start_threads(
     output: Output,
-    socket: UnixStream,
+    socket: SharedSocket,
     inbox: &Arc<Inbox>,
 ) -> io::Result<mpsc::Sender<Vec<u8>>> {
     let (keys, typed) = mpsc::channel();
@@ -243,7 +241,7 @@ fn named_thread(name: &str, run: impl FnOnce() + Send + 'static) -> io::Result<(
     Ok(())
 }
 
-fn write_keys(mut socket: UnixStream, typed: &mpsc::Receiver<Vec<u8>>) {
+fn write_keys(mut socket: SharedSocket, typed: &mpsc::Receiver<Vec<u8>>) {
     while let Ok(bytes) = typed.recv() {
         if socket.write_all(&bytes).is_err() {
             return;

@@ -119,7 +119,7 @@ impl TerminalSetup {
     }
 }
 
-pub fn wait_until(what: &str, is_done: impl Fn() -> bool) {
+pub fn wait_until(what: &str, mut is_done: impl FnMut() -> bool) {
     let started = Instant::now();
     while !is_done() {
         assert!(started.elapsed() < WAIT, "{what} didn't happen in time");

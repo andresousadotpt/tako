@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 use serde_json::{Value, json};
 use tako_integration::arms::rpc_error;
@@ -293,6 +295,37 @@ fn a_request_queued_behind_the_right_answer_is_refused() {
 fn a_program_with_a_copy_of_the_apps_connection_is_refused() {
     let app = SignedApp::start();
     assert_eq!(app.run("share"), [refused(), admitted()]);
+}
+
+#[test]
+fn the_app_must_be_the_only_holder_of_its_connection() {
+    let app = SignedApp::start();
+    let outcomes = app.run("held-twice");
+    assert_eq!(
+        outcomes,
+        [refused(), refused(), "ok".to_string(), admitted()]
+    );
+}
+
+#[test]
+fn the_app_can_use_terminals_while_it_and_takod_start_programs_all_the_time() {
+    let app = SignedApp::start();
+    let is_done = AtomicBool::new(false);
+    let lines = thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_done.load(Ordering::Relaxed) {
+                Command::new("/usr/bin/true").status().unwrap();
+            }
+        });
+        let lines = app.run("busy");
+        is_done.store(true, Ordering::Relaxed);
+        lines
+    });
+    for line in &lines {
+        println!("{line}");
+        let (answer, _) = line.split_once(' ').unwrap();
+        assert_eq!(answer, admitted(), "{lines:?}");
+    }
 }
 
 #[test]

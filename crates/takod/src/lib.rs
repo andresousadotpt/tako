@@ -33,6 +33,7 @@ mod mcp;
 mod mcp_methods;
 mod mode_methods;
 mod model_settings;
+mod only_holder;
 mod params;
 mod peer;
 mod pull_request_methods;

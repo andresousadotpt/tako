@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, BufReader, Write};
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -19,6 +19,7 @@ use crate::frame::{self, Frame, MAX_LINE_BYTES};
 use crate::message::{Message, Notification, Outcome, Request, Response};
 use crate::method;
 use crate::model::ModelSetting;
+use crate::socket::SharedSocket;
 use crate::takod::{Incoming, Listener};
 use crate::terminal::{
     AppCheckCode, AppCheckStartParams, GridSize, TerminalAttachParams, TerminalAttachResult,
@@ -43,7 +44,7 @@ struct HandOverAfter {
 }
 
 struct HandedOver {
-    socket: UnixStream,
+    socket: SharedSocket,
     read_ahead: Vec<u8>,
 }
 
@@ -75,7 +76,8 @@ impl fmt::Display for CallError {
 impl std::error::Error for CallError {}
 
 pub struct Client {
-    writer: Mutex<UnixStream>,
+    socket: SharedSocket,
+    writer: Mutex<SharedSocket>,
     next_id: AtomicU64,
     pending: Pending,
     notifications: Shared<Notification>,
@@ -87,8 +89,7 @@ pub struct Client {
 
 impl Client {
     pub fn connect(socket: &Path) -> io::Result<Client> {
-        let stream = UnixStream::connect(socket)?;
-        let read_stream = stream.try_clone()?;
+        let socket = SharedSocket::connect(socket)?;
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (notification_sender, notifications) = mpsc::channel();
         let (request_sender, requests) = mpsc::channel();
@@ -99,9 +100,11 @@ impl Client {
             notifications: notification_sender,
             requests: request_sender,
         };
-        thread::spawn(move || inbox.read_from(read_stream));
+        let read_socket = socket.clone();
+        thread::spawn(move || inbox.read_from(read_socket));
         Ok(Client {
-            writer: Mutex::new(stream),
+            writer: Mutex::new(socket.clone()),
+            socket,
             next_id: AtomicU64::new(1),
             pending,
             notifications: Arc::new(Mutex::new(notifications)),
@@ -371,10 +374,16 @@ impl Client {
     }
 }
 
+impl AsFd for Client {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.socket.as_fd()
+    }
+}
+
 impl Drop for Client {
     fn drop(&mut self) {
         if !*lock(&self.is_handed_over) {
-            let _ = lock(&self.writer).shutdown(Shutdown::Both);
+            let _ = self.socket.shutdown(Shutdown::Both);
         }
     }
 }
@@ -408,8 +417,8 @@ struct Inbox {
 }
 
 impl Inbox {
-    fn read_from(self, stream: UnixStream) {
-        let mut reader = BufReader::new(stream);
+    fn read_from(self, socket: SharedSocket) {
+        let mut reader = BufReader::new(socket);
         while let Ok(Frame::Line(line)) = frame::read_frame(&mut reader, MAX_LINE_BYTES) {
             let Ok(message) = Message::parse(&line) else {
                 continue;

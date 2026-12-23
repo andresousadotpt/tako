@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 use tako_app::terminal::Channel;
 use tako_platform::launch_agent::{self, AgentStatus};
+use tako_platform::only_holder;
+use tako_protocol::Takod;
 use tako_protocol::terminal::GridSize;
 use tako_protocol::types::{ClientKind, TerminalId};
-use tako_protocol::{Client, Takod};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartError {
@@ -41,7 +42,7 @@ impl SocketConnector {
 
 impl Connector for SocketConnector {
     fn connect(&self) -> Result<Arc<dyn Takod>, String> {
-        let client = Client::connect(&self.socket).map_err(|error| error.to_string())?;
+        let client = only_holder::connect(&self.socket).map_err(|error| error.to_string())?;
         Ok(Arc::new(client))
     }
 
@@ -53,14 +54,14 @@ impl Connector for SocketConnector {
     }
 
     fn attach_terminal(&self, terminal: &TerminalId, size: GridSize) -> Result<Channel, String> {
-        let client = Client::connect(&self.socket).map_err(|error| error.to_string())?;
+        let client = only_holder::connect(&self.socket).map_err(|error| error.to_string())?;
         client
             .hello(ClientKind::App)
             .map_err(|error| error.to_string())?;
-        let channel = client
+        client
             .attach_terminal(terminal, size)
-            .map_err(|error| error.to_string())?;
-        Channel::try_from(channel).map_err(|error| error.to_string())
+            .map(Channel::from)
+            .map_err(|error| error.to_string())
     }
 }
 
