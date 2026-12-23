@@ -35,7 +35,7 @@ pub struct ReviewCard {
     connection: Entity<Connection>,
     side_pane: Entity<SidePane>,
     session: Option<SessionId>,
-    titles: BTreeMap<PathBuf, TitleField>,
+    fields: BTreeMap<PathBuf, Field>,
     _connection: Subscription,
 }
 
@@ -46,7 +46,8 @@ enum Edits {
     Off,
 }
 
-struct TitleField {
+struct Field {
+    holds: RowHead,
     input: Entity<InputState>,
     _events: Subscription,
 }
@@ -64,7 +65,7 @@ impl ReviewCard {
             connection,
             side_pane,
             session: None,
-            titles: BTreeMap::new(),
+            fields: BTreeMap::new(),
             _connection: follow,
         }
     }
@@ -72,7 +73,7 @@ impl ReviewCard {
     pub fn show(&mut self, session: Option<SessionId>, cx: &mut Context<ReviewCard>) {
         if self.session != session {
             self.session = session;
-            self.titles.clear();
+            self.fields.clear();
             cx.notify();
         }
     }
@@ -94,48 +95,57 @@ impl ReviewCard {
         repos.find(|repo| repo.worktree == worktree)
     }
 
-    fn sync_titles(
+    fn sync_fields(
         &mut self,
         rows: &[ReviewRow],
         window: &mut Window,
         cx: &mut Context<ReviewCard>,
     ) {
-        let has_a_title = |row: &&ReviewRow| row.head == RowHead::Title;
-        let titled: Vec<&ReviewRow> = rows.iter().filter(has_a_title).collect();
-        self.titles
-            .retain(|worktree, _| titled.iter().any(|row| row.worktree == *worktree));
-        for row in titled {
+        let has_a_field =
+            |row: &&ReviewRow| matches!(row.head, RowHead::Title | RowHead::CommitMessage);
+        let with_a_field: Vec<&ReviewRow> = rows.iter().filter(has_a_field).collect();
+        self.fields.retain(|worktree, field| {
+            let mut rows = with_a_field.iter();
+            rows.any(|row| row.worktree == *worktree && row.head == field.holds)
+        });
+        for row in with_a_field {
             let Some(repo) = self.drafted(&row.worktree, cx) else {
                 continue;
             };
-            match self.titles.get(&row.worktree) {
+            let text = text_in(row.head, repo);
+            match self.fields.get(&row.worktree) {
                 Some(field) => {
                     let input = field.input.read(cx);
                     let is_typing = input.focus_handle(cx).is_focused(window);
-                    if !is_typing && input.value().as_ref() != repo.title {
+                    if !is_typing && input.value().as_ref() != text {
                         field.input.clone().update(cx, |input, cx| {
-                            input.set_value(repo.title, window, cx);
+                            input.set_value(text, window, cx);
                         });
                     }
                 }
                 None => {
-                    let field = TitleField::new(row.worktree.clone(), repo.title, window, cx);
-                    self.titles.insert(row.worktree.clone(), field);
+                    let field = Field::new(row, text, window, cx);
+                    self.fields.insert(row.worktree.clone(), field);
                 }
             }
         }
     }
 
-    fn typed_a_title(&mut self, worktree: &Path, cx: &mut Context<ReviewCard>) {
-        let (Some(session), Some(field)) = (&self.session, self.titles.get(worktree)) else {
+    fn typed(&mut self, worktree: &Path, cx: &mut Context<ReviewCard>) {
+        let (Some(session), Some(field)) = (&self.session, self.fields.get(worktree)) else {
             return;
         };
-        let title = field.input.read(cx).value().to_string();
+        let holds = field.holds;
+        let text = field.input.read(cx).value().to_string();
         let drafted = self.drafted(worktree, cx);
-        if drafted.is_some_and(|repo| repo.title != title) {
+        if drafted.is_some_and(|repo| text_in(holds, repo) != text) {
             let (session, worktree) = (session.clone(), worktree.to_path_buf());
             self.connection.update(cx, |connection, cx| {
-                connection.type_a_title(session, worktree, title, cx);
+                if holds == RowHead::CommitMessage {
+                    connection.type_a_commit_message(session, worktree, text, cx);
+                } else {
+                    connection.type_a_title(session, worktree, text, cx);
+                }
             });
         }
     }
@@ -279,6 +289,11 @@ impl ReviewCard {
             .rows
             .iter()
             .map(|row| self.review_row(row, edits, cx));
+        let notes: Vec<Div> = review
+            .notes
+            .iter()
+            .map(|note| draw::note(note.clone(), palette.muted, cx))
+            .collect();
         let hooks = review
             .hooks_are_off
             .then(|| draw::note(push::HOOKS_ARE_OFF, palette.muted, cx).pt(px(1.)));
@@ -297,7 +312,12 @@ impl ReviewCard {
                     .overflow_y_scroll()
                     .children(rows),
             )
-            .child(draw::notes().children(hooks).children(reason))
+            .child(
+                draw::notes()
+                    .children(notes)
+                    .children(hooks)
+                    .children(reason),
+            )
             .child(self.review_buttons(review, cx))
     }
 
@@ -355,10 +375,15 @@ impl ReviewCard {
             .iter()
             .map(|line| self.review_line(row, line, edits, cx));
         let head = match row.head {
-            RowHead::Title => self
-                .title_field(row, &name, edits, cx)
+            RowHead::Title | RowHead::CommitMessage => self
+                .field(row, &name, edits, cx)
                 .map(IntoElement::into_any_element),
-            RowHead::CantBeIn => Some(draw::name_of_a_row(&name, cx).into_any_element()),
+            RowHead::Name if row.included => {
+                Some(draw::name_of_a_row(&name, palette.text, cx).into_any_element())
+            }
+            RowHead::Name | RowHead::CantBeIn => {
+                Some(draw::name_of_a_row(&name, palette.faint, cx).into_any_element())
+            }
         };
         div()
             .flex()
@@ -404,15 +429,9 @@ impl ReviewCard {
         draw::why_it_cant_be_in(why, link, cx).into_any_element()
     }
 
-    fn title_field(
-        &self,
-        row: &ReviewRow,
-        name: &str,
-        edits: Edits,
-        cx: &App,
-    ) -> Option<Stateful<Div>> {
+    fn field(&self, row: &ReviewRow, name: &str, edits: Edits, cx: &App) -> Option<Stateful<Div>> {
         let palette = cx.palette();
-        let field = self.titles.get(&row.worktree)?;
+        let field = self.fields.get(&row.worktree)?;
         let text = match (edits == Edits::Off, row.included) {
             (true, _) => palette.muted,
             (false, true) => palette.text,
@@ -423,7 +442,10 @@ impl ReviewCard {
         } else {
             palette.background
         };
-        let selector = format!("pr-title-{name}");
+        let selector = match field.holds {
+            RowHead::CommitMessage => format!("commit-message-{name}"),
+            _ => format!("pr-title-{name}"),
+        };
         Some(
             div()
                 .id(id_of("pr-title", &row.worktree))
@@ -448,20 +470,30 @@ impl ReviewCard {
     }
 }
 
-impl TitleField {
+fn text_in(head: RowHead, repo: DraftRepo) -> String {
+    if head == RowHead::CommitMessage {
+        repo.commit_message
+    } else {
+        repo.title
+    }
+}
+
+impl Field {
     fn new(
-        worktree: PathBuf,
-        title: String,
+        row: &ReviewRow,
+        text: String,
         window: &mut Window,
         cx: &mut Context<ReviewCard>,
-    ) -> TitleField {
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(title));
+    ) -> Field {
+        let worktree = row.worktree.clone();
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
         let events = cx.subscribe(&input, move |card, _, event: &InputEvent, cx| match event {
-            InputEvent::Change => card.typed_a_title(&worktree, cx),
+            InputEvent::Change => card.typed(&worktree, cx),
             InputEvent::Blur => cx.notify(),
             _ => {}
         });
-        TitleField {
+        Field {
+            holds: row.head,
             input,
             _events: events,
         }
@@ -504,7 +536,7 @@ impl Render for ReviewCard {
             None => return div().into_any_element(),
             Some(Card::Told(told)) => self.told(told, cx),
             Some(Card::Review(review)) => {
-                self.sync_titles(&review.rows, window, cx);
+                self.sync_fields(&review.rows, window, cx);
                 self.review(review, cx)
             }
         };

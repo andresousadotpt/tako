@@ -26,7 +26,7 @@ pub struct BarContent<'a> {
     pub mode: &'a str,
     pub has_stop_all: bool,
     pub has_go: bool,
-    pub open_prs: Option<&'a str>,
+    pub push: Option<&'a str>,
 }
 
 struct Ruler<'a> {
@@ -92,8 +92,8 @@ pub fn widths(content: &BarContent, window: &Window, cx: &App) -> Widths {
         go: content
             .has_go
             .then(|| AROUND_GO + ruler.width(labels::task::GO, TextRole::Button)),
-        open_prs: content
-            .open_prs
+        push: content
+            .push
             .map(|label| AROUND_GO + ruler.width(label, TextRole::Button)),
     }
 }

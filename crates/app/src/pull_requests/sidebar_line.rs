@@ -1,34 +1,78 @@
-use tako_protocol::pull_request::{Draft, FailedStep, FailedStepReason, SendStep};
+use tako_protocol::pull_request::{
+    Draft, FailedStep, FailedStepReason, OpenedPullRequest, PullRequests, SendStep,
+};
 use tako_protocol::session::SessionInfo;
+use tako_protocol::worktree::Worktree;
 
-use crate::labels::push;
+use crate::labels::{changed_lines, push};
 use crate::pull_requests::card::Stage;
 use crate::pull_requests::flow::{PushFlow, Refusal};
-use crate::pull_requests::has_changes_to_open;
+use crate::pull_requests::push_kind::PushKind;
+use crate::pull_requests::{is_at_rest, what_you_can_push};
 use crate::session_status::{StatusLine, Tone};
 
 pub fn of_the_card(flow: &PushFlow) -> Option<StatusLine> {
     let (tone, text) = match Stage::of(flow)? {
-        Stage::Running(latest) => (Tone::Quiet, push::opening(latest.progress.len())),
+        Stage::Running(latest) => {
+            let text = match PushKind::of_the_run(latest) {
+                PushKind::OpensPrs => push::opening(latest.progress.len()),
+                PushKind::SendsChanges => push::PUSHING_CHANGES.to_string(),
+            };
+            (Tone::Quiet, text)
+        }
         Stage::Refused(Refusal::Secrets(secrets)) => {
             (Tone::Working, push::possible_secrets(secrets.count()))
         }
         Stage::Refused(_) => return None,
-        Stage::Review(_) => {
+        Stage::Review(looked_at) => {
             let draft = flow.draft()?;
-            (Tone::Working, push::to_approve(included(&draft)))
+            let text = match PushKind::of_the_next(flow.latest()?, looked_at) {
+                PushKind::OpensPrs => push::to_approve(included(&draft)),
+                PushKind::SendsChanges => push::CHANGES_TO_PUSH.to_string(),
+            };
+            (Tone::Working, text)
         }
         Stage::Failed(_, failed) => what_failed(flow, failed)?,
     };
     Some(StatusLine { tone, text })
 }
 
-pub fn of_the_summary(flow: &PushFlow, info: &SessionInfo) -> Option<StatusLine> {
-    let has_no_summary = flow.draft()?.has_no_summary();
-    (has_no_summary && has_changes_to_open(flow, info)).then(|| StatusLine {
-        tone: Tone::Working,
-        text: push::SUMMARY_TO_WRITE.to_string(),
-    })
+pub fn at_rest<'a>(
+    flow: &PushFlow,
+    info: &SessionInfo,
+    worktrees: impl Iterator<Item = &'a Worktree>,
+) -> Option<StatusLine> {
+    let (tone, text) = match what_you_can_push(flow, info) {
+        Some(PushKind::OpensPrs) if flow.draft()?.has_no_summary() => {
+            (Tone::Working, push::SUMMARY_TO_WRITE.to_string())
+        }
+        Some(PushKind::OpensPrs) => return None,
+        Some(PushKind::SendsChanges) => (Tone::Working, push::CHANGES_TO_PUSH.to_string()),
+        None => {
+            let latest = flow.latest().filter(|_| is_at_rest(info))?;
+            if PushKind::of_the_next(latest, &latest.draft) != PushKind::SendsChanges {
+                return None;
+            }
+            (
+                Tone::Ready,
+                push::pr_ready(&lines_in_the_prs(latest, worktrees)),
+            )
+        }
+    };
+    Some(StatusLine { tone, text })
+}
+
+fn lines_in_the_prs<'a>(
+    latest: &PullRequests,
+    worktrees: impl Iterator<Item = &'a Worktree>,
+) -> String {
+    let files = worktrees
+        .filter(|worktree| latest.pull_request_of(&worktree.worktree).is_some())
+        .flat_map(|worktree| &worktree.files);
+    let (added, removed) = files.fold((0, 0), |(added, removed), file| {
+        (added + file.added as usize, removed + file.removed as usize)
+    });
+    changed_lines(added, removed)
 }
 
 fn included(draft: &Draft) -> usize {
@@ -53,7 +97,12 @@ fn what_failed(flow: &PushFlow, failed: &FailedStep) -> Option<(Tone, String)> {
             (Tone::Failed, push::PUSH_FAILED.to_string())
         }
         (FailedStepReason::Command, SendStep::Open) => {
-            let open = latest.pull_requests.len();
+            let has_failed = |opened: &OpenedPullRequest| {
+                let mut repos = latest.draft.repos.iter();
+                repos.any(|repo| repo.worktree == opened.worktree && repo.failed.is_some())
+            };
+            let opened = latest.pull_requests.iter();
+            let open = opened.filter(|opened| !has_failed(opened)).count();
             let count = included(&latest.draft);
             (Tone::Failed, push::some_are_open(open, count))
         }

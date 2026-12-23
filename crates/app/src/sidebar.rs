@@ -450,6 +450,7 @@ fn status_line(summary: &SessionSummary, line: &StatusLine, cx: &App) -> impl In
         Tone::Failed => ("failed", palette.error),
         Tone::Working => ("working", palette.tako_blue_text),
         Tone::Quiet => ("quiet", palette.muted),
+        Tone::Ready => ("ready", palette.success),
     };
     let color = hsla(color);
     let selector = format!("{name}-{}", summary.session);

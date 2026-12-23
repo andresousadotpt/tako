@@ -46,7 +46,15 @@ pub struct Facts {
     base_repo: Option<HostRepo>,
     host_type: Option<HostType>,
     base: Option<Base>,
+    new_commits: u32,
     own_commits: Option<u32>,
+}
+
+#[derive(Default)]
+struct Known {
+    base: Option<String>,
+    pushed: Option<String>,
+    has_a_pull_request: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -94,7 +102,16 @@ async fn read_repo(
     target: &Target,
 ) -> Result<Option<(Worktree, Facts)>, RpcError> {
     let worktree = read_worktree(daemon, target).await?;
-    if worktree.files.is_empty() || worktree.watching == Watching::Gone {
+    let saved = daemon.pull_requests().saved(&target.session);
+    let known = saved
+        .repo(&target.worktree)
+        .map_or_else(Known::default, |repo| Known {
+            base: repo.base.clone(),
+            pushed: repo.pushed.clone(),
+            has_a_pull_request: repo.pull_request.is_some(),
+        });
+    let has_nothing_to_show = worktree.files.is_empty() && !known.has_a_pull_request;
+    if has_nothing_to_show || worktree.watching == Watching::Gone {
         return Ok(None);
     }
     let folder = RepoFolder::of_worktree(
@@ -103,13 +120,8 @@ async fn read_repo(
         target.worktree.clone(),
     )
     .await;
-    let known_base = daemon
-        .pull_requests()
-        .saved(&target.session)
-        .repo(&target.worktree)
-        .and_then(|repo| repo.base.clone());
     let started_from = target.base.clone();
-    let facts = in_background(move || read_facts(&folder, known_base, &started_from)).await?;
+    let facts = in_background(move || read_facts(&folder, known, &started_from)).await?;
     Ok(Some((worktree, facts)))
 }
 
@@ -123,11 +135,7 @@ pub async fn read_worktree(daemon: &Daemon, target: &Target) -> Result<Worktree,
     }
 }
 
-fn read_facts(
-    folder: &RepoFolder,
-    known_base: Option<String>,
-    started_from: &str,
-) -> Result<Facts, RpcError> {
+fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<Facts, RpcError> {
     let settings = folder.git_settings()?;
     let remotes = folder.remotes(&settings)?;
     let (git, worktree) = (&folder.git, folder.folder.as_path());
@@ -141,7 +149,7 @@ fn read_facts(
         .collect();
     let base = match &remotes.base {
         Some(remote) if remotes.repo.is_some() => {
-            find_base(folder, remote, known_base).map_err(failed)?
+            find_base(folder, remote, known.base).map_err(failed)?
         }
         _ => None,
     };
@@ -161,19 +169,25 @@ fn read_facts(
     } else {
         Hooks::Off
     };
+    let unpushed = unpushed::commits(git, worktree, &head).map_err(failed)?;
     let lfs_server = match push_to.target() {
         Some(to) => {
             let pushed = Pushed {
                 to,
-                commits: &unpushed::commits(git, worktree, &head).map_err(failed)?,
+                commits: &unpushed,
                 to_commit: &to_commit,
             };
             lfs::server(git, worktree, &pushed, &folder.daemon.secret_values()).map_err(failed)?
         }
         None => LfsServer::None,
     };
+    let new_commits = match known.pushed.filter(|_| !unpushed.is_empty()) {
+        Some(pushed) => unpushed::commits_after(git, worktree, &head, &pushed).map_err(failed)?,
+        None => unpushed,
+    };
     Ok(Facts {
         head,
+        new_commits: u32::try_from(new_commits.len()).unwrap_or(u32::MAX),
         has_remote: !remotes.names.is_empty(),
         branch: commit::branch(git, worktree).map_err(failed)?,
         push_to,
@@ -244,6 +258,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
             .title
             .clone()
             .unwrap_or_else(|| first_line(&saved.summary)),
+        commit_message: known.commit_message.clone(),
         branch: worktree.branch.clone(),
         has_remote: facts.has_remote,
         push_to: facts.push_to.target().map(|target| target.repo.to_string()),
@@ -256,6 +271,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         worktree_revision: worktree.revision,
         files_to_commit: facts.to_commit[..shown].to_vec(),
         more_files,
+        new_commits: facts.new_commits,
         own_commits: facts.own_commits,
         hooks_off: facts.hooks == Hooks::Off && facts.has_hooks,
         on_other_branch: facts.branch.as_ref() != Some(&worktree.branch),

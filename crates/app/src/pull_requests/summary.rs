@@ -5,13 +5,14 @@ use gpui::{
     Render, Styled, Subscription, Task, Window, div, px,
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels::push;
 use crate::link_state::LinkState;
 use crate::pull_requests::flow::PushFlow;
-use crate::pull_requests::has_changes_to_open;
+use crate::pull_requests::{has_prs_to_open, what_you_can_push};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -87,12 +88,24 @@ impl SummaryView {
     }
 
     pub fn is_shown(&self, cx: &App) -> bool {
+        self.is_true_of_the_session(has_prs_to_open, cx)
+    }
+
+    pub fn can_push(&self, cx: &App) -> bool {
+        self.is_true_of_the_session(|flow, info| what_you_can_push(flow, info).is_some(), cx)
+    }
+
+    fn is_true_of_the_session(
+        &self,
+        test: impl FnOnce(&PushFlow, &SessionInfo) -> bool,
+        cx: &App,
+    ) -> bool {
         let live = self.session.as_ref().and_then(|session| {
             let live = self.connection.read(cx).live_sessions();
             live.session(session)
         });
         match (self.flow(cx), live) {
-            (Some(flow), Some(live)) => has_changes_to_open(flow, live.info()),
+            (Some(flow), Some(live)) => test(flow, live.info()),
             _ => false,
         }
     }

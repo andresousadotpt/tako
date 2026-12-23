@@ -8,19 +8,33 @@ use tako_protocol::storage::RepoId;
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
 use crate::pull_requests::card::{Block, RepoMark, RepoRow, RepoState, Told, ToldTone};
+use crate::pull_requests::push_kind::PushKind;
 
 pub fn running(latest: &PullRequests, name_of: NameOfRepo) -> Told {
     let count = latest.progress.len();
     let step = step_now(latest);
     let pushes_come_first = matches!(step, SendStep::Commit | SendStep::Push);
+    let (title, step, note) = match PushKind::of_the_run(latest) {
+        PushKind::OpensPrs => (
+            push::opening(count),
+            step,
+            pushes_come_first.then(|| push::no_pr_opens_until(count)),
+        ),
+        PushKind::SendsChanges => (
+            push::pushing_changes(count),
+            if pushes_come_first {
+                step
+            } else {
+                SendStep::Push
+            },
+            Some(push::EACH_PR_GETS_THE_WORK.to_string()),
+        ),
+    };
     Told {
         tone: ToldTone::Working,
-        title: push::opening(count),
+        title,
         blocks: vec![Block::Repos(running_rows(latest, step, name_of))],
-        notes: pushes_come_first
-            .then(|| push::no_pr_opens_until(count))
-            .into_iter()
-            .collect(),
+        notes: note.into_iter().collect(),
         buttons: Vec::new(),
         link: None,
     }
@@ -60,7 +74,7 @@ fn running_rows(latest: &PullRequests, step: SendStep, name_of: NameOfRepo) -> V
     let working = latest
         .progress
         .iter()
-        .find(|repo| repo.doing.is_some())
+        .find(|repo| repo.doing.is_some() && !is_done(repo))
         .or_else(|| latest.progress.iter().find(|repo| !is_done(repo)));
     latest
         .progress
@@ -88,8 +102,12 @@ fn running_rows(latest: &PullRequests, step: SendStep, name_of: NameOfRepo) -> V
 }
 
 fn what_is_done(repo: &RepoProgress, latest: &PullRequests) -> RepoState {
-    match opened(latest, &repo.worktree) {
-        Some(opened) if place(repo.done) >= place(Some(SendStep::Open)) => is_open(opened),
+    match latest.pull_request_of(&repo.worktree) {
+        Some(opened)
+            if !repo.had_a_pull_request && place(repo.done) >= place(Some(SendStep::Open)) =>
+        {
+            is_open(opened)
+        }
         _ if place(repo.done) >= place(Some(SendStep::Push)) => {
             RepoState::Said(push::PUSHED.to_string())
         }
@@ -104,27 +122,35 @@ pub fn is_open(opened: &OpenedPullRequest) -> RepoState {
     }
 }
 
-pub fn opened<'a>(latest: &'a PullRequests, worktree: &Path) -> Option<&'a OpenedPullRequest> {
-    latest
-        .pull_requests
-        .iter()
-        .find(|opened| opened.worktree == worktree)
-}
-
 fn repo_of(latest: &PullRequests, worktree: &Path) -> Option<RepoId> {
     let drafted = latest.draft.repos.iter();
     drafted
         .filter(|repo| repo.worktree == worktree)
         .map(|repo| repo.repo.clone())
-        .chain(opened(latest, worktree).map(|opened| opened.repo.clone()))
+        .chain(
+            latest
+                .pull_request_of(worktree)
+                .map(|opened| opened.repo.clone()),
+        )
         .next()
 }
 
 pub struct SoFar<'a> {
     pub latest: &'a PullRequests,
+    pub kind: PushKind,
 }
 
-impl SoFar<'_> {
+impl<'a> SoFar<'a> {
+    pub fn of_the_run(latest: &'a PullRequests) -> SoFar<'a> {
+        let kind = PushKind::of_the_run(latest);
+        SoFar { latest, kind }
+    }
+
+    pub fn of_the_next(latest: &'a PullRequests) -> SoFar<'a> {
+        let kind = PushKind::of_the_next(latest, &latest.draft);
+        SoFar { latest, kind }
+    }
+
     pub fn is_pushed(&self, repo: &DraftRepo) -> bool {
         repo.is_pushed || self.has_done(repo, SendStep::Push)
     }
@@ -140,23 +166,41 @@ impl SoFar<'_> {
     }
 
     pub fn nothing_is_pushed(&self) -> bool {
+        if self.kind == PushKind::SendsChanges {
+            return !self.stopped_after_a_push();
+        }
         let mut repos = self.latest.draft.repos.iter();
         !repos.any(|repo| self.is_pushed(repo)) && self.no_pr_opened()
     }
 
     pub fn nothing_was_pushed(&self) -> Option<&'static str> {
-        if self.nothing_is_pushed() {
-            Some("Nothing was pushed, and no PR opened.")
-        } else {
-            self.no_pr_opened().then_some("No PR opened.")
+        match (self.nothing_is_pushed(), self.kind) {
+            (true, PushKind::SendsChanges) => Some("Nothing was pushed."),
+            (true, PushKind::OpensPrs) => Some("Nothing was pushed, and no PR opened."),
+            (false, _) => self.no_pr_opened().then_some("No PR opened."),
         }
+    }
+
+    fn stopped_after_a_push(&self) -> bool {
+        let mut repos = self.latest.draft.repos.iter();
+        let mut progress = self.latest.progress.iter();
+        repos.any(|repo| repo.failed.is_some())
+            && progress.any(|repo| place(repo.done) >= place(Some(SendStep::Push)))
     }
 
     pub fn no_pr_opened(&self) -> bool {
         self.latest.pull_requests.is_empty()
     }
 
-    pub fn included(&self) -> impl Iterator<Item = &DraftRepo> {
-        self.latest.draft.repos.iter().filter(|repo| repo.included)
+    pub fn included(&self) -> impl Iterator<Item = &'a DraftRepo> {
+        let latest = self.latest;
+        let kind = self.kind;
+        let is_in_the_run = move |repo: &DraftRepo| {
+            let mut progress = latest.progress.iter();
+            progress.any(|known| known.worktree == repo.worktree)
+        };
+        latest.draft.repos.iter().filter(move |repo| {
+            repo.included && (kind == PushKind::OpensPrs || is_in_the_run(repo))
+        })
     }
 }

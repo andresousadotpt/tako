@@ -12,6 +12,8 @@ use tako_protocol::pull_request::{
 use tako_protocol::storage::RepoId;
 use tako_protocol::{CallError, RpcError, code};
 
+use crate::pull_requests::push_kind::repos_to_push;
+
 #[derive(Default)]
 pub struct PushFlow {
     latest: Option<PullRequests>,
@@ -32,6 +34,7 @@ pub struct PushFlow {
 struct Typed {
     summary: Option<String>,
     titles: BTreeMap<PathBuf, String>,
+    commit_messages: BTreeMap<PathBuf, String>,
     included: BTreeMap<PathBuf, bool>,
 }
 
@@ -74,6 +77,13 @@ impl Typed {
                 title: title.clone(),
             });
         }
+        let mut messages = self.commit_messages.iter();
+        if let Some((worktree, text)) = messages.find(|(place, _)| is_listed(place)) {
+            return Some(DraftChange::CommitMessage {
+                worktree: worktree.clone(),
+                text: text.clone(),
+            });
+        }
         let mut included = self.included.iter().filter(|(place, _)| is_listed(place));
         let (worktree, included) = included.next()?;
         Some(DraftChange::Include {
@@ -90,6 +100,11 @@ impl Typed {
             DraftChange::Title { worktree, title } => {
                 if self.titles.get(worktree) == Some(title) {
                     self.titles.remove(worktree);
+                }
+            }
+            DraftChange::CommitMessage { worktree, text } => {
+                if self.commit_messages.get(worktree) == Some(text) {
+                    self.commit_messages.remove(worktree);
                 }
             }
             DraftChange::Include { worktree, included } => {
@@ -115,6 +130,9 @@ impl PushFlow {
         for repo in &mut draft.repos {
             if let Some(title) = self.typed.titles.get(&repo.worktree) {
                 repo.title.clone_from(title);
+            }
+            if let Some(text) = self.typed.commit_messages.get(&repo.worktree) {
+                repo.commit_message.clone_from(text);
             }
             if let Some(included) = self.typed.included.get(&repo.worktree) {
                 repo.included = *included;
@@ -151,23 +169,6 @@ impl PushFlow {
 
     pub fn trouble(&self) -> Option<&str> {
         self.error.as_deref()
-    }
-
-    pub fn every_repo_has_its_pull_request(&self) -> bool {
-        let Some(latest) = &self.latest else {
-            return false;
-        };
-        let has_one = |repo: &DraftRepo| {
-            let mut opened = latest.pull_requests.iter();
-            opened.any(|opened| opened.worktree == repo.worktree)
-        };
-        latest
-            .draft
-            .repos
-            .iter()
-            .filter(|r| r.included)
-            .all(has_one)
-            && !latest.pull_requests.is_empty()
     }
 
     pub fn heard(&self) -> u64 {
@@ -216,6 +217,11 @@ impl PushFlow {
         self.typed.titles.insert(worktree, title);
     }
 
+    pub fn type_a_commit_message(&mut self, worktree: PathBuf, text: String) {
+        self.error = None;
+        self.typed.commit_messages.insert(worktree, text);
+    }
+
     pub fn include(&mut self, worktree: PathBuf, included: bool) {
         self.error = None;
         self.typed.included.insert(worktree, included);
@@ -259,7 +265,8 @@ impl PushFlow {
 
     pub fn host_problem(&self) -> Option<Refusal> {
         let draft = self.draft()?;
-        included(&draft).find_map(|repo| {
+        let mut to_push = repos_to_push(self.latest.as_ref()?, &draft).into_iter();
+        to_push.find_map(|repo| {
             if !repo.has_remote {
                 return Some(Refusal::NoRemote(repo.repo.clone()));
             }
@@ -272,9 +279,11 @@ impl PushFlow {
     }
 
     pub fn one_worktree_per_host(&self) -> Vec<PathBuf> {
-        let draft = self.draft().unwrap_or_default();
+        let (Some(latest), Some(draft)) = (&self.latest, self.draft()) else {
+            return Vec::new();
+        };
         let mut on_each: BTreeMap<&str, &Path> = BTreeMap::new();
-        for repo in included(&draft) {
+        for repo in repos_to_push(latest, &draft) {
             if let Some(host) = &repo.host {
                 on_each.entry(host).or_insert(&repo.worktree);
             }
@@ -320,7 +329,7 @@ impl PushFlow {
         let latest = self.latest.as_ref().map(|latest| &latest.draft);
         latest.is_some_and(|latest| {
             shown.summary == latest.summary
-                && sent_titles(shown) == sent_titles(latest)
+                && words_you_wrote(shown) == words_you_wrote(latest)
                 && first_changed(shown, latest).is_none()
         })
     }
@@ -438,14 +447,17 @@ fn included(draft: &Draft) -> impl Iterator<Item = &DraftRepo> {
     draft.repos.iter().filter(|repo| repo.included)
 }
 
-fn sent_titles(draft: &Draft) -> Vec<(&Path, Vec<&str>)> {
+fn words_you_wrote(draft: &Draft) -> Vec<(&Path, [Vec<&str>; 2])> {
     included(draft)
-        .map(|repo| (repo.worktree.as_path(), words_of(&repo.title)))
+        .map(|repo| {
+            let written = [&repo.title, &repo.commit_message];
+            (repo.worktree.as_path(), written.map(|text| words_of(text)))
+        })
         .collect()
 }
 
-fn words_of(title: &str) -> Vec<&str> {
-    title.split_whitespace().collect()
+fn words_of(text: &str) -> Vec<&str> {
+    text.split_whitespace().collect()
 }
 
 fn repo_in<'a>(draft: &'a Draft, wanted: &DraftRepo) -> Option<&'a DraftRepo> {

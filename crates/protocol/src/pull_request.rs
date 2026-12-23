@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,7 @@ pub struct PullRequestEditParams {
 pub enum DraftChange {
     Summary { text: String },
     Title { worktree: PathBuf, title: String },
+    CommitMessage { worktree: PathBuf, text: String },
     Order { worktrees: Vec<PathBuf> },
     Include { worktree: PathBuf, included: bool },
 }
@@ -58,6 +59,13 @@ pub struct Draft {
     pub repos: Vec<DraftRepo>,
 }
 
+impl PullRequests {
+    pub fn pull_request_of(&self, worktree: &Path) -> Option<&OpenedPullRequest> {
+        let mut opened = self.pull_requests.iter();
+        opened.find(|opened| opened.worktree == worktree)
+    }
+}
+
 impl Draft {
     pub fn has_no_summary(&self) -> bool {
         self.summary.trim().is_empty()
@@ -70,6 +78,7 @@ pub struct DraftRepo {
     pub repo: RepoId,
     pub included: bool,
     pub title: String,
+    pub commit_message: String,
     pub branch: String,
     pub has_remote: bool,
     pub push_to: Option<String>,
@@ -82,6 +91,7 @@ pub struct DraftRepo {
     pub worktree_revision: u64,
     pub files_to_commit: Vec<String>,
     pub more_files: u32,
+    pub new_commits: u32,
     pub own_commits: Option<u32>,
     pub hooks_off: bool,
     pub on_other_branch: bool,
@@ -97,6 +107,14 @@ impl DraftRepo {
 
     pub fn can_open_a_pull_request(&self) -> bool {
         self.has_remote && !self.is_on_another_kind_of_host()
+    }
+
+    pub fn has_new_work(&self) -> bool {
+        !self.files_to_commit.is_empty() || self.new_commits > 0
+    }
+
+    pub fn needs_a_commit_message(&self) -> bool {
+        !self.files_to_commit.is_empty() && self.commit_message.trim().is_empty()
     }
 }
 
@@ -146,6 +164,8 @@ pub enum PushPlace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoProgress {
     pub worktree: PathBuf,
+    #[serde(default)]
+    pub had_a_pull_request: bool,
     pub doing: Option<SendStep>,
     pub done: Option<SendStep>,
 }
@@ -179,6 +199,7 @@ pub enum CantOpenReason {
     Revision,
     NoRepo,
     NoSummary,
+    NoCommitMessage,
     ArmInTurn,
     OtherBranch,
     SeveralPushUrls,
@@ -219,6 +240,7 @@ impl CantOpenData {
             CantOpenReason::Revision => "The changes aren't the ones you saw. Look at them again.",
             CantOpenReason::NoRepo => "No repo is selected.",
             CantOpenReason::NoSummary => "Write the PR summary first.",
+            CantOpenReason::NoCommitMessage => "Write a commit message first.",
             CantOpenReason::ArmInTurn => "An arm is in a turn. Wait until it ends.",
             CantOpenReason::OtherBranch => "The worktree isn't on the arm's branch.",
             CantOpenReason::SeveralPushUrls => {

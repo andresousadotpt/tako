@@ -34,6 +34,8 @@ pub struct SavedRepo {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub commit_message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub committed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -42,6 +44,8 @@ pub struct SavedRepo {
     pub failed: Option<FailedStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<OpenedPullRequest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<String>,
 }
 
 impl Saved {
@@ -49,6 +53,7 @@ impl Saved {
         self.progress = worktrees
             .map(|worktree| RepoProgress {
                 worktree: worktree.to_path_buf(),
+                had_a_pull_request: self.has_a_pull_request(worktree),
                 doing: None,
                 done: None,
             })
@@ -78,6 +83,11 @@ impl Saved {
         self.progress
             .iter_mut()
             .filter(move |progress| progress.worktree == worktree)
+    }
+
+    pub fn has_a_pull_request(&self, worktree: &Path) -> bool {
+        self.repo(worktree)
+            .is_some_and(|repo| repo.pull_request.is_some())
     }
 
     pub fn repo(&self, worktree: &Path) -> Option<&SavedRepo> {
@@ -169,6 +179,7 @@ mod tests {
         let progress = |doing| {
             vec![RepoProgress {
                 worktree: "/w/api".into(),
+                had_a_pull_request: false,
                 doing,
                 done: Some(SendStep::Commit),
             }]
@@ -179,6 +190,17 @@ mod tests {
         };
         write(sessions.path(), &retry(), &saved).unwrap();
         assert_eq!(read(sessions.path(), &retry()).progress, progress(None));
+    }
+
+    #[test]
+    fn a_file_from_an_older_takod_keeps_its_summary_and_progress() {
+        let sessions = tempfile::tempdir().unwrap();
+        write(sessions.path(), &retry(), &Saved::default()).unwrap();
+        let older =
+            "summary: Retry\nprogress:\n  - worktree: /w/api\n    doing: null\n    done: push\n";
+        fs::write(path(sessions.path(), &retry()), older).unwrap();
+        let saved = read(sessions.path(), &retry());
+        assert_eq!((saved.summary.as_str(), saved.progress.len()), ("Retry", 1));
     }
 
     #[test]

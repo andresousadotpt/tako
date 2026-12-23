@@ -6,7 +6,7 @@ use crate::labels::push;
 use crate::parts::pull_request_chip::pull_request_chip;
 use crate::parts::repo_badge::name_of_repo;
 use crate::pull_requests::flow::PushFlow;
-use crate::pull_requests::has_changes_to_open;
+use crate::pull_requests::has_prs_to_open;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -23,7 +23,7 @@ pub fn chips(flow: &PushFlow, info: &SessionInfo) -> Vec<Chip> {
         return Vec::new();
     };
     let has_opened = !latest.pull_requests.is_empty();
-    if !has_opened && !has_changes_to_open(flow, info) {
+    if !has_opened && !has_prs_to_open(flow, info) {
         return Vec::new();
     }
     let number_of = |worktree| {

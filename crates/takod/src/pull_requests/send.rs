@@ -36,6 +36,7 @@ pub struct RepoToSend {
     pub target: Target,
     pub git: Git,
     pub title: String,
+    pub commit_message: String,
     pub worktree_revision: u64,
     pub hooks: Hooks,
     pub head_before: String,
@@ -183,10 +184,13 @@ impl Sending {
         let commit = self.in_step(SendStep::Commit, repo, move |repo| {
             let failed = |error: GitError| repo.failed(&daemon, SendStep::Commit, &error);
             let (git, worktree) = (&repo.git, repo.target.worktree.as_path());
-            let head =
-                commit::commit_all(git, worktree, &repo.title, repo.hooks).map_err(failed)?;
-            let commits = unpushed::commits(git, worktree, &head).map_err(failed)?;
+            let head = commit::commit_all(git, worktree, &repo.commit_message, repo.hooks)
+                .map_err(failed)?;
             let store = daemon.pull_requests();
+            store.change(&session, |saved| {
+                saved.repo_mut(worktree).commit_message.clear();
+            });
+            let commits = unpushed::commits(git, worktree, &head).map_err(failed)?;
             let scan = Scan {
                 git,
                 worktree,
@@ -246,12 +250,36 @@ impl Sending {
             title: repo.title.clone(),
             body: body::text(&self.summary, story.as_ref(), &repo.target.worktree),
         };
+        let store = self.daemon.pull_requests();
+        let worktree = repo.target.worktree.as_path();
+        let known = store
+            .saved(&self.session)
+            .repo(worktree)
+            .and_then(|saved| saved.pull_request.clone());
+        let is_known = known.is_some();
         let opened = self
             .in_step(SendStep::Open, repo, move |repo| {
-                find_or_open(repo.driver.as_ref(), &request)
-                    .map_err(|error| host_failed(SendStep::Open, &error))
+                match find_or_open(repo.driver.as_ref(), &request) {
+                    Err(OpenError::CantLook(error)) if is_known => {
+                        tracing::warn!(%error, "can't look for a pull request tako knows");
+                        Ok(None)
+                    }
+                    Err(OpenError::CantLook(error) | OpenError::CantOpen(error)) => {
+                        Err(host_failed(SendStep::Open, &error))
+                    }
+                    Ok(opened) => Ok(Some(opened)),
+                }
             })
             .await?;
+        let Some(opened) = opened else {
+            store.change(&self.session, |saved| {
+                let known = saved.repo_mut(worktree).pull_request.as_mut();
+                if let Some(known) = known {
+                    known.commit.clone_from(&committed.head);
+                }
+            });
+            return Ok(());
+        };
         let opened = OpenedPullRequest {
             worktree: repo.target.worktree.clone(),
             repo: repo.target.repo.clone(),
@@ -264,8 +292,8 @@ impl Sending {
             branch: opened.branch,
             commit: committed.head.clone(),
         };
-        self.daemon.pull_requests().change(&self.session, |saved| {
-            saved.repo_mut(&repo.target.worktree).pull_request = Some(opened);
+        store.change(&self.session, |saved| {
+            saved.repo_mut(worktree).pull_request = Some(opened);
         });
         Ok(())
     }
@@ -277,16 +305,29 @@ impl Sending {
         urls: &[String],
         place: usize,
     ) -> Result<(), FailedStep> {
-        let (url, urls) = (opened.url.clone(), urls.to_vec());
+        let store = self.daemon.pull_requests();
+        let worktree = repo.target.worktree.as_path();
+        let saved = store.saved(&self.session);
+        if saved
+            .repo(worktree)
+            .is_some_and(|saved| saved.linked == urls)
+        {
+            return Ok(());
+        }
+        let (url, to_link) = (opened.url.clone(), urls.to_vec());
         self.in_step(SendStep::Link, repo, move |repo| {
             let Some(id) = PullRequestId::from_url(&url) else {
                 let output = format!("tako can't read the pull request's URL: {url}");
                 return Err(could_not(SendStep::Link, output));
             };
-            link(repo.driver.as_ref(), &id, &urls, place)
+            link(repo.driver.as_ref(), &id, &to_link, place)
                 .map_err(|error| host_failed(SendStep::Link, &error))
         })
-        .await
+        .await?;
+        store.change(&self.session, |saved| {
+            saved.repo_mut(worktree).linked = urls.to_vec();
+        });
+        Ok(())
     }
 
     async fn in_step<T: Send + 'static>(
@@ -399,10 +440,18 @@ impl RepoToSend {
     }
 }
 
-fn find_or_open(driver: &dyn GitHost, request: &NewPullRequest) -> Result<PullRequest, HostError> {
-    match driver.find(&request.repo, &request.head)? {
+enum OpenError {
+    CantLook(HostError),
+    CantOpen(HostError),
+}
+
+fn find_or_open(driver: &dyn GitHost, request: &NewPullRequest) -> Result<PullRequest, OpenError> {
+    let found = driver
+        .find(&request.repo, &request.head)
+        .map_err(OpenError::CantLook)?;
+    match found {
         Some(open) => Ok(open),
-        None => driver.open(request),
+        None => driver.open(request).map_err(OpenError::CantOpen),
     }
 }
 

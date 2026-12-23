@@ -302,6 +302,7 @@ pub fn three_possible_secrets() -> RpcError {
 fn done(repo: &DraftRepo, done: SendStep) -> RepoProgress {
     RepoProgress {
         worktree: repo.worktree.clone(),
+        had_a_pull_request: false,
         doing: None,
         done: Some(done),
     }
@@ -422,4 +423,52 @@ pub fn cant_read_the_url() -> PullRequests {
 
 pub fn all_open() -> PullRequests {
     all_pushed(&[212, 88, 431])
+}
+
+pub fn changes_with_no_message() -> PullRequests {
+    let mut state = all_open();
+    let api = &mut state.draft.repos[API];
+    api.files_to_commit = vec!["routes/sync.ts".to_string()];
+    api.is_pushed = false;
+    let sync = &mut state.draft.repos[SYNC_SERVICE];
+    sync.new_commits = 2;
+    sync.is_pushed = false;
+    state
+}
+
+pub fn changes_to_push() -> PullRequests {
+    let mut state = changes_with_no_message();
+    let message = "Return 409 when the key was used before";
+    state.draft.repos[API].commit_message = message.to_string();
+    state
+}
+
+fn half_of_the_changes_pushed() -> PullRequests {
+    let mut state = changes_to_push();
+    let api = &mut state.draft.repos[API];
+    api.files_to_commit.clear();
+    api.commit_message.clear();
+    api.is_pushed = true;
+    let in_the_run = |repo: &DraftRepo, step| RepoProgress {
+        had_a_pull_request: true,
+        ..done(repo, step)
+    };
+    state.progress = vec![
+        in_the_run(&state.draft.repos[API], SendStep::Push),
+        in_the_run(&state.draft.repos[SYNC_SERVICE], SendStep::Commit),
+    ];
+    state
+}
+
+pub fn pushing_changes() -> PullRequests {
+    let mut state = half_of_the_changes_pushed();
+    state.sending = true;
+    state.progress[1].doing = Some(SendStep::Push);
+    state
+}
+
+pub fn changes_that_dont_push() -> PullRequests {
+    let mut state = half_of_the_changes_pushed();
+    state.draft.repos[SYNC_SERVICE].failed = push_fails().draft.repos[SYNC_SERVICE].failed.clone();
+    state
 }

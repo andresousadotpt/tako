@@ -228,6 +228,13 @@ impl Setup {
         self.try_edit(change).unwrap()
     }
 
+    fn write_a_commit_message(&self, repo: &Repo) {
+        self.edit(DraftChange::CommitMessage {
+            worktree: repo.worktree.clone(),
+            text: COMMIT_MESSAGE.to_string(),
+        });
+    }
+
     fn leave_out(&self, repo: &Repo) -> PullRequests {
         self.edit(DraftChange::Include {
             worktree: repo.worktree.clone(),
@@ -802,21 +809,125 @@ fn a_repo_with_no_remote_opens_nothing_until_you_leave_it_out() {
     assert!(setup.web.is_pushed() && !setup.api.is_pushed());
 }
 
+const COMMIT_MESSAGE: &str = "Answer a retry once";
+
+fn both_are_open() -> Setup {
+    let setup = Setup::with_a_summary();
+    setup.open();
+    for (cli, name) in [(&setup.gh, "gh"), (&setup.glab, "glab")] {
+        cli.remove("find-none");
+        cli.add(name, "find", &[]);
+    }
+    setup
+}
+
+fn message_of_the_last_commit(repo: &Repo) -> String {
+    git(&repo.worktree, &["log", "-1", "--format=%s"])
+}
+
 #[test]
 fn new_work_goes_to_the_same_pull_request() {
-    let setup = Setup::with_a_summary();
-    setup.leave_out(&setup.web);
-    setup.open();
+    let setup = both_are_open();
     let first = setup.api.pushed_commit();
+    let title = setup.get().pull_requests[0].title.clone();
     fs::write(setup.api.worktree.join("later.rs"), "later\n").unwrap();
-    assert!(!setup.row(&setup.api).is_pushed);
-    setup.gh.remove("find-none");
-    setup.gh.add("gh", "find", &[]);
+    let row = setup.row(&setup.api);
+    assert!(!row.is_pushed && row.has_new_work());
+    let refused = setup.cant_open();
+    assert_eq!(refused.reason, CantOpenReason::NoCommitMessage);
+    assert_eq!(refused.repo, Some(row.repo));
+    assert_eq!(message_of_the_last_commit(&setup.api), TITLE);
+    setup.write_a_commit_message(&setup.api);
     let done = setup.open();
     assert_ne!(setup.api.pushed_commit(), first);
-    assert_eq!(done.pull_requests.len(), 1);
-    assert_eq!(done.pull_requests[0].commit, setup.api.pushed_commit());
+    assert_eq!(message_of_the_last_commit(&setup.api), COMMIT_MESSAGE);
+    let opened = &done.pull_requests[0];
+    assert_eq!(opened.commit, setup.api.pushed_commit());
+    assert_eq!(opened.title, title);
+    let row = row_of(&done, &setup.api);
+    assert_eq!(row.commit_message, "");
+    assert!(!row.has_new_work());
     assert_eq!(text_sent(&setup.gh, "create").len(), 1);
+}
+
+#[test]
+fn only_the_repos_with_new_work_get_a_push_and_the_texts_stay() {
+    let setup = both_are_open();
+    let web = setup.web.pushed_commit();
+    let calls_for_web = setup.glab.calls().len();
+    let new_summary = "Another summary".to_string();
+    setup.edit(DraftChange::Summary { text: new_summary });
+    fs::write(setup.api.worktree.join("later.rs"), "later\n").unwrap();
+    git(&setup.api.worktree, &["add", "--all"]);
+    git(&setup.api.worktree, &["commit", "-q", "-m", "By an arm"]);
+    let row = setup.row(&setup.api);
+    assert_eq!((row.new_commits, row.files_to_commit.len()), (1, 0));
+    let done = setup.open();
+    let [run] = done.progress.as_slice() else {
+        panic!("{:?} ran", done.progress);
+    };
+    assert_eq!(run.worktree, setup.api.worktree);
+    assert!(run.had_a_pull_request);
+    assert_eq!(message_of_the_last_commit(&setup.api), "By an arm");
+    assert_eq!(done.pull_requests[0].commit, setup.api.pushed_commit());
+    assert_eq!(setup.web.pushed_commit(), web);
+    assert_eq!(setup.glab.calls().len(), calls_for_web);
+    assert_eq!(text_sent(&setup.gh, "edit").len(), 1);
+}
+
+#[test]
+fn a_change_you_take_back_is_new_work_too() {
+    let setup = both_are_open();
+    fs::remove_file(setup.api.worktree.join("client.rs")).unwrap();
+    let row = setup.row(&setup.api);
+    assert_eq!(row.files_to_commit, ["client.rs"]);
+    setup.write_a_commit_message(&setup.api);
+    setup.open();
+    let files = git(
+        setup.api.remote.path(),
+        &["ls-tree", "--name-only", &setup.api.branch],
+    );
+    assert_eq!(files, "README.md");
+}
+
+#[test]
+fn a_host_that_doesnt_answer_after_the_push_keeps_the_pull_request() {
+    let setup = both_are_open();
+    fs::write(setup.api.worktree.join("later.rs"), "later\n").unwrap();
+    setup.write_a_commit_message(&setup.api);
+    setup.gh.remove("find");
+    let done = setup.open();
+    assert!(row_of(&done, &setup.api).failed.is_none());
+    assert_eq!(done.pull_requests.len(), 2);
+    assert_eq!(done.pull_requests[0].commit, setup.api.pushed_commit());
+}
+
+#[test]
+fn a_push_of_new_work_that_fails_goes_on_with_the_same_repos() {
+    let setup = both_are_open();
+    for repo in [&setup.api, &setup.web] {
+        fs::write(repo.worktree.join("later.rs"), "later\n").unwrap();
+        setup.write_a_commit_message(repo);
+    }
+    let remote = setup.web.remote.path().to_path_buf();
+    let away = remote.with_extension("away");
+    fs::rename(&remote, &away).unwrap();
+    let stopped = setup.open();
+    let failed = failure(&stopped, &setup.web);
+    assert_eq!(
+        (failed.step, failed.reason),
+        (SendStep::Push, FailedStepReason::Command)
+    );
+    fs::rename(&away, &remote).unwrap();
+    let done = setup.open();
+    assert_eq!(done.progress.len(), 2);
+    for (repo, opened) in [&setup.api, &setup.web]
+        .into_iter()
+        .zip(&done.pull_requests)
+    {
+        assert_eq!(opened.commit, repo.pushed_commit());
+        assert_eq!(message_of_the_last_commit(repo), COMMIT_MESSAGE);
+    }
 }
 
 #[test]

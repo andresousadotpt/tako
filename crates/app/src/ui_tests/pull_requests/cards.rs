@@ -27,7 +27,7 @@ fn warnings(review: &Review, repo: usize) -> Vec<String> {
         .filter_map(|line| match line {
             ReviewLine::Warning(text) | ReviewLine::LargeFiles(text) => Some(text.clone()),
             ReviewLine::Elsewhere { goes_to, not } => Some(format!("{goes_to} {not}")),
-            ReviewLine::Branch(_) | ReviewLine::Files(_) | ReviewLine::CantBeIn { .. } => None,
+            _ => None,
         })
         .collect()
 }

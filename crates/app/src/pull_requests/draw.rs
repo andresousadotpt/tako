@@ -73,14 +73,14 @@ pub fn notes() -> Div {
     div().flex().flex_col().gap(px(7.))
 }
 
-pub fn name_of_a_row(name: &str, cx: &App) -> Div {
+pub fn name_of_a_row(name: &str, color: Color, cx: &App) -> Div {
     div()
         .flex()
         .items_center()
         .h(px(26.))
         .pl(px(9.))
         .text_role(TextRole::Body, cx)
-        .text_color(hsla(cx.palette().faint))
+        .text_color(hsla(color))
         .child(name.to_string())
 }
 
@@ -142,7 +142,9 @@ pub fn review_line(worktree: &Path, line: &ReviewLine, included: bool, cx: &App)
     let palette = cx.palette();
     let (text, role, color) = match line {
         ReviewLine::Branch(text) => (text, TextRole::MonoSmall, palette.muted),
-        ReviewLine::Files(text) => (text, TextRole::Detail, palette.muted),
+        ReviewLine::Files(text) | ReviewLine::NewCommits(text) | ReviewLine::GoesInto(text) => {
+            (text, TextRole::Detail, palette.muted)
+        }
         ReviewLine::Warning(text) | ReviewLine::LargeFiles(text) => {
             (text, TextRole::Detail, palette.soon)
         }

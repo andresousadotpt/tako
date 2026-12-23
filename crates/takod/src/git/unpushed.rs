@@ -22,7 +22,28 @@ const PLAIN_PATHS: [&str; 2] = ["-c", "core.quotePath=false"];
 const OF_EACH_COMMIT: [&str; 5] = ["diff-tree", "--stdin", "-r", "--root", "--cc"];
 
 pub fn commits(git: &Git, worktree: &Path, head: &str) -> Result<Vec<String>, GitError> {
-    let args = ["rev-list", head, "--not", "--remotes", "--"];
+    not_on(git, worktree, head, &["--remotes"])
+}
+
+pub fn commits_after(
+    git: &Git,
+    worktree: &Path,
+    head: &str,
+    pushed: &str,
+) -> Result<Vec<String>, GitError> {
+    let object = format!("{pushed}^{{commit}}");
+    let is_known = git
+        .read_lines(worktree, &["cat-file", "-e", &object])?
+        .is_some();
+    if is_known {
+        not_on(git, worktree, head, &["--remotes", pushed])
+    } else {
+        commits(git, worktree, head)
+    }
+}
+
+fn not_on(git: &Git, worktree: &Path, head: &str, on: &[&str]) -> Result<Vec<String>, GitError> {
+    let args = [&["rev-list", head, "--not"], on, &["--"]].concat();
     let extra = Extra {
         limit: Some(CHECKOUT_LIMIT),
         ..Extra::default()
@@ -128,6 +149,21 @@ mod tests {
     fn a_repo_that_was_never_pushed_gives_its_first_commit() {
         let repo = TestRepo::with_a_commit();
         assert_eq!(places(&in_commits(&repo)), [("README.md", 1, "# api\n")]);
+    }
+
+    #[test]
+    fn a_commit_tako_pushed_isnt_new_even_when_no_remote_branch_has_it() {
+        let repo = pushed_repo();
+        let git = test_repo::git();
+        let after = |pushed: &str| commits_after(&git, repo.path(), "HEAD", pushed).unwrap();
+        repo.write("one.txt", "one\n");
+        let first = repo.commit("One");
+        assert_eq!(after(&first), Vec::<String>::new());
+        repo.write("two.txt", "two\n");
+        let second = repo.commit("Two");
+        assert_eq!(after(&first), std::slice::from_ref(&second));
+        let gone = "0123456789012345678901234567890123456789";
+        assert_eq!(after(gone), [second, first]);
     }
 
     #[test]

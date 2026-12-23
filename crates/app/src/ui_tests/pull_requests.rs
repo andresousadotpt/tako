@@ -14,6 +14,7 @@ use crate::shell;
 
 mod approval;
 mod cards;
+mod changes;
 mod hosts;
 mod real_push;
 mod summary;

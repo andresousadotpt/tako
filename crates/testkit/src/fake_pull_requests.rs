@@ -27,8 +27,13 @@ impl FakePullRequests {
 
     pub fn open(&mut self, session: &SessionId) -> PullRequests {
         let state = self.of(session);
-        let included = state.draft.repos.iter().filter(|repo| repo.included);
-        state.progress = included.map(not_started).collect();
+        let has_one = |repo: &DraftRepo| state.pull_request_of(&repo.worktree).is_some();
+        let included = || state.draft.repos.iter().filter(|repo| repo.included);
+        let only_pushes = included().all(has_one);
+        state.progress = included()
+            .filter(|repo| !only_pushes || repo.has_new_work() || repo.failed.is_some())
+            .map(|repo| not_started(repo, has_one(repo)))
+            .collect();
         state.sending = true;
         state.clone()
     }
@@ -57,9 +62,10 @@ impl FakePullRequests {
     }
 }
 
-fn not_started(repo: &DraftRepo) -> RepoProgress {
+fn not_started(repo: &DraftRepo, had_a_pull_request: bool) -> RepoProgress {
     RepoProgress {
         worktree: repo.worktree.clone(),
+        had_a_pull_request,
         doing: None,
         done: None,
     }
@@ -76,6 +82,11 @@ fn change_the_draft(draft: &mut Draft, change: &DraftChange) {
         DraftChange::Title { worktree, title } => {
             for repo in draft.repos.iter_mut().filter(|r| r.worktree == *worktree) {
                 repo.title.clone_from(title);
+            }
+        }
+        DraftChange::CommitMessage { worktree, text } => {
+            for repo in draft.repos.iter_mut().filter(|r| r.worktree == *worktree) {
+                repo.commit_message.clone_from(text);
             }
         }
         DraftChange::Include { worktree, included } => {

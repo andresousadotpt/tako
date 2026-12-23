@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use tako_protocol::git_host::HostType;
-use tako_protocol::pull_request::{Draft, DraftRepo, FailedStep, PullRequests};
+use tako_protocol::pull_request::{Draft, DraftRepo, FailedStep, OpenedPullRequest, PullRequests};
 use tako_protocol::session::SessionInfo;
 use tako_protocol::storage::RepoId;
 
@@ -9,6 +9,7 @@ use crate::labels;
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
 use crate::pull_requests::flow::{PushFlow, Refusal, first_changed};
+use crate::pull_requests::push_kind::PushKind;
 use crate::pull_requests::{HOW_TO_TURN_PROTECTION_ON, progress, stopped};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,7 @@ pub struct Review {
     pub draft: Draft,
     pub title: String,
     pub rows: Vec<ReviewRow>,
+    pub notes: Vec<String>,
     pub hooks_are_off: bool,
     pub reason: Option<String>,
     pub push: String,
@@ -50,6 +52,8 @@ pub struct ReviewRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowHead {
     Title,
+    CommitMessage,
+    Name,
     CantBeIn,
 }
 
@@ -57,6 +61,8 @@ pub enum RowHead {
 pub enum ReviewLine {
     Branch(String),
     Files(String),
+    NewCommits(String),
+    GoesInto(String),
     Warning(String),
     Elsewhere { goes_to: String, not: String },
     LargeFiles(String),
@@ -226,9 +232,17 @@ impl Card {
 
 impl Facts<'_> {
     fn review(&self, looked_at: &Draft) -> Option<Review> {
+        let latest = self.flow.latest()?;
         let draft = self.flow.draft()?;
-        let count = draft.repos.iter().filter(|repo| repo.included).count();
-        let reason = self.why_it_cant_start(&draft);
+        let kind = PushKind::of_the_next(latest, looked_at);
+        let shown = kind.repos_in(latest, &draft);
+        let to_push: Vec<&DraftRepo> = shown.iter().copied().filter(|repo| repo.included).collect();
+        let count = to_push.len();
+        let rows: Vec<ReviewRow> = shown
+            .iter()
+            .map(|repo| review_row(repo, latest.pull_request_of(&repo.worktree)))
+            .collect();
+        let reason = self.why_it_cant_start(latest, &draft, &to_push);
         let changed = first_changed(looked_at, &draft).filter(|_| reason.is_none());
         let push_state = match (&reason, changed) {
             _ if self.flow.is_busy() => PushState::Off,
@@ -239,15 +253,22 @@ impl Facts<'_> {
         let reason = reason.or_else(|| Some(push::look_again(&self.name(&changed?.repo))));
         let changed = changed.map(|repo| repo.worktree.clone());
         Some(Review {
-            title: push::push_and_open_question(count),
-            rows: draft.repos.iter().map(review_row).collect(),
-            hooks_are_off: draft
-                .repos
-                .iter()
-                .any(|repo| repo.included && repo.hooks_off)
-                || (count == 0 && draft.repos.iter().any(|repo| repo.hooks_off)),
+            title: match kind {
+                PushKind::OpensPrs => push::push_and_open_question(count),
+                PushKind::SendsChanges => push::push_changes_question(count),
+            },
+            notes: match kind {
+                PushKind::OpensPrs => Vec::new(),
+                PushKind::SendsChanges => self.about_the_changes(latest, &draft, &rows),
+            },
+            rows,
+            hooks_are_off: to_push.iter().any(|repo| repo.hooks_off)
+                || (count == 0 && shown.iter().any(|repo| repo.hooks_off)),
             reason,
-            push: push::push_and_open(count),
+            push: match kind {
+                PushKind::OpensPrs => push::push_and_open(count),
+                PushKind::SendsChanges => push::PUSH_CHANGES.to_string(),
+            },
             push_state,
             changed,
             is_off: self.pushes_are_off,
@@ -263,35 +284,77 @@ impl Facts<'_> {
         (self.name_of)(repo)
     }
 
-    fn why_it_cant_start(&self, draft: &Draft) -> Option<String> {
+    fn about_the_changes(
+        &self,
+        latest: &PullRequests,
+        draft: &Draft,
+        rows: &[ReviewRow],
+    ) -> Vec<String> {
+        let has_a_box = rows.iter().any(|row| row.head == RowHead::CommitMessage);
+        let about_the_box = has_a_box.then_some(push::THE_BOX_IS_THE_MESSAGE);
+        let texts: Vec<&str> = about_the_box
+            .into_iter()
+            .chain([push::EACH_PR_KEEPS_ITS_TEXT])
+            .collect();
+        let has_nothing_new = |repo: &&DraftRepo| {
+            !repo.has_new_work() && latest.pull_request_of(&repo.worktree).is_some()
+        };
+        let nothing_new: Vec<String> = draft
+            .repos
+            .iter()
+            .filter(has_nothing_new)
+            .map(|repo| self.name(&repo.repo))
+            .collect();
+        let nothing_new = (!nothing_new.is_empty()).then(|| push::have_nothing_new(&nothing_new));
+        [texts.join(" ")].into_iter().chain(nothing_new).collect()
+    }
+
+    fn why_it_cant_start(
+        &self,
+        latest: &PullRequests,
+        draft: &Draft,
+        to_push: &[&DraftRepo],
+    ) -> Option<String> {
         if self.pushes_are_off {
             return Some(push::PROTECTION_IS_OFF.to_string());
         }
-        let included = || draft.repos.iter().filter(|repo| repo.included);
-        if included().next().is_none() {
+        if to_push.is_empty() {
             return Some(push::CHECK_A_REPO.to_string());
         }
-        if draft.has_no_summary() {
+        let has_one = |repo: &&&DraftRepo| latest.pull_request_of(&repo.worktree).is_some();
+        if draft.has_no_summary() && !to_push.iter().all(|repo| has_one(&repo)) {
             return Some(push::WRITE_THE_SUMMARY_FIRST.to_string());
         }
         if let Some(arm) = self.info.arms.iter().find(|arm| arm.in_turn) {
             return Some(push::is_working_in(&arm.arm.0, &self.name(&arm.repo)));
         }
-        if let Some(repo) = included().find(|repo| repo.on_other_branch) {
+        if let Some(repo) = to_push.iter().find(|repo| repo.on_other_branch) {
             return Some(push::is_on_another_branch(
                 &self.name(&repo.repo),
                 &repo.branch,
             ));
         }
-        let several = included().find(|repo| repo.several_push_urls)?;
-        Some(push::has_several_push_urls(&self.name(&several.repo)))
+        if let Some(repo) = to_push.iter().find(|repo| repo.several_push_urls) {
+            return Some(push::has_several_push_urls(&self.name(&repo.repo)));
+        }
+        let mut with_one = to_push.iter().filter(has_one);
+        let unnamed = with_one.find(|repo| repo.needs_a_commit_message())?;
+        Some(push::write_a_commit_message(&self.name(&unnamed.repo)))
     }
 }
 
-fn review_row(repo: &DraftRepo) -> ReviewRow {
-    let (head, lines) = match why_it_cant_be_in(repo) {
-        Some(why) => (RowHead::CantBeIn, vec![why]),
-        None => (RowHead::Title, lines_of(repo)),
+fn review_row(repo: &DraftRepo, opened: Option<&OpenedPullRequest>) -> ReviewRow {
+    let (head, lines) = match (why_it_cant_be_in(repo), opened) {
+        (Some(why), _) => (RowHead::CantBeIn, vec![why]),
+        (None, None) => (RowHead::Title, lines_of_a_new_pr(repo)),
+        (None, Some(opened)) => {
+            let head = if repo.files_to_commit.is_empty() {
+                RowHead::Name
+            } else {
+                RowHead::CommitMessage
+            };
+            (head, lines_of_an_open_pr(repo, opened))
+        }
     };
     ReviewRow {
         worktree: repo.worktree.clone(),
@@ -325,27 +388,51 @@ fn why_it_cant_be_in(repo: &DraftRepo) -> Option<ReviewLine> {
     })
 }
 
-fn lines_of(repo: &DraftRepo) -> Vec<ReviewLine> {
+fn where_it_goes(repo: &DraftRepo) -> impl Iterator<Item = ReviewLine> {
     let branch = push::where_it_goes(&repo.branch, repo.project.as_deref(), repo.base.as_deref());
+    let lines = [
+        Some(ReviewLine::Branch(branch)),
+        elsewhere(repo),
+        push::large_files(&repo.lfs_server).map(ReviewLine::LargeFiles),
+    ];
+    lines.into_iter().flatten()
+}
+
+fn files_to_commit(repo: &DraftRepo) -> Option<String> {
     let count = repo.files_to_commit.len() + repo.more_files as usize;
-    let files = match repo.files_to_commit.first() {
-        Some(first) => push::files_to_commit(first, count),
-        None if repo.is_pushed => push::PUSHED.to_string(),
-        None => push::COMMITTED_NOT_PUSHED.to_string(),
+    let first = repo.files_to_commit.first()?;
+    Some(push::files_to_commit(first, count))
+}
+
+fn lines_of_an_open_pr(repo: &DraftRepo, opened: &OpenedPullRequest) -> Vec<ReviewLine> {
+    let new_commits = (repo.new_commits > 0).then(|| push::new_commits(repo.new_commits));
+    let nothing_new = (!repo.has_new_work()).then(|| push::PUSHED.to_string());
+    let work = [
+        files_to_commit(repo).or(nothing_new).map(ReviewLine::Files),
+        new_commits.map(ReviewLine::NewCommits),
+        Some(ReviewLine::GoesInto(push::goes_into(opened.number))),
+    ];
+    where_it_goes(repo)
+        .chain(work.into_iter().flatten())
+        .collect()
+}
+
+fn lines_of_a_new_pr(repo: &DraftRepo) -> Vec<ReviewLine> {
+    let committed = if repo.is_pushed {
+        push::PUSHED
+    } else {
+        push::COMMITTED_NOT_PUSHED
     };
+    let files = files_to_commit(repo).unwrap_or_else(|| committed.to_string());
     let base = repo.base.as_deref().unwrap_or_default();
     let own_commits = repo
         .own_commits
         .filter(|count| *count > 0)
         .map(|count| ReviewLine::Warning(push::own_commits(count, base)));
-    let lines = [
-        Some(ReviewLine::Branch(branch)),
-        elsewhere(repo),
-        push::large_files(&repo.lfs_server).map(ReviewLine::LargeFiles),
-        Some(ReviewLine::Files(files)),
-        own_commits,
-    ];
-    lines.into_iter().flatten().collect()
+    where_it_goes(repo)
+        .chain([ReviewLine::Files(files)])
+        .chain(own_commits)
+        .collect()
 }
 
 fn elsewhere(repo: &DraftRepo) -> Option<ReviewLine> {

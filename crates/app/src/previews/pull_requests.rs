@@ -312,6 +312,30 @@ fn no_host_screens() {
 
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn push_changes_screens() {
+    const CHANGES: &str = "188-push-changes";
+    preview(&[
+        shot(
+            "188-changes-to-push",
+            CHANGES,
+            changes_to_push,
+            nothing_more,
+        ),
+        shot("188-push-changes", CHANGES, changes_to_push, review),
+        shot("188-no-message", CHANGES, changes_with_no_message, review),
+        shot("188-pushing", CHANGES, pushing_changes, nothing_more),
+        shot(
+            "188-push-fails",
+            CHANGES,
+            changes_that_dont_push,
+            nothing_more,
+        ),
+        shot("188-pr-ready", CHANGES, all_open, nothing_more),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn push_stopped_screens() {
     const STOPPED: &str = "166-push-stopped";
     preview(&[

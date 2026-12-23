@@ -723,6 +723,7 @@ fn draft_repo() -> DraftRepo {
         repo: worktree.repo,
         included: true,
         title: "Retry failed uploads".to_string(),
+        commit_message: "Answer a retry once".to_string(),
         branch: worktree.branch,
         has_remote: true,
         push_to: Some("github.com/acme/api".to_string()),
@@ -735,6 +736,7 @@ fn draft_repo() -> DraftRepo {
         worktree_revision: 1_785_000_000_000,
         files_to_commit: vec!["routes/sync.ts".to_string()],
         more_files: 0,
+        new_commits: 2,
         own_commits: Some(1),
         hooks_off: true,
         on_other_branch: false,
@@ -771,6 +773,7 @@ fn a_secret_in_the_new_commit() -> PullRequests {
     state.sending = false;
     state.progress[0] = RepoProgress {
         worktree: changed_worktree().worktree,
+        had_a_pull_request: false,
         doing: None,
         done: None,
     };
@@ -837,6 +840,7 @@ fn pull_requests() -> PullRequests {
         sending: true,
         progress: vec![RepoProgress {
             worktree: draft.worktree.clone(),
+            had_a_pull_request: true,
             doing: Some(SendStep::Push),
             done: Some(SendStep::Commit),
         }],
@@ -877,6 +881,13 @@ fn pull_request_messages() -> Vec<(&'static str, String)> {
             DraftChange::Title {
                 worktree: worktree(),
                 title: "Accept an idempotency key".to_string(),
+            },
+        ),
+        draft_edit(
+            "pull-request-edit-commit-message-request",
+            DraftChange::CommitMessage {
+                worktree: worktree(),
+                text: "Answer a retry once".to_string(),
             },
         ),
         draft_edit(

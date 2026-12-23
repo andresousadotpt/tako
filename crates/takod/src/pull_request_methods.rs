@@ -52,7 +52,9 @@ fn refuse_other_worktrees(
     let targets = live::targets(&daemon.session_file(session)?);
     let named: Vec<&Path> = match change {
         DraftChange::Summary { .. } => Vec::new(),
-        DraftChange::Title { worktree, .. } | DraftChange::Include { worktree, .. } => {
+        DraftChange::Title { worktree, .. }
+        | DraftChange::CommitMessage { worktree, .. }
+        | DraftChange::Include { worktree, .. } => {
             vec![worktree]
         }
         DraftChange::Order { worktrees } => worktrees.iter().map(AsRef::as_ref).collect(),
@@ -75,15 +77,22 @@ fn apply(saved: &mut Saved, change: DraftChange, known_values: &[String]) {
             saved.summary = tako_redact::redact(&text, known_values);
         }
         DraftChange::Title { worktree, title } => {
-            let one_line = title.split_whitespace().collect::<Vec<&str>>().join(" ");
-            let title = tako_redact::redact(&one_line, known_values);
+            let title = one_redacted_line(&title, known_values);
             saved.repo_mut(&worktree).title = (!title.is_empty()).then_some(title);
+        }
+        DraftChange::CommitMessage { worktree, text } => {
+            saved.repo_mut(&worktree).commit_message = one_redacted_line(&text, known_values);
         }
         DraftChange::Order { worktrees } => saved.order = worktrees,
         DraftChange::Include { worktree, included } => {
             saved.repo_mut(&worktree).left_out = !included;
         }
     }
+}
+
+fn one_redacted_line(text: &str, known_values: &[String]) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<&str>>().join(" ");
+    tako_redact::redact(&one_line, known_values)
 }
 
 #[cfg(test)]

@@ -2516,7 +2516,7 @@ impl SessionView {
                     .map_or(Composer::Free, Composer::of);
                 let placeholder = if state == Composer::InItsCli {
                     labels::EXIT_THE_CLI.to_string()
-                } else if self.summary.read(cx).is_shown(cx) {
+                } else if self.summary.read(cx).can_push(cx) {
                     labels::push::ASK_ABOUT_THE_DIFF.to_string()
                 } else {
                     labels::composer_placeholder(arm)

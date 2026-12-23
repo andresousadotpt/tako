@@ -108,6 +108,19 @@ impl Connection {
         cx.notify();
     }
 
+    pub fn type_a_commit_message(
+        &mut self,
+        session: SessionId,
+        worktree: PathBuf,
+        text: String,
+        cx: &mut Context<Connection>,
+    ) {
+        self.flow_mut(&session)
+            .type_a_commit_message(worktree, text);
+        self.send_draft_edits_soon(session, cx);
+        cx.notify();
+    }
+
     fn send_draft_edits_soon(&mut self, session: SessionId, cx: &mut Context<Connection>) {
         let sending = session.clone();
         let soon = cx.spawn(async move |this, cx| {

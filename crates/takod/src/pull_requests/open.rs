@@ -8,7 +8,8 @@ use tako_protocol::pull_request::{
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
-use super::draft::{self, Read, RepoRead};
+use super::draft::{self, RepoRead};
+use super::file::Saved;
 use super::scan::{Scan, keep_the_first};
 use super::send::{self, RepoToSend};
 use crate::daemon::Daemon;
@@ -33,10 +34,13 @@ pub async fn open(
     if revision != params.revision {
         return Err(refused(CantOpenReason::Revision, None));
     }
-    refuse_an_unfinished_draft(&daemon, &read)?;
-    let included = read.repos.into_iter().filter(|repo| repo.row.included);
+    let saved = store.saved(&session);
+    let to_send = to_send(read.repos, &saved);
+    refuse_an_unfinished_draft(&daemon, &read.state, &to_send, &saved)?;
     let ready = futures::future::try_join_all(
-        included.map(|repo| ready_to_send(Arc::clone(&daemon), repo)),
+        to_send
+            .into_iter()
+            .map(|repo| ready_to_send(Arc::clone(&daemon), &saved, repo)),
     )
     .await?;
     store.pass_secrets(&session, params.passed_secrets);
@@ -60,21 +64,47 @@ fn refused(reason: CantOpenReason, repo: Option<RepoId>) -> RpcError {
     })
 }
 
-fn refuse_an_unfinished_draft(daemon: &Daemon, read: &Read) -> Result<(), RpcError> {
-    let included = || read.repos.iter().filter(|repo| repo.row.included);
-    if included().next().is_none() {
+fn to_send(repos: Vec<RepoRead>, saved: &Saved) -> Vec<RepoRead> {
+    let mut included = repos;
+    included.retain(|repo| repo.row.included);
+    let opens_one = |repo: &RepoRead| !saved.has_a_pull_request(&repo.target.worktree);
+    if included.iter().any(opens_one) {
+        return included;
+    }
+    let is_unfinished = included.iter().any(|repo| repo.row.failed.is_some());
+    let was_in_the_last_run = |repo: &RepoRead| {
+        let mut last_run = saved.progress.iter();
+        last_run.any(|progress| progress.worktree == repo.target.worktree)
+    };
+    included.retain(|repo| repo.row.has_new_work() || (is_unfinished && was_in_the_last_run(repo)));
+    included
+}
+
+fn refuse_an_unfinished_draft(
+    daemon: &Daemon,
+    state: &PullRequests,
+    to_send: &[RepoRead],
+    saved: &Saved,
+) -> Result<(), RpcError> {
+    if to_send.is_empty() {
         return Err(refused(CantOpenReason::NoRepo, None));
     }
-    if read.state.draft.summary.trim().is_empty() {
+    let has_one = |repo: &&RepoRead| saved.has_a_pull_request(&repo.target.worktree);
+    if state.draft.has_no_summary() && !to_send.iter().all(|repo| has_one(&repo)) {
         return Err(refused(CantOpenReason::NoSummary, None));
     }
-    refuse_an_arm_in_a_turn(daemon, &read.state.session)?;
-    let elsewhere = included().find(|repo| repo.row.on_other_branch);
+    let mut with_one = to_send.iter().filter(has_one);
+    if let Some(repo) = with_one.find(|repo| repo.row.needs_a_commit_message()) {
+        let id = Some(repo.target.repo.clone());
+        return Err(refused(CantOpenReason::NoCommitMessage, id));
+    }
+    refuse_an_arm_in_a_turn(daemon, &state.session)?;
+    let elsewhere = to_send.iter().find(|repo| repo.row.on_other_branch);
     if let Some(repo) = elsewhere {
         let id = Some(repo.target.repo.clone());
         return Err(refused(CantOpenReason::OtherBranch, id));
     }
-    match included().find(|repo| repo.row.several_push_urls) {
+    match to_send.iter().find(|repo| repo.row.several_push_urls) {
         Some(repo) => {
             let id = Some(repo.target.repo.clone());
             Err(refused(CantOpenReason::SeveralPushUrls, id))
@@ -92,8 +122,17 @@ fn refuse_an_arm_in_a_turn(daemon: &Daemon, session: &SessionId) -> Result<(), R
     Ok(())
 }
 
-async fn ready_to_send(daemon: Arc<Daemon>, read: RepoRead) -> Result<Arc<RepoToSend>, RpcError> {
+async fn ready_to_send(
+    daemon: Arc<Daemon>,
+    saved: &Saved,
+    read: RepoRead,
+) -> Result<Arc<RepoToSend>, RpcError> {
     let RepoRead { target, row, facts } = read;
+    let commit_message = if saved.has_a_pull_request(&target.worktree) {
+        row.commit_message
+    } else {
+        row.title.clone()
+    };
     let folder =
         RepoFolder::of_worktree(daemon, target.repo.clone(), target.worktree.clone()).await;
     in_background(move || {
@@ -112,6 +151,7 @@ async fn ready_to_send(daemon: Arc<Daemon>, read: RepoRead) -> Result<Arc<RepoTo
         Ok(Arc::new(RepoToSend {
             git: folder.git,
             title: row.title,
+            commit_message,
             worktree_revision: row.worktree_revision,
             hooks: facts.hooks,
             head_before: facts.head,

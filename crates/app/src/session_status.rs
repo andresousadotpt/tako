@@ -18,6 +18,7 @@ pub enum Tone {
     Failed,
     Working,
     Quiet,
+    Ready,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +55,10 @@ fn line(summary: &SessionSummary, connection: &Connection, cx: &App) -> Option<S
     task_line(summary, live, &|repo| name_of_repo(repo, cx))
         .or_else(|| sidebar_line::of_the_card(flow?))
         .or_else(|| arms_line(live?))
-        .or_else(|| sidebar_line::of_the_summary(flow?, live?.info()))
+        .or_else(|| {
+            let worktrees = connection.live_sessions().worktrees(&summary.session);
+            sidebar_line::at_rest(flow?, live?.info(), worktrees)
+        })
 }
 
 fn task_line(

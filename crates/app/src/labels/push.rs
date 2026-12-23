@@ -39,6 +39,12 @@ pub const PUSH_FAILED: &str = "Push failed";
 pub const NOT_PUSHED: &str = "Not pushed";
 pub const IT_HAS_NO_REMOTE: &str = "It has no remote.";
 pub const CHANGE: &str = "Change";
+pub const PUSH_CHANGES: &str = "Push changes";
+pub const CHANGES_TO_PUSH: &str = "Changes to push";
+pub const PUSHING_CHANGES: &str = "Pushing changes…";
+pub const THE_BOX_IS_THE_MESSAGE: &str = "The box is the commit message.";
+pub const EACH_PR_KEEPS_ITS_TEXT: &str = "Each PR keeps its own title and text.";
+pub const EACH_PR_GETS_THE_WORK: &str = "Each PR gets the new work when its branch is pushed.";
 pub const SOMETHING_ELSE: &str = "Something else";
 
 const SHORT_COMMIT: usize = 7;
@@ -61,6 +67,38 @@ pub fn push_and_open(count: usize) -> String {
 
 pub fn push_and_open_question(count: usize) -> String {
     format!("{}?", push_and_open(count))
+}
+
+pub fn push_changes_question(count: usize) -> String {
+    format!("{PUSH_CHANGES} to {}?", prs(count))
+}
+
+pub fn pushing_changes(count: usize) -> String {
+    format!("Pushing changes to {}…", prs(count))
+}
+
+pub fn new_commits(count: u32) -> String {
+    match count {
+        1 => "1 new commit".to_string(),
+        count => format!("{count} new commits"),
+    }
+}
+
+pub fn goes_into(number: u64) -> String {
+    format!("Goes into #{number}")
+}
+
+pub fn have_nothing_new(repos: &[String]) -> String {
+    let has = if repos.len() == 1 { "has" } else { "have" };
+    format!("{} {has} nothing new.", listed(repos))
+}
+
+pub fn write_a_commit_message(repo: &str) -> String {
+    format!("Write a commit message for {repo}, or uncheck {repo}.")
+}
+
+pub fn pr_ready(lines: &str) -> String {
+    format!("PR ready · {lines}")
 }
 
 pub fn to_approve(count: usize) -> String {

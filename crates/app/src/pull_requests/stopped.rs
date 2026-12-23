@@ -13,7 +13,8 @@ use crate::pull_requests::card::{
     Act, Block, Link, RepoMark, RepoRow, RepoState, SecretRow, Told, ToldTone,
 };
 use crate::pull_requests::flow::{Refusal, Secrets};
-use crate::pull_requests::progress::{SoFar, is_open, opened};
+use crate::pull_requests::progress::{SoFar, is_open};
+use crate::pull_requests::push_kind::repos_to_push;
 use crate::pull_requests::{HOW_TO_INSTALL_GH, HOW_TO_INSTALL_GLAB};
 
 const LAST_LINES: usize = 40;
@@ -74,9 +75,8 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
         }
         Refusal::NoRemote(repo) => {
             let name = name_of(repo);
-            let so_far = SoFar { latest };
-            let others: BTreeSet<&RepoId> = so_far
-                .included()
+            let others: BTreeSet<&RepoId> = repos_to_push(latest, &latest.draft)
+                .into_iter()
                 .map(|other| &other.repo)
                 .filter(|other| *other != repo)
                 .collect();
@@ -92,7 +92,7 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
             })
         }
         Refusal::Secrets(secrets) => {
-            let nothing_left = SoFar { latest }.nothing_is_pushed();
+            let nothing_left = SoFar::of_the_next(latest).nothing_is_pushed();
             Some(possible_secrets(
                 secrets,
                 nothing_left.then_some("Nothing was committed or pushed."),
@@ -110,14 +110,15 @@ fn worktree_of(repo: &RepoId, latest: &PullRequests) -> Option<PathBuf> {
 }
 
 fn cli_failed(data: &HostNotReadyData, latest: &PullRequests) -> Option<Told> {
-    let so_far = SoFar { latest };
+    let so_far = SoFar::of_the_next(latest);
+    let to_push = repos_to_push(latest, &latest.draft);
     let command = data.check_command()?;
     let output = data.output.clone().unwrap_or_default();
     let worktree = data
         .repo
         .as_ref()
         .and_then(|repo| worktree_of(repo, latest))
-        .or_else(|| Some(so_far.included().next()?.worktree.clone()))?;
+        .or_else(|| Some(to_push.first()?.worktree.clone()))?;
     Some(Told {
         tone: ToldTone::Failed,
         title: push::couldnt_check_your_login(data.host_type?)?,
@@ -197,7 +198,7 @@ pub fn failed(
     Stopped {
         repo,
         failed,
-        so_far: SoFar { latest },
+        so_far: SoFar::of_the_run(latest),
         name: name_of(&repo.repo),
         name_of,
     }
@@ -357,13 +358,13 @@ impl Stopped<'_> {
             .so_far
             .included()
             .map(|repo| {
-                let opened = opened(self.so_far.latest, &repo.worktree);
+                let opened = self.so_far.latest.pull_request_of(&repo.worktree);
                 let (mark, state) = match opened {
-                    Some(opened) => (RepoMark::Done, is_open(opened)),
-                    None if repo.worktree == self.repo.worktree => {
+                    _ if repo.worktree == self.repo.worktree => {
                         let last = last_line(&self.failed.output);
                         (RepoMark::Failed, RepoState::Output(last))
                     }
+                    Some(opened) => (RepoMark::Done, is_open(opened)),
                     None => (RepoMark::Waits, self.waits()),
                 };
                 repo_row(repo, mark, state)
@@ -380,7 +381,7 @@ impl Stopped<'_> {
 
     fn links_are_missing(&self) -> Told {
         let rows = self.so_far.included().filter_map(|repo| {
-            let opened = opened(self.so_far.latest, &repo.worktree)?;
+            let opened = self.so_far.latest.pull_request_of(&repo.worktree)?;
             Some(repo_row(repo, RepoMark::Done, is_open(opened)))
         });
         let rows = Block::Repos(rows.collect());
@@ -388,7 +389,10 @@ impl Stopped<'_> {
             tone: ToldTone::NeedsYou,
             ..self.with_the_title(push::LINKS_ARE_MISSING.to_string())
         };
-        let url = opened(self.so_far.latest, &self.repo.worktree)
+        let url = self
+            .so_far
+            .latest
+            .pull_request_of(&self.repo.worktree)
             .map(|opened| opened.url.as_str())
             .filter(|url| self.failed.command.is_none() && self.failed.output.ends_with(url));
         if let Some(url) = url {
