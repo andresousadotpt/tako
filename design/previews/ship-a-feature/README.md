@@ -93,3 +93,7 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 89. [177-push-place-and-protection-dark.png](177-push-place-and-protection-dark.png): edge case: the same in dark
 90. [178-one-prompt-two-repos.png](178-one-prompt-two-repos.png): edge case: one prompt for several repos
 91. [178-one-prompt-two-repos-dark.png](178-one-prompt-two-repos-dark.png): edge case: the same in dark
+92. [179-plan-no-steps.png](179-plan-no-steps.png): edge case: a plan with no steps, before and after **Go**
+93. [179-plan-no-steps-dark.png](179-plan-no-steps-dark.png): edge case: the same in dark
+94. [180-pin-line-gone.png](180-pin-line-gone.png): edge case: a pin whose line is gone from the diff
+95. [180-pin-line-gone-dark.png](180-pin-line-gone-dark.png): edge case: the same in dark
