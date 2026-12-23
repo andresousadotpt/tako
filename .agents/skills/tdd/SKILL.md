@@ -86,7 +86,7 @@ Numbered steps. Each one ships on its own and leaves tako working.
 
 ## Open
 
-What's still to decide.
+What's still to decide. Then "What @username decided on YYYY-MM-DD:", with a list.
 
 ## Sources
 
@@ -108,6 +108,7 @@ Only the user sets Accepted.
 
 - [ ] Goals and non-goals are there, and non-goals are real choices.
 - [ ] The design links the ADRs it follows.
+- [ ] Each decision names who made it, by GitHub username, with the date.
 - [ ] Every plan step leaves tako working.
 - [ ] Every fact has a source, or `[AI INFERRED]`.
 - [ ] The table in `docs/tdds/README.md` has the new row.

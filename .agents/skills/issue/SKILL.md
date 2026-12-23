@@ -9,6 +9,8 @@ When you find work outside the issue you're on, don't fix it. File an issue and 
 
 ## File an issue
 
+Is it a security problem? Read [Security problems](../../../AGENTS.md#security-problems) first. Only a low one can be an issue, and only until tako's first release.
+
 1. **Look for a duplicate.** Run `gh issue list --state all --search "<words>"`. If you find one, add a comment to it instead.
 2. **Pick a type** from the [table](#types).
 3. **Pick one area label**, like `area:bots`, and a milestone, like `M6 Bots`. If you aren't sure, add `triage`.
@@ -119,4 +121,5 @@ Anyone can read the issues. Never put these in a title, body, or comment:
 - [ ] The issue has a type and either an area label and a milestone, or `triage`.
 - [ ] The body links the issue you were on.
 - [ ] The text has no secrets, personal data, or home paths.
+- [ ] It isn't a security problem that must stay private.
 - [ ] You told the user in one line and went back to your work.

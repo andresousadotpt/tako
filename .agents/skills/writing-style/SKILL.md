@@ -33,6 +33,7 @@ Loading the skill isn't enough. The checklist is the step that counts.
 - **Be exact.** "a word with a special meaning in tako", not "a word with a tako meaning".
 - **Active voice.** "The arm writes the code", not "The code is written by the arm".
 - **Talk to the reader.** Use "you".
+- **Name who decided.** "@username decided", never "You decided". See [Who decided](../../../AGENTS.md#who-decided).
 - **Use glossary names.** Every tako term comes from [GLOSSARY.md](../../../GLOSSARY.md). No synonyms.
 - **Explain a term the first time** you use it. Or don't use it.
 - **Say it once.** Don't repeat a list or a point in the next line.

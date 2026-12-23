@@ -39,7 +39,7 @@ What we need, and what limits the choice. Link the docs it comes from.
 
 ## Decision
 
-What we chose, in one line. Then the details, as a list or a table.
+What we chose, in one line, and who decided it: `@username` on YYYY-MM-DD. Then the details, as a list or a table.
 
 ## Options
 
@@ -57,6 +57,12 @@ What we chose, in one line. Then the details, as a list or a table.
 ## Open
 
 Only if something is still to check.
+
+## Changes
+
+Only for a later decision that doesn't replace this one:
+
+- **YYYY-MM-DD:** @username decided that …
 
 ## Sources
 
@@ -77,6 +83,7 @@ Never delete or rewrite an old decision. Write a new ADR, and mark the old one *
 
 - [ ] One decision per file.
 - [ ] At least two options, each with a reason.
+- [ ] Each decision names who made it, by GitHub username, with the date.
 - [ ] Every fact has a source, or `[AI INFERRED]`.
 - [ ] The status is Proposed, with today's date.
 - [ ] The table in `docs/adrs/README.md` has the new row.

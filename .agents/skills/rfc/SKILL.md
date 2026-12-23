@@ -27,6 +27,7 @@ If the answer is clear and only needs writing down, write an [ADR](../adr/SKILL.
 6. The user decides. Then:
     - **Accepted:** write an ADR for each lasting decision, and a TDD if there's something to build. Link them under Outcome.
     - **Rejected:** write why under Outcome. Keep the file.
+    - **Both:** say who decided, by GitHub username, and when.
 7. Update every doc the outcome touches.
 
 ## Template
@@ -66,7 +67,7 @@ Numbered, so the user can answer by number.
 
 ## Outcome
 
-Empty until the user decides. Then the decision, and links to the ADRs and TDD.
+Empty until the user decides. Then "Accepted by @username on YYYY-MM-DD.", the decision, and links to the ADRs and TDD.
 
 ## Sources
 
@@ -89,5 +90,6 @@ Only the user sets Accepted or Rejected.
 - [ ] The problem stands on its own, without the proposal.
 - [ ] At least two options, plus "do nothing".
 - [ ] Open questions are numbered.
+- [ ] Each decision names who made it, by GitHub username, with the date.
 - [ ] Every fact has a source, or `[AI INFERRED]`.
 - [ ] The table in `docs/rfcs/README.md` has the new row.
