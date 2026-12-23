@@ -470,6 +470,24 @@ fn a_rejected_push_opens_no_pull_request() {
 }
 
 #[test]
+fn takod_says_if_a_worktree_is_still_as_tako_left_it() {
+    let setup = Setup::with_a_summary();
+    setup.web.someone_else_pushes();
+    let is_as_tako_left_it = || setup.row(&setup.web).is_as_tako_left_it;
+    assert!(!is_as_tako_left_it());
+    let done = setup.open();
+    assert!(row_of(&done, &setup.web).is_as_tako_left_it);
+    let later = setup.web.worktree.join("later.rs");
+    fs::write(&later, "later\n").unwrap();
+    assert!(!is_as_tako_left_it());
+    fs::remove_file(&later).unwrap();
+    assert!(is_as_tako_left_it());
+    let commit = ["commit", "-q", "--allow-empty", "-m", "Not tako's"];
+    git(&setup.web.worktree, &commit);
+    assert!(!is_as_tako_left_it());
+}
+
+#[test]
 fn a_second_pull_request_that_fails_goes_on_from_there() {
     let setup = Setup::with_a_summary();
     setup.glab.remove("open");

@@ -84,6 +84,7 @@ pub struct DraftRepo {
     pub own_commits: Option<u32>,
     pub hooks_off: bool,
     pub on_other_branch: bool,
+    pub is_as_tako_left_it: bool,
     pub is_pushed: bool,
     pub failed: Option<FailedStep>,
 }

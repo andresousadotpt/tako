@@ -231,6 +231,9 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
     let known = saved.repo(&worktree.worktree).unwrap_or(&nothing_saved);
     let shown = facts.to_commit.len().min(MAX_FILES_TO_COMMIT);
     let more_files = u32::try_from(facts.to_commit.len() - shown).unwrap_or(u32::MAX);
+    let is_clean_on = |commit: &Option<String>| {
+        facts.to_commit.is_empty() && commit.as_ref() == Some(&facts.head)
+    };
     DraftRepo {
         worktree: worktree.worktree.clone(),
         repo: worktree.repo.clone(),
@@ -253,7 +256,8 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         own_commits: facts.own_commits,
         hooks_off: facts.hooks == Hooks::Off && facts.has_hooks,
         on_other_branch: facts.branch.as_ref() != Some(&worktree.branch),
-        is_pushed: facts.to_commit.is_empty() && known.pushed.as_ref() == Some(&facts.head),
+        is_as_tako_left_it: is_clean_on(&known.committed),
+        is_pushed: is_clean_on(&known.pushed),
         failed: known.failed.clone(),
     }
 }

@@ -737,6 +737,7 @@ fn draft_repo() -> DraftRepo {
         own_commits: Some(1),
         hooks_off: true,
         on_other_branch: false,
+        is_as_tako_left_it: false,
         is_pushed: false,
         failed: Some(FailedStep {
             step: SendStep::Push,

@@ -35,6 +35,8 @@ pub struct SavedRepo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pushed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<FailedStep>,

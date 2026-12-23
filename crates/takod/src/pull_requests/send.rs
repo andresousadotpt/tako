@@ -79,7 +79,9 @@ pub fn start(
     let store = daemon.pull_requests();
     store.change(session, |saved| {
         for repo in repos {
-            saved.repo_mut(&repo.target.worktree).failed = None;
+            let repo = saved.repo_mut(&repo.target.worktree);
+            repo.committed = None;
+            repo.failed = None;
         }
         saved.start_progress(repos.iter().map(|repo| repo.target.worktree.as_path()));
     });
@@ -178,7 +180,7 @@ impl Sending {
             return Err(changed(SendStep::Commit, CHANGED));
         }
         let (daemon, session) = (Arc::clone(&self.daemon), self.session.clone());
-        self.in_step(SendStep::Commit, repo, move |repo| {
+        let commit = self.in_step(SendStep::Commit, repo, move |repo| {
             let failed = |error: GitError| repo.failed(&daemon, SendStep::Commit, &error);
             let (git, worktree) = (&repo.git, repo.target.worktree.as_path());
             let head =
@@ -200,8 +202,12 @@ impl Sending {
                 return Err(has_secrets(found));
             }
             Ok(Committed { head, commits })
-        })
-        .await
+        });
+        let committed = commit.await?;
+        self.daemon.pull_requests().change(&self.session, |saved| {
+            saved.repo_mut(&repo.target.worktree).committed = Some(committed.head.clone());
+        });
+        Ok(committed)
     }
 
     async fn push(&self, repo: &Arc<RepoToSend>, committed: &Committed) -> Result<(), FailedStep> {

@@ -140,13 +140,12 @@ fn push_anyway_after_an_arm_worked_shows_the_review_card(cx: &mut TestAppContext
     assert!(is_reviewing(&harness, cx));
 }
 
-fn rejected_after_the_commits(cx: &mut TestAppContext) -> (Harness, PullRequests) {
-    let harness = review(sample(), cx);
-    harness.click("push-and-open", cx);
+fn rejected_after_the_commits() -> PullRequests {
     let mut state = push_rejected();
     for repo in &mut state.draft.repos {
         repo.worktree_revision += 1;
         repo.files_to_commit.clear();
+        repo.is_as_tako_left_it = true;
     }
     let committed = |repo: &DraftRepo| RepoProgress {
         worktree: repo.worktree.clone(),
@@ -155,23 +154,46 @@ fn rejected_after_the_commits(cx: &mut TestAppContext) -> (Harness, PullRequests
     };
     state.progress = state.draft.repos.iter().map(committed).collect();
     state.draft.revision = 10;
-    hear(&harness, &state, cx);
-    (harness, state)
+    state
+}
+
+fn someone_commits(state: &mut PullRequests) {
+    let repo = &mut state.draft.repos[SYNC_SERVICE];
+    repo.worktree_revision += 1;
+    repo.is_as_tako_left_it = false;
+}
+
+fn push_and_hear(state: &PullRequests, cx: &mut TestAppContext) -> Harness {
+    let harness = review(sample(), cx);
+    harness.click("push-and-open", cx);
+    hear(&harness, state, cx);
+    harness
 }
 
 #[gpui::test]
 fn try_again_after_a_rejected_push_goes_on_with_takos_commits(cx: &mut TestAppContext) {
-    let (harness, _) = rejected_after_the_commits(cx);
+    let harness = push_and_hear(&rejected_after_the_commits(), cx);
     harness.click("push-try-again", cx);
     assert_eq!(opens(&harness).len(), 2);
 }
 
 #[gpui::test]
 fn try_again_doesnt_push_a_commit_you_didnt_see(cx: &mut TestAppContext) {
-    let (harness, mut state) = rejected_after_the_commits(cx);
+    let mut state = rejected_after_the_commits();
+    let harness = push_and_hear(&state, cx);
     state.draft.revision += 1;
-    state.draft.repos[SYNC_SERVICE].worktree_revision += 1;
+    someone_commits(&mut state);
     hear(&harness, &state, cx);
+    harness.click("push-try-again", cx);
+    assert_eq!(opens(&harness).len(), 1);
+    assert!(is_reviewing(&harness, cx));
+}
+
+#[gpui::test]
+fn try_again_doesnt_push_a_commit_that_came_right_after_takos(cx: &mut TestAppContext) {
+    let mut state = rejected_after_the_commits();
+    someone_commits(&mut state);
+    let harness = push_and_hear(&state, cx);
     harness.click("push-try-again", cx);
     assert_eq!(opens(&harness).len(), 1);
     assert!(is_reviewing(&harness, cx));
