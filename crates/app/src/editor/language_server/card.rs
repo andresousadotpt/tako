@@ -18,7 +18,7 @@ use super::review_card::review_card;
 use super::status::{Act, ServerNote, server_note};
 use crate::connection::ServerKey;
 use crate::editor::open_files::{FileKey, OpenFile};
-use crate::editor::view::EditorView;
+use crate::editor::view::{EditorView, Failure};
 use crate::editor::who::who_wrote;
 use crate::parts::repo_badge::repo_name;
 use crate::parts::status_line::{StatusNote, status_button};
@@ -40,6 +40,7 @@ pub struct Card {
     kind: Kind,
     focus: FocusHandle,
     is_sending: bool,
+    pub(super) save_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,6 +244,7 @@ impl EditorView {
             choice,
             focus,
             is_sending: false,
+            save_error: None,
         });
         self.close_hover_card(cx);
         cx.notify();
@@ -264,6 +266,7 @@ impl EditorView {
             return;
         };
         card.is_sending = true;
+        card.save_error = None;
         let (file, choice) = (card.file.clone(), card.choice.clone());
         let params = LanguageServerChooseParams {
             session: file.session.clone(),
@@ -308,6 +311,7 @@ impl EditorView {
             Err(error) => {
                 tracing::warn!(%error, "can't save the choice of a language server");
                 card.is_sending = false;
+                card.save_error = Some(error.to_string());
                 cx.notify();
             }
         }
@@ -326,15 +330,34 @@ impl EditorView {
                     return;
                 };
                 card.is_sending = false;
-                if let Ok(choices) = choices {
-                    card.choice = card.choice.with_new_choices(choices);
-                    card.kind = card.kind.for_choice(&card.choice);
+                match choices {
+                    Ok(choices) => {
+                        card.choice = card.choice.with_new_choices(choices);
+                        card.kind = card.kind.for_choice(&card.choice);
+                    }
+                    Err(error) => card.save_error = Some(error.to_string()),
                 }
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    pub(super) fn ask_an_agent_about_the_choice(&self, cx: &mut Context<EditorView>) {
+        let Some(card) = self.language.card.as_ref() else {
+            return;
+        };
+        let Some(why) = &card.save_error else {
+            return;
+        };
+        let file = self.files.get(&card.file);
+        let failure = Failure {
+            path: &card.file.path,
+            place: file.and_then(|file| file.disk.place.as_ref()),
+            message: labels::couldnt_save_your_choice(why).into(),
+        };
+        self.ask_an_agent_about(&failure, cx);
     }
 
     pub(super) fn close_card(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
@@ -400,7 +423,12 @@ impl EditorView {
                     .map(|changed| self.who_wrote(file, &changed.path, cx));
                 let first = arms.next().flatten();
                 let by = first.filter(|first| arms.all(|arm| arm.as_ref() == Some(first)));
-                choice_card(card, by.as_deref(), cx)
+                choice_card(
+                    card,
+                    by.as_deref(),
+                    self.ask_error_about(&card.file.path),
+                    cx,
+                )
             }
         };
         let margin = || div().w(px(NARROW_MARGIN)).flex_none();

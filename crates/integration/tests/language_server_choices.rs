@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 
@@ -339,6 +340,26 @@ fn a_choice_you_edit_by_hand_counts_at_once() {
     fs::write(folder.join("settings.yaml"), settings).unwrap();
     let off = setup.editor.next_state(ServerState::Off);
     assert_eq!(off.reason.as_deref(), Some("your_choice"));
+}
+
+#[test]
+fn a_choice_tako_cant_save_says_only_why() {
+    let setup = setup(&[]);
+    let digest = setup.editor.choices(&setup.code).digest;
+    let repos = setup.editor.home().join("repos");
+    fs::create_dir_all(&repos).unwrap();
+    fs::set_permissions(&repos, Permissions::from_mode(0o555)).unwrap();
+    let everywhere = RunIn::Everywhere;
+    let refused = setup
+        .editor
+        .choose_with(&setup.code, everywhere, RunIn::Off, digest.clone());
+    fs::set_permissions(&repos, Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(rpc_error(refused).message, "Permission denied");
+    assert_eq!(setup.editor.choices(&setup.code).run_in, None);
+    let saved = setup
+        .editor
+        .choose_with(&setup.code, everywhere, RunIn::Off, digest);
+    assert!(saved.is_ok());
 }
 
 #[test]

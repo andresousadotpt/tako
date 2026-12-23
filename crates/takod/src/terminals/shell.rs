@@ -7,6 +7,8 @@ use tako_platform::account::Account;
 use tako_platform::pty::{PtyCommand, StartAs};
 use tako_protocol::VERSION;
 
+use crate::error::without_code;
+
 const FIRST_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 const ABOUT_THE_TERMINAL: [(&str, &str); 4] = [
     ("TERM", "xterm-256color"),
@@ -39,10 +41,7 @@ pub fn title_of(shell: &Path) -> String {
 }
 
 pub fn reason(error: &io::Error) -> String {
-    let text = error.to_string();
-    let text = text
-        .split_once(" (os error")
-        .map_or(text.as_str(), |(reason, _)| reason);
+    let text = without_code(error);
     let mut letters = text.chars();
     match letters.next() {
         Some(first) => first.to_lowercase().chain(letters).collect(),

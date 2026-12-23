@@ -19,11 +19,17 @@ pub fn backoff(attempt: u32) -> Duration {
 const TIME_TEXT: &str = "export function sleep(ms: number): Promise<void> {\n  return new Promise((done) => setTimeout(done, ms))\n}\n";
 const LAST_LINE: u32 = 8;
 const REPO_CODE_IN_YOUR_FOLDER: (f32, f32) = (820., 575.);
+const IT_RUNS_NOWHERE: (f32, f32) = (820., 522.);
+const IT_RUNS_IN_YOUR_FOLDER: (f32, f32) = (820., 566.);
+const REPO_CODE_WITH_NO_FILES: (f32, f32) = (820., 742.);
+const SAVE: (f32, f32) = (1076., 836.);
+const BESIDE_THE_CARD: (f32, f32) = (1300., 600.);
 const STATUS_HEIGHT: u32 = 2 * 56;
 const STATES: &str = "editor/91-language-server-states";
 const CHOICE: &str = "editor/89-language-server-choice";
 const REVIEW: &str = "editor/90-changed-program-file";
 const REPO_PROGRAM: &str = "editor/183-language-server-repo-program";
+const CHOICE_STATES: &str = "editor/190-language-server-choice-states";
 const HOVER: &str = "ship-a-feature/12-editor";
 const PLACES_STATES: &str = "code-intelligence/141-places-states";
 const FIND_USES: &str = "code-intelligence/140-find-uses";
@@ -425,6 +431,37 @@ fn language_server_choice_screens() {
         preview.expand();
         preview.offers(choices("typescript", &[]));
         preview.press_status_button();
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn language_server_choice_state_screens() {
+    let open = |preview: &mut Preview| {
+        preview.open_retry(1, &rust("ask"));
+        preview.expand();
+        asks(preview, &rust("ask"), choices("rust", &[]));
+    };
+    preview_editor("190-in-your-folder", CHOICE_STATES, WINDOW, |preview| {
+        open(preview);
+        preview.click(IT_RUNS_IN_YOUR_FOLDER);
+    });
+    preview_editor("190-off", CHOICE_STATES, WINDOW, |preview| {
+        open(preview);
+        preview.click(IT_RUNS_NOWHERE);
+    });
+    let cant_save = |preview: &mut Preview| {
+        preview.takod.fail_with(
+            method::LANGUAGE_SERVER_CHOOSE,
+            RpcError::internal("No space left on device"),
+        );
+    };
+    preview_editor("190-cant-save", CHOICE_STATES, WINDOW, |preview| {
+        open(preview);
+        preview.click(REPO_CODE_WITH_NO_FILES);
+        cant_save(preview);
+        preview.click(SAVE);
+        preview.point_at(BESIDE_THE_CARD.0, BESIDE_THE_CARD.1);
     });
 }
 

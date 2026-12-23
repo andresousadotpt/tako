@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, Context, Div, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, px,
+    App, Context, Div, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement,
+    Styled, div, px,
 };
 use gpui_component::scroll::ScrollableElement;
 use tako_protocol::language_server::{ProgramFile, RunIn};
@@ -15,6 +16,7 @@ use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
 use crate::parts::diff_line::diff_line;
+use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::raised::raised;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -23,9 +25,15 @@ use crate::theme::{TakoTheme, hsla};
 const WIDTH: f32 = 820.;
 const FROM_THE_STATUS_LINE: f32 = 9.;
 const FILE_LINE: f32 = 16.;
+const LINE_GAP: f32 = 4.;
 pub(super) const PADDING: f32 = 20.;
 
-pub fn choice_card(card: &Card, changed_by: Option<&str>, cx: &Context<EditorView>) -> Placed {
+pub fn choice_card(
+    card: &Card,
+    changed_by: Option<&str>,
+    ask_error: Option<SharedString>,
+    cx: &Context<EditorView>,
+) -> Placed {
     let palette = cx.palette();
     let choice = &card.choice;
     let language = choice.choices.language;
@@ -60,7 +68,7 @@ pub fn choice_card(card: &Card, changed_by: Option<&str>, cx: &Context<EditorVie
                 .overflow_y_scrollbar()
                 .child(body),
         )
-        .child(foot(choice, cx));
+        .child(foot(card, ask_error, cx));
     Placed {
         card: shown,
         width: WIDTH,
@@ -73,12 +81,24 @@ fn question(about: About, choice: &Choice, cx: &Context<EditorView>) -> Div {
         About::WhereItRuns => ("where-it-runs", labels::WHERE_IT_RUNS, choice.run_in),
         About::TheReposOwnCode => ("repo-code", labels::THE_REPOS_OWN_CODE, choice.repo_code),
     };
-    let language = choice.choices.language;
-    let rows = EVERY_ANSWER.map(|answer| RadioRow {
-        label: labels::option_name(about, answer).into(),
-        detail: labels::option_detail(about, answer, language).into(),
-        is_picked: answer == picked,
-        is_a_risk: about == About::TheReposOwnCode && answer == RunIn::Everywhere,
+    let rows = EVERY_ANSWER.map(|answer| {
+        let label = labels::option_name(about, answer).into();
+        match choice.why_you_cant_pick(about, answer) {
+            Some(why) => RadioRow {
+                label,
+                detail: why.into(),
+                is_picked: false,
+                is_a_risk: false,
+                can_pick: false,
+            },
+            None => RadioRow {
+                label,
+                detail: labels::option_detail(about, answer, &choice.choices).into(),
+                is_picked: answer == picked,
+                is_a_risk: about == About::TheReposOwnCode && answer == RunIn::Everywhere,
+                can_pick: true,
+            },
+        }
     });
     let view = cx.weak_entity();
     let on_pick = Rc::new(move |place: usize, _: &mut gpui::Window, cx: &mut App| {
@@ -194,50 +214,82 @@ fn file_box(file: &ProgramFile, cx: &App) -> Div {
         }))
 }
 
-fn foot(choice: &Choice, cx: &Context<EditorView>) -> Div {
-    let label: SharedString = if choice.starts_here() {
-        labels::start(choice.choices.language).into()
+fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
+    let palette = cx.palette();
+    let has_failed = card.save_error.is_some();
+    let ask_error = ask_error.filter(|_| has_failed);
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .px(px(PADDING - 1.))
+        .pt(px(12.))
+        .pb(px(16.))
+        .text_role(TextRole::Detail, cx)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .when(has_failed, |row| row.items_end())
+                .justify_between()
+                .gap(px(12.))
+                .child(foot_text(card, cx))
+                .child(foot_buttons(card, cx)),
+        )
+        .children(ask_error.map(|error| {
+            div()
+                .debug_selector(|| "choice-ask-error".to_string())
+                .pt(px(LINE_GAP))
+                .text_color(hsla(palette.error))
+                .child(error)
+        }))
+}
+
+fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
+    let palette = cx.palette();
+    let text = div().min_w_0().text_color(hsla(palette.muted));
+    let Some(why) = &card.save_error else {
+        return text.child(labels::CHANGE_IT_LATER);
+    };
+    text.debug_selector(|| "choice-not-saved".to_string())
+        .flex()
+        .flex_col()
+        .gap(px(LINE_GAP))
+        .child(
+            div()
+                .text_color(hsla(palette.error))
+                .child(labels::couldnt_save_your_choice(why)),
+        )
+        .child(labels::still_off(card.choice.choices.language))
+}
+
+fn foot_buttons(card: &Card, cx: &Context<EditorView>) -> Div {
+    let has_failed = card.save_error.is_some();
+    let save: SharedString = if has_failed {
+        labels::TRY_AGAIN.into()
+    } else if card.choice.starts_here() {
+        labels::start(card.choice.choices.language).into()
     } else {
         labels::SAVE.into()
     };
+    let secondary = ButtonKind::Secondary;
+    let ask = has_failed.then(|| {
+        button("ask-about-choice", ASK_AN_AGENT, secondary, cx)
+            .debug_selector(|| "ask-about-choice".to_string())
+            .on_click(cx.listener(|view, _, _, cx| view.ask_an_agent_about_the_choice(cx)))
+    });
+    let cancel = button("cancel-choice", crate::labels::CANCEL, secondary, cx)
+        .debug_selector(|| "cancel-choice".to_string())
+        .on_click(cx.listener(|view, _, window, cx| view.close_card(window, cx)));
+    let save = button("save-choice", save, ButtonKind::Primary, cx)
+        .debug_selector(|| "save-choice".to_string())
+        .on_click(cx.listener(|view, _, window, cx| view.send_the_choice(window, cx)));
     div()
         .flex()
         .flex_none()
         .items_center()
-        .justify_between()
-        .gap(px(12.))
-        .px(px(PADDING - 1.))
-        .pt(px(12.))
-        .pb(px(16.))
-        .child(
-            div()
-                .min_w_0()
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(cx.palette().muted))
-                .child(labels::CHANGE_IT_LATER),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .gap(px(8.))
-                .child(
-                    button(
-                        "cancel-choice",
-                        crate::labels::CANCEL,
-                        ButtonKind::Secondary,
-                        cx,
-                    )
-                    .debug_selector(|| "cancel-choice".to_string())
-                    .on_click(cx.listener(|view, _, window, cx| view.close_card(window, cx))),
-                )
-                .child(
-                    button("save-choice", label, ButtonKind::Primary, cx)
-                        .debug_selector(|| "save-choice".to_string())
-                        .on_click(
-                            cx.listener(|view, _, window, cx| view.send_the_choice(window, cx)),
-                        ),
-                ),
-        )
-        .into_element()
+        .gap(px(8.))
+        .children(ask)
+        .child(cancel)
+        .child(save)
 }

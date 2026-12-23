@@ -367,7 +367,9 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 | **In your folder**                  | Rust: `build.rs`, proc macros, programs from the repo, and `cargo check` on save. TypeScript: content mappers. They run with your rights, on each load, like a `cargo build` does |
 | **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words           |
 
-**An answer you can't pick:** the repo's own code can't run where the server doesn't run. A click on such an answer does nothing, and it looks like the others. [Screen 190](../../design/previews/editor/190-language-server-choice-states.png) draws it in gray, and draws a choice that tako can't save. @andresousadotpt approved it on 2026-12-23. It isn't built yet.
+**An answer you can't pick:** the repo's own code can't run where the server doesn't run. Such an answer is gray and says why: "rust-analyzer doesn't run in worktrees." A click on it does nothing.
+
+**When tako can't save your choice,** the card stays open with your answers, says why in red, and offers **Ask an agent**, **Cancel**, and **Try again**. @andresousadotpt approved both looks on 2026-12-23 ([screen 190](../../design/previews/editor/190-language-server-choice-states.png)).
 
 - **A repo starts with no choice,** so nothing runs. When tako asks, **In your folder and in worktrees** and **Never** are picked, and you confirm or change them.
 - **tako never picks arms' worktrees for the repo's own code.** It offers the choice, and says the risk next to it.
@@ -669,6 +671,7 @@ language_servers:
 - **The app needs no other request** to say what an answer does. The first program file that is a `rust-analyzer.toml` or has `repo_programs` keeps the server off where the repo's own code is off. An arm's worktree can have other files, and `takod` checks them there.
 - **`edits`** apply in order, each to the text the one before left. An edit that doesn't fit, or a `version` that isn't newer, gives `-32602`. Then the app opens the file again.
 - **`choose` answers** once `takod` knows the new state, often `starting`. `language_server.changed` brings the next ones.
+- **When `takod` can't write your choice,** the error's message is only the reason, like "No space left on device". The card shows it after its own words.
 - **A `version` in a request** must be the last one the app sent. If not, it gives `-32602`.
 
 `digest` covers the program files that `choices` returned. If one changed since, `choose` gives `-32014`, like `repo_trust.set` ([TDD 0006](0006-gates.md#interfaces)). An arm can't call `choose`: it isn't in tako's MCP server.
@@ -691,6 +694,7 @@ language_servers:
 | macOS blocks the folder of a file you save           | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**           |
 | The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**. For TypeScript: "TypeScript 7 isn't installed"                                                            |
 | The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                              |
+| tako can't save your choice of a language server     | "tako couldn't save your choice: " and why. Your answers stay in the card. **Ask an agent**, **Cancel**, and **Try again**                                                |
 | The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                                         |
 | A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                               |
 | The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                                  |

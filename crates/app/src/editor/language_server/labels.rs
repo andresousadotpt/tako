@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use gpui::SharedString;
-use tako_protocol::language_server::{Language, PlaceKind, RunIn};
+use tako_protocol::language_server::{Language, LanguageServerChoices, PlaceKind, RunIn};
 
 use crate::labels::thousands;
 
@@ -148,17 +148,17 @@ pub fn option_name(about: About, run_in: RunIn) -> &'static str {
     }
 }
 
-pub fn option_detail(about: About, run_in: RunIn, language: Language) -> &'static str {
-    match (about, run_in, language) {
+pub fn option_detail(about: About, run_in: RunIn, choices: &LanguageServerChoices) -> &'static str {
+    match (about, run_in, choices.language) {
         (About::WhereItRuns, RunIn::Off, _) => {
             "Nothing runs. You still get highlighting, folding, and search."
         }
-        (About::WhereItRuns, RunIn::YourFolder, Language::Rust) => {
+        (About::WhereItRuns, RunIn::YourFolder, Language::Rust)
+            if !choices.program_files.is_empty() =>
+        {
             "It reads the repo's code and config. The program files below pick which rustc and cargo run."
         }
-        (About::WhereItRuns, RunIn::YourFolder, Language::Typescript) => {
-            "It reads the repo's code and config."
-        }
+        (About::WhereItRuns, RunIn::YourFolder, _) => "It reads the repo's code and config.",
         (About::WhereItRuns, RunIn::Everywhere, _) => "The same, also on code an arm just wrote.",
         (About::TheReposOwnCode, RunIn::Off, Language::Rust) => {
             "No build scripts, proc macros, cargo check, or programs from the repo. The editor misses most Rust errors."
@@ -177,6 +177,26 @@ pub fn option_detail(about: About, run_in: RunIn, language: Language) -> &'stati
             "The same, on code an arm just wrote. An arm in Accept edits can write a content mapper, and it then runs without a permission prompt."
         }
     }
+}
+
+pub fn doesnt_run_in(language: Language, run_in: RunIn) -> String {
+    let place = match run_in {
+        RunIn::Off => "here",
+        RunIn::YourFolder => "in your folder",
+        RunIn::Everywhere => "in worktrees",
+    };
+    format!("{} doesn't run {place}.", name(language))
+}
+
+pub fn couldnt_save_your_choice(why: &str) -> String {
+    format!("tako couldn't save your choice: {why}")
+}
+
+pub fn still_off(language: Language) -> String {
+    format!(
+        "{} is still off here. Your answers stay in this card.",
+        name(language)
+    )
 }
 
 pub fn program_files(files: usize, changed: usize, by: Option<&str>) -> String {

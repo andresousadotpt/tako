@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     App, Div, InteractiveElement, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Window, div, px,
@@ -19,6 +20,7 @@ pub struct RadioRow {
     pub detail: SharedString,
     pub is_picked: bool,
     pub is_a_risk: bool,
+    pub can_pick: bool,
 }
 
 pub fn radio_list(
@@ -39,7 +41,11 @@ pub fn radio_list(
         .bg(hsla(palette.background))
         .children(rows.into_iter().enumerate().map(|(place, row)| {
             let on_pick = Rc::clone(&on_pick);
-            radio_row(id, place, row, cx).on_click(move |_, window, cx| on_pick(place, window, cx))
+            let can_pick = row.can_pick;
+            radio_row(id, place, row, cx).when(can_pick, |row| {
+                row.cursor_pointer()
+                    .on_click(move |_, window, cx| on_pick(place, window, cx))
+            })
         }))
 }
 
@@ -49,6 +55,11 @@ fn radio_row(id: &'static str, place: usize, row: RadioRow, cx: &App) -> Statefu
         TextRole::Label
     } else {
         TextRole::Body
+    };
+    let label = if row.can_pick {
+        palette.text
+    } else {
+        palette.faint
     };
     let detail = if row.is_a_risk {
         palette.soon
@@ -63,8 +74,7 @@ fn radio_row(id: &'static str, place: usize, row: RadioRow, cx: &App) -> Statefu
         .gap(px(10.))
         .px_3()
         .py(px(ROW_PADDING))
-        .cursor_pointer()
-        .child(mark(row.is_picked, cx))
+        .child(mark(&row, cx))
         .child(
             div()
                 .flex()
@@ -74,11 +84,14 @@ fn radio_row(id: &'static str, place: usize, row: RadioRow, cx: &App) -> Statefu
                 .child(
                     div()
                         .text_role(role, cx)
-                        .text_color(hsla(palette.text))
+                        .text_color(hsla(label))
                         .child(row.label),
                 )
                 .child(
                     div()
+                        .when(!row.can_pick, |why| {
+                            why.debug_selector(move || format!("{id}-{place}-cant-pick"))
+                        })
                         .text_role(TextRole::Detail, cx)
                         .text_color(hsla(detail))
                         .child(row.detail),
@@ -91,7 +104,7 @@ fn radio_row(id: &'static str, place: usize, row: RadioRow, cx: &App) -> Statefu
     }
 }
 
-fn mark(is_picked: bool, cx: &App) -> Div {
+fn mark(row: &RadioRow, cx: &App) -> Div {
     let palette = cx.palette();
     let circle = div()
         .flex()
@@ -100,17 +113,22 @@ fn mark(is_picked: bool, cx: &App) -> Div {
         .justify_center()
         .size(px(MARK))
         .rounded_full();
-    if is_picked {
+    if row.is_picked {
         circle.bg(hsla(palette.tako_blue)).child(
             div()
                 .size(px(DOT))
                 .rounded_full()
                 .bg(hsla(palette.on_tako_blue)),
         )
-    } else {
+    } else if row.can_pick {
         circle
             .border_1()
             .border_color(hsla(palette.faint))
             .bg(hsla(palette.background))
+    } else {
+        circle
+            .border_1()
+            .border_color(hsla(palette.border))
+            .bg(hsla(palette.subtle))
     }
 }

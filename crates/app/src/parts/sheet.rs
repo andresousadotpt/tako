@@ -492,25 +492,41 @@ fn editor_parts(cx: &App) -> Div {
 
 fn language_server_parts(cx: &App) -> Div {
     let choices = [
-        ("In your folder", "Only on your own code.", false, false),
+        (
+            "In your folder",
+            "Only on your own code.",
+            false,
+            false,
+            true,
+        ),
         (
             "In your folder and in worktrees",
             "Also on code an arm just wrote.",
             true,
             false,
+            true,
         ),
         (
             "A choice with a risk",
             "Without a permission prompt.",
             false,
             true,
+            true,
+        ),
+        (
+            "An answer you can't pick",
+            "It says why.",
+            false,
+            false,
+            false,
         ),
     ];
-    let rows = choices.map(|(label, detail, is_picked, is_a_risk)| RadioRow {
+    let rows = choices.map(|(label, detail, is_picked, is_a_risk, can_pick)| RadioRow {
         label: label.into(),
         detail: detail.into(),
         is_picked,
         is_a_risk,
+        can_pick,
     });
     let note = |tone, text: &'static str, command: Option<&'static str>, act| {
         let button = status_button("sheet-status-button", act, |_, _, _| {}, cx);

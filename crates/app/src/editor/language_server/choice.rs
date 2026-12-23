@@ -1,7 +1,7 @@
 use tako_protocol::language_server::{LanguageServerChoices, ProgramFile, RunIn};
 use tako_protocol::trust::LineChange;
 
-use super::labels::{self, Here};
+use super::labels::{self, About, Here};
 
 pub const EVERY_ANSWER: [RunIn; 3] = [RunIn::Off, RunIn::YourFolder, RunIn::Everywhere];
 
@@ -36,8 +36,13 @@ impl Choice {
         self.repo_code = self.repo_code.min(run_in);
     }
 
-    pub fn can_run_the_repos_code(&self, repo_code: RunIn) -> bool {
+    fn can_run_the_repos_code(&self, repo_code: RunIn) -> bool {
         repo_code <= self.run_in
+    }
+
+    pub fn why_you_cant_pick(&self, about: About, answer: RunIn) -> Option<String> {
+        let can_pick = about == About::WhereItRuns || self.can_run_the_repos_code(answer);
+        (!can_pick).then(|| labels::doesnt_run_in(self.choices.language, answer))
     }
 
     pub fn pick_the_repos_code(&mut self, repo_code: RunIn) {
@@ -185,6 +190,28 @@ mod tests {
         assert_eq!(choice.repo_code, RunIn::YourFolder);
         choice.pick_where_it_runs(RunIn::Off);
         assert_eq!(choice.repo_code, RunIn::Off);
+    }
+
+    #[test]
+    fn an_answer_you_cant_pick_says_where_the_server_doesnt_run() {
+        let mut choice = choice(Here::YourFolder, Vec::new());
+        let whys = |choice: &Choice, about| {
+            EVERY_ANSWER.map(|answer| choice.why_you_cant_pick(about, answer))
+        };
+        let in_your_folder = Some("rust-analyzer doesn't run in your folder.".to_string());
+        let in_worktrees = Some("rust-analyzer doesn't run in worktrees.".to_string());
+        assert_eq!(whys(&choice, About::TheReposOwnCode), [None, None, None]);
+        choice.pick_where_it_runs(RunIn::YourFolder);
+        assert_eq!(
+            whys(&choice, About::TheReposOwnCode),
+            [None, None, in_worktrees.clone()]
+        );
+        choice.pick_where_it_runs(RunIn::Off);
+        assert_eq!(
+            whys(&choice, About::TheReposOwnCode),
+            [None, in_your_folder, in_worktrees]
+        );
+        assert_eq!(whys(&choice, About::WhereItRuns), [None, None, None]);
     }
 
     #[test]

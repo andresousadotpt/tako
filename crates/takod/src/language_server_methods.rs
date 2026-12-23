@@ -13,6 +13,7 @@ use tako_protocol::types::{Empty, SessionId};
 
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
+use crate::error::without_code;
 use crate::git::Git;
 use crate::language_servers::check::top_folder;
 use crate::language_servers::choices::{self, Choice};
@@ -215,9 +216,9 @@ fn write_choice(
                 &found.digest(),
             ));
         }
-        Accepted::of(home, repo).accept(&found).map_err(|error| {
-            RpcError::internal(format!("Can't keep the program files: {error}"))
-        })?;
+        Accepted::of(home, repo)
+            .accept(&found)
+            .map_err(|error| cant_write(SetError::Write(error)))?;
     }
     let choice = Choice {
         run_in: params.run_in,
@@ -227,7 +228,10 @@ fn write_choice(
 }
 
 fn cant_write(error: SetError) -> RpcError {
-    storage::set_error(vec!["language_servers".to_string()], error)
+    match error {
+        SetError::Write(error) => RpcError::internal(without_code(&error)),
+        error => storage::set_error(vec!["language_servers".to_string()], error),
+    }
 }
 
 fn find_program_files(

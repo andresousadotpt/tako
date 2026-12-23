@@ -9,6 +9,10 @@ const YOUR_FOLDER: &str = "where-it-runs-1";
 const OFF: &str = "where-it-runs-0";
 const CODE_IN_YOUR_FOLDER: &str = "repo-code-1";
 const CODE_EVERYWHERE: &str = "repo-code-2";
+const WHY_NOT_CODE_IN_YOUR_FOLDER: &str = "repo-code-1-cant-pick";
+const WHY_NOT_CODE_EVERYWHERE: &str = "repo-code-2-cant-pick";
+const NOT_SAVED: &str = "choice-not-saved";
+const ASK: &str = "ask-about-choice";
 
 fn lines(changes: &[(&str, &str)]) -> Value {
     let line = |(change, text): &(&str, &str)| json!({"change": change, "text": text});
@@ -48,6 +52,13 @@ impl Repo {
 
     fn chosen(&self) -> Vec<Value> {
         self.sent(method::LANGUAGE_SERVER_CHOOSE)
+    }
+
+    fn cant_save(&self) {
+        self.harness.takod.fail_with(
+            method::LANGUAGE_SERVER_CHOOSE,
+            RpcError::internal("No space left on device"),
+        );
     }
 
     fn asks(choices: Value, cx: &mut TestAppContext) -> Repo {
@@ -110,6 +121,103 @@ fn the_repos_code_cant_run_where_the_server_doesnt(cx: &mut TestAppContext) {
     let sent = &repo.chosen()[0];
     assert_eq!(sent["run_in"], "off");
     assert_eq!(sent["repo_code"], "off");
+}
+
+#[gpui::test]
+fn a_gray_answer_says_why_and_a_click_on_it_changes_nothing(cx: &mut TestAppContext) {
+    let repo = Repo::asks(first_choice(), cx);
+    assert!(!repo.sees(WHY_NOT_CODE_IN_YOUR_FOLDER, cx));
+    assert!(!repo.sees(WHY_NOT_CODE_EVERYWHERE, cx));
+    repo.click(YOUR_FOLDER, cx);
+    assert!(!repo.sees(WHY_NOT_CODE_IN_YOUR_FOLDER, cx));
+    assert!(repo.sees(WHY_NOT_CODE_EVERYWHERE, cx));
+    repo.click(CODE_EVERYWHERE, cx);
+    repo.click(OFF, cx);
+    assert!(repo.sees(WHY_NOT_CODE_IN_YOUR_FOLDER, cx));
+    assert!(repo.sees(WHY_NOT_CODE_EVERYWHERE, cx));
+    repo.click(CODE_IN_YOUR_FOLDER, cx);
+    repo.click(EVERYWHERE, cx);
+    assert!(!repo.sees(WHY_NOT_CODE_EVERYWHERE, cx));
+    repo.click("save-choice", cx);
+    let sent = &repo.chosen()[0];
+    assert_eq!(sent["run_in"], "everywhere");
+    assert_eq!(sent["repo_code"], "off");
+}
+
+#[gpui::test]
+fn a_choice_tako_cant_save_keeps_your_answers(cx: &mut TestAppContext) {
+    let repo = Repo::asks(first_choice(), cx);
+    repo.click(YOUR_FOLDER, cx);
+    repo.click(CODE_IN_YOUR_FOLDER, cx);
+    assert!(!repo.sees(NOT_SAVED, cx));
+    assert!(!repo.sees(ASK, cx));
+    repo.cant_save();
+    repo.click("save-choice", cx);
+    assert!(repo.sees(CHOICE, cx));
+    assert!(repo.sees(NOT_SAVED, cx));
+    repo.click("save-choice", cx);
+    assert!(repo.sees(NOT_SAVED, cx));
+    repo.offers(first_choice());
+    repo.click("save-choice", cx);
+    assert!(!repo.sees(CHOICE, cx));
+    let sent = repo.chosen();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[2]["run_in"], "your_folder");
+    assert_eq!(sent[2]["repo_code"], "your_folder");
+    assert_eq!(sent[2], sent[0]);
+}
+
+#[gpui::test]
+fn you_can_change_your_answers_after_a_failed_save(cx: &mut TestAppContext) {
+    let repo = Repo::asks(first_choice(), cx);
+    repo.cant_save();
+    repo.click("save-choice", cx);
+    repo.click(YOUR_FOLDER, cx);
+    assert!(repo.sees(NOT_SAVED, cx));
+    repo.click("save-choice", cx);
+    assert_eq!(repo.chosen()[1]["run_in"], "your_folder");
+    repo.click("cancel-choice", cx);
+    repo.click(BUTTON, cx);
+    assert!(repo.sees(CHOICE, cx));
+    assert!(!repo.sees(NOT_SAVED, cx));
+}
+
+#[gpui::test]
+fn ask_an_agent_gets_why_the_choice_isnt_saved(cx: &mut TestAppContext) {
+    let repo = Repo::asks(first_choice(), cx);
+    repo.cant_save();
+    repo.click("save-choice", cx);
+    repo.harness
+        .takod
+        .fail_with(method::ERROR_ASK, RpcError::internal("no agent"));
+    repo.click(ASK, cx);
+    let asked = &repo.sent(method::ERROR_ASK)[0];
+    let source = json!({"kind": "file", "path": repo.file(RETRY)});
+    assert_eq!(asked["source"], source);
+    assert_eq!(asked["folder"], json!(repo.folder));
+    assert_eq!(
+        asked["shown"]["message"],
+        "tako couldn't save your choice: No space left on device"
+    );
+    assert!(repo.sees("choice-ask-error", cx));
+    assert!(repo.sees(NOT_SAVED, cx));
+}
+
+#[gpui::test]
+fn files_tako_cant_read_again_count_as_a_failed_save(cx: &mut TestAppContext) {
+    let repo = Repo::asks(first_choice(), cx);
+    repo.click(YOUR_FOLDER, cx);
+    let takod = &repo.harness.takod;
+    takod.fail_with(
+        method::LANGUAGE_SERVER_CHOOSE,
+        RpcError::new(code::TRUST_CHANGED, "the program files changed"),
+    );
+    takod.fail_with(
+        method::LANGUAGE_SERVER_CHOICES,
+        RpcError::internal("Can't look for program files"),
+    );
+    repo.click("save-choice", cx);
+    assert!(repo.sees(NOT_SAVED, cx));
 }
 
 #[gpui::test]
