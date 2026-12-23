@@ -42,3 +42,9 @@ Exports of the page "15 Code intelligence" in [mockups.figcraft](../../mockups.f
 38. [158-inlay-hints-dark.png](158-inlay-hints-dark.png): the same in dark
 39. [159-semantic-colors.png](159-semantic-colors.png): off and on, and the short moment when colors are a few letters off
 40. [159-semantic-colors-dark.png](159-semantic-colors-dark.png): the same in dark
+41. [160-menu-without-format.png](160-menu-without-format.png): the editor's menu in a repo with Prettier, a Rust file that keeps Format, ⇧⌥F, and the palette
+42. [160-menu-without-format-dark.png](160-menu-without-format-dark.png): the same in dark
+43. [161-settings-editor.png](161-settings-editor.png): Settings, General, with the group "Editor"
+44. [161-settings-editor-dark.png](161-settings-editor-dark.png): the same in dark
+45. [162-settings-editor-states.png](162-settings-editor-states.png): the choices for completion, and the other two settings on
+46. [162-settings-editor-states-dark.png](162-settings-editor-states-dark.png): the same in dark

@@ -36,7 +36,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 12 Terminal                      | 68–74, 127–132                                                                                           | [terminal](previews/terminal/README.md)                           |
 | 13 Editor                        | 75–79, 88–91, 112–121, 124                                                                               | [editor](previews/editor/README.md)                               |
 | 14 Repo trust                    | 134–136                                                                                                  | [repo-trust](previews/repo-trust/README.md)                       |
-| 15 Code intelligence             | 140–159                                                                                                  | [code-intelligence](previews/code-intelligence/README.md)         |
+| 15 Code intelligence             | 140–162                                                                                                  | [code-intelligence](previews/code-intelligence/README.md)         |
 
 ## Screens
 
@@ -200,6 +200,9 @@ The file has one page per journey. On each page, the screens go left to right in
 | 157 | [Calls](previews/code-intelligence/157-calls.png)                                                        | VS Code, screen 140         | In light and dark. Callers and callees in one list. Each level loads when you open it                                                        |
 | 158 | [Inlay hints](previews/code-intelligence/158-inlay-hints.png)                                            | VS Code, Zed                | In light and dark. Off at first. A switch in the editor's menu turns them on                                                                 |
 | 159 | [Semantic colors](previews/code-intelligence/159-semantic-colors.png)                                    | VS Code, Zed                | In light and dark. Off at first. The same six colors                                                                                         |
+| 160 | [The editor's menu, without Format](previews/code-intelligence/160-menu-without-format.png)              | Screens 111, 142            | In light and dark. In a repo with Prettier or Biome. ⇧⌥F says why it changes nothing                                                         |
+| 161 | [Settings for the editor](previews/code-intelligence/161-settings-editor.png)                            | Screen 28                   | In light and dark. A new group in General                                                                                                    |
+| 162 | [Settings for the editor: more states](previews/code-intelligence/162-settings-editor-states.png)        | Screen 161                  | In light and dark. Completion as you type, only with ⌃Space, or off                                                                          |
 
 ## Brain map
 

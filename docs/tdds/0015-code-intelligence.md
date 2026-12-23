@@ -50,15 +50,11 @@ You approved these on 2026-12-23. Each one is in light and dark.
 | [157 Calls](../../design/previews/code-intelligence/157-calls.png)                                                 | The tree of callers and callees                                                                               |
 | [158 Inlay hints](../../design/previews/code-intelligence/158-inlay-hints.png)                                     | Types and parameter names between your code                                                                   |
 | [159 Semantic colors](../../design/previews/code-intelligence/159-semantic-colors.png)                             | Off and on, and colors that are wrong for a moment                                                            |
+| [160 The editor's menu, without Format](../../design/previews/code-intelligence/160-menu-without-format.png)       | A repo with Prettier or Biome: the menu, ⇧⌥F, and the palette                                                 |
+| [161 Settings for the editor](../../design/previews/code-intelligence/161-settings-editor.png)                     | The group "Editor" in General                                                                                 |
+| [162 Settings for the editor: more states](../../design/previews/code-intelligence/162-settings-editor-states.png) | The choices for completion                                                                                    |
 
 140, 141, and 146 show the editor of step 2. From step 3 on, those screens also have the row with the names around your caret, and the column for the fold arrows. That column moves the code 18 px to the right.
-
-**Two have no mockup yet.** You approve each one before a step builds it.
-
-| Missing mockup                           | What it must show                                                         | For                 |
-| ---------------------------------------- | ------------------------------------------------------------------------- | ------------------- |
-| The editor's menu with Prettier or Biome | The menu in a repo with such a config, without **Format**                 | Step 9              |
-| Settings                                 | The rows for completion, inlay hints, and semantic colors ([Data](#data)) | Steps 7, 13, and 14 |
 
 ### What the language servers can do
 
@@ -215,7 +211,7 @@ These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. E
 | ⇧⌘M  | Problems list       | F8, ⇧F8 | Next and previous problem    |
 | ⌥⌘[  | Fold                | ⌥⌘]     | Unfold                       |
 
-**The editor's menu** has every action except fold and unfold, in one list ([screen 142](../../design/previews/code-intelligence/142-menu-with-every-action.png)). A row comes with the step that builds its action. **Go to declaration** shows only in a Rust file, under **Go to definition**. A row that needs a language server is gray when none runs. Calls, **Go to type definition**, **Go to implementations**, and **Go to declaration** have no key: they're in the menu and the palette.
+**The editor's menu** has every action except fold and unfold, in one list ([screen 142](../../design/previews/code-intelligence/142-menu-with-every-action.png)). A row comes with the step that builds its action. **Go to declaration** shows only in a Rust file, under **Go to definition**. A row that needs a language server is gray when none runs. In a TypeScript file, a repo with Prettier or Biome has no **Format** row ([screen 160](../../design/previews/code-intelligence/160-menu-without-format.png)). Calls, **Go to type definition**, **Go to implementations**, and **Go to declaration** have no key: they're in the menu and the palette.
 
 ⌘T finds symbols only while the editor has the focus. Elsewhere in a session, it's [Open in terminal](0016-terminal.md#where-terminals-live).
 
@@ -338,7 +334,7 @@ If a write fails in the middle, tako puts the written files back and says which 
 **Format** runs only when you ask, not on save. A save writes what you see, and format is one key when you want it.
 
 - **Rust** uses `rustfmt`, with the repo's `rustfmt.toml`. Before each format, `takod` checks for a `rust-analyzer.toml`, which can swap `rustfmt` for any program ([TDD 0012](0012-editor.md#language-servers-today)).
-- **TypeScript** uses the formatter of `tsc`. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format**: it would change every line to another style. Prettier and Biome come from the repo, so running one runs the repo's code. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.
+- **TypeScript** uses the formatter of `tsc`. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format** in the menu: it would change the code to another style. ⇧⌥F changes nothing there. The status line says "This repo uses Prettier. Format in the terminal.", with **New terminal here**. In the palette, **Format** is gray, with "This repo uses Prettier" ([screen 160](../../design/previews/code-intelligence/160-menu-without-format.png)). A Rust file in that repo keeps **Format**. Prettier and Biome come from the repo, so running one runs the repo's code. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.
 
 ### Parts
 
@@ -375,7 +371,7 @@ inlay_hints: off
 semantic_colors: off
 ```
 
-`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`.
+`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`. In [Settings](../product/settings.md#general), they are "As you type", "Only with ⌃Space", and "Off" ([screen 162](../../design/previews/code-intelligence/162-settings-editor-states.png)). All three settings are in General, in the group "Editor". The one for semantic colors ships only if you keep the feature after step 14.
 
 ### Interfaces
 
@@ -467,6 +463,7 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 
 - **Unit, edit sets:** random edits in random order give the same text as one by one. Overlaps, an emoji before the edit, `\r\n`, a new file, a renamed file, a path outside, and a link that leaves the worktree. The caret stays on its word. Undo gives back the exact text.
 - **Go to definition, or find uses:** a click on a use, on a definition with several uses, with one use, and with none. Each one with Cmd+click and with F12, with a server that answers the definition's own place, and with one that answers nothing.
+- **Format with Prettier or Biome:** the menu has no **Format**, ⇧⌥F changes nothing and says why, and a Rust file still formats.
 - **Unit, completion:** filter, ranking, the cap, and what opens the list, also in a blank.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
@@ -479,7 +476,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 
 | Step | What ships                                                                                                                                                                                                                                                                                                                              |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | **Mockups.** Each one from [Mockup screens](#mockup-screens). You approve each before its step starts. Only the two missing ones are left                                                                                                                                                                                               |
+| 1    | **Mockups.** Drawn, and approved on 2026-12-23: [Mockup screens](#mockup-screens)                                                                                                                                                                                                                                                       |
 | 2    | **Places.** Find uses, type definition, implementations, declaration, the count on the hover card, and the list for several definitions. [Cmd+click and F12 on a definition](#go-to-definition-or-find-uses). The editor's menu gets its first new rows, so screens 88 and 121 go, and the preview of the menu compares with screen 142 |
 | 3    | **Symbols in the file,** the names around your caret, same symbol, and folding                                                                                                                                                                                                                                                          |
 | 4    | **Problems list,** F8, and ⇧F8                                                                                                                                                                                                                                                                                                          |

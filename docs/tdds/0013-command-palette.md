@@ -157,14 +157,15 @@ The first **palette actions**: New session, Add a folder, Set mode (one row per 
 
 **An action that can't run now** shows in gray, with the reason at the right, as in [screen 111](../../design/previews/scale/111-palette-gray-actions.png). It shows only when it has every word you typed. The first reason in this table that fits is the one you see:
 
-| Reason                       | When                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| Waiting for takod…           | The link to `takod` is down, and the action needs a session                  |
-| Open a session first         | No session is on screen. **Add a folder** also works on the New session page |
-| No arm is running            | Stop all arms in this session, with no running arm                           |
-| Stop its arms first          | Delete session, while an arm is in a turn or attached                        |
-| Claude Code doesn't offer it | Set mode, before the first arm: the next arm's agent doesn't have that mode  |
-| No arm offers it             | Set mode, with arms: none of them can take that mode                         |
+| Reason                       | When                                                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting for takod…           | The link to `takod` is down, and the action needs a session                                                                                     |
+| Open a session first         | No session is on screen. **Add a folder** also works on the New session page                                                                    |
+| No arm is running            | Stop all arms in this session, with no running arm                                                                                              |
+| Stop its arms first          | Delete session, while an arm is in a turn or attached                                                                                           |
+| Claude Code doesn't offer it | Set mode, before the first arm: the next arm's agent doesn't have that mode                                                                     |
+| No arm offers it             | Set mode, with arms: none of them can take that mode                                                                                            |
+| This repo uses Prettier      | Format, in a TypeScript file of a repo with Prettier. With Biome, it says "Biome" ([TDD 0015](0015-code-intelligence.md#edits-from-the-server)) |
 
 ### Add an action
 
