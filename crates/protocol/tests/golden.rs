@@ -53,9 +53,9 @@ use tako_protocol::permission::{
 };
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, FailedStepReason,
-    LfsServer, OpenedPullRequest, PossibleSecret, PullRequestCheckMergedParams,
-    PullRequestEditParams, PullRequestGetParams, PullRequestOpenParams, PullRequests, PushChange,
-    PushPlace, RepoProgress, SendStep,
+    LfsServer, OpenedPullRequest, PossibleSecret, PullRequestCheckEndedParams,
+    PullRequestEditParams, PullRequestEnd, PullRequestGetParams, PullRequestOpenParams,
+    PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
 };
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
@@ -801,7 +801,7 @@ fn draft_repo() -> DraftRepo {
         on_other_branch: false,
         is_as_tako_left_it: false,
         is_pushed: false,
-        is_merged: false,
+        ended: None,
         failed: Some(FailedStep {
             step: SendStep::Push,
             reason: FailedStepReason::Rejected,
@@ -834,7 +834,7 @@ fn a_secret_in_the_new_commit() -> PullRequests {
     state.progress[0] = RepoProgress {
         worktree: changed_worktree().worktree,
         had_a_pull_request: false,
-        was_merged: false,
+        had_ended: false,
         added_later: false,
         doing: None,
         done: None,
@@ -903,7 +903,7 @@ fn pull_requests() -> PullRequests {
         progress: vec![RepoProgress {
             worktree: draft.worktree.clone(),
             had_a_pull_request: true,
-            was_merged: false,
+            had_ended: false,
             added_later: false,
             doing: Some(SendStep::Push),
             done: Some(SendStep::Commit),
@@ -926,9 +926,9 @@ fn pull_requests() -> PullRequests {
 fn after_a_merge() -> PullRequests {
     let mut state = pull_requests();
     state.sending = false;
-    state.draft.repos[0].is_merged = true;
+    state.draft.repos[0].ended = Some(PullRequestEnd::Merged);
     state.draft.repos[0].failed = None;
-    state.progress[0].was_merged = true;
+    state.progress[0].had_ended = true;
     state.progress[0].doing = None;
     state
 }
@@ -945,13 +945,13 @@ fn pull_request_messages() -> Vec<(&'static str, String)> {
         ),
         ("pull-request-get-result", result(pull_requests())),
         (
-            "pull-request-check-merged-request",
+            "pull-request-check-ended-request",
             request(
-                method::PULL_REQUEST_CHECK_MERGED,
-                Some(value(PullRequestCheckMergedParams { session: session() })),
+                method::PULL_REQUEST_CHECK_ENDED,
+                Some(value(PullRequestCheckEndedParams { session: session() })),
             ),
         ),
-        ("pull-request-check-merged-result", result(after_a_merge())),
+        ("pull-request-check-ended-result", result(after_a_merge())),
         draft_edit(
             "pull-request-edit-summary-request",
             DraftChange::Summary {

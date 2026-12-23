@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use tako_protocol::git_host::{HostNotReadyData, HostType};
 use tako_protocol::pull_request::{
-    DraftRepo, FailedStep, FailedStepReason, PossibleSecret, PullRequests, PushChange, SendStep,
+    DraftRepo, FailedStep, FailedStepReason, PossibleSecret, PullRequestEnd, PullRequests,
+    PushChange, SendStep,
 };
 use tako_protocol::storage::RepoId;
 
@@ -226,6 +227,8 @@ impl Stopped<'_> {
                 Some(change) => self.place_changed(change),
                 None => self.changed(),
             },
+            (FailedStepReason::Merged, _) => self.pr_ended(PullRequestEnd::Merged),
+            (FailedStepReason::Closed, _) => self.pr_ended(PullRequestEnd::Closed),
             (FailedStepReason::Secret, _) => self.new_secrets(),
             (FailedStepReason::Rejected, _) => self.rejected(),
             (FailedStepReason::Command, SendStep::Commit) => self.couldnt_commit(),
@@ -266,7 +269,7 @@ impl Stopped<'_> {
     fn changed(&self) -> Told {
         let look = "Look at the new changes, then approve them.";
         Told {
-            blocks: vec![Block::Repos(self.rows(push::CHANGED))],
+            blocks: vec![Block::Repos(self.rows(said(push::CHANGED)))],
             notes: vec![sentences(
                 self.so_far.nothing_was_pushed().into_iter().chain([look]),
             )],
@@ -275,6 +278,24 @@ impl Stopped<'_> {
                 Act::ReviewAgain,
             ],
             ..self.with_the_title(push::changed_after_you_looked(&self.name))
+        }
+    }
+
+    fn pr_ended(&self, how: PullRequestEnd) -> Told {
+        let pr = self.so_far.latest.pull_request_of(&self.repo.worktree);
+        let state = pr.map_or_else(
+            || said(push::CHANGED),
+            |pr| RepoState::Ended {
+                number: pr.number,
+                how,
+            },
+        );
+        let note = push::is_in_no_pr(&self.repo.branch, self.repo.new_commits);
+        Told {
+            blocks: vec![Block::Repos(self.rows(state))],
+            notes: vec![note],
+            buttons: vec![Act::ReviewAgain, Act::Cancel],
+            ..self.with_the_title(push::ended_while_tako_pushed(&self.name, how))
         }
     }
 
@@ -291,7 +312,7 @@ impl Stopped<'_> {
             you_saw: change.you_saw.as_deref().map(push::you_saw),
             now,
         };
-        let rows = self.rows(push::new_place(change.place));
+        let rows = self.rows(said(push::new_place(change.place)));
         Told {
             blocks: vec![Block::Repos(rows), places],
             notes: vec![format!("{what_happened} An arm may have changed it.")],
@@ -351,7 +372,10 @@ impl Stopped<'_> {
         let goes_on = push::goes_on_from(&self.name);
         let nothing = self.so_far.nothing_was_pushed();
         Told {
-            blocks: vec![Block::Repos(self.rows(push::NOT_PUSHED)), self.output()],
+            blocks: vec![
+                Block::Repos(self.rows(said(push::NOT_PUSHED))),
+                self.output(),
+            ],
             notes: vec![sentences(nothing.into_iter().chain([goes_on.as_str()]))],
             buttons: vec![Act::TryAgain, self.ask_an_agent()],
             ..self.with_the_title(push::couldnt_push(&self.name))
@@ -365,7 +389,7 @@ impl Stopped<'_> {
             .included()
             .map(|repo| {
                 let opened = self.so_far.latest.pull_request_of(&repo.worktree);
-                let opened = opened.filter(|_| !repo.is_merged);
+                let opened = opened.filter(|_| repo.ended.is_none());
                 let (mark, state) = match opened {
                     _ if repo.worktree == self.repo.worktree => {
                         let last = last_line(&self.failed.output);
@@ -430,14 +454,13 @@ impl Stopped<'_> {
         RepoState::Said(push::waits_for(&self.name))
     }
 
-    fn rows(&self, what_failed: &str) -> Vec<RepoRow> {
+    fn rows(&self, what_failed: RepoState) -> Vec<RepoRow> {
         let stopped_at_a_commit = self.failed.step == SendStep::Commit;
         self.so_far
             .included()
             .map(|repo| {
-                let said = |text: &str| RepoState::Said(text.to_string());
                 let (mark, state) = if repo.worktree == self.repo.worktree {
-                    (RepoMark::Failed, said(what_failed))
+                    (RepoMark::Failed, what_failed.clone())
                 } else if self.so_far.is_pushed(repo) {
                     (RepoMark::Done, said(push::PUSHED))
                 } else if stopped_at_a_commit && self.so_far.is_committed(repo) {
@@ -449,6 +472,10 @@ impl Stopped<'_> {
             })
             .collect()
     }
+}
+
+fn said(text: &str) -> RepoState {
+    RepoState::Said(text.to_string())
 }
 
 fn repo_row(repo: &DraftRepo, mark: RepoMark, state: RepoState) -> RepoRow {

@@ -7,12 +7,14 @@ use gpui::Task;
 use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, PossibleSecret,
-    PullRequests,
+    PullRequestEnd, PullRequests,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::{CallError, RpcError, code};
 
-use crate::pull_requests::push_kind::{PushKind, can_be_merged, left_out, repos_to_push};
+use crate::pull_requests::push_kind::{
+    PushKind, a_pr_can_change_on_the_host, left_out, repos_to_push,
+};
 
 #[derive(Default)]
 pub struct PushFlow {
@@ -290,12 +292,12 @@ impl PushFlow {
         on_each.into_values().map(Path::to_path_buf).collect()
     }
 
-    pub fn a_pr_can_be_merged(&self) -> bool {
+    pub fn a_pr_can_change_on_the_host(&self) -> bool {
         let draft = self.draft();
         let latest = self.latest.as_ref();
         latest
             .zip(draft)
-            .is_some_and(|(latest, draft)| can_be_merged(latest, &draft))
+            .is_some_and(|(latest, draft)| a_pr_can_change_on_the_host(latest, &draft))
     }
 
     pub fn has_a_remote(&self, worktree: &Path) -> bool {
@@ -366,7 +368,7 @@ impl PushFlow {
         latest.is_some_and(|latest| {
             shown.summary == latest.summary
                 && words_you_wrote(shown) == words_you_wrote(latest)
-                && first_changed(shown, latest).is_none()
+                && LookAgain::at(shown, latest).is_none()
         })
     }
 
@@ -393,7 +395,7 @@ impl PushFlow {
         let included = || latest.draft.repos.iter().filter(|repo| repo.included);
         match &self.approved {
             Some(approved) => included().all(|repo| is_what_you_approved(repo, approved)),
-            None => included().all(|repo| repo.is_pushed && !opens_after_a_merge(repo)),
+            None => included().all(|repo| repo.is_pushed && !opens_after_the_end(repo)),
         }
     }
 
@@ -455,12 +457,30 @@ fn with_new_hosts(mut looked_at: Draft, latest: &Draft) -> Draft {
     looked_at
 }
 
-pub fn first_changed<'a>(shown: &Draft, latest: &'a Draft) -> Option<&'a DraftRepo> {
-    included(latest).find(|now| {
-        repo_in(shown, now).is_none_or(|before| {
-            before.worktree_revision != now.worktree_revision || !goes_to_the_same(before, now)
-        })
-    })
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookAgain<'a> {
+    Changed(&'a DraftRepo),
+    Ended(&'a DraftRepo, PullRequestEnd),
+}
+
+impl<'a> LookAgain<'a> {
+    pub fn at(shown: &Draft, latest: &'a Draft) -> Option<LookAgain<'a>> {
+        let changed = included(latest).find(|now| {
+            repo_in(shown, now).is_none_or(|before| {
+                before.worktree_revision != now.worktree_revision
+                    || !goes_to_the_same(before, now)
+                    || is_open_again(before, now)
+            })
+        });
+        let ended = || {
+            included(latest).find_map(|now| {
+                let how = now.ended?;
+                let before = repo_in(shown, now)?;
+                (before.ended != now.ended).then_some(LookAgain::Ended(now, how))
+            })
+        };
+        changed.map(LookAgain::Changed).or_else(ended)
+    }
 }
 
 fn follow_takos_commits(approved: &mut Draft, latest: &Draft) {
@@ -475,6 +495,7 @@ fn is_what_you_approved(now: &DraftRepo, approved: &Draft) -> bool {
     repo_in(approved, now).is_some_and(|before| {
         before.included
             && goes_to_the_same(before, now)
+            && before.ended == now.ended
             && before.worktree_revision == now.worktree_revision
     })
 }
@@ -510,15 +531,14 @@ fn goes_to_the_same(before: &DraftRepo, now: &DraftRepo) -> bool {
         && before.host == now.host
         && before.project == now.project
         && before.base == now.base
-        && !was_merged_since(before, now)
 }
 
-fn was_merged_since(before: &DraftRepo, now: &DraftRepo) -> bool {
-    now.is_merged && !before.is_merged
+fn is_open_again(before: &DraftRepo, now: &DraftRepo) -> bool {
+    before.ended.is_some() && now.ended.is_none()
 }
 
-fn opens_after_a_merge(repo: &DraftRepo) -> bool {
-    repo.is_merged && repo.has_new_work()
+fn opens_after_the_end(repo: &DraftRepo) -> bool {
+    repo.ended.is_some() && repo.has_new_work()
 }
 
 fn shows_in_the_review_card(refused: &RpcError) -> bool {

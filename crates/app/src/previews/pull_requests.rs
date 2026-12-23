@@ -182,6 +182,16 @@ fn the_changes_are_newer(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.hear(&newer_changes(), cx);
 }
 
+fn api_is_merged_after_you_looked(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+    stage.hear(&newer(one_merged_and_one_open()), cx);
+}
+
+fn api_is_closed_after_you_looked(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+    stage.hear(&newer(one_closed_and_one_open()), cx);
+}
+
 fn no_gh(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.refuse(not_ready(NotReadyReason::CliMissing), cx);
 }
@@ -358,6 +368,39 @@ fn after_a_merge_screens() {
             MERGED,
             one_merged_and_one_open,
             review,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn closed_or_merged_screens() {
+    const ENDED: &str = "197-pr-closed-or-merged";
+    preview(&[
+        shot("197-closed", ENDED, one_closed_and_one_open, review),
+        shot(
+            "197-merged-after-you-looked",
+            ENDED,
+            changes_to_push,
+            api_is_merged_after_you_looked,
+        ),
+        shot(
+            "197-closed-after-you-looked",
+            ENDED,
+            changes_to_push,
+            api_is_closed_after_you_looked,
+        ),
+        shot(
+            "197-merged-during-the-push",
+            ENDED,
+            merged_during_the_push,
+            nothing_more,
+        ),
+        shot(
+            "197-closed-during-the-push",
+            ENDED,
+            closed_during_the_push,
+            nothing_more,
         ),
     ]);
 }

@@ -2,7 +2,7 @@ use tako_protocol::RpcError;
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, DraftRepo, FailedStep, FailedStepReason, LfsServer,
-    PossibleSecret, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
+    PossibleSecret, PullRequestEnd, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
 };
 use tako_testkit::{sample_failed_step, sample_opened, sample_pull_requests, sample_secret};
 
@@ -155,9 +155,13 @@ pub fn left_out_with_no_remote() -> PullRequests {
     state
 }
 
-pub fn newer_changes() -> PullRequests {
-    let mut state = sample();
+pub fn newer(mut state: PullRequests) -> PullRequests {
     state.draft.revision += 1;
+    state
+}
+
+pub fn newer_changes() -> PullRequests {
+    let mut state = newer(sample());
     let sync = &mut state.draft.repos[SYNC_SERVICE];
     sync.worktree_revision += 1;
     sync.files_to_commit.push("src/sync/queue.ts".to_string());
@@ -303,7 +307,7 @@ fn done(repo: &DraftRepo, done: SendStep) -> RepoProgress {
     RepoProgress {
         worktree: repo.worktree.clone(),
         had_a_pull_request: false,
-        was_merged: false,
+        had_ended: false,
         added_later: false,
         doing: None,
         done: Some(done),
@@ -496,10 +500,37 @@ pub fn changes_with_web_left_out() -> PullRequests {
     state
 }
 
-pub fn one_merged_and_one_open() -> PullRequests {
+fn one_ended_and_one_open(how: PullRequestEnd) -> PullRequests {
     let mut state = changes_to_push();
-    state.draft.repos[API].is_merged = true;
+    state.draft.repos[API].ended = Some(how);
     state
+}
+
+pub fn one_merged_and_one_open() -> PullRequests {
+    one_ended_and_one_open(PullRequestEnd::Merged)
+}
+
+pub fn one_closed_and_one_open() -> PullRequests {
+    one_ended_and_one_open(PullRequestEnd::Closed)
+}
+
+fn ended_during_the_push(how: PullRequestEnd, reason: FailedStepReason) -> PullRequests {
+    let mut state = half_of_the_changes_pushed();
+    state.progress[SYNC_SERVICE].done = Some(SendStep::Push);
+    let api = &mut state.draft.repos[API];
+    api.new_commits = 1;
+    api.ended = Some(how);
+    api.failed = Some(sample_failed_step(SendStep::Open, reason, ""));
+    state.draft.repos[SYNC_SERVICE].new_commits = 0;
+    state
+}
+
+pub fn merged_during_the_push() -> PullRequests {
+    ended_during_the_push(PullRequestEnd::Merged, FailedStepReason::Merged)
+}
+
+pub fn closed_during_the_push() -> PullRequests {
+    ended_during_the_push(PullRequestEnd::Closed, FailedStepReason::Closed)
 }
 
 pub fn every_one_is_merged() -> PullRequests {

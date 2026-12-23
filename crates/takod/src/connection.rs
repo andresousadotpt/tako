@@ -515,9 +515,9 @@ impl Connection {
                 id,
                 pull_request_methods::get(Arc::clone(&self.daemon), params.cloned()),
             ),
-            method::PULL_REQUEST_CHECK_MERGED => self.reply_later(
+            method::PULL_REQUEST_CHECK_ENDED => self.reply_later(
                 id,
-                pull_request_methods::check_merged(Arc::clone(&self.daemon), params.cloned()),
+                pull_request_methods::check_ended(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::PULL_REQUEST_EDIT => self.reply_later(
                 id,

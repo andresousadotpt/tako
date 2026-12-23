@@ -149,7 +149,7 @@ fn rejected_after_the_commits() -> PullRequests {
     let committed = |repo: &DraftRepo| RepoProgress {
         worktree: repo.worktree.clone(),
         had_a_pull_request: false,
-        was_merged: false,
+        had_ended: false,
         added_later: false,
         doing: None,
         done: Some(SendStep::Commit),

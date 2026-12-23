@@ -1,14 +1,16 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use tako_protocol::git_host::{GitHostSetParams, HostType};
-use tako_protocol::pull_request::{Draft, DraftChange, DraftRepo, PullRequests, RepoProgress};
+use tako_protocol::pull_request::{
+    Draft, DraftChange, DraftRepo, PullRequestEnd, PullRequests, RepoProgress,
+};
 use tako_protocol::types::SessionId;
 
 #[derive(Default)]
 pub struct FakePullRequests {
     sessions: HashMap<SessionId, PullRequests>,
-    merged_on_the_host: HashSet<PathBuf>,
+    ended_on_the_host: HashMap<PathBuf, PullRequestEnd>,
 }
 
 impl FakePullRequests {
@@ -20,16 +22,16 @@ impl FakePullRequests {
         self.of(session).clone()
     }
 
-    pub fn merge_on_the_host(&mut self, worktree: PathBuf) {
-        self.merged_on_the_host.insert(worktree);
+    pub fn end_on_the_host(&mut self, worktree: PathBuf, how: PullRequestEnd) {
+        self.ended_on_the_host.insert(worktree, how);
     }
 
-    pub fn check_merged(&mut self, session: &SessionId) -> PullRequests {
-        let merged = self.merged_on_the_host.clone();
+    pub fn check_ended(&mut self, session: &SessionId) -> PullRequests {
+        let ended = self.ended_on_the_host.clone();
         let state = self.of(session);
         let before = state.draft.clone();
         for repo in &mut state.draft.repos {
-            repo.is_merged |= merged.contains(&repo.worktree);
+            repo.ended = ended.get(&repo.worktree).copied().or(repo.ended);
         }
         if state.draft != before {
             state.draft.revision += 1;
@@ -50,7 +52,7 @@ impl FakePullRequests {
         let has_one = |repo: &DraftRepo| state.pull_request_of(&repo.worktree).is_some();
         let included = || {
             let repos = state.draft.repos.iter().filter(|repo| repo.included);
-            repos.filter(|repo| !repo.is_merged_with_nothing_new())
+            repos.filter(|repo| !repo.has_ended_with_nothing_new())
         };
         let runs_alone = included().all(|repo| has_one(repo) || repo.added_later);
         let has_work =
@@ -91,7 +93,7 @@ fn not_started(repo: &DraftRepo, had_a_pull_request: bool) -> RepoProgress {
     RepoProgress {
         worktree: repo.worktree.clone(),
         had_a_pull_request,
-        was_merged: repo.is_merged,
+        had_ended: repo.ended.is_some(),
         added_later: repo.added_later && !had_a_pull_request,
         doing: None,
         done: None,

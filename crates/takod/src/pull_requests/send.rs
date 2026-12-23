@@ -5,16 +5,16 @@ use tako_protocol::RpcError;
 use tako_protocol::git_host::HostType;
 use tako_protocol::method;
 use tako_protocol::pull_request::{
-    FailedStep, FailedStepReason, LfsServer, OpenedPullRequest, PossibleSecret, PullRequests,
-    PushChange, PushPlace, SendStep,
+    FailedStep, FailedStepReason, LfsServer, OpenedPullRequest, PossibleSecret, PullRequestEnd,
+    PullRequests, PushChange, PushPlace, SendStep,
 };
 use tako_protocol::types::SessionId;
 use tokio::sync::OwnedMutexGuard;
 
-use super::file::{Saved, SavedRepo};
+use super::file::{Ended, Saved, SavedRepo};
 use super::lfs::Pushed;
 use super::scan::{Scan, keep_the_first};
-use super::{body, draft, lfs, links, merged};
+use super::{body, draft, ended, lfs, links};
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::push::{self, Push, PushError};
@@ -32,6 +32,7 @@ use crate::worktrees::stories;
 
 const CHANGED: &str = "The worktree changed after you looked at it.";
 const MERGED: &str = "The pull request was merged after you looked at it.";
+const CLOSED: &str = "The pull request was closed after you looked at it.";
 const PUSH_URL_CHANGED: &str = "The push URL changed after you looked at it.";
 const LFS_SERVER_CHANGED: &str = "The Git LFS server changed after you looked at it.";
 const NEW_SECRET: &str = "The commit has a possible secret you haven't seen.";
@@ -42,7 +43,7 @@ pub struct RepoToSend {
     pub title: String,
     pub commit_message: String,
     pub goes_into: Option<OpenedPullRequest>,
-    pub is_merged: bool,
+    pub follows_an_ended_one: bool,
     pub worktree_revision: u64,
     pub hooks: Hooks,
     pub head_before: String,
@@ -205,7 +206,7 @@ impl Sending {
             store.change(&session, |saved| {
                 let saved = saved.repo_mut(worktree);
                 saved.commit_message.clear();
-                if repo.is_merged {
+                if repo.follows_an_ended_one {
                     saved.title = Some(repo.title.clone());
                 }
             });
@@ -240,7 +241,7 @@ impl Sending {
             .saved(&self.session)
             .repo(worktree)
             .and_then(|saved| saved.pushed.clone());
-        if pushed.as_ref() == Some(&committed.head) && !repo.is_merged {
+        if pushed.as_ref() == Some(&committed.head) && !repo.follows_an_ended_one {
             return Ok(());
         }
         let daemon = Arc::clone(&self.daemon);
@@ -290,11 +291,12 @@ impl Sending {
                 });
                 return Ok(());
             }
-            Place::WasMerged { commit } => {
-                let has_the_work = commit == committed.head;
+            Place::Ended(ended) => {
+                let how = ended.how;
+                let has_the_work = ended.last_commit == committed.head;
                 store.change(&self.session, |saved| {
                     let saved = saved.repo_mut(worktree);
-                    saved.merged = Some(commit);
+                    saved.ended = Some(ended);
                     if !repo.commit_message.is_empty() {
                         saved.title = Some(draft::first_line(&repo.commit_message));
                     }
@@ -302,7 +304,7 @@ impl Sending {
                 if has_the_work {
                     return Ok(());
                 }
-                return Err(changed(SendStep::Open, MERGED));
+                return Err(ended_during_the_push(how));
             }
         };
         let opened = OpenedPullRequest {
@@ -320,7 +322,7 @@ impl Sending {
         store.change(&self.session, |saved| {
             let saved = saved.repo_mut(worktree);
             saved.pull_request = Some(opened);
-            saved.merged = None;
+            saved.ended = None;
         });
         Ok(())
     }
@@ -495,7 +497,7 @@ impl RepoToSend {
 enum Place {
     Opened(Box<PullRequest>),
     StaysInTheKnownOne,
-    WasMerged { commit: String },
+    Ended(Ended),
 }
 
 impl Place {
@@ -526,14 +528,20 @@ fn find_the_known_one(
     }
     let failed = |error: HostError| host_failed(SendStep::Open, &error);
     let id = id_of(&known.url, SendStep::Open)?;
-    let Some(now) = merged::read(driver, &id).map_err(failed)? else {
+    let Some(now) = ended::read(driver, &id).map_err(failed)? else {
         return Ok(Place::StaysInTheKnownOne);
     };
-    match now.state {
-        PullRequestState::Open => Ok(Place::StaysInTheKnownOne),
-        PullRequestState::Merged => Ok(Place::WasMerged { commit: now.commit }),
-        PullRequestState::Closed => driver.open(request).map(Place::opened).map_err(failed),
-    }
+    Ok(match now.state {
+        PullRequestState::Open => Place::StaysInTheKnownOne,
+        PullRequestState::Merged => Place::Ended(Ended {
+            how: PullRequestEnd::Merged,
+            last_commit: now.commit,
+        }),
+        PullRequestState::Closed => Place::Ended(Ended {
+            how: PullRequestEnd::Closed,
+            last_commit: known.commit.clone(),
+        }),
+    })
 }
 
 fn id_of(url: &str, step: SendStep) -> Result<PullRequestId, FailedStep> {
@@ -550,7 +558,7 @@ fn link(
     place: usize,
 ) -> Result<(), HostError> {
     let not_merged = |found: &PullRequest| found.state != PullRequestState::Merged;
-    let Some(pull_request) = merged::read(driver, id)?.filter(not_merged) else {
+    let Some(pull_request) = ended::read(driver, id)?.filter(not_merged) else {
         return Ok(());
     };
     let text = pull_request.body.exact_to_send_back();
@@ -575,6 +583,17 @@ fn changed(step: SendStep, output: &str) -> FailedStep {
     FailedStep {
         reason: FailedStepReason::Changed,
         ..could_not(step, output.to_string())
+    }
+}
+
+fn ended_during_the_push(how: PullRequestEnd) -> FailedStep {
+    let (reason, output) = match how {
+        PullRequestEnd::Merged => (FailedStepReason::Merged, MERGED),
+        PullRequestEnd::Closed => (FailedStepReason::Closed, CLOSED),
+    };
+    FailedStep {
+        reason,
+        ..could_not(SendStep::Open, output.to_string())
     }
 }
 

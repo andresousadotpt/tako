@@ -111,7 +111,7 @@ pub trait Takod: Send + Sync {
     fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError>;
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError>;
     fn pull_requests(&self, session: &SessionId) -> Result<PullRequests, CallError>;
-    fn check_merged(&self, session: &SessionId) -> Result<PullRequests, CallError>;
+    fn check_ended(&self, session: &SessionId) -> Result<PullRequests, CallError>;
     fn edit_pull_requests(&self, params: &PullRequestEditParams)
     -> Result<PullRequests, CallError>;
     fn open_pull_requests(&self, params: &PullRequestOpenParams)
@@ -328,8 +328,8 @@ impl Takod for Client {
         Client::pull_requests(self, session)
     }
 
-    fn check_merged(&self, session: &SessionId) -> Result<PullRequests, CallError> {
-        Client::check_merged(self, session)
+    fn check_ended(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        Client::check_ended(self, session)
     }
 
     fn edit_pull_requests(

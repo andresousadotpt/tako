@@ -25,7 +25,9 @@ use tako_protocol::language_server::{
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
-use tako_protocol::pull_request::{PullRequestEditParams, PullRequestOpenParams, PullRequests};
+use tako_protocol::pull_request::{
+    PullRequestEditParams, PullRequestEnd, PullRequestOpenParams, PullRequests,
+};
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -185,8 +187,8 @@ impl FakeTakod {
             .insert((worktree.to_path_buf(), path.to_string()), reply);
     }
 
-    pub fn merge_on_the_host(&self, worktree: PathBuf) {
-        self.state().pull_requests.merge_on_the_host(worktree);
+    pub fn end_on_the_host(&self, worktree: PathBuf, how: PullRequestEnd) {
+        self.state().pull_requests.end_on_the_host(worktree, how);
     }
 
     pub fn set_pull_requests(&self, state: PullRequests) {
@@ -512,10 +514,10 @@ impl Takod for FakeTakod {
         })
     }
 
-    fn check_merged(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+    fn check_ended(&self, session: &SessionId) -> Result<PullRequests, CallError> {
         let params = json!({"session": session});
-        self.answer(method::PULL_REQUEST_CHECK_MERGED, params, || {
-            Ok(self.state().pull_requests.check_merged(session))
+        self.answer(method::PULL_REQUEST_CHECK_ENDED, params, || {
+            Ok(self.state().pull_requests.check_ended(session))
         })
     }
 

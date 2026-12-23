@@ -93,7 +93,7 @@ fn what_failed(flow: &PushFlow, failed: &FailedStep) -> Option<(Tone, String)> {
             let count = failed.secrets.len() + failed.more_secrets as usize;
             (Tone::Working, push::possible_secrets(count))
         }
-        (FailedStepReason::Changed, _) => {
+        (FailedStepReason::Changed | FailedStepReason::Merged | FailedStepReason::Closed, _) => {
             (Tone::Failed, push::CHANGED_SINCE_YOU_LOOKED.to_string())
         }
         (FailedStepReason::Rejected, _) => (Tone::Failed, push::PUSH_REJECTED.to_string()),
@@ -107,7 +107,8 @@ fn what_failed(flow: &PushFlow, failed: &FailedStep) -> Option<(Tone, String)> {
             let has_no_open_pr = |opened: &OpenedPullRequest| {
                 let mut repos = latest.draft.repos.iter();
                 repos.any(|repo| {
-                    repo.worktree == opened.worktree && (repo.failed.is_some() || repo.is_merged)
+                    repo.worktree == opened.worktree
+                        && (repo.failed.is_some() || repo.ended.is_some())
                 })
             };
             let opened = latest.pull_requests.iter();

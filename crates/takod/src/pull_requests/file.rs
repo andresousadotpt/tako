@@ -4,7 +4,9 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tako_protocol::pull_request::{FailedStep, OpenedPullRequest, RepoProgress, SendStep};
+use tako_protocol::pull_request::{
+    FailedStep, OpenedPullRequest, PullRequestEnd, RepoProgress, SendStep,
+};
 use tako_protocol::types::SessionId;
 
 use crate::atomic;
@@ -47,14 +49,20 @@ pub struct SavedRepo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<OpenedPullRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub merged: Option<String>,
+    pub ended: Option<Ended>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linked: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ended {
+    pub how: PullRequestEnd,
+    pub last_commit: String,
+}
+
 impl SavedRepo {
-    pub fn is_merged(&self) -> bool {
-        self.merged.is_some()
+    pub fn how_it_ended(&self) -> Option<PullRequestEnd> {
+        self.ended.as_ref().map(|ended| ended.how)
     }
 
     pub fn opens_later(&self) -> bool {
@@ -62,13 +70,20 @@ impl SavedRepo {
     }
 
     pub fn open_pull_request(&self) -> Option<&OpenedPullRequest> {
-        self.pull_request.as_ref().filter(|_| !self.is_merged())
+        self.pull_request.as_ref().filter(|_| self.ended.is_none())
     }
 
-    pub fn remember_the_merge(&mut self, url: &str, commit: String) {
+    pub fn pull_request_that_can_change(&self) -> Option<&OpenedPullRequest> {
+        let is_merged = self.how_it_ended() == Some(PullRequestEnd::Merged);
+        self.pull_request.as_ref().filter(|_| !is_merged)
+    }
+
+    pub fn remember_the_answer(&mut self, url: &str, ended: Option<Ended>) {
         let is_the_same = |known: &OpenedPullRequest| known.url == url;
-        if self.pull_request.as_ref().is_some_and(is_the_same) {
-            self.merged = Some(commit);
+        let is_about_this_one = self.pull_request_that_can_change().is_some_and(is_the_same);
+        let is_news = self.how_it_ended() != ended.as_ref().map(|ended| ended.how);
+        if is_about_this_one && is_news {
+            self.ended = ended;
         }
     }
 }
@@ -79,7 +94,7 @@ impl Saved {
             .map(|worktree| RepoProgress {
                 worktree: worktree.to_path_buf(),
                 had_a_pull_request: self.has_a_pull_request(worktree),
-                was_merged: self.repo(worktree).is_some_and(SavedRepo::is_merged),
+                had_ended: self.repo(worktree).is_some_and(|repo| repo.ended.is_some()),
                 added_later: self.repo(worktree).is_some_and(SavedRepo::opens_later),
                 doing: None,
                 done: None,
@@ -203,6 +218,13 @@ mod tests {
         }
     }
 
+    fn ended(how: PullRequestEnd, last_commit: &str) -> Option<Ended> {
+        Some(Ended {
+            how,
+            last_commit: last_commit.to_string(),
+        })
+    }
+
     #[test]
     fn reads_back_what_it_wrote() {
         let sessions = tempfile::tempdir().unwrap();
@@ -236,7 +258,7 @@ mod tests {
             vec![RepoProgress {
                 worktree: "/w/api".into(),
                 had_a_pull_request: false,
-                was_merged: false,
+                had_ended: false,
                 added_later: false,
                 doing,
                 done: Some(SendStep::Commit),
@@ -267,10 +289,26 @@ mod tests {
             pull_request: Some(opened(15)),
             ..SavedRepo::default()
         };
-        repo.remember_the_merge(&url(12), "c0".to_string());
-        assert!(!repo.is_merged());
-        repo.remember_the_merge(&url(15), "c0".to_string());
-        assert!(repo.is_merged() && repo.open_pull_request().is_none());
+        repo.remember_the_answer(&url(12), ended(PullRequestEnd::Merged, "c0"));
+        assert_eq!(repo.how_it_ended(), None);
+        repo.remember_the_answer(&url(15), ended(PullRequestEnd::Merged, "c0"));
+        assert_eq!(repo.how_it_ended(), Some(PullRequestEnd::Merged));
+        assert!(repo.open_pull_request().is_none());
+        repo.remember_the_answer(&url(15), None);
+        assert_eq!(repo.how_it_ended(), Some(PullRequestEnd::Merged));
+    }
+
+    #[test]
+    fn a_closed_pull_request_can_open_again_and_keeps_its_last_commit() {
+        let mut repo = SavedRepo {
+            pull_request: Some(opened(12)),
+            ended: ended(PullRequestEnd::Closed, "c0"),
+            ..SavedRepo::default()
+        };
+        repo.remember_the_answer(&url(12), ended(PullRequestEnd::Closed, "c1"));
+        assert_eq!(repo.ended, ended(PullRequestEnd::Closed, "c0"));
+        repo.remember_the_answer(&url(12), None);
+        assert!(repo.open_pull_request().is_some());
     }
 
     #[test]

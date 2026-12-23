@@ -2,20 +2,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tako_protocol::RpcError;
-use tako_protocol::pull_request::OpenedPullRequest;
+use tako_protocol::pull_request::{OpenedPullRequest, PullRequestEnd};
 use tako_protocol::types::SessionId;
 
 use super::draft;
+use super::file::Ended;
 use super::open::to_send;
 use crate::daemon::Daemon;
 use crate::git_host_methods::in_background;
 use crate::git_hosts::{GitHost, HostError, Polled, PullRequest, PullRequestId, PullRequestState};
 use crate::repo_folder::RepoFolder;
 
-struct Merged {
+struct Answer {
     worktree: PathBuf,
     url: String,
-    commit: String,
+    ended: Option<Ended>,
 }
 
 pub async fn check(daemon: &Arc<Daemon>, session: &SessionId) -> Result<(), RpcError> {
@@ -36,18 +37,23 @@ pub async fn look(
     let store = daemon.pull_requests();
     let saved = store.saved(session);
     let looks = worktrees
-        .filter_map(|worktree| saved.repo(&worktree)?.open_pull_request().cloned())
+        .filter_map(|worktree| {
+            saved
+                .repo(&worktree)?
+                .pull_request_that_can_change()
+                .cloned()
+        })
         .map(|opened| ask_the_host(Arc::clone(daemon), opened));
-    let merged = futures::future::join_all(looks).await;
+    let answers = futures::future::join_all(looks).await;
     store.change(session, |saved| {
-        for merged in merged.into_iter().flatten() {
-            let repo = saved.repo_mut(&merged.worktree);
-            repo.remember_the_merge(&merged.url, merged.commit);
+        for answer in answers.into_iter().flatten() {
+            let repo = saved.repo_mut(&answer.worktree);
+            repo.remember_the_answer(&answer.url, answer.ended);
         }
     });
 }
 
-async fn ask_the_host(daemon: Arc<Daemon>, opened: OpenedPullRequest) -> Option<Merged> {
+async fn ask_the_host(daemon: Arc<Daemon>, opened: OpenedPullRequest) -> Option<Answer> {
     let OpenedPullRequest {
         worktree,
         repo,
@@ -63,13 +69,20 @@ async fn ask_the_host(daemon: Arc<Daemon>, opened: OpenedPullRequest) -> Option<
     });
     let answer = read.await.ok()??;
     let answer = answer
-        .inspect_err(|error| tracing::warn!(%error, "can't tell if a pull request is merged"));
+        .inspect_err(|error| tracing::warn!(%error, "can't tell if a pull request is still open"));
     let pull_request = answer.ok()??;
-    let is_merged = pull_request.state == PullRequestState::Merged;
-    is_merged.then_some(Merged {
+    let how = match pull_request.state {
+        PullRequestState::Open => None,
+        PullRequestState::Merged => Some(PullRequestEnd::Merged),
+        PullRequestState::Closed => Some(PullRequestEnd::Closed),
+    };
+    Some(Answer {
         worktree,
         url,
-        commit: pull_request.commit,
+        ended: how.map(|how| Ended {
+            how,
+            last_commit: pull_request.commit,
+        }),
     })
 }
 

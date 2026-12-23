@@ -251,26 +251,26 @@ impl Connection {
             return;
         }
         let worktrees = flow.one_worktree_per_host();
-        let (can_be_merged, heard) = (flow.a_pr_can_be_merged(), flow.heard());
+        let (a_pr_can_change, heard) = (flow.a_pr_can_change_on_the_host(), flow.heard());
         let checks: Vec<_> = worktrees
             .into_iter()
             .map(|worktree| self.call(cx, move |takod| takod.check_git_host(&worktree)))
             .collect();
-        let merged = can_be_merged.then(|| {
+        let ended = a_pr_can_change.then(|| {
             let session = session.clone();
-            self.call(cx, move |takod| takod.check_merged(&session))
+            self.call(cx, move |takod| takod.check_ended(&session))
         });
         let generation = self.generation;
         cx.spawn(async move |this, cx| {
             let checks = futures::future::join_all(checks);
-            let (checked, merged) = futures::join!(checks, OptionFuture::from(merged));
+            let (checked, ended) = futures::join!(checks, OptionFuture::from(ended));
             this.update(cx, |connection, cx| {
                 if connection.generation != generation {
                     return;
                 }
                 let mut errors = checked.iter().filter_map(|check| check.as_ref().err());
                 let flow = connection.flow_mut(&session);
-                if let Some(Ok(state)) = merged {
+                if let Some(Ok(state)) = ended {
                     flow.take_answer(state, heard);
                 }
                 match errors.find_map(Refusal::of_a_cli) {

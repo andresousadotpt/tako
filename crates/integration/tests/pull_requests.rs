@@ -13,8 +13,8 @@ use tako_protocol::ask::{ErrorAskParams, ErrorSource, ShownError};
 use tako_protocol::git_host::{GitHostSetParams, HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, DraftChange, DraftRepo, FailedStep, FailedStepReason, LfsServer,
-    PullRequestEditParams, PullRequestOpenParams, PullRequests, PushChange, PushPlace,
-    RepoProgress, SendStep,
+    PullRequestEditParams, PullRequestEnd, PullRequestOpenParams, PullRequests, PushChange,
+    PushPlace, RepoProgress, SendStep,
 };
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::{CallError, Client, Notification, code, method};
@@ -945,16 +945,26 @@ fn an_unknown_session_isnt_found() {
     assert_eq!(rpc_error(unknown).code, code::NOT_FOUND);
 }
 
+const MERGED: Option<PullRequestEnd> = Some(PullRequestEnd::Merged);
+const CLOSED: Option<PullRequestEnd> = Some(PullRequestEnd::Closed);
 const FIXTURE_COMMIT: &str = "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e";
 const NEW_API_URL: &str = "https://github.com/acme/api/pull/15";
 
 fn api_merges(setup: &Setup) {
-    let merged = [(FIXTURE_COMMIT, setup.api.pushed_commit())];
-    let merged = merged.each_ref().map(|(from, to)| (*from, to.as_str()));
+    api_ends(setup, "read-merged");
+}
+
+fn api_closes(setup: &Setup) {
+    api_ends(setup, "read-closed");
+}
+
+fn api_ends(setup: &Setup, answer: &str) {
+    let last = [(FIXTURE_COMMIT, setup.api.pushed_commit())];
+    let last = last.each_ref().map(|(from, to)| (*from, to.as_str()));
     setup.gh.remove("find");
     setup.gh.add("gh", "find-none", &[]);
     setup.gh.remove("read");
-    setup.gh.add("gh", "read-merged", &merged);
+    setup.gh.add("gh", answer, &last);
     let of_the_new_one = [
         ("pulls/12", "pulls/15"),
         ("pull/12", "pull/15"),
@@ -972,8 +982,8 @@ fn write_new_work(setup: &Setup, repo: &Repo) {
     setup.write_a_commit_message(repo);
 }
 
-fn check_merged(setup: &Setup) -> PullRequests {
-    setup.viewer.check_merged(setup.session()).unwrap()
+fn check_ended(setup: &Setup) -> PullRequests {
+    setup.viewer.check_ended(setup.session()).unwrap()
 }
 
 #[test]
@@ -982,11 +992,11 @@ fn new_work_after_a_merge_opens_a_new_pull_request() {
     write_new_work(&setup, &setup.api);
     api_merges(&setup);
     let before = setup.get();
-    assert!(!row_of(&before, &setup.api).is_merged);
+    assert_eq!(row_of(&before, &setup.api).ended, None);
     let web = setup.web.pushed_commit();
-    let checked = check_merged(&setup);
-    assert!(row_of(&checked, &setup.api).is_merged);
-    assert!(!row_of(&checked, &setup.web).is_merged);
+    let checked = check_ended(&setup);
+    assert_eq!(row_of(&checked, &setup.api).ended, MERGED);
+    assert_eq!(row_of(&checked, &setup.web).ended, None);
     assert!(checked.draft.revision > before.draft.revision);
     assert_eq!(setup.get(), checked);
 
@@ -997,9 +1007,9 @@ fn new_work_after_a_merge_opens_a_new_pull_request() {
     assert_eq!(done.pull_requests[0].commit, setup.api.pushed_commit());
     assert_eq!(message_of_the_last_commit(&setup.api), COMMIT_MESSAGE);
     let row = row_of(&done, &setup.api);
-    assert!(!row.is_merged && !row.has_new_work() && row.failed.is_none());
+    assert!(row.ended.is_none() && !row.has_new_work() && row.failed.is_none());
     assert_eq!(done.progress.len(), 1);
-    assert!(progress(&done, &setup.api).was_merged);
+    assert!(progress(&done, &setup.api).had_ended);
     assert!(text_sent(&setup.gh, "create")[1].starts_with(SUMMARY));
     assert_eq!(setup.web.pushed_commit(), web);
     let new_links = format!("1. {NEW_API_URL} (this one)\n2. {WEB_URL}\n");
@@ -1014,7 +1024,7 @@ fn a_repo_you_leave_out_keeps_its_links() {
     write_new_work(&setup, &setup.api);
     setup.leave_out(&setup.web);
     api_merges(&setup);
-    check_merged(&setup);
+    check_ended(&setup);
     assert_eq!(setup.open().pull_requests[0].url, NEW_API_URL);
     assert_eq!(text_sent(&setup.glab, "update").len(), 1);
 }
@@ -1097,7 +1107,7 @@ fn a_merged_pull_request_keeps_its_links() {
     let setup = both_are_open();
     write_new_work(&setup, &setup.api);
     api_merges(&setup);
-    check_merged(&setup);
+    check_ended(&setup);
     setup.glab.remove("read");
     setup.glab.add("glab", "read-merged", &[]);
     assert_eq!(setup.open().pull_requests[0].url, NEW_API_URL);
@@ -1106,13 +1116,22 @@ fn a_merged_pull_request_keeps_its_links() {
 
 #[test]
 fn a_merge_after_you_looked_asks_again_before_any_commit() {
+    ends_after_you_looked(api_merges, MERGED);
+}
+
+#[test]
+fn a_close_after_you_looked_asks_again_before_any_commit() {
+    ends_after_you_looked(api_closes, CLOSED);
+}
+
+fn ends_after_you_looked(api_ends: fn(&Setup), ended: Option<PullRequestEnd>) {
     let setup = both_are_open();
     write_new_work(&setup, &setup.api);
     let pushed = setup.api.pushed_commit();
-    api_merges(&setup);
+    api_ends(&setup);
     assert_eq!(setup.cant_open().reason, CantOpenReason::Revision);
     let row = setup.row(&setup.api);
-    assert!(row.is_merged);
+    assert_eq!(row.ended, ended);
     assert_eq!(row.files_to_commit, ["later.rs"]);
     assert_eq!(setup.api.pushed_commit(), pushed);
     assert_eq!(text_sent(&setup.gh, "create").len(), 1);
@@ -1122,15 +1141,28 @@ fn a_merge_after_you_looked_asks_again_before_any_commit() {
 #[test]
 fn a_merge_during_the_push_opens_nothing_until_you_look_again() {
     let setup = both_are_open();
-    write_new_work(&setup, &setup.api);
-    let merged = setup.api.pushed_commit();
-    let later = [(FIXTURE_COMMIT, merged.as_str())];
-    let later = FakeCli::with_changes(
-        Path::new(FAKE_CLI),
-        "gh",
-        &["read-merged", "find-none"],
-        &later,
-    );
+    let row = ends_during_the_push(&setup, "read-merged", FailedStepReason::Merged);
+    assert_eq!(row.ended, MERGED);
+    a_new_one_opens_once_you_look_again(&setup, "read-merged");
+}
+
+#[test]
+fn a_close_during_the_push_opens_nothing_until_you_look_again() {
+    let setup = both_are_open();
+    let row = ends_during_the_push(&setup, "read-closed", FailedStepReason::Closed);
+    assert_eq!(row.ended, CLOSED);
+    api_closes(&setup);
+    let row = row_of(&check_ended(&setup), &setup.api);
+    assert_eq!((row.ended, row.new_commits), (CLOSED, 1));
+    setup.gh.remove("read-closed");
+    a_new_one_opens_once_you_look_again(&setup, "read-closed");
+}
+
+fn ends_during_the_push(setup: &Setup, answer: &str, reason: FailedStepReason) -> DraftRepo {
+    write_new_work(setup, &setup.api);
+    let before = setup.api.pushed_commit();
+    let later = [(FIXTURE_COMMIT, before.as_str())];
+    let later = FakeCli::with_changes(Path::new(FAKE_CLI), "gh", &[answer, "find-none"], &later);
     let (from, to) = (later.program(), setup.gh.program());
     let (from, to) = (from.parent().unwrap(), to.parent().unwrap());
     let swap = |new: &str, old: &str| {
@@ -1140,25 +1172,28 @@ fn a_merge_during_the_push_opens_nothing_until_you_look_again() {
             to.display()
         )
     };
-    let merges = [swap("read-merged", "read"), swap("find-none", "find")];
-    setup.turn_hooks_on(&setup.api, &merges.join("\n"));
+    let ends = [swap(answer, "read"), swap("find-none", "find")];
+    setup.turn_hooks_on(&setup.api, &ends.join("\n"));
     let stopped = setup.open();
     let failed = failure(&stopped, &setup.api);
     assert_eq!(
         (failed.step, failed.reason),
-        (SendStep::Open, FailedStepReason::Changed),
+        (SendStep::Open, reason),
         "{failed:?}"
     );
-    assert_ne!(setup.api.pushed_commit(), merged);
+    assert_ne!(setup.api.pushed_commit(), before);
     assert_eq!(text_sent(&setup.gh, "create").len(), 1);
     let row = row_of(&stopped, &setup.api);
-    assert!(row.is_merged && row.is_pushed);
+    assert!(row.is_pushed);
+    assert_eq!((row.new_commits, row.title.as_str()), (1, COMMIT_MESSAGE));
+    row
+}
+
+fn a_new_one_opens_once_you_look_again(setup: &Setup, answer: &str) {
     let deleted = ["branch", "-q", "-D", &setup.api.branch];
     git(setup.api.remote.path(), &deleted);
-    assert_eq!((row.new_commits, row.title.as_str()), (1, COMMIT_MESSAGE));
-
     setup.gh.remove("read");
-    setup.gh.add("gh", "read-merged", &[]);
+    setup.gh.add("gh", answer, &[]);
     let new = [("pull/12", "pull/15"), (TITLE, COMMIT_MESSAGE)];
     setup.gh.add("gh", "open", &new);
     let new = [("pulls/12", "pulls/15"), ("pull/12", "pull/15")];
@@ -1189,7 +1224,7 @@ fn a_merge_that_has_the_new_work_opens_nothing_and_ends_the_run() {
     let done = setup.open();
     let row = row_of(&done, &setup.api);
     assert!(
-        row.failed.is_none() && row.is_merged_with_nothing_new(),
+        row.failed.is_none() && row.has_ended_with_nothing_new(),
         "{row:?}"
     );
     assert_eq!(text_sent(&setup.gh, "create").len(), 1);
@@ -1200,12 +1235,12 @@ fn a_new_pull_request_that_fails_keeps_its_title() {
     let setup = both_are_open();
     write_new_work(&setup, &setup.api);
     api_merges(&setup);
-    check_merged(&setup);
+    check_ended(&setup);
     setup.gh.remove("open");
     let stopped = setup.open();
     assert_eq!(failure(&stopped, &setup.api).step, SendStep::Open);
     let row = row_of(&stopped, &setup.api);
-    assert!(row.is_merged && row.has_new_work());
+    assert!(row.ended == MERGED && row.has_new_work());
     assert_eq!(row.title, COMMIT_MESSAGE);
     let new = [("pull/12", "pull/15"), (TITLE, COMMIT_MESSAGE)];
     setup.gh.add("gh", "open", &new);
@@ -1213,12 +1248,12 @@ fn a_new_pull_request_that_fails_keeps_its_title() {
 }
 
 #[test]
-fn a_host_that_doesnt_answer_doesnt_say_merged_or_stop_the_push() {
+fn a_host_that_doesnt_answer_doesnt_say_ended_or_stop_the_push() {
     let setup = both_are_open();
     write_new_work(&setup, &setup.api);
     setup.gh.remove("read");
-    let checked = check_merged(&setup);
-    assert!(!row_of(&checked, &setup.api).is_merged);
+    let checked = check_ended(&setup);
+    assert_eq!(row_of(&checked, &setup.api).ended, None);
     let done = setup.open();
     assert!(row_of(&done, &setup.api).failed.is_none());
     assert_eq!(done.pull_requests[0].url, API_URL);
@@ -1245,12 +1280,42 @@ fn a_pull_request_tako_cant_find_or_read_opens_no_new_one() {
 fn new_work_after_a_close_opens_a_new_pull_request() {
     let setup = both_are_open();
     write_new_work(&setup, &setup.api);
-    api_merges(&setup);
-    setup.gh.remove("read-merged");
-    setup.gh.add("gh", "read-closed", &[]);
-    setup.gh.add("gh", "open", &[("pull/12", "pull/15")]);
-    assert!(!row_of(&check_merged(&setup), &setup.api).is_merged);
-    assert_eq!(setup.open().pull_requests[0].url, NEW_API_URL);
+    api_closes(&setup);
+    assert_eq!(row_of(&check_ended(&setup), &setup.api).ended, CLOSED);
+    let done = setup.open();
+    assert_eq!(done.pull_requests[0].url, NEW_API_URL);
+    assert_eq!(done.pull_requests[0].title, COMMIT_MESSAGE);
+    let row = row_of(&done, &setup.api);
+    assert!(row.ended.is_none() && !row.has_new_work());
+}
+
+#[test]
+fn a_closed_pull_request_with_nothing_new_gets_no_new_one() {
+    let setup = both_are_open();
+    write_new_work(&setup, &setup.api);
+    api_closes(&setup);
+    check_ended(&setup);
+    git(&setup.api.worktree, &["clean", "-q", "-f"]);
+    assert!(setup.row(&setup.api).has_ended_with_nothing_new());
+    assert_eq!(setup.cant_open().reason, CantOpenReason::NoRepo);
+    assert_eq!(text_sent(&setup.gh, "create").len(), 1);
+}
+
+#[test]
+fn a_closed_pull_request_that_opens_again_gets_the_new_work() {
+    let setup = both_are_open();
+    write_new_work(&setup, &setup.api);
+    api_closes(&setup);
+    check_ended(&setup);
+    setup.gh.remove("read-closed");
+    setup.gh.remove("read");
+    setup.gh.remove("find-none");
+    setup.gh.add("gh", "read", &[]);
+    setup.gh.add("gh", "find", &[]);
+    assert_eq!(setup.cant_open().reason, CantOpenReason::Revision);
+    assert_eq!(setup.row(&setup.api).ended, None);
+    assert_eq!(setup.open().pull_requests[0].url, API_URL);
+    assert_eq!(text_sent(&setup.gh, "create").len(), 1);
 }
 
 #[test]
@@ -1261,9 +1326,9 @@ fn a_merged_repo_with_nothing_new_stays_out_of_the_run() {
     setup.gh.add("gh", "find", &[]);
     write_new_work(&setup, &setup.api);
     api_merges(&setup);
-    check_merged(&setup);
+    check_ended(&setup);
     git(&setup.api.worktree, &["clean", "-q", "-f"]);
-    assert!(setup.row(&setup.api).is_merged_with_nothing_new());
+    assert!(setup.row(&setup.api).has_ended_with_nothing_new());
     setup.edit(DraftChange::Include {
         worktree: setup.web.worktree.clone(),
         included: true,

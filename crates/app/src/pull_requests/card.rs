@@ -1,14 +1,16 @@
 use std::path::PathBuf;
 
 use tako_protocol::git_host::HostType;
-use tako_protocol::pull_request::{Draft, DraftRepo, FailedStep, OpenedPullRequest, PullRequests};
+use tako_protocol::pull_request::{
+    Draft, DraftRepo, FailedStep, OpenedPullRequest, PullRequestEnd, PullRequests,
+};
 use tako_protocol::session::SessionInfo;
 use tako_protocol::storage::RepoId;
 
 use crate::labels;
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
-use crate::pull_requests::flow::{PushFlow, Refusal, first_changed};
+use crate::pull_requests::flow::{LookAgain, PushFlow, Refusal};
 use crate::pull_requests::push_kind::{PushKind, opens_a_new_pr};
 use crate::pull_requests::{HOW_TO_TURN_PROTECTION_ON, progress, stopped};
 
@@ -129,6 +131,7 @@ pub enum RepoState {
     Said(String),
     Output(String),
     Opened { number: u64, url: String },
+    Ended { number: u64, how: PullRequestEnd },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,15 +248,18 @@ impl Facts<'_> {
             .map(|repo| review_row(repo, latest.pull_request_of(&repo.worktree), kind))
             .collect();
         let reason = self.why_it_cant_start(latest, &draft, &to_push);
-        let changed = first_changed(looked_at, &draft).filter(|_| reason.is_none());
-        let push_state = match (&reason, changed) {
+        let look_again = LookAgain::at(looked_at, &draft).filter(|_| reason.is_none());
+        let changed = match look_again {
+            Some(LookAgain::Changed(repo)) => Some(repo.worktree.clone()),
+            Some(LookAgain::Ended(..)) | None => None,
+        };
+        let push_state = match (&reason, &changed) {
             _ if self.flow.is_busy() => PushState::Off,
             (Some(_), _) => PushState::Off,
             (None, Some(_)) => PushState::AfterAnotherLook,
             (None, None) => PushState::Ready,
         };
-        let reason = reason.or_else(|| Some(push::look_again(&self.name(&changed?.repo))));
-        let changed = changed.map(|repo| repo.worktree.clone());
+        let reason = reason.or_else(|| Some(self.why_look_again(latest, look_again?)));
         Some(Review {
             title: prs.title(),
             notes: match kind {
@@ -274,6 +280,18 @@ impl Facts<'_> {
             }),
             draft,
         })
+    }
+
+    fn why_look_again(&self, latest: &PullRequests, look_again: LookAgain) -> String {
+        let (repo, how) = match look_again {
+            LookAgain::Changed(repo) => (repo, None),
+            LookAgain::Ended(repo, how) => (repo, Some(how)),
+        };
+        let pr = latest.pull_request_of(&repo.worktree);
+        match pr.zip(how) {
+            Some((pr, how)) => push::ended_after_you_looked(pr.number, how),
+            None => push::look_again(&self.name(&repo.repo)),
+        }
     }
 
     fn name(&self, repo: &RepoId) -> String {
@@ -434,7 +452,7 @@ fn review_row(repo: &DraftRepo, opened: Option<&OpenedPullRequest>, kind: PushKi
         }
         (None, None) => (RowHead::Title, lines_of_a_new_pr(repo)),
         (None, Some(opened)) => {
-            let head = match (repo.files_to_commit.is_empty(), repo.is_merged) {
+            let head = match (repo.files_to_commit.is_empty(), repo.ended.is_some()) {
                 (false, _) => RowHead::CommitMessage,
                 (true, true) => RowHead::Title,
                 (true, false) => RowHead::Name,
@@ -504,10 +522,9 @@ fn lines_of_a_known_pr(repo: &DraftRepo, opened: &OpenedPullRequest) -> Vec<Revi
 }
 
 fn where_the_work_goes(repo: &DraftRepo, number: u64) -> ReviewLine {
-    if repo.is_merged {
-        ReviewLine::OpensANewPr(push::is_merged_so_a_new_one_opens(number))
-    } else {
-        ReviewLine::GoesInto(push::goes_into(number))
+    match repo.ended {
+        Some(how) => ReviewLine::OpensANewPr(push::has_ended_so_a_new_one_opens(number, how)),
+        None => ReviewLine::GoesInto(push::goes_into(number)),
     }
 }
 

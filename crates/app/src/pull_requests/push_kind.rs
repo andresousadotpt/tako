@@ -1,4 +1,4 @@
-use tako_protocol::pull_request::{Draft, DraftRepo, PullRequests, RepoProgress};
+use tako_protocol::pull_request::{Draft, DraftRepo, PullRequestEnd, PullRequests, RepoProgress};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushKind {
@@ -31,7 +31,7 @@ impl PushKind {
         let repos = draft.repos.iter();
         match self {
             PushKind::OpensPrs => repos
-                .filter(|repo| !repo.is_merged_with_nothing_new())
+                .filter(|repo| !repo.has_ended_with_nothing_new())
                 .collect(),
             PushKind::SendsChanges => repos
                 .filter(|repo| {
@@ -67,7 +67,7 @@ pub fn left_out<'a>(latest: &PullRequests, draft: &'a Draft) -> Vec<&'a DraftRep
 }
 
 pub fn opens_a_new_pr(latest: &PullRequests, repo: &DraftRepo) -> bool {
-    repo.is_merged || !has_one(latest, repo)
+    repo.ended.is_some() || !has_one(latest, repo)
 }
 
 pub fn repos_to_push<'a>(latest: &PullRequests, draft: &'a Draft) -> Vec<&'a DraftRepo> {
@@ -81,7 +81,9 @@ pub fn new_prs_in_the_run(latest: &PullRequests) -> usize {
     progress.filter(|repo| repo.opens_a_pull_request()).count()
 }
 
-pub fn can_be_merged(latest: &PullRequests, draft: &Draft) -> bool {
+pub fn a_pr_can_change_on_the_host(latest: &PullRequests, draft: &Draft) -> bool {
     let to_push = repos_to_push(latest, draft);
-    to_push.iter().any(|repo| !opens_a_new_pr(latest, repo))
+    let can_change =
+        |repo: &&DraftRepo| has_one(latest, repo) && repo.ended != Some(PullRequestEnd::Merged);
+    to_push.iter().any(can_change)
 }

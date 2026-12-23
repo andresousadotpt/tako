@@ -404,6 +404,11 @@ fn state(repo: &RepoId, mark: RepoMark, state: &RepoState, cx: &App) -> AnyEleme
             .text_color(hsla(palette.error))
             .child(text.clone())
             .into_any_element(),
+        RepoState::Ended { number, how } => div()
+            .text_role(TextRole::Button, cx)
+            .text_color(hsla(palette.error))
+            .child(push::has_ended(*number, *how))
+            .into_any_element(),
         RepoState::Opened { number, url } => {
             let url = url.clone();
             let id = SharedString::from(format!("open-{url}"));

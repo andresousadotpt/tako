@@ -54,7 +54,7 @@ pub struct Facts {
 struct Known {
     base: Option<String>,
     pushed: Option<String>,
-    merged: Option<String>,
+    last_before_the_end: Option<String>,
     has_a_pull_request: bool,
 }
 
@@ -109,7 +109,7 @@ async fn read_repo(
         .map_or_else(Known::default, |repo| Known {
             base: repo.base.clone(),
             pushed: repo.pushed.clone(),
-            merged: repo.merged.clone(),
+            last_before_the_end: repo.ended.as_ref().map(|ended| ended.last_commit.clone()),
             has_a_pull_request: repo.pull_request.is_some(),
         });
     let has_nothing_to_show = worktree.files.is_empty() && !known.has_a_pull_request;
@@ -184,13 +184,13 @@ fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<F
         None => LfsServer::None,
     };
     let branch = commit::branch(git, worktree).map_err(failed)?;
-    let after_the_merge = match (&known.merged, &branch) {
-        (Some(merged), Some(branch)) => {
-            unpushed::commits_after_a_merge(git, worktree, &head, merged, branch).map_err(failed)?
+    let after_the_end = match (&known.last_before_the_end, &branch) {
+        (Some(last), Some(branch)) => {
+            unpushed::commits_after_the_end(git, worktree, &head, last, branch).map_err(failed)?
         }
         _ => None,
     };
-    let new_commits = match (after_the_merge, known.pushed) {
+    let new_commits = match (after_the_end, known.pushed) {
         (Some(commits), _) => commits,
         (None, Some(pushed)) if !unpushed.is_empty() => {
             unpushed::commits_after(git, worktree, &head, &pushed).map_err(failed)?
@@ -290,7 +290,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         on_other_branch: facts.branch.as_ref() != Some(&worktree.branch),
         is_as_tako_left_it: is_clean_on(&known.committed),
         is_pushed: is_clean_on(&known.pushed),
-        is_merged: known.is_merged(),
+        ended: known.how_it_ended(),
         failed: known.failed.clone(),
     }
 }

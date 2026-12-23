@@ -1,5 +1,5 @@
 use tako_protocol::git_host::HostType;
-use tako_protocol::pull_request::{LfsServer, PushPlace, SendStep};
+use tako_protocol::pull_request::{LfsServer, PullRequestEnd, PushPlace, SendStep};
 
 use super::listed;
 
@@ -118,8 +118,39 @@ pub fn goes_into(number: u64) -> String {
     format!("Goes into #{number}")
 }
 
-pub fn is_merged_so_a_new_one_opens(number: u64) -> String {
-    format!("#{number} is merged, so this opens a new PR")
+pub fn has_ended(number: u64, how: PullRequestEnd) -> String {
+    format!("#{number} is {}", merged_or_closed(how))
+}
+
+pub fn has_ended_so_a_new_one_opens(number: u64, how: PullRequestEnd) -> String {
+    format!("{}, so this opens a new PR", has_ended(number, how))
+}
+
+pub fn ended_after_you_looked(number: u64, how: PullRequestEnd) -> String {
+    let ended = merged_or_closed(how);
+    format!("#{number} was {ended} after you looked. Look again before you push.")
+}
+
+pub fn ended_while_tako_pushed(repo: &str, how: PullRequestEnd) -> String {
+    format!(
+        "{repo}'s PR was {} while tako pushed",
+        merged_or_closed(how)
+    )
+}
+
+pub fn is_in_no_pr(branch: &str, commits: u32) -> String {
+    let work = match commits {
+        0 | 1 => "Your commit is".to_string(),
+        count => format!("Your {count} commits are"),
+    };
+    format!("{work} on {branch}, but in no PR. Review again to open a new one.")
+}
+
+fn merged_or_closed(how: PullRequestEnd) -> &'static str {
+    match how {
+        PullRequestEnd::Merged => "merged",
+        PullRequestEnd::Closed => "closed",
+    }
 }
 
 pub fn have_nothing_new(repos: &[String]) -> String {
@@ -490,6 +521,17 @@ mod tests {
         let goes = where_it_goes("tako/retry", Some("acme/api"), Some("main"));
         assert_eq!(goes, "tako/retry → acme/api main");
         assert_eq!(where_it_goes("tako/retry", None, None), "tako/retry");
+    }
+
+    #[test]
+    fn an_ended_pr_says_how_it_ended() {
+        let (merged, closed) = (PullRequestEnd::Merged, PullRequestEnd::Closed);
+        assert_eq!(has_ended(212, merged), "#212 is merged");
+        assert_eq!(has_ended(212, closed), "#212 is closed");
+        assert_eq!(
+            has_ended_so_a_new_one_opens(212, closed),
+            "#212 is closed, so this opens a new PR"
+        );
     }
 
     #[test]

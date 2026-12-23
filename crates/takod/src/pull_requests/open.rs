@@ -9,8 +9,8 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use super::draft::{self, RepoRead};
+use super::ended;
 use super::file::{Saved, SavedRepo};
-use super::merged;
 use super::scan::{Scan, keep_the_first};
 use super::send::{self, RepoToSend};
 use crate::daemon::Daemon;
@@ -47,7 +47,7 @@ pub async fn open(
     store.pass_secrets(&session, params.passed_secrets);
     refuse_secrets(&daemon, &session, &ready).await?;
     let worktrees = ready.iter().map(|repo| repo.target.worktree.clone());
-    merged::look(&daemon, &session, worktrees).await;
+    ended::look(&daemon, &session, worktrees).await;
     let read_again = draft::read(&daemon, &session).await?;
     if read_again.state.draft.revision != revision {
         return Err(refused(CantOpenReason::Revision, None));
@@ -69,7 +69,7 @@ fn refused(reason: CantOpenReason, repo: Option<RepoId>) -> RpcError {
 
 pub fn to_send(repos: Vec<RepoRead>, saved: &Saved) -> Vec<RepoRead> {
     let mut included = repos;
-    included.retain(|repo| repo.row.included && !repo.row.is_merged_with_nothing_new());
+    included.retain(|repo| repo.row.included && !repo.row.has_ended_with_nothing_new());
     let opens_one = |repo: &RepoRead| !saved.has_a_pull_request(&repo.target.worktree);
     let is_a_first_push = |repo: &RepoRead| opens_one(repo) && !repo.row.added_later;
     if included.iter().any(is_a_first_push) {
@@ -138,7 +138,7 @@ async fn ready_to_send(
         .repo(&target.worktree)
         .and_then(SavedRepo::open_pull_request)
         .cloned();
-    let title = if row.is_merged && !row.files_to_commit.is_empty() {
+    let title = if row.ended.is_some() && !row.files_to_commit.is_empty() {
         draft::first_line(&row.commit_message)
     } else {
         row.title
@@ -168,7 +168,7 @@ async fn ready_to_send(
             title,
             commit_message,
             goes_into,
-            is_merged: row.is_merged,
+            follows_an_ended_one: row.ended.is_some(),
             worktree_revision: row.worktree_revision,
             hooks: facts.hooks,
             head_before: facts.head,

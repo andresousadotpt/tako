@@ -38,18 +38,18 @@ pub fn commits_after(
     }
 }
 
-pub fn commits_after_a_merge(
+pub fn commits_after_the_end(
     git: &Git,
     worktree: &Path,
     head: &str,
-    merged: &str,
+    last: &str,
     branch: &str,
 ) -> Result<Option<Vec<String>>, GitError> {
-    if !is_known(git, worktree, merged)? {
+    if !is_known(git, worktree, last)? {
         return Ok(None);
     }
     let its_own_branch = format!("--exclude=*/{branch}");
-    let on = [its_own_branch.as_str(), "--remotes", merged];
+    let on = [its_own_branch.as_str(), "--remotes", last];
     not_on(git, worktree, head, &on).map(Some)
 }
 
@@ -188,7 +188,7 @@ mod tests {
         let repo = pushed_repo();
         let git = test_repo::git();
         let after = |merged: &str| {
-            commits_after_a_merge(&git, repo.path(), "HEAD", merged, "tako/retry").unwrap()
+            commits_after_the_end(&git, repo.path(), "HEAD", merged, "tako/retry").unwrap()
         };
         repo.write("one.txt", "one\n");
         let merged = repo.commit("One");
