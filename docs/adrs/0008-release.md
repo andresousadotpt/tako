@@ -134,6 +134,10 @@ If any check but 5 fails, the release waits. Check 5 records how often dictation
 - **Cost:** notarizing adds a few minutes to each release.
 - **Good:** one `.dmg` for both paths, so the download and the cask always match.
 
+## Changes
+
+- **2026-12-23:** You decided to join the Apple Developer Program before the first release. So every release is signed with the Developer ID and notarized, as this ADR says. A plan from 2026-12-19 to ship self-signed builds first is dropped: `takod` keeps terminals off in a build with no team ID ([TDD 0016](../tdds/0016-terminal.md#the-app-check)).
+
 ## Sources
 
 Read on 2026-12-18, unless the link has its own date.
