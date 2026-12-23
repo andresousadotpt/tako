@@ -569,6 +569,8 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
+- **Pins may move the code.** A row that `Diff` draws under a line pushes the lines below it down by about 19 px. Is that fine, or does a pin wait until it can sit on the line without a move?
+- **An arm that several repos turned off.** With none left, its row names only the first of these repos.
 
 What @andresousadotpt decided on 2026-12-21:
 
@@ -580,7 +582,7 @@ What @andresousadotpt decided on 2026-12-21:
 - **The green dot on step 3 in screen 2** means done, with an open compare. **Got it** turns it into a ✓.
 - **Space folds and opens the compare card.** A right guess starts folded, like [screen 59](../../design/previews/ship-a-feature/59-compare-folded.png).
 
-@andresousadotpt decided on 2026-12-23:
+What @andresousadotpt decided on 2026-12-23:
 
 - **The Loop tab** shows only when the session has a terminal ([screens 184](../../design/previews/ship-a-feature/184-plan-terminal-open.png) and [185](../../design/previews/ship-a-feature/185-plan-terminal-open-narrow.png)).
 - **A repo that changes an arm** is named in its row ([screen 186](../../design/previews/ship-a-feature/186-loop-tab.png)).
