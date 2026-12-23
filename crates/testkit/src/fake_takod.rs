@@ -15,10 +15,12 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::file::{FileFindParams, FileFindResult};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
-    FilePlace, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    FilePlace, FileSymbol, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
     LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
     LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerStartParams, PlaceKind,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind,
+    TextSpan,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -73,6 +75,8 @@ struct State {
     meanwhile: HashMap<&'static str, Meanwhile>,
     places: HashMap<PlaceKind, Vec<FilePlace>>,
     total_places: Option<usize>,
+    same_symbol: Vec<TextSpan>,
+    symbols: Vec<FileSymbol>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -212,6 +216,14 @@ impl FakeTakod {
 
     pub fn set_total_places(&self, total: usize) {
         self.state().total_places = Some(total);
+    }
+
+    pub fn set_same_symbol(&self, spans: Vec<TextSpan>) {
+        self.state().same_symbol = spans;
+    }
+
+    pub fn set_symbols(&self, symbols: Vec<FileSymbol>) {
+        self.state().symbols = symbols;
     }
 
     pub fn fail_with(&self, method: &'static str, error: RpcError) {
@@ -785,6 +797,30 @@ impl Takod for FakeTakod {
             Ok(LanguageServerHover {
                 version: params.version,
                 text: None,
+            })
+        })
+    }
+
+    fn same_symbol(
+        &self,
+        params: &LanguageServerSameSymbolParams,
+    ) -> Result<LanguageServerSameSymbol, CallError> {
+        self.answer(method::LANGUAGE_SERVER_SAME_SYMBOL, json!(params), || {
+            Ok(LanguageServerSameSymbol {
+                version: params.version,
+                spans: self.state().same_symbol.clone(),
+            })
+        })
+    }
+
+    fn file_symbols(
+        &self,
+        params: &LanguageServerSymbolsParams,
+    ) -> Result<LanguageServerSymbols, CallError> {
+        self.answer(method::LANGUAGE_SERVER_SYMBOLS, json!(params), || {
+            Ok(LanguageServerSymbols {
+                version: params.version,
+                symbols: self.state().symbols.clone(),
             })
         })
     }

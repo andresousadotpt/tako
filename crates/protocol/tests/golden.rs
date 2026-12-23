@@ -25,12 +25,14 @@ use tako_protocol::index::{
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
 use tako_protocol::language_server::{
-    FilePlace, Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPathParams,
-    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerProblems,
-    LanguageServerStartParams, LineSpan, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram,
-    RunIn, ServerState, Severity, TextEdit, TextPlace,
+    FilePlace, FileSymbol, Language, LanguageServer, LanguageServerChoices,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerEditParams,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerOpenParams,
+    LanguageServerPathParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerProblems, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan,
+    OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RunIn, ServerState, Severity,
+    SymbolKind, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -427,6 +429,10 @@ fn place(line: u32, column: u32) -> TextPlace {
     TextPlace { line, column }
 }
 
+fn span(start: TextPlace, end: TextPlace) -> TextSpan {
+    TextSpan { start, end }
+}
+
 fn language_server(state: ServerState) -> LanguageServer {
     LanguageServer {
         worktree: trust_folder(),
@@ -526,6 +532,56 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
             result(LanguageServerHover {
                 version: 2,
                 text: Some("```rust\nconst MAX_DELAY: Duration\n```".to_string()),
+            }),
+        ),
+        (
+            "language-server-same-symbol-request",
+            request(
+                method::LANGUAGE_SERVER_SAME_SYMBOL,
+                Some(value(LanguageServerSameSymbolParams {
+                    path: rust_file(),
+                    version: 2,
+                    at: place(6, 9),
+                })),
+            ),
+        ),
+        (
+            "language-server-same-symbol-result",
+            result(LanguageServerSameSymbol {
+                version: 2,
+                spans: vec![
+                    span(place(2, 6), place(2, 15)),
+                    span(place(6, 9), place(6, 18)),
+                ],
+            }),
+        ),
+        (
+            "language-server-symbols-request",
+            request(
+                method::LANGUAGE_SERVER_SYMBOLS,
+                Some(value(LanguageServerSymbolsParams {
+                    path: rust_file(),
+                    version: 2,
+                })),
+            ),
+        ),
+        (
+            "language-server-symbols-result",
+            result(LanguageServerSymbols {
+                version: 2,
+                symbols: vec![FileSymbol {
+                    name: "Backoff".to_string(),
+                    kind: SymbolKind::Trait,
+                    span: span(place(4, 0), place(6, 1)),
+                    at: place(4, 10),
+                    children: vec![FileSymbol {
+                        name: "delay".to_string(),
+                        kind: SymbolKind::Method,
+                        span: span(place(5, 4), place(5, 46)),
+                        at: place(5, 7),
+                        children: Vec::new(),
+                    }],
+                }],
             }),
         ),
         (

@@ -360,6 +360,16 @@ impl Connection {
                 let daemon = Arc::clone(&self.daemon);
                 self.reply_later(id, language_server_methods::hover(daemon, asked));
             }
+            method::LANGUAGE_SERVER_SAME_SYMBOL => {
+                let asked = language_server_methods::ask_same_symbol(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::same_symbol(daemon, asked));
+            }
+            method::LANGUAGE_SERVER_SYMBOLS => {
+                let asked = language_server_methods::ask_symbols(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::symbols(daemon, asked));
+            }
             method::LANGUAGE_SERVER_CHOICES => self.reply_later(
                 id,
                 language_server_methods::choices(Arc::clone(&self.daemon), params.cloned()),

@@ -1,6 +1,7 @@
 #![cfg(target_os = "macos")]
 
 use std::env;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,8 +9,8 @@ use std::time::{Duration, Instant};
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, write};
 use tako_protocol::language_server::{
-    FilePlace, LanguageServerPlaces, LanguageServerProblems, PlaceKind, RunIn, ServerState,
-    Severity, TextPlace,
+    FilePlace, FileSymbol, LanguageServerPlaces, LanguageServerProblems, PlaceKind, RunIn,
+    ServerState, Severity, TextPlace,
 };
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
@@ -283,4 +284,60 @@ fn rust_analyzer_finds_the_uses_and_the_declaration_of_a_definition() {
     assert_eq!(lines(&uses), [call]);
     let implementations = project.places(PlaceKind::Implementation, &tools, place(0, 11));
     assert_eq!(implementations.total, 1);
+}
+
+const QUEUE: &str = "export interface SyncQueueOptions {
+  maxItems: number;
+}
+
+export class SyncQueue {
+  private items: string[] = [];
+  constructor(private options: SyncQueueOptions) {}
+
+  async flush(): Promise<void> {
+    const batch = this.items;
+    batch.forEach((item) => console.log(item));
+  }
+}
+
+export type Batch = string[];
+";
+
+fn outline(symbols: &[FileSymbol]) -> Vec<String> {
+    symbols
+        .iter()
+        .flat_map(|symbol| {
+            let below = outline(&symbol.children).into_iter();
+            let below = below.map(|child| format!("  {child}"));
+            iter::once(format!("{} {:?}", symbol.name, symbol.kind)).chain(below)
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_lists_the_names_in_a_file_and_finds_the_same_symbol() {
+    let files = [USES_IN_TYPESCRIPT[0], ("src/queue.ts", QUEUE)];
+    let project = project(&files);
+    let queue = project.run("src/queue.ts");
+    project.definition(&queue, place(9, 11));
+
+    let symbols = project.editor.symbols(&queue, 1).unwrap();
+    let expected = [
+        "SyncQueueOptions Interface",
+        "  maxItems Property",
+        "SyncQueue Class",
+        "  items Property",
+        "  constructor Constructor",
+        "  options Property",
+        "  flush Method",
+        "Batch Type",
+    ];
+    assert_eq!(outline(&symbols), expected);
+    let flush = &symbols[1].children[3];
+    assert_eq!((flush.at, flush.span.end), (place(8, 8), place(11, 3)));
+
+    let same = project.editor.same_symbol(&queue, 1, place(9, 11)).unwrap();
+    let starts: Vec<TextPlace> = same.iter().map(|span| span.start).collect();
+    assert_eq!(starts, [place(9, 10), place(10, 4)]);
 }

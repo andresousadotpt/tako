@@ -3,16 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lsp_types::request::{
-    GotoDeclaration, GotoDefinition, GotoImplementation, GotoTypeDefinition, HoverRequest,
-    References, Request as ServerRequest,
+    DocumentHighlightRequest, DocumentSymbolRequest, GotoDeclaration, GotoDefinition,
+    GotoImplementation, GotoTypeDefinition, HoverRequest, References, Request as ServerRequest,
 };
 use lsp_types::{
-    FileChangeType, GotoDefinitionParams, GotoDefinitionResponse, HoverParams, Location,
-    ReferenceContext, ReferenceParams, TextDocumentContentChangeEvent, TextDocumentIdentifier,
-    TextDocumentPositionParams,
+    DocumentHighlightParams, DocumentSymbolParams, FileChangeType, GotoDefinitionParams,
+    GotoDefinitionResponse, HoverParams, Location, ReferenceContext, ReferenceParams,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentPositionParams,
 };
 use tako_protocol::RpcError;
-use tako_protocol::language_server::{Language, PlaceKind, TextPlace};
+use tako_protocol::language_server::{FileSymbol, Language, PlaceKind, TextPlace, TextSpan};
 use tokio::sync::{mpsc, oneshot};
 
 use super::answers;
@@ -23,7 +23,9 @@ use super::place::Place;
 use super::pool::ServerKey;
 use super::problem_requests::ProblemRequests;
 use super::requests::Requests;
+use super::same_symbol::same_symbol;
 use super::start_options;
+use super::symbols::file_symbols;
 use super::texts::OpenText;
 use crate::daemon::Daemon;
 
@@ -31,12 +33,16 @@ use crate::daemon::Daemon;
 pub enum Question {
     Places(PlaceKind),
     Hover,
+    SameSymbol,
+    Symbols,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Places(FoundPlaces),
     Hover(Option<String>),
+    SameSymbol(Vec<TextSpan>),
+    Symbols(Vec<FileSymbol>),
 }
 
 pub struct Ask {
@@ -189,6 +195,7 @@ impl Running {
             return;
         }
         let request = Request {
+            language: key.language,
             daemon: Arc::clone(daemon),
             client: self.client.clone(),
             place: place.clone(),
@@ -205,6 +212,7 @@ impl Running {
 }
 
 struct Request {
+    language: Language,
     daemon: Arc<Daemon>,
     client: Client,
     place: Place,
@@ -248,6 +256,8 @@ impl Request {
         match ask.question {
             Question::Places(kind) => self.places(kind, ask, at).await,
             Question::Hover => self.hover(at).await,
+            Question::SameSymbol => self.same_symbol(ask, at).await,
+            Question::Symbols => self.symbols(ask, at.text_document).await,
         }
     }
 
@@ -270,11 +280,7 @@ impl Request {
             asked: ask.file.clone(),
             asked_text: Arc::clone(&ask.document.text),
         };
-        let places = tokio::task::spawn_blocking(move || found_places(kind, found, &files));
-        Ok(places
-            .await
-            .map(Answer::Places)
-            .map_err(|error| RpcError::internal(error.to_string())))
+        Ok(read(move || Answer::Places(found_places(kind, found, &files))).await)
     }
 
     async fn go_to<R>(&self, at: TextDocumentPositionParams) -> Result<Vec<Location>, Gone>
@@ -312,6 +318,49 @@ impl Request {
         let found = or_nothing(self.client.request::<HoverRequest>(params).await)?;
         Ok(Ok(Answer::Hover(answers::hover_text(found))))
     }
+
+    async fn same_symbol(
+        self,
+        ask: &Ask,
+        at: TextDocumentPositionParams,
+    ) -> Result<Result<Answer, RpcError>, Gone> {
+        let params = DocumentHighlightParams {
+            text_document_position_params: at,
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        let found = or_nothing(
+            self.client
+                .request::<DocumentHighlightRequest>(params)
+                .await,
+        )?;
+        let (text, at) = (Arc::clone(&ask.document.text), ask.at);
+        Ok(
+            read(move || Answer::SameSymbol(same_symbol(found.unwrap_or_default(), at, &text)))
+                .await,
+        )
+    }
+
+    async fn symbols(
+        self,
+        ask: &Ask,
+        text_document: TextDocumentIdentifier,
+    ) -> Result<Result<Answer, RpcError>, Gone> {
+        let params = DocumentSymbolParams {
+            text_document,
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        let found = or_nothing(self.client.request::<DocumentSymbolRequest>(params).await)?;
+        let (text, language) = (Arc::clone(&ask.document.text), self.language);
+        Ok(read(move || Answer::Symbols(file_symbols(language, found, &text))).await)
+    }
+}
+
+async fn read(answer: impl FnOnce() -> Answer + Send + 'static) -> Result<Answer, RpcError> {
+    tokio::task::spawn_blocking(answer)
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))
 }
 
 fn or_nothing<T>(answer: async_lsp::Result<Option<T>>) -> Result<Option<T>, Gone> {

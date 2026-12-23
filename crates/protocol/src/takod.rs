@@ -12,7 +12,8 @@ use crate::language_server::{
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
     LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerStartParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams,
 };
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -150,6 +151,14 @@ pub trait Takod: Send + Sync {
         params: &LanguageServerPlacesParams,
     ) -> Result<LanguageServerPlaces, CallError>;
     fn hover(&self, params: &LanguageServerHoverParams) -> Result<LanguageServerHover, CallError>;
+    fn same_symbol(
+        &self,
+        params: &LanguageServerSameSymbolParams,
+    ) -> Result<LanguageServerSameSymbol, CallError>;
+    fn file_symbols(
+        &self,
+        params: &LanguageServerSymbolsParams,
+    ) -> Result<LanguageServerSymbols, CallError>;
     fn language_server_choices(
         &self,
         params: &LanguageServerChoicesParams,
@@ -445,6 +454,20 @@ impl Takod for Client {
 
     fn hover(&self, params: &LanguageServerHoverParams) -> Result<LanguageServerHover, CallError> {
         Client::hover(self, params)
+    }
+
+    fn same_symbol(
+        &self,
+        params: &LanguageServerSameSymbolParams,
+    ) -> Result<LanguageServerSameSymbol, CallError> {
+        Client::same_symbol(self, params)
+    }
+
+    fn file_symbols(
+        &self,
+        params: &LanguageServerSymbolsParams,
+    ) -> Result<LanguageServerSymbols, CallError> {
+        Client::file_symbols(self, params)
     }
 
     fn language_server_choices(

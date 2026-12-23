@@ -65,6 +65,61 @@ pub fn end_of_the_word(text: &str, start: &Value) -> Value {
     })
 }
 
+const FUNCTION: u32 = 12;
+const TRAIT: u32 = 11;
+const DECLARATIONS: [(&str, u32); 3] = [
+    ("fn ", FUNCTION),
+    ("function ", FUNCTION),
+    ("trait ", TRAIT),
+];
+
+pub fn symbols(text: &str) -> Value {
+    let lines: Vec<&str> = text.lines().collect();
+    symbols_between(&lines, 0, lines.len())
+}
+
+fn symbols_between(lines: &[&str], first: usize, last: usize) -> Value {
+    let mut found = Vec::new();
+    let mut line = first;
+    while line < last {
+        let end = (line + 1..last)
+            .find(|below| indent(lines[*below]) <= indent(lines[line]))
+            .unwrap_or(last);
+        if let Some((column, kind)) = declaration(lines[line]) {
+            let name: String = lines[line][column..]
+                .chars()
+                .take_while(|letter| letter.is_alphanumeric() || *letter == '_')
+                .collect();
+            let start = json!({ "line": line, "character": column });
+            let end_of_name = json!({ "line": line, "character": column + name.len() });
+            let span = json!({
+                "start": { "line": line, "character": indent(lines[line]) },
+                "end": { "line": end - 1, "character": lines[end - 1].len() },
+            });
+            found.push(json!({
+                "name": name,
+                "kind": kind,
+                "range": span,
+                "selectionRange": { "start": start, "end": end_of_name },
+                "children": symbols_between(lines, line + 1, end),
+            }));
+        }
+        line = end;
+    }
+    Value::Array(found)
+}
+
+fn declaration(line: &str) -> Option<(usize, u32)> {
+    DECLARATIONS.iter().find_map(|(keyword, kind)| {
+        let start = line.find(keyword)?;
+        Some((start + keyword.len(), *kind))
+    })
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
 pub fn find(text: &str, wanted: &str, skip: usize) -> Option<Value> {
     find_all(text, wanted, skip).into_iter().next()
 }
@@ -93,6 +148,15 @@ mod tests {
         apply(&mut text, &json!({ "range": range, "text": "🐙🐙" }));
         assert_eq!(text, "é\n🐙🐙 delay\n");
         assert_eq!(word_at(&text, &position(1, 7)), "delay");
+    }
+
+    #[test]
+    fn a_name_that_is_indented_is_inside_the_one_above() {
+        let found = symbols("trait Wait {\n    fn delay();\n}\nfn run() {}\n");
+        assert_eq!(found[0]["name"], "Wait");
+        assert_eq!(found[0]["children"][0]["name"], "delay");
+        assert_eq!(found[1]["name"], "run");
+        assert_eq!(found.as_array().map(Vec::len), Some(2));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lsp_types::{Position, Range, TextDocumentContentChangeEvent};
-use tako_protocol::language_server::{MAX_TEXT_BYTES, TextEdit, TextPlace};
+use tako_protocol::language_server::{MAX_TEXT_BYTES, TextEdit, TextPlace, TextSpan};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
@@ -77,6 +77,37 @@ fn position_of(text: &str, offset: usize) -> Position {
     }
 }
 
+pub struct Lines<'a>(Vec<&'a str>);
+
+impl<'a> Lines<'a> {
+    pub fn of(text: &'a str) -> Lines<'a> {
+        Lines(text.split('\n').map(without_return).collect())
+    }
+
+    pub fn place(&self, position: Position) -> Option<TextPlace> {
+        let line = self.0.get(position.line as usize)?;
+        Some(TextPlace {
+            line: position.line,
+            column: small(byte_column(line, position.character)),
+        })
+    }
+
+    pub fn end(&self) -> TextPlace {
+        TextPlace {
+            line: small(self.0.len().saturating_sub(1)),
+            column: small(self.0.last().map_or(0, |line| line.len())),
+        }
+    }
+
+    pub fn on_one_line(&self, span: TextSpan) -> Option<&'a str> {
+        let line = self.0.get(span.start.line as usize)?;
+        let is_on_one_line = span.start.line == span.end.line;
+        is_on_one_line
+            .then(|| line.get(span.start.column as usize..span.end.column as usize))
+            .flatten()
+    }
+}
+
 pub fn to_position(text: &str, place: TextPlace) -> Position {
     let line = line_of(text, place.line);
     let column = floor_char_boundary(line, place.column as usize);
@@ -105,7 +136,10 @@ pub fn byte_column(line: &str, utf16_units: u32) -> usize {
 }
 
 fn line_of(text: &str, line: u32) -> &str {
-    let line = text.split('\n').nth(line as usize).unwrap_or_default();
+    without_return(text.split('\n').nth(line as usize).unwrap_or_default())
+}
+
+fn without_return(line: &str) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
@@ -167,6 +201,21 @@ mod tests {
         assert_eq!(to_position("ab\r\nc", place(0, 9)), Position::new(0, 2));
         assert_eq!(to_place("ab\r\nc", Position::new(0, 9)), place(0, 2));
         assert_eq!(to_place("ab", Position::new(7, 9)), place(7, 0));
+    }
+
+    #[test]
+    fn a_place_must_be_on_a_line_of_the_text() {
+        let lines = Lines::of("a🐙b\r\nc");
+        assert_eq!(lines.place(Position::new(0, 3)), Some(place(0, 5)));
+        assert_eq!(lines.place(Position::new(1, 99)), Some(place(1, 1)));
+        assert_eq!(lines.place(Position::new(2, 0)), None);
+        assert_eq!(lines.end(), place(1, 1));
+        assert_eq!(Lines::of("a\n").end(), place(1, 0));
+        let text = |start, end| lines.on_one_line(TextSpan { start, end });
+        assert_eq!(text(place(0, 1), place(0, 6)), Some("🐙b"));
+        for (start, end) in [((0, 1), (0, 3)), ((0, 5), (0, 1)), ((0, 0), (1, 1))] {
+            assert_eq!(text(place(start.0, start.1), place(end.0, end.1)), None);
+        }
     }
 
     #[test]

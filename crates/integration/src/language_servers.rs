@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
-    FilePlace, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    FilePlace, FileSymbol, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
     LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHoverParams,
     LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerProblems, PlaceKind, RunIn, ServerState, TextEdit, TextPlace,
+    LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSymbolsParams, PlaceKind,
+    RunIn, ServerState, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -206,6 +207,32 @@ impl Editor {
             at,
         };
         self.app().hover(&params).map(|hover| hover.text)
+    }
+
+    pub fn same_symbol(
+        &self,
+        path: &Path,
+        version: i32,
+        at: TextPlace,
+    ) -> Result<Vec<TextSpan>, CallError> {
+        let params = LanguageServerSameSymbolParams {
+            path: path.to_path_buf(),
+            version,
+            at,
+        };
+        let found = self.app().same_symbol(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.spans)
+    }
+
+    pub fn symbols(&self, path: &Path, version: i32) -> Result<Vec<FileSymbol>, CallError> {
+        let params = LanguageServerSymbolsParams {
+            path: path.to_path_buf(),
+            version,
+        };
+        let found = self.app().file_symbols(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.symbols)
     }
 
     pub fn next_state(&self, state: ServerState) -> LanguageServer {

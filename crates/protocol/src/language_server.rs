@@ -14,6 +14,8 @@ pub const RUST_ANALYZER_TOML: &str = "rust-analyzer.toml";
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 pub const MAX_PROBLEMS: usize = 1_000;
 pub const MAX_PLACES: usize = 500;
+pub const MAX_SAME_SYMBOL: usize = 1_000;
+pub const MAX_SYMBOLS: usize = 2_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -109,6 +111,18 @@ pub struct TextPlace {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextSpan {
+    pub start: TextPlace,
+    pub end: TextPlace,
+}
+
+impl TextSpan {
+    pub fn contains(&self, at: TextPlace) -> bool {
+        self.start <= at && at <= self.end
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LineSpan {
     pub start: u32,
     pub end: u32,
@@ -185,6 +199,63 @@ pub struct LanguageServerHoverParams {
 pub struct LanguageServerHover {
     pub version: i32,
     pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerSameSymbolParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub at: TextPlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerSameSymbol {
+    pub version: i32,
+    pub spans: Vec<TextSpan>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SymbolKind {
+    Class,
+    Constant,
+    Constructor,
+    Enum,
+    EnumMember,
+    Field,
+    Function,
+    Impl,
+    Interface,
+    Method,
+    Module,
+    Namespace,
+    Property,
+    Struct,
+    Trait,
+    Type,
+    Variable,
+    Variant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileSymbol {
+    pub name: String,
+    pub kind: SymbolKind,
+    pub span: TextSpan,
+    pub at: TextPlace,
+    pub children: Vec<FileSymbol>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerSymbolsParams {
+    pub path: PathBuf,
+    pub version: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerSymbols {
+    pub version: i32,
+    pub symbols: Vec<FileSymbol>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -313,6 +384,20 @@ impl Client {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_HOVER, params)
     }
 
+    pub fn same_symbol(
+        &self,
+        params: &LanguageServerSameSymbolParams,
+    ) -> Result<LanguageServerSameSymbol, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_SAME_SYMBOL, params)
+    }
+
+    pub fn file_symbols(
+        &self,
+        params: &LanguageServerSymbolsParams,
+    ) -> Result<LanguageServerSymbols, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_SYMBOLS, params)
+    }
+
     pub fn language_server_choices(
         &self,
         params: &LanguageServerChoicesParams,
@@ -357,6 +442,21 @@ mod tests {
         }
         assert_eq!(language("README.md"), None);
         assert_eq!(language("Makefile"), None);
+    }
+
+    #[test]
+    fn a_span_holds_both_of_its_ends() {
+        let place = |line, column| TextPlace { line, column };
+        let span = TextSpan {
+            start: place(1, 4),
+            end: place(3, 1),
+        };
+        for inside in [place(1, 4), place(2, 90), place(3, 1)] {
+            assert!(span.contains(inside), "{inside:?}");
+        }
+        for outside in [place(1, 3), place(3, 2), place(0, 9)] {
+            assert!(!span.contains(outside), "{outside:?}");
+        }
     }
 
     #[test]

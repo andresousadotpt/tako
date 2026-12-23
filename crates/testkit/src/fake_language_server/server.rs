@@ -74,6 +74,13 @@ impl<O: Write> Server<'_, O> {
                 }
                 self.uses(params)
             }
+            "textDocument/documentHighlight" => {
+                if self.word(params) == NEVER_ANSWERS {
+                    return Ok(());
+                }
+                self.same_symbol(params)
+            }
+            "textDocument/documentSymbol" => text::symbols(self.text(params)),
             "textDocument/hover" => {
                 let word = self.word(params);
                 if word == CRASHES_ON_HOVER {
@@ -85,9 +92,7 @@ impl<O: Write> Server<'_, O> {
                 json!({ "contents": { "kind": "markdown", "value": format!("hover {word}") } })
             }
             "textDocument/diagnostic" => {
-                let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
-                let text = self.texts.get(uri).map(String::as_str).unwrap_or_default();
-                json!({ "kind": "full", "items": problems_in(text) })
+                json!({ "kind": "full", "items": problems_in(self.text(params)) })
             }
             _ => Value::Null,
         };
@@ -188,6 +193,16 @@ impl<O: Write> Server<'_, O> {
         })
     }
 
+    fn same_symbol(&self, params: &Value) -> Value {
+        let word = self.word(params);
+        let found = text::find_all(self.text(params), &word, 0).into_iter();
+        let ranges = found.map(|start| {
+            let end = text::end_of_the_word(self.text(params), &start);
+            json!({ "range": { "start": start, "end": end } })
+        });
+        ranges.collect()
+    }
+
     fn every(&self, wanted: &str, skip: usize, is_one: impl Fn(&str, &Value) -> bool) -> Value {
         let mut found = Vec::new();
         for (uri, text) in &self.texts {
@@ -202,10 +217,13 @@ impl<O: Write> Server<'_, O> {
         Value::Array(found)
     }
 
-    fn word(&self, params: &Value) -> String {
+    fn text(&self, params: &Value) -> &str {
         let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
-        let text = self.texts.get(uri).map(String::as_str).unwrap_or_default();
-        word_at(text, &params["position"])
+        self.texts.get(uri).map(String::as_str).unwrap_or_default()
+    }
+
+    fn word(&self, params: &Value) -> String {
+        word_at(self.text(params), &params["position"])
     }
 
     fn request(&mut self, id: u64, method: &str, params: &Value) -> io::Result<()> {

@@ -5,8 +5,8 @@ use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
     Language, LanguageServer, LanguageServerChoices, LanguageServerChooseParams,
-    LanguageServerEditParams, LanguageServerHover, LanguageServerPlaces, MAX_TEXT_BYTES, PlaceKind,
-    ProgramFile, RunIn,
+    LanguageServerEditParams, LanguageServerHover, LanguageServerPlaces, LanguageServerSameSymbol,
+    LanguageServerSymbols, MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
@@ -71,17 +71,29 @@ pub fn close(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError>
 
 pub fn ask_places(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
     let kind: PlaceKind = field(params, "kind")?;
-    ask(daemon, params, Question::Places(kind))
+    ask(daemon, params, field(params, "at")?, Question::Places(kind))
 }
 
 pub fn ask_hover(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
-    ask(daemon, params, Question::Hover)
+    ask(daemon, params, field(params, "at")?, Question::Hover)
 }
 
-fn ask(daemon: &Daemon, params: Option<&Value>, question: Question) -> Result<Asked, RpcError> {
+pub fn ask_same_symbol(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    ask(daemon, params, field(params, "at")?, Question::SameSymbol)
+}
+
+pub fn ask_symbols(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    ask(daemon, params, TextPlace::default(), Question::Symbols)
+}
+
+fn ask(
+    daemon: &Daemon,
+    params: Option<&Value>,
+    at: TextPlace,
+    question: Question,
+) -> Result<Asked, RpcError> {
     let path: PathBuf = field(params, "path")?;
     let version = field(params, "version")?;
-    let at = field(params, "at")?;
     daemon.language_servers().ask(&path, version, at, question)
 }
 
@@ -91,14 +103,14 @@ pub async fn places(
 ) -> Result<LanguageServerPlaces, RpcError> {
     let asked = asked?;
     let version = asked.version;
-    match answer(&daemon, asked).await? {
-        Answer::Places(found) => Ok(LanguageServerPlaces {
-            version,
-            total: found.total,
-            places: found.places,
-        }),
-        Answer::Hover(_) => Err(another_answer()),
-    }
+    let Answer::Places(found) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerPlaces {
+        version,
+        total: found.total,
+        places: found.places,
+    })
 }
 
 pub async fn hover(
@@ -107,10 +119,34 @@ pub async fn hover(
 ) -> Result<LanguageServerHover, RpcError> {
     let asked = asked?;
     let version = asked.version;
-    match answer(&daemon, asked).await? {
-        Answer::Hover(text) => Ok(LanguageServerHover { version, text }),
-        Answer::Places(_) => Err(another_answer()),
-    }
+    let Answer::Hover(text) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerHover { version, text })
+}
+
+pub async fn same_symbol(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerSameSymbol, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::SameSymbol(spans) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerSameSymbol { version, spans })
+}
+
+pub async fn symbols(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerSymbols, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::Symbols(symbols) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerSymbols { version, symbols })
 }
 
 async fn answer(daemon: &Daemon, asked: Asked) -> Result<Answer, RpcError> {

@@ -55,6 +55,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
         "textDocument": {
             "synchronization": { "didSave": takes_saves(language, repo_code) },
             "definition": { "linkSupport": false },
+            "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
             "hover": { "contentFormat": ["markdown", "plaintext"] },
             "publishDiagnostics": { "versionSupport": true },
             "diagnostic": { "dynamicRegistration": false },
