@@ -2,6 +2,8 @@ use std::ops::Range;
 
 use crate::{Cell, GridSize, Rgb};
 
+const NEVER_READ: u64 = 0;
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Screen {
     pub columns: u16,
@@ -89,6 +91,14 @@ impl Screen {
             column = span.column + span.columns;
         }
         text
+    }
+
+    pub(crate) fn read_every_row_next_time(&mut self) {
+        self.revision = NEVER_READ;
+    }
+
+    pub(crate) fn was_read_at(&self, revision: u64) -> bool {
+        self.revision != NEVER_READ && self.revision == revision
     }
 
     pub(crate) fn fit(&mut self, size: GridSize) {

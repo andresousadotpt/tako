@@ -20,6 +20,12 @@ pub(super) struct View {
     text: Vec<u8>,
 }
 
+enum TextRead {
+    Filled(usize),
+    NeedsRoom(usize),
+    Failed,
+}
+
 impl View {
     pub(super) fn new() -> Result<View, CoreFailed> {
         Ok(View {
@@ -44,7 +50,7 @@ impl View {
         screen: &mut Screen,
     ) -> Result<(), CoreFailed> {
         check(unsafe { sys::ghostty_render_state_update(self.state.raw(), terminal) })?;
-        let is_new_to_screen = screen.revision == 0 || screen.revision != self.revision;
+        let missed_a_change = !screen.was_read_at(self.revision);
         self.revision += 1;
         screen.fit(size);
         let cursor = self.cursor_on_screen();
@@ -59,7 +65,7 @@ impl View {
             screen.background = background;
         }
         let changed = self.state_value(render_data::DIRTY, render_data::ALL_CHANGED);
-        let all = is_new_to_screen || changed == Some(render_data::ALL_CHANGED);
+        let all = missed_a_change || changed == Some(render_data::ALL_CHANGED);
         if all || changed != Some(render_data::CLEAN) {
             self.read_rows(screen, all)?;
         }
@@ -135,30 +141,38 @@ impl View {
     }
 
     fn cell_text(&mut self) -> &str {
-        let mut len = 0;
-        for _ in 0..2 {
-            let mut buffer = sys::Buffer {
-                ptr: self.text.as_mut_ptr(),
-                capacity: self.text.len(),
-                len: 0,
-            };
-            let code = unsafe {
-                sys::ghostty_render_state_row_cells_get(
-                    self.cells.raw(),
-                    cell_data::UTF8,
-                    (&raw mut buffer).cast(),
-                )
-            };
-            if code == sys::OUT_OF_SPACE {
-                self.text.resize(buffer.len, 0);
-                continue;
-            }
-            len = if code == sys::SUCCESS { buffer.len } else { 0 };
-            break;
+        let mut read = self.fill_text_buffer();
+        if let TextRead::NeedsRoom(bytes) = read {
+            self.text.resize(bytes, 0);
+            read = self.fill_text_buffer();
         }
-        match str::from_utf8(&self.text[..len]) {
+        let text = match read {
+            TextRead::Filled(bytes) => &self.text[..bytes],
+            TextRead::NeedsRoom(_) | TextRead::Failed => &[],
+        };
+        match str::from_utf8(text) {
             Ok("") | Err(_) => " ",
             Ok(text) => text,
+        }
+    }
+
+    fn fill_text_buffer(&mut self) -> TextRead {
+        let mut buffer = sys::Buffer {
+            ptr: self.text.as_mut_ptr(),
+            capacity: self.text.len(),
+            len: 0,
+        };
+        let code = unsafe {
+            sys::ghostty_render_state_row_cells_get(
+                self.cells.raw(),
+                cell_data::UTF8,
+                (&raw mut buffer).cast(),
+            )
+        };
+        match code {
+            sys::SUCCESS => TextRead::Filled(buffer.len),
+            sys::OUT_OF_SPACE => TextRead::NeedsRoom(buffer.len),
+            _ => TextRead::Failed,
         }
     }
 

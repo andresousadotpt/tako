@@ -159,3 +159,10 @@ fn cutting_output_at_any_byte_gives_the_same_screen() {
         assert_eq!(without_revisions(screen_of(&mut core)), whole, "{cut}");
     }
 }
+
+#[test]
+fn a_character_with_many_marks_shows_in_full() {
+    let with_marks = format!("a{}", "\u{301}".repeat(60));
+    let mut core = core_with(format!("{with_marks}b").as_bytes());
+    assert_eq!(screen_of(&mut core).row_text(0), format!("{with_marks}b"));
+}

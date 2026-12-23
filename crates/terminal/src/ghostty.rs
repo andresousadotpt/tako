@@ -29,6 +29,7 @@ use view::View;
 
 const NO_IMAGES: u64 = 0;
 const TERMINFO_NAME: &str = "xterm-256color";
+const ERASE_SCROLLBACK: &str = "\x1b[3J";
 
 pub fn library_version() -> &'static str {
     let version = unsafe { CStr::from_ptr(sys::ghostty_version()) };
@@ -154,6 +155,10 @@ impl GhosttyCore {
         unsafe { self.effects.as_mut() }
     }
 
+    fn report_size_as(&mut self, size: GridSize) {
+        self.effects().size = size;
+    }
+
     fn take_requests(&mut self) -> Vec<Request> {
         let title = mem::take(&mut self.effects().title_changed).then(|| self.title());
         let effects = self.effects();
@@ -195,7 +200,7 @@ impl TerminalCore for GhosttyCore {
 
     fn resize(&mut self, size: GridSize) -> Vec<Request> {
         let size = usable(size);
-        self.effects().size = size;
+        self.report_size_as(size);
         let code = unsafe {
             sys::ghostty_terminal_resize(
                 self.terminal.raw(),
@@ -207,8 +212,9 @@ impl TerminalCore for GhosttyCore {
         };
         if code == sys::SUCCESS {
             self.size = size;
+        } else {
+            self.report_size_as(self.size);
         }
-        self.effects().size = self.size;
         self.take_requests()
     }
 
@@ -251,7 +257,7 @@ impl TerminalCore for GhosttyCore {
             return;
         };
         if view.read(self.terminal.raw(), size, screen).is_err() {
-            screen.revision = 0;
+            screen.read_every_row_next_time();
         }
         screen.modes = modes;
         if let Some(scrollbar) = scrollbar {
@@ -307,11 +313,13 @@ impl TerminalCore for GhosttyCore {
             return Some(Vec::new());
         }
         let rows_above = self.get(terminal_data::CURSOR_ROW, 0_u16).unwrap_or(0);
-        let move_up = match rows_above {
-            0 => String::new(),
-            rows => format!("\x1b[{rows}S\x1b[{rows}A"),
-        };
-        let sequence = format!("{move_up}\x1b[3J").into_bytes();
+        let mut sequence = String::new();
+        if rows_above > 0 {
+            sequence += &scroll_text_up(rows_above);
+            sequence += &move_cursor_up(rows_above);
+        }
+        sequence += ERASE_SCROLLBACK;
+        let sequence = sequence.into_bytes();
         self.feed(&sequence);
         Some(sequence)
     }
@@ -322,6 +330,14 @@ impl TerminalCore for GhosttyCore {
             sys::ghostty_terminal_compress(self.terminal.raw(), sys::COMPRESS_FULL, &mut result);
         }
     }
+}
+
+fn scroll_text_up(rows: u16) -> String {
+    format!("\x1b[{rows}S")
+}
+
+fn move_cursor_up(rows: u16) -> String {
+    format!("\x1b[{rows}A")
 }
 
 fn usable(size: GridSize) -> GridSize {
