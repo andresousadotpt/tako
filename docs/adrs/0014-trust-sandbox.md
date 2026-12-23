@@ -295,6 +295,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-22:** @andresousadotpt decided that repo trust also covers the arm's worktree. When an agent starts there, or its CLI opens, tako asks you first if the agent's config isn't what you trusted. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).
 - **2026-12-22:** @andresousadotpt decided that an agent whose profile has no [`untrusted`](0003-agents.md#untrusted) doesn't start in a repo you haven't trusted. In an arm's worktree the rule is the same.
 - **2026-12-23:** @andresousadotpt decided that repo trust also covers where a link out of the repo leads: tako hashes where the link leads, shows it in the prompt, and asks again when it changes. It doesn't read what's behind it. A repo with such a link asks once more. See [TDD 0006](../tdds/0006-gates.md#links-out-of-the-repo).
+- **2026-12-23:** @andresousadotpt decided that an arm you open in its own CLI doesn't get the git setting that makes a push fail. You type there, and tako's rules don't apply either. See [Only `takod` pushes](#only-takod-pushes).
 
 ## Sources
 

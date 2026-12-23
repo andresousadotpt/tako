@@ -152,6 +152,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `acp/permission.rs`     | The `PermissionGate` trait. `RuleGate` answers from your rules and asks you about the rest                                                                           |
 | `acp/request.rs`        | Read a permission request into actions: ACP's `kind` and `locations`, then the profile's `requests`                                                                  |
 | `arms/runner.rs`        | One arm's life: set up, prompts one at a time, updates, permission requests, cancel, stop, and crash                                                                 |
+| `arms/push_guard.rs`    | The git setting that makes an arm's push fail                                                                                                                        |
 | `arms/gate.rs`          | The arm's rules, cached until a rule file changes, the deny rules it hands the agent at the start, and the rules **Always allow** offers                             |
 | `arms/modes.rs`         | The arm's mode: the header switch, a switch that waits for the turn end, and the agent's changes                                                                     |
 | `arms/model.rs`         | Set the arm's model, then its effort, read both back, keep the efforts each model lists, and build `arm.model`                                                       |

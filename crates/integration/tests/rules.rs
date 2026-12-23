@@ -1,12 +1,13 @@
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
-use tako_integration::git::repo_with_readme;
+use tako_integration::git::{git, repo_with_readme};
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::ArmTurnEnded;
+use tako_protocol::arm::{ArmStarted, ArmTurnEnded};
 use tako_protocol::mode::ArmMode;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::rule::{PermissionRuleChangeParams, RuleList, RuleScope};
@@ -546,4 +547,32 @@ fn remove_takes_a_global_rule_out() {
         .unwrap();
     let settings = fs::read_to_string(arms.takod.home().join("settings.yaml")).unwrap();
     assert!(!settings.contains("npm test"), "{settings}");
+}
+
+#[test]
+fn a_push_that_skips_the_rules_fails_in_git() {
+    let home = TempHome::new();
+    let program = home.path().join("pushes-first");
+    let script = format!(
+        "#!/bin/sh\n/usr/bin/git push origin HEAD > pushed.txt 2>&1\necho \"exit $?\" >> pushed.txt\nexec '{FAKE_AGENT}' \"$@\"\n"
+    );
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+    let agent = FakeAgent {
+        name: "fake",
+        script: "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n",
+        extra: "",
+    };
+    write_agents(home.path(), &program, &[agent]);
+    let takod = TestTakod::start_in(home, |config| config.shipped_agents = Vec::new());
+    let repo = repo_with_readme("# api\n");
+    let url = "https://git.example.com/acme/api.git";
+    git(repo.path(), &["remote", "add", "origin", url]);
+    let arms = Arms::open(takod, &[repo.path()]);
+    let arm = arms.start("fake", "Hello");
+    let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let printed = fs::read_to_string(started.worktree.join("pushed.txt")).unwrap();
+    assert!(printed.contains("only-takod-pushes"), "{printed}");
+    assert!(printed.ends_with("exit 128\n"), "{printed}");
 }

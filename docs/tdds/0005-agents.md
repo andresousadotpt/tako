@@ -231,13 +231,13 @@ The fetch starts when you first start an arm on that agent, or from **Fetch** in
 
 For each arm, `agents::start` builds one start plan from the profile and the arm:
 
-| What             | From                                                                                                                                    |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Program and args | `start`, plus `args` from `isolate`, `sandbox.on`, and `deny` with `pass: arg` or `file` ([ADR 0020](../adrs/0020-profile-delivery.md)) |
-| Environment      | Your login `PATH`, plus `env` from `isolate`, `sandbox.on`, and `deny`. Without the variables that name a git repo, like `GIT_DIR`      |
-| Working folder   | The arm's worktree                                                                                                                      |
-| `_meta`          | `meta` from `isolate`, `sandbox.on`, and `deny`, merged into one object for `session/new`                                               |
-| Files            | A `deny` file, written to the arm's temp folder (see below)                                                                             |
+| What             | From                                                                                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Program and args | `start`, plus `args` from `isolate`, `sandbox.on`, and `deny` with `pass: arg` or `file` ([ADR 0020](../adrs/0020-profile-delivery.md))                                                                  |
+| Environment      | Your login `PATH`, plus `env` from `isolate`, `sandbox.on`, and `deny`. Without the variables that name a git repo, like `GIT_DIR`. With the push guard ([TDD 0011](0011-git.md#push-and-pull-requests)) |
+| Working folder   | The arm's worktree                                                                                                                                                                                       |
+| `_meta`          | `meta` from `isolate`, `sandbox.on`, and `deny`, merged into one object for `session/new`                                                                                                                |
+| Files            | A `deny` file, written to the arm's temp folder (see below)                                                                                                                                              |
 
 When a session folder or the agent's config in the arm's worktree isn't trusted, the start plan also applies the profile's `untrusted`, in the same forms as `isolate`, plus `{folder}` in a map key. An agent with no `untrusted` doesn't start then ([ADR 0003](../adrs/0003-agents.md#untrusted), [TDD 0006](0006-gates.md#repo-trust)).
 

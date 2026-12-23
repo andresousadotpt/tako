@@ -28,6 +28,7 @@ use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, Waiting};
+use super::push_guard::with_push_guard;
 use super::queued::QueuedPrompt;
 use super::redaction::redact_shown;
 use super::workplace::{self, OldAgentSession, Workplace};
@@ -173,7 +174,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     let gate = ArmGate::new(&spec, &worktree);
     let delivery = gate.deny_delivery(&daemon, &spec.temp);
     spec.plan = match with_deny(&spec.plan, delivery) {
-        Ok(plan) => plan,
+        Ok(plan) => with_push_guard(plan),
         Err(message) => {
             let failure = Failure {
                 code: code::INTERNAL_ERROR,
