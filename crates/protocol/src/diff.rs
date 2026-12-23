@@ -46,3 +46,18 @@ impl Client {
         self.call_with(method::DIFF_GET, &params)
     }
 }
+
+pub fn quoted_name(prefix: &str, name: &str) -> String {
+    let mut quoted = format!("\"{prefix}");
+    for letter in name.chars() {
+        match letter {
+            '"' | '\\' => quoted.extend(['\\', letter]),
+            letter if letter.is_ascii_control() => {
+                quoted.push_str(&format!("\\{:03o}", u32::from(letter)));
+            }
+            letter => quoted.push(letter),
+        }
+    }
+    quoted.push('"');
+    quoted
+}

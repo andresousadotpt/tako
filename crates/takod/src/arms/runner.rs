@@ -38,7 +38,7 @@ use crate::acp::client::{
 };
 use crate::acp::mode::ModeChoice;
 use crate::acp::permission::Decision;
-use crate::acp::process::{self, AgentProcess};
+use crate::acp::process::{self, AgentProcess, AgentStreams};
 use crate::agent_methods;
 use crate::agents::deny::{self, Delivery};
 use crate::agents::profile::{Deny, Modes};
@@ -157,46 +157,25 @@ struct Runner {
     turn: Option<Turn>,
 }
 
+struct Spawned {
+    worktree: PathBuf,
+    gate: ArmGate,
+    process: AgentProcess,
+    streams: AgentStreams,
+}
+
 pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
-    let worktree = match workplace::prepare(&daemon, &spec).await {
-        Ok(worktree) => worktree,
-        Err(message) => {
-            let failure = Failure {
-                code: code::INTERNAL_ERROR,
-                message,
-            };
-            return fail_start(&daemon, &spec, failure, None);
-        }
-    };
-    spec.plan = match trust_methods::arm::fit_plan(&daemon, &spec, &worktree).await {
-        Ok(plan) => plan,
+    let Spawned {
+        worktree,
+        gate,
+        process,
+        streams,
+    } = match spawn(&daemon, &mut spec).await {
+        Ok(spawned) => spawned,
         Err(failure) => return fail_start(&daemon, &spec, failure, None),
     };
-    let gate = ArmGate::new(&spec, &worktree);
-    let delivery = gate.deny_delivery(&daemon, &spec.temp);
-    spec.plan = match with_deny(&spec.plan, delivery) {
-        Ok(plan) => with_push_guard(plan),
-        Err(message) => {
-            let failure = Failure {
-                code: code::INTERNAL_ERROR,
-                message,
-            };
-            return fail_start(&daemon, &spec, failure, None);
-        }
-    };
-    let spawned = match process::spawn(&spec.plan, &worktree) {
-        Ok(spawned) => spawned,
-        Err(error) => {
-            let failure = Failure {
-                code: code::INTERNAL_ERROR,
-                message: format!("Can't start {}: {error}.", spec.shown_name),
-            };
-            return fail_start(&daemon, &spec, failure, None);
-        }
-    };
     let (events_sender, events) = mpsc::unbounded_channel();
-    let process = spawned.process;
-    let (client, driver) = match client::connect(spawned.streams, events_sender).await {
+    let (client, driver) = match client::connect(streams, events_sender).await {
         Ok(connected) => connected,
         Err(error) => {
             process.stop().await;
@@ -241,6 +220,24 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
             fail_start(&daemon, &spec, failure, Some(&process));
         }
     }
+}
+
+async fn spawn(daemon: &Arc<Daemon>, spec: &mut ArmSpec) -> Result<Spawned, Failure> {
+    let worktree = workplace::prepare(daemon, spec)
+        .await
+        .map_err(internal_failure)?;
+    let plan = trust_methods::arm::fit_plan(daemon, spec, &worktree).await?;
+    let gate = ArmGate::new(spec, &worktree);
+    let delivery = gate.deny_delivery(daemon, &spec.temp);
+    spec.plan = with_push_guard(with_deny(&plan, delivery).map_err(internal_failure)?);
+    let process::Spawned { process, streams } = process::spawn(&spec.plan, &worktree)
+        .map_err(|error| internal_failure(format!("Can't start {}: {error}.", spec.shown_name)))?;
+    Ok(Spawned {
+        worktree,
+        gate,
+        process,
+        streams,
+    })
 }
 
 fn fail_start(
@@ -445,20 +442,16 @@ fn opened_by_restore(capabilities: &AgentCapabilities) -> Opened {
 }
 
 fn breaks_the_id_rule(shown_name: &str) -> Failure {
-    Failure {
-        code: code::INTERNAL_ERROR,
-        message: format!("{shown_name} sent an agent session ID that tako can't use."),
-    }
+    internal_failure(format!(
+        "{shown_name} sent an agent session ID that tako can't use."
+    ))
 }
 
 fn cant_restore(spec: &ArmSpec) -> Failure {
-    Failure {
-        code: code::INTERNAL_ERROR,
-        message: format!(
-            "{} can't load or resume its agent session. Start the arm again.",
-            spec.shown_name
-        ),
-    }
+    internal_failure(format!(
+        "{} can't load or resume its agent session. Start the arm again.",
+        spec.shown_name
+    ))
 }
 
 async fn set_mode(
@@ -474,6 +467,13 @@ async fn set_mode(
         ModeChoice::SetByAgent => {}
     }
     Ok(())
+}
+
+fn internal_failure(message: String) -> Failure {
+    Failure {
+        code: code::INTERNAL_ERROR,
+        message,
+    }
 }
 
 fn agent_failure(error: &Error) -> Failure {
@@ -1041,10 +1041,7 @@ impl Runner {
         if let Some(turn) = &turn {
             turn.task.abort();
         }
-        let failure = Failure {
-            code: code::INTERNAL_ERROR,
-            message: format!("{} stopped.", self.spec.shown_name),
-        };
+        let failure = internal_failure(format!("{} stopped.", self.spec.shown_name));
         let way_back = WayBack {
             retry: turn.as_ref().and_then(Turn::retry),
             loses_agent_session: !self.holds_work,

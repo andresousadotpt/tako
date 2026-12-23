@@ -1,6 +1,8 @@
 use std::fmt::Write;
 use std::ops::Range;
 
+use tako_protocol::diff::quoted_name;
+
 use super::Version;
 
 const NO_FILE: &str = "/dev/null";
@@ -19,8 +21,8 @@ pub fn headers(old: Option<Version>, new: Option<Version>, has_hunks: bool) -> S
     ) else {
         return String::new();
     };
-    let old_name = quoted("a/", old_path);
-    let new_name = quoted("b/", new_path);
+    let old_name = name_in_a_patch("a/", old_path);
+    let new_name = name_in_a_patch("b/", new_path);
     let mut headers = format!("diff --git {old_name} {new_name}\n");
     headers.push_str(&change_lines(old, new));
     if has_hunks {
@@ -41,7 +43,7 @@ fn change_lines(old: Option<Version>, new: Option<Version>) -> String {
                 lines.push_str(&format!("old mode {}\nnew mode {}\n", old.mode, new.mode));
             }
             if old.path != new.path {
-                let (from, to) = (quoted("", old.path), quoted("", new.path));
+                let (from, to) = (name_in_a_patch("", old.path), name_in_a_patch("", new.path));
                 lines.push_str(&format!("rename from {from}\nrename to {to}\n"));
             }
             lines
@@ -58,21 +60,13 @@ fn ended(name: String) -> String {
     }
 }
 
-fn quoted(prefix: &str, path: &str) -> String {
+fn name_in_a_patch(prefix: &str, path: &str) -> String {
     let needs_quotes = |c: char| c.is_ascii_control() || c == '"' || c == '\\';
-    if !path.contains(needs_quotes) {
-        return format!("{prefix}{path}");
+    if path.contains(needs_quotes) {
+        quoted_name(prefix, path)
+    } else {
+        format!("{prefix}{path}")
     }
-    let mut quoted = format!("\"{prefix}");
-    for c in path.chars() {
-        match c {
-            '"' | '\\' => quoted.extend(['\\', c]),
-            c if c.is_ascii_control() => quoted.push_str(&format!("\\{:03o}", u32::from(c))),
-            c => quoted.push(c),
-        }
-    }
-    quoted.push('"');
-    quoted
 }
 
 pub fn push_hunks(
@@ -138,9 +132,9 @@ mod tests {
 
     #[test]
     fn a_name_with_a_newline_or_a_quote_is_quoted() {
-        assert_eq!(quoted("a/", "two\nlines"), "\"a/two\\012lines\"");
-        assert_eq!(quoted("b/", "say \"hi\""), "\"b/say \\\"hi\\\"\"");
-        assert_eq!(quoted("a/", "café 日本"), "a/café 日本");
+        assert_eq!(name_in_a_patch("a/", "two\nlines"), "\"a/two\\012lines\"");
+        assert_eq!(name_in_a_patch("b/", "say \"hi\""), "\"b/say \\\"hi\\\"\"");
+        assert_eq!(name_in_a_patch("a/", "café 日本"), "a/café 日本");
     }
 
     #[test]

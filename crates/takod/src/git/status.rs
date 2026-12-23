@@ -14,6 +14,34 @@ const ARGS: [&str; 6] = [
 const IGNORED: &str = "--ignored=matching";
 const HEAD_COMMIT: &str = "# branch.oid ";
 const NO_COMMIT: &str = "(initial)";
+const IGNORED_PATH: &str = "! ";
+const CHANGED: LineFormat = LineFormat {
+    mark: "1",
+    kind: Kind::Tracked,
+    columns_before_path: &["XY", "sub", "mH", "mI", "mW", "hH", "hI"],
+};
+const RENAMED: LineFormat = LineFormat {
+    mark: "2",
+    kind: Kind::Tracked,
+    columns_before_path: &["XY", "sub", "mH", "mI", "mW", "hH", "hI", "Xscore"],
+};
+const CONFLICTED: LineFormat = LineFormat {
+    mark: "u",
+    kind: Kind::Conflicted,
+    columns_before_path: &["XY", "sub", "m1", "m2", "m3", "mW", "h1", "h2", "h3"],
+};
+const UNTRACKED: LineFormat = LineFormat {
+    mark: "?",
+    kind: Kind::Untracked,
+    columns_before_path: &[],
+};
+const FORMATS: [LineFormat; 4] = [CHANGED, RENAMED, CONFLICTED, UNTRACKED];
+
+struct LineFormat {
+    mark: &'static str,
+    kind: Kind,
+    columns_before_path: &'static [&'static str],
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
@@ -71,7 +99,7 @@ fn parse(printed: &[u8]) -> Option<Status> {
     while let Some(line) = fields.next() {
         if let Some(commit) = line.strip_prefix(HEAD_COMMIT) {
             status.head = commit.replace(NO_COMMIT, "");
-        } else if let Some(path) = line.strip_prefix("! ") {
+        } else if let Some(path) = line.strip_prefix(IGNORED_PATH) {
             status.ignored.push(path.to_string());
         } else if !line.starts_with('#') {
             status.entries.push(entry(&line, &mut fields)?);
@@ -82,19 +110,18 @@ fn parse(printed: &[u8]) -> Option<Status> {
 
 fn entry(line: &str, fields: &mut Fields) -> Option<Entry> {
     let (mark, rest) = line.split_once(' ')?;
-    let (kind, columns_before_path) = match mark {
-        "1" => (Kind::Tracked, 7),
-        "2" => (Kind::Tracked, 8),
-        "u" => (Kind::Conflicted, 9),
-        "?" => (Kind::Untracked, 0),
-        _ => return None,
-    };
-    let mut columns = rest.splitn(columns_before_path + 1, ' ');
-    let state: Vec<&str> = columns.by_ref().take(columns_before_path).collect();
+    let format = FORMATS.iter().find(|format| format.mark == mark)?;
+    let before_path = format.columns_before_path.len();
+    let mut columns = rest.splitn(before_path + 1, ' ');
+    let state: Vec<&str> = columns.by_ref().take(before_path).collect();
     Some(Entry {
         path: columns.next()?.to_string(),
-        old_path: if mark == "2" { fields.next() } else { None },
-        kind,
+        old_path: if mark == RENAMED.mark {
+            fields.next()
+        } else {
+            None
+        },
+        kind: format.kind,
         state: state.join(" "),
     })
 }

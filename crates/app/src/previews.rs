@@ -2,7 +2,10 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-use gpui::{AnyWindowHandle, AppContext, HeadlessAppContext, Render, WindowHandle, px, size};
+use gpui::{
+    AnyWindowHandle, AppContext, Context, HeadlessAppContext, Render, Window, WindowHandle, px,
+    size,
+};
 use gpui_component::ThemeMode;
 
 use std::rc::Rc;
@@ -21,6 +24,7 @@ use crate::connector::Connector;
 use crate::fake_connector::FakeConnector;
 use crate::new_session::folder_menu::SelectNext;
 use crate::pages::Page;
+use crate::palette::view::PaletteView;
 use crate::parts::sheet::{self, PartsSheet};
 use crate::session_view::Target;
 use crate::shell;
@@ -498,28 +502,62 @@ impl Screen {
 }
 
 fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
-    let Screen {
-        takod,
-        selection,
-        card,
-        prompted,
-        opens_log,
-        palette,
-        palette_state,
-        typed,
-        folder_menu,
-        rows_down,
-    } = screen;
     let mut cx = headless_app();
-    let takod = takod();
+    let takod = (screen.takod)();
     takod.set_settings_file(appearance_setting(mode));
-    let fake = Arc::new(FakeConnector::new(takod.clone(), true));
-    let connector: Arc<dyn Connector> = fake.clone();
-    if let PaletteState::ShortcutRefused(refusal) = palette_state {
-        let host = Rc::new(FakeHost::default());
-        host.refuses.set(Some(refusal));
-        cx.update(|cx| shortcut::start(host, "/Users/example/.tako".into(), cx));
+    let connector = Arc::new(FakeConnector::new(takod.clone(), true));
+    if let PaletteState::ShortcutRefused(refusal) = screen.palette_state {
+        refuse_the_shortcut(refusal, &mut cx);
     }
+    let window = open_workspace(connector.clone(), &mut cx);
+    change_workspace(window, &mut cx, |workspace, _, cx| {
+        workspace.select(screen.selection, cx)
+    });
+    if let Some(arm) = screen.card {
+        open_the_card_of(arm, window, &mut cx);
+    }
+    if screen.prompted != Prompted::No {
+        ask_for_permission(screen.prompted, &takod, window, &mut cx);
+    }
+    if screen.opens_log {
+        change_workspace(window, &mut cx, |workspace, _, cx| {
+            workspace
+                .session_view()
+                .update(cx, |view, cx| view.toggle_log(cx))
+        });
+    }
+    if !screen.typed.is_empty() {
+        change_workspace(window, &mut cx, |workspace, window, cx| {
+            workspace
+                .new_session_view()
+                .update(cx, |view, cx| view.type_text(screen.typed, window, cx))
+        });
+    }
+    if let Some(more_folders) = screen.folder_menu {
+        open_the_folder_menu(more_folders, screen.rows_down, window, &mut cx);
+    }
+    if let Some(text) = screen.palette {
+        if screen.palette_state == PaletteState::TakodDown {
+            connector.reachable.store(false, Ordering::SeqCst);
+            takod.close();
+            cx.run_until_parked();
+        }
+        open_palette_with(text, window, &mut cx);
+        bring_the_palette_to(screen.palette_state, &takod, window, &mut cx);
+    }
+    picture_of(&mut cx, window.into())
+}
+
+fn refuse_the_shortcut(refusal: Refusal, cx: &mut HeadlessAppContext) {
+    let host = Rc::new(FakeHost::default());
+    host.refuses.set(Some(refusal));
+    cx.update(|cx| shortcut::start(host, "/Users/example/.tako".into(), cx));
+}
+
+fn open_workspace(
+    connector: Arc<dyn Connector>,
+    cx: &mut HeadlessAppContext,
+) -> WindowHandle<Workspace> {
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
@@ -529,127 +567,108 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         })
         .expect("can't open the headless window");
     cx.run_until_parked();
-    cx.update(|cx| window.update(cx, |workspace, _, cx| workspace.select(selection, cx)))
-        .expect("can't select in the window");
+    window
+}
+
+fn change_workspace(
+    window: WindowHandle<Workspace>,
+    cx: &mut HeadlessAppContext,
+    change: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>),
+) {
+    cx.update(|cx| window.update(cx, change))
+        .expect("can't change the workspace");
     cx.run_until_parked();
-    if let Some(arm) = card {
-        let arm = ArmId(arm.to_string());
-        cx.update(|cx| {
-            window.update(cx, |workspace, _, cx| {
-                workspace
-                    .session_view()
-                    .update(cx, |view, cx| view.set_card(Some(arm), cx))
-            })
-        })
-        .expect("can't open the card");
-        cx.run_until_parked();
+}
+
+fn change_palette(
+    workspace: &Workspace,
+    cx: &mut Context<Workspace>,
+    change: impl FnOnce(&mut PaletteView, &mut Context<PaletteView>),
+) {
+    if let Some(palette) = workspace.palette() {
+        palette.update(cx, change);
     }
-    if prompted != Prompted::No {
-        takod.notify_app(method::PERMISSION_ASKED, Some(sample_asked()));
-        cx.run_until_parked();
-        cx.update(|cx| {
-            window.update(cx, |workspace, window, cx| {
-                workspace.session_view().update(cx, |view, cx| {
-                    view.pick(Target::Arm(ArmId(SAMPLE_ASKER.to_string())), cx);
-                    if prompted == Prompted::AlwaysAllow {
-                        view.open_rule_editor(
-                            PermissionId(SAMPLE_PERMISSION.to_string()),
-                            window,
-                            cx,
-                        );
-                    }
-                })
-            })
+}
+
+fn open_the_card_of(
+    arm: &'static str,
+    window: WindowHandle<Workspace>,
+    cx: &mut HeadlessAppContext,
+) {
+    let arm = ArmId(arm.to_string());
+    change_workspace(window, cx, |workspace, _, cx| {
+        workspace
+            .session_view()
+            .update(cx, |view, cx| view.set_card(Some(arm), cx))
+    });
+}
+
+fn ask_for_permission(
+    prompted: Prompted,
+    takod: &FakeTakod,
+    window: WindowHandle<Workspace>,
+    cx: &mut HeadlessAppContext,
+) {
+    takod.notify_app(method::PERMISSION_ASKED, Some(sample_asked()));
+    cx.run_until_parked();
+    change_workspace(window, cx, |workspace, window, cx| {
+        workspace.session_view().update(cx, |view, cx| {
+            view.pick(Target::Arm(ArmId(SAMPLE_ASKER.to_string())), cx);
+            if prompted == Prompted::AlwaysAllow {
+                view.open_rule_editor(PermissionId(SAMPLE_PERMISSION.to_string()), window, cx);
+            }
         })
-        .expect("can't open the prompt");
-        cx.run_until_parked();
-    }
-    if opens_log {
-        cx.update(|cx| {
-            window.update(cx, |workspace, _, cx| {
-                workspace
-                    .session_view()
-                    .update(cx, |view, cx| view.toggle_log(cx))
-            })
+    });
+}
+
+fn open_the_folder_menu(
+    more_folders: &[&str],
+    rows_down: usize,
+    window: WindowHandle<Workspace>,
+    cx: &mut HeadlessAppContext,
+) {
+    change_workspace(window, cx, |workspace, window, cx| {
+        workspace.new_session_view().update(cx, |view, cx| {
+            for name in more_folders {
+                view.toggle_folder(&sample_folder(name), cx);
+            }
+            view.open_menu(window, cx);
         })
-        .expect("can't open the log");
-        cx.run_until_parked();
+    });
+    for _ in 0..rows_down {
+        change_workspace(window, cx, |_, window, cx| {
+            window.dispatch_action(Box::new(SelectNext), cx)
+        });
     }
-    if !typed.is_empty() {
-        cx.update(|cx| {
-            window.update(cx, |workspace, window, cx| {
-                workspace
-                    .new_session_view()
-                    .update(cx, |view, cx| view.type_text(typed, window, cx))
-            })
-        })
-        .expect("can't type in the composer");
-        cx.run_until_parked();
-    }
-    if let Some(more_folders) = folder_menu {
-        cx.update(|cx| {
-            window.update(cx, |workspace, window, cx| {
-                workspace.new_session_view().update(cx, |view, cx| {
-                    for name in more_folders {
-                        view.toggle_folder(&sample_folder(name), cx);
-                    }
-                    view.open_menu(window, cx);
-                })
-            })
-        })
-        .expect("can't open the folder menu");
-        cx.run_until_parked();
-        for _ in 0..rows_down {
-            cx.update(|cx| {
-                window.update(cx, |_, window, cx| {
-                    window.dispatch_action(Box::new(SelectNext), cx)
-                })
-            })
-            .expect("can't go down in the folder menu");
-            cx.run_until_parked();
-        }
-    }
-    if let Some(text) = palette {
-        if palette_state == PaletteState::TakodDown {
-            fake.reachable.store(false, Ordering::SeqCst);
-            takod.close();
-            cx.run_until_parked();
-        }
-        open_palette_with(text, window, &mut cx);
-        if palette_state == PaletteState::FolderGone {
+}
+
+fn bring_the_palette_to(
+    state: PaletteState,
+    takod: &FakeTakod,
+    window: WindowHandle<Workspace>,
+    cx: &mut HeadlessAppContext,
+) {
+    match state {
+        PaletteState::Open | PaletteState::TakodDown | PaletteState::ShortcutRefused(_) => {}
+        PaletteState::FolderGone => {
             let gone = RpcError::bad_folder(&sample_folder("sync-service"));
             takod.fail_with(method::SESSION_OPEN, gone);
-            cx.update(|cx| {
-                window.update(cx, |workspace, window, cx| {
-                    if let Some(palette) = workspace.palette() {
-                        palette.update(cx, |palette, cx| palette.pick(window, cx));
-                    }
-                })
-            })
-            .expect("can't pick the row");
-            cx.run_until_parked();
+            change_workspace(window, cx, |workspace, window, cx| {
+                change_palette(workspace, cx, |palette, cx| palette.pick(window, cx));
+            });
         }
-        if let PaletteState::ListsFolders(name) | PaletteState::PickedTheFolder(name) =
-            palette_state
-        {
-            cx.update(|cx| {
-                window.update(cx, |workspace, window, cx| {
-                    if let Some(palette) = workspace.palette() {
-                        palette.update(cx, |palette, cx| {
-                            palette.open_folder_list(window, cx);
-                            palette.type_text(name, window, cx);
-                            if matches!(palette_state, PaletteState::PickedTheFolder(_)) {
-                                palette.pick(window, cx);
-                            }
-                        });
+        PaletteState::ListsFolders(name) | PaletteState::PickedTheFolder(name) => {
+            change_workspace(window, cx, |workspace, window, cx| {
+                change_palette(workspace, cx, |palette, cx| {
+                    palette.open_folder_list(window, cx);
+                    palette.type_text(name, window, cx);
+                    if matches!(state, PaletteState::PickedTheFolder(_)) {
+                        palette.pick(window, cx);
                     }
-                })
-            })
-            .expect("can't open the folder list");
-            cx.run_until_parked();
+                });
+            });
         }
     }
-    picture_of(&mut cx, window.into())
 }
 
 fn picture_of(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> Picture {
@@ -668,16 +687,12 @@ fn open_palette_with(
     window: WindowHandle<Workspace>,
     cx: &mut HeadlessAppContext,
 ) {
-    cx.update(|cx| {
-        window.update(cx, |workspace, window, cx| {
-            workspace.toggle_palette(window, cx);
-            if let Some(palette) = workspace.palette() {
-                palette.update(cx, |palette, cx| palette.type_text(text, window, cx));
-            }
-        })
-    })
-    .expect("can't open the palette");
-    cx.run_until_parked();
+    change_workspace(window, cx, |workspace, window, cx| {
+        workspace.toggle_palette(window, cx);
+        change_palette(workspace, cx, |palette, cx| {
+            palette.type_text(text, window, cx)
+        });
+    });
 }
 
 fn render_both(name: &str, screen: Screen) -> Picture {

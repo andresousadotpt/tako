@@ -10,8 +10,7 @@ use gpui::{
     actions, div, px,
 };
 use gpui_base::ElementExt;
-use gpui_component::Size;
-use gpui_component::input::{Escape, InputEvent, Textarea, TextareaState};
+use gpui_component::input::{Escape, InputEvent, TextareaState};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::select::{SelectEvent, SelectState};
 use jiff::tz::TimeZone;
@@ -39,14 +38,11 @@ use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
-use crate::main_area;
 use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
-use crate::model_picker::{self, ModelPicks, Picker};
-use crate::new_session::layout;
+use crate::model_picker::Picker;
 use crate::open_in_terminal::TerminalBox;
 use crate::palette::registry::OpenCode;
-use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
@@ -68,6 +64,8 @@ use crate::trust::round::Round;
 use crate::trust::stage::{self, Answer, Scene, Stage};
 use crate::{editor, loop_line, terminal_tab};
 
+mod composer_card;
+mod new_arm;
 mod top_bar;
 
 pub const THREAD_WIDTH: f32 = 600.;
@@ -75,7 +73,6 @@ const SIDE_PANE_WIDTH: f32 = 580.;
 const NARROW_WINDOW: f32 = 1_180.;
 const KEY_CONTEXT: &str = "SessionView";
 const TEXT_INPUT: &str = "Input";
-const BELOW_THE_COMPOSER: Pixels = px(32.);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -2056,121 +2053,6 @@ impl SessionView {
             .into_any_element()
     }
 
-    fn composer(
-        &mut self,
-        target: &Target,
-        window: &mut Window,
-        cx: &mut Context<SessionView>,
-    ) -> impl IntoElement {
-        let (placeholder, note, state) = self.composer_state(target, cx);
-        let anchor = self.menu_anchor(target, cx);
-        let picker = self
-            .live(cx)
-            .map(|live| self.model_picker(live.info(), self.connection.read(cx).your_model()))
-            .map(|picker| Picker {
-                is_off: state.is_read_only(),
-                ..picker
-            });
-        if self.placeholder != placeholder {
-            self.placeholder = placeholder.clone();
-            self.composer.update(cx, |composer, cx| {
-                composer.set_placeholder(placeholder, window, cx)
-            });
-        }
-        let message_card = self.message_card(target, cx);
-        let asks = message_card.is_some();
-        let input = Textarea::new(&self.composer)
-            .appearance(false)
-            .disabled(state.is_off())
-            .readonly(state.is_read_only());
-        let input = if asks {
-            input.text_role(TextRole::Body, cx)
-        } else {
-            input
-        };
-        let palette = cx.palette();
-        let is_read_only = state.is_read_only();
-        let border = if state == Composer::InItsCli {
-            hsla(palette.border_strong)
-        } else if asks {
-            hsla(palette.tako_blue)
-        } else if self.has_no_arms(cx) {
-            layout::composer_border(cx)
-        } else {
-            hsla(palette.border)
-        };
-        let subtle = hsla(palette.subtle);
-        let send_is_off = if state == Composer::InItsCli {
-            palette.fill
-        } else {
-            palette.border
-        };
-        let can_send = state.can_send() && !self.sending;
-        let on_send = {
-            let view = cx.entity().downgrade();
-            move |window: &mut Window, cx: &mut App| {
-                view.update(cx, |view, cx| view.send(window, cx)).ok();
-            }
-        };
-        let shows_the_review = self.review_card.read(cx).card(cx).is_some();
-        let review_card = shows_the_review.then(|| self.review_card.clone());
-        let push_trouble = self.push_trouble(cx);
-        let picks = ModelPicks::new(
-            cx.entity(),
-            SessionView::refresh_agents,
-            SessionView::pick_model,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .w_full()
-            .when(asks, |composer| composer.min_h_0())
-            .child(
-                composer::card(border, cx)
-                    .when(asks, |card| card.min_h_0())
-                    .when(is_read_only, |card| card.bg(subtle).shadow_none())
-                    .children(self.prompt_cards(target, cx))
-                    .children(review_card)
-                    .child(
-                        composer::body()
-                            .on_action(cx.listener(SessionView::escape))
-                            .when(asks, |composer| composer.min_h_0())
-                            .children(message_card)
-                            .child(
-                                composer::text_field(input, cx).when(asks, |notes| {
-                                    notes.mt(px(-6.) - Size::Medium.input_py())
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .children(picker.map(|picker| {
-                                        model_picker::render(picker, anchor, picks, cx)
-                                    }))
-                                    .child(composer::note(note, cx))
-                                    .child(
-                                        composer::send_button(can_send, on_send, cx)
-                                            .when(is_read_only, |send| send.bg(hsla(send_is_off))),
-                                    ),
-                            ),
-                    ),
-            )
-            .children(
-                self.composer_error
-                    .clone()
-                    .map(|error| composer::error("composer-error", error, cx)),
-            )
-            .children(push_trouble.map(|error| composer::error("push-error", error, cx)))
-            .children(
-                self.model_error
-                    .clone()
-                    .map(|error| composer::error("model-error", error, cx)),
-            )
-    }
-
     fn prompt_cards(&self, target: &Target, cx: &Context<SessionView>) -> Vec<AnyElement> {
         let (Target::Arm(arm), Some(session)) = (target, self.session.as_ref()) else {
             return Vec::new();
@@ -2396,92 +2278,6 @@ impl SessionView {
     fn has_no_arms(&self, cx: &App) -> bool {
         self.live(cx)
             .is_some_and(|live| live.info().arms.is_empty())
-    }
-
-    fn new_arm_layout(
-        &mut self,
-        info: &SessionInfo,
-        target: &Target,
-        window: &mut Window,
-        cx: &mut Context<SessionView>,
-    ) -> AnyElement {
-        let names: Vec<String> = info
-            .folders
-            .iter()
-            .filter_map(|folder| folder.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect();
-        if self.first_message(target, cx).is_none() && info.arms.is_empty() {
-            let composer = self.composer(target, window, cx).into_any_element();
-            return layout::title_and_composer(labels::new_session_folders(&names), composer, cx)
-                .debug_selector(|| "new-arm-state".to_string())
-                .into_any_element();
-        }
-        let arms_row = self.arms_row(cx.entity().downgrade(), cx);
-        let view = cx.entity().downgrade();
-        let message = self.first_message(target, cx);
-        let asks = message.is_some();
-        let removed = message.and_then(|message| message_card::removed_note(message, cx));
-        let (title, subtitle, width, gap) = match message {
-            Some(_) => (
-                ASK_AN_AGENT,
-                labels::ASK_SUBTITLE.to_string(),
-                message_card::WIDTH,
-                17.,
-            ),
-            None => (
-                labels::WHAT_ARE_WE_WORKING_ON,
-                labels::session_folders(&names),
-                layout::WIDTH,
-                24.,
-            ),
-        };
-        div()
-            .debug_selector(|| "new-arm-state".to_string())
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .items_center()
-            .map(|state| match message {
-                Some(_) => state.relative().pt(px(40.)).pb(BELOW_THE_COMPOSER).px_8(),
-                None => state.justify_center().p_8(),
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(asks, |content| content.min_h_0())
-                    .items_center()
-                    .gap(px(gap))
-                    .w_full()
-                    .max_w(px(width))
-                    .child(main_area::hero(title, subtitle, cx))
-                    .children(arms_row)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .when(asks, |content| content.min_h_0())
-                            .gap(px(9.))
-                            .w_full()
-                            .children(removed.map(|note| div().flex().child(note)))
-                            .child(self.composer(target, window, cx)),
-                    ),
-            )
-            .when(asks, |state| {
-                state
-                    .child(div().absolute().top_0().bottom(BELOW_THE_COMPOSER))
-                    .on_children_prepainted(move |children, _, cx| {
-                        let [content, room] = children.as_slice() else {
-                            return;
-                        };
-                        let room_below = room.bottom() - content.bottom();
-                        view.update(cx, |view, cx| view.fit_message_card(room_below, cx))
-                            .ok();
-                    })
-            })
-            .into_any_element()
     }
 
     fn composer_state(

@@ -1,11 +1,10 @@
 use std::collections::HashMap;
-use std::fmt::Write;
 use std::ops::Range;
 
 use gpui::SharedString;
 use gpui_component::diff::{DiffFile, DiffLinePosition, DiffSide as ViewSide};
 use jiff::Timestamp;
-use tako_protocol::diff::{ChangedWords, FileDiff, NoText};
+use tako_protocol::diff::{ChangedWords, FileDiff, NoText, quoted_name};
 use tako_protocol::task::DiffSide;
 
 const HUNK: &str = "@@ ";
@@ -121,8 +120,8 @@ fn modes_of(patch: &str) -> Option<Modes> {
 }
 
 fn parse(key: &str, hunks: &str) -> Result<DiffFile, String> {
-    let old = quoted("a/", key);
-    let new = quoted("b/", key);
+    let old = quoted_name("a/", key);
+    let new = quoted_name("b/", key);
     let mut patch = format!("diff --git {old} {new}\n");
     if !hunks.is_empty() {
         patch.push_str(&format!("--- {old}\n+++ {new}\n{hunks}"));
@@ -131,24 +130,6 @@ fn parse(key: &str, hunks: &str) -> Result<DiffFile, String> {
         .map_err(|error| error.to_string())?
         .pop()
         .ok_or_else(|| "The patch has no file.".to_string())
-}
-
-fn quoted(prefix: &str, name: &str) -> String {
-    let mut quoted = format!("\"{prefix}");
-    for letter in name.chars() {
-        match letter {
-            '"' | '\\' => {
-                quoted.push('\\');
-                quoted.push(letter);
-            }
-            letter if letter.is_ascii_control() => {
-                write!(quoted, "\\{:03o}", letter as u32).unwrap_or_default();
-            }
-            letter => quoted.push(letter),
-        }
-    }
-    quoted.push('"');
-    quoted
 }
 
 fn changed_rows(key: &SharedString, hunks: &str, words: &[ChangedWords]) -> Vec<ChangedRow> {

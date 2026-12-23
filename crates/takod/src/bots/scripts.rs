@@ -36,7 +36,7 @@ pub fn read(protect: &Protect, slots: &Slots) -> Result<Scripts, String> {
                 {
                     match script_path(value, slots.home) {
                         Ok(path) => {
-                            found.insert(real_path(&path));
+                            found.insert(real_path_or_real_parent(&path));
                         }
                         Err(reason) => skipped.push(skip(&file, at, reason.to_string())),
                     }
@@ -121,7 +121,7 @@ pub fn script_path(value: &Value, home: &Path) -> Result<PathBuf, &'static str> 
     }
 }
 
-fn real_path(path: &Path) -> PathBuf {
+fn real_path_or_real_parent(path: &Path) -> PathBuf {
     if let Ok(real) = fs::canonicalize(path) {
         return real;
     }
