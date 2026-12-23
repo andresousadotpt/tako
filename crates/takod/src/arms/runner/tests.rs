@@ -3,7 +3,9 @@ use std::fs;
 
 use agent_client_protocol::v1::schema::StopReason;
 use tako_protocol::Message;
+use tako_protocol::task::{Plan, PlanState};
 use tako_protocol::types::ClientKind;
+use tako_testkit::sample_task;
 
 use super::*;
 use crate::config::Config;
@@ -223,6 +225,23 @@ async fn an_error_that_ended_the_turn_isnt_read_twice() {
     runner.crashed().await;
     assert_eq!(agent.notified(), [method::ARM_FAILED]);
     assert_eq!(agent.saved_queue(), [going_on()]);
+}
+
+#[tokio::test]
+async fn a_plan_stops_when_the_agent_that_writes_it_exits() {
+    let agent = GoneAgent::new();
+    let task = tasks::add_task(&agent.daemon, &api(), "Add retry.").unwrap();
+    let mut plan = Plan {
+        state: PlanState::Writing,
+        revision: 0,
+        ..sample_task("plan-waiting").plan.unwrap()
+    };
+    plan.by.as_mut().unwrap().arm = codex();
+    tasks::set_plan(&agent.daemon, &api(), &task, plan).unwrap();
+    let runner = agent.runner(turn(true, false)).await;
+    runner.crashed().await;
+    let plan = agent.daemon.task(&api()).unwrap().plan.unwrap();
+    assert_eq!(plan.state, PlanState::Stopped);
 }
 
 fn going_on() -> QueuedPrompt {

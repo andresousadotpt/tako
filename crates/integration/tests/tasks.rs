@@ -200,6 +200,25 @@ fn go_approves_the_plan_you_saw_and_no_other() {
 }
 
 #[test]
+fn a_plan_nobody_writes_anymore_waits_once_you_use_its_steps() {
+    let text = fs::read_to_string(sample_task_path("plan-waiting")).unwrap();
+    let loaded = load_text(&text.replace(
+        "state: waiting\n    revision",
+        "state: writing\n    revision",
+    ));
+    let stopped = loaded.plan();
+    assert_eq!(stopped.state, PlanState::Stopped);
+    assert_eq!(loaded.listed(), (SessionState::Done, None));
+    loaded.change(PlanChange::UseSteps);
+    assert_eq!(
+        loaded.next_state(),
+        (SessionState::NeedsYou, Some(WaitsFor::Plan))
+    );
+    assert_eq!(loaded.plan().state, PlanState::Waiting);
+    assert_eq!(loaded.plan().steps, stopped.steps);
+}
+
+#[test]
 fn a_step_that_started_stays_and_the_next_one_changes() {
     let loaded = load("plan-running");
     let skip = |name: &str| PlanChange::Skip { step: step(name) };

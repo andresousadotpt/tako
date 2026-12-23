@@ -195,7 +195,7 @@ compares:
 
 | Field      | What                                                                                                                                                                                             |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `state`    | `writing`: an arm still writes it. `waiting`: it waits for you. `approved`: you pressed **Go**                                                                                                   |
+| `state`    | `writing`: an arm still writes it. `stopped`: that arm ended before the plan was done. `waiting`: it waits for you. `approved`: you pressed **Go**                                               |
 | `revision` | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                              |
 | `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                           |
 | `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                           |
@@ -256,24 +256,25 @@ New messages:
 
 `change` has a `kind`:
 
-| `kind`    | Fields                  | What it does                                                  |
-| --------- | ----------------------- | ------------------------------------------------------------- |
-| `add`     | `text`, `repo`, `after` | Adds a step after the step `after`, or first when it's `null` |
-| `edit`    | `step`, `text`, `repo`  | Changes its text and its repo                                 |
-| `move`    | `step`, `after`         | Moves it                                                      |
-| `skip`    | `step`                  | Leaves it in the plan, marked. No arm runs it                 |
-| `restore` | `step`                  | Brings back a step you skipped                                |
+| `kind`      | Fields                  | What it does                                                               |
+| ----------- | ----------------------- | -------------------------------------------------------------------------- |
+| `add`       | `text`, `repo`, `after` | Adds a step after the step `after`, or first when it's `null`              |
+| `edit`      | `step`, `text`, `repo`  | Changes its text and its repo                                              |
+| `move`      | `step`, `after`         | Moves it                                                                   |
+| `skip`      | `step`                  | Leaves it in the plan, marked. No arm runs it                              |
+| `restore`   | `step`                  | Brings back a step you skipped                                             |
+| `use_steps` |                         | Makes a [stopped plan](#a-stopped-plan) wait for you with the steps it has |
 
-- **You can change a step until it starts,** before **Go** and after. While an arm still writes the plan, you can't: the arm's next steps would replace your change.
+- **You can change a step until it starts,** before **Go** and after. While an arm still writes the plan, you can't: the arm's next steps would replace your change. A [stopped plan](#a-stopped-plan) takes only `add` and `use_steps`.
 - **No step moves above one that has started,** and none is added there. A skipped step that comes back keeps its place, even above one that has started. It runs next.
 - **`changed` stays** when you skip or restore a step, or drop it where it was.
 - **#47 adds its own kinds** here for the intent, the area, the stakes, the loop, the arms, and the models. So every change to a plan goes one way, and `task.start` carries none.
 
-| Code     | Name           | When                                                                                                                                               | `data`                                           |
-| -------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `-32004` | Not found      | The session, task, step, or compare doesn't exist                                                                                                  | `kind`, `id`                                     |
-| `-32602` | Invalid params | An empty `text`, a `repo` that isn't in the session, an `after` that is the step itself, or no step left to run                                    | `field`: `text`, `repo`, `after`, or `steps`     |
-| `-32023` | Plan changed   | New. The step has started, `revision` is old, or the plan's state doesn't allow it: **Go** needs `waiting`, a change needs `waiting` or `approved` | `reason`: `step_started`, `revision`, or `state` |
+| Code     | Name           | When                                                                                                                                                                                                                             | `data`                                           |
+| -------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `-32004` | Not found      | The session, task, step, or compare doesn't exist                                                                                                                                                                                | `kind`, `id`                                     |
+| `-32602` | Invalid params | An empty `text`, a `repo` that isn't in the session, an `after` that is the step itself, or no step to run                                                                                                                       | `field`: `text`, `repo`, `after`, or `steps`     |
+| `-32023` | Plan changed   | New. The step has started, `revision` is old, or the plan's state doesn't allow it: **Go** needs `waiting`, `use_steps` needs `stopped`, `add` needs any state but `writing`, and the other changes need `waiting` or `approved` | `reason`: `step_started`, `revision`, or `state` |
 
 `-32022` belongs to [TDD 0010](0010-ask-an-agent.md#interfaces). If another TDD takes `-32023` first, this one takes the next free code.
 
@@ -281,16 +282,33 @@ New messages:
 
 #### For the loops
 
-`takod`'s task store has four functions for later issues. Each one redacts, saves, and sends `task.changed`. The store sets the IDs of tasks and compares, and the plan's `revision`. The last three get `-32004` for a task that isn't the newest one.
+`takod`'s task store has four functions for later issues. Each one redacts, saves, and sends `task.changed`. The store sets the IDs of tasks and compares, and raises the plan's `revision`. The last three get `-32004` for a task that isn't the newest one.
 
-| Function                               | Who calls it                                                                       |
-| -------------------------------------- | ---------------------------------------------------------------------------------- |
-| `add_task(session, prompt)`            | #47, for a new prompt. It closes the last task's open compares, and returns the ID |
-| `set_plan(session, task, plan)`        | #47 for the loop and arms, #43 for the Splitter's steps                            |
-| `set_step(session, task, step, state)` | #43, as arms start and finish a step                                               |
-| `add_compare(session, task, compare)`  | #53, only after your guess is in, so the result never leaks. Returns the ID        |
+| Function                               | Who calls it                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| `add_task(session, prompt)`            | #47, for a new prompt. It closes the last task's open compares, and returns the ID  |
+| `set_plan(session, task, plan)`        | #47 for the loop and arms, #43 for the Splitter's steps. Returns the new `revision` |
+| `set_step(session, task, step, state)` | #43, as arms start and finish a step                                                |
+| `add_compare(session, task, compare)`  | #53, only after your guess is in, so the result never leaks. Returns the ID         |
+
+`set_plan` takes the `revision` the caller last saw, or 0 for the first plan. If the plan changed since, it gets `-32023` with `revision`, and nothing changes. So an arm can't write over a change of yours.
 
 The runner takes the next `waiting` step from the store each time. So a step you skip or move mid-run counts at once.
+
+#### A stopped plan
+
+A plan is `stopped` when the arm in `by` ended before the plan was done. `takod` sets it when that arm stops, fails, or restarts. It also does when it loads a plan that was `writing`, because nothing writes it after a restart. The plan keeps the steps it has, and its `revision` goes up.
+
+There are three ways out:
+
+| You press           | What happens                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Use these steps** | `task.change_plan` with `use_steps`. The plan waits for you with the steps it has                                                               |
+| **+ Step**          | `task.change_plan` with `add`. The plan waits for you, with your step in it. If the arm wrote no step, `by` becomes `null`: the steps are yours |
+| **Try again**       | #43 starts a new Splitter. The old steps stay until its first `set_plan` replaces them. If it can't start, you lose nothing                     |
+
+- **While an arm still writes,** `takod` refuses all of them.
+- **A late step** from the arm that ended never lands: it comes with an old `revision`, so `set_plan` refuses it.
 
 The diff story needs the order of the repos ([TDD 0011](0011-git.md#across-repos)). `Plan::repo_order` returns it: each repo once, in the order of the steps that aren't skipped. A step for every repo names none, so it adds none.
 

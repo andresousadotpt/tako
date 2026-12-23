@@ -250,6 +250,10 @@ impl Daemon {
         Some(task)
     }
 
+    pub(crate) fn with_tasks<T>(&self, read: impl FnOnce(&Tasks) -> T) -> T {
+        read(&self.shared().tasks)
+    }
+
     pub(crate) fn change_tasks<T>(
         &self,
         session: &SessionId,

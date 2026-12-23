@@ -8,6 +8,7 @@ use crate::arms::queued::QueuedPrompt;
 use crate::arms::{self, Commands, Failed, Restored};
 use crate::session_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::tasks;
 
 #[derive(Debug, Default)]
 pub struct WayBack {
@@ -89,15 +90,19 @@ impl Daemon {
         way_back: WayBack,
         failure: Option<&ArmFailed>,
     ) -> (Failed, Option<SessionFile>) {
-        let mut shared = self.shared();
-        let ended = self.arms.fail(arm, way_back.retry).unwrap_or_default();
-        let changed = shared.sessions.change_arm(arm, |record| {
-            record.queue.clone_from(&ended.queue);
-            record.failure = failure.cloned();
-            if way_back.loses_agent_session {
-                record.agent_session = None;
-            }
-        });
+        let (ended, changed) = {
+            let mut shared = self.shared();
+            let ended = self.arms.fail(arm, way_back.retry).unwrap_or_default();
+            let changed = shared.sessions.change_arm(arm, |record| {
+                record.queue.clone_from(&ended.queue);
+                record.failure = failure.cloned();
+                if way_back.loses_agent_session {
+                    record.agent_session = None;
+                }
+            });
+            (ended, changed)
+        };
+        tasks::arm_ended(self, arm);
         (ended, changed)
     }
 

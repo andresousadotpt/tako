@@ -7,10 +7,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
+use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    Compare, CompareId, CompareOutcome, CompareState, Plan, PlanChange, PlanState, StepId,
-    StepState, Task, TaskId,
+    Compare, CompareId, CompareOutcome, CompareState, Plan, PlanChange, PlanChangedReason,
+    PlanState, StepId, StepState, Task, TaskId,
 };
 use tako_protocol::types::{SessionId, WaitsFor};
 
@@ -44,7 +45,13 @@ impl Tasks {
             .iter()
             .filter_map(|session| {
                 let number = file::newest_number(&self.folder, session)?;
-                let task = file::read(&self.folder, session, number);
+                let mut task = file::read(&self.folder, session, number);
+                if let Some(plan) = task.as_mut().and_then(|task| task.plan.as_mut())
+                    && change::stop_writing(plan)
+                    && let Some(task) = &task
+                {
+                    file::write(&self.folder, task, number);
+                }
                 Some((session.clone(), Newest { number, task }))
             })
             .collect();
@@ -52,6 +59,13 @@ impl Tasks {
 
     pub(crate) fn get(&self, session: &SessionId) -> Option<&Task> {
         self.newest.get(session)?.task.as_ref()
+    }
+
+    fn written_by(&self, arm: &ArmId) -> Option<(SessionId, TaskId)> {
+        self.newest.iter().find_map(|(session, newest)| {
+            let task = newest.task.as_ref()?;
+            is_written_by(task.plan.as_ref()?, arm).then(|| (session.clone(), task.task.clone()))
+        })
     }
 
     pub(crate) fn waits(&self) -> impl Iterator<Item = (&SessionId, WaitsFor)> {
@@ -122,15 +136,34 @@ pub fn set_plan(
     session: &SessionId,
     task: &TaskId,
     plan: Plan,
-) -> Result<(), RpcError> {
+) -> Result<u32, RpcError> {
     change_task(daemon, session, task, |task| {
         let last_revision = task.plan.as_ref().map_or(0, |plan| plan.revision);
-        task.plan = Some(Plan {
-            revision: last_revision + 1,
-            ..plan
-        });
+        if plan.revision != last_revision {
+            return Err(RpcError::plan_changed(PlanChangedReason::Revision));
+        }
+        let revision = last_revision + 1;
+        task.plan = Some(Plan { revision, ..plan });
+        Ok(revision)
+    })
+}
+
+pub(crate) fn arm_ended(daemon: &Daemon, arm: &ArmId) {
+    let Some((session, task)) = daemon.with_tasks(|tasks| tasks.written_by(arm)) else {
+        return;
+    };
+    change_task(daemon, &session, &task, |task| {
+        let plan = change::plan_of(task)?;
+        if !is_written_by(plan, arm) || !change::stop_writing(plan) {
+            return Err(RpcError::plan_changed(PlanChangedReason::State));
+        }
         Ok(())
     })
+    .ok();
+}
+
+fn is_written_by(plan: &Plan, arm: &ArmId) -> bool {
+    plan.state == PlanState::Writing && plan.by.as_ref().is_some_and(|by| by.arm == *arm)
 }
 
 pub fn set_step(
@@ -275,6 +308,17 @@ mod tests {
         SessionId("retry".to_string())
     }
 
+    fn sample_plan() -> Plan {
+        Plan {
+            revision: 0,
+            ..sample_task("plan-waiting").plan.unwrap()
+        }
+    }
+
+    fn splitter() -> ArmId {
+        sample_plan().by.unwrap().arm
+    }
+
     fn daemon_in(home: &Path) -> (Daemon, UnboundedReceiver<Vec<u8>>) {
         let daemon = Daemon::new(Config::new(home.to_path_buf()));
         daemon.load_sessions();
@@ -333,9 +377,37 @@ mod tests {
 
         fn add_with_plan(&self) -> TaskId {
             let task = self.add("Add retry.");
-            let plan = sample_task("plan-waiting").plan.unwrap();
-            set_plan(&self.daemon, &retry(), &task, plan).unwrap();
+            set_plan(&self.daemon, &retry(), &task, sample_plan()).unwrap();
             task
+        }
+
+        fn add_with_steps_so_far(&self) -> (TaskId, Plan) {
+            let task = self.add("Add retry.");
+            let writing = Plan {
+                state: PlanState::Writing,
+                ..sample_plan()
+            };
+            let revision = set_plan(&self.daemon, &retry(), &task, writing.clone()).unwrap();
+            let next = Plan {
+                revision,
+                ..writing
+            };
+            (task, next)
+        }
+
+        fn plan(&self) -> Plan {
+            self.task().plan.expect("no plan")
+        }
+
+        fn change_plan(&self, task: &TaskId, change: PlanChange) {
+            change_plan(&self.daemon, &retry(), task, change).unwrap();
+        }
+
+        fn is_refused(&self, task: &TaskId, late: Plan) -> bool {
+            let before = self.plan();
+            let error = set_plan(&self.daemon, &retry(), task, late).unwrap_err();
+            let data: PlanChangedData = error.data_as().unwrap();
+            data.reason == PlanChangedReason::Revision && self.plan() == before
         }
 
         fn add_compare(&self, task: &TaskId) -> CompareId {
@@ -363,15 +435,105 @@ mod tests {
         fixture.add("Add retry.");
         fixture.forget_notifications();
         let task = fixture.task().task;
-        let plan = sample_task("plan-waiting").plan.unwrap();
-        set_plan(&fixture.daemon, &retry(), &task, plan.clone()).unwrap();
+        set_plan(&fixture.daemon, &retry(), &task, sample_plan()).unwrap();
         let changed: TaskChanged = fixture.next_as(method::TASK_CHANGED);
         assert_eq!(changed.task.plan.unwrap().revision, 1);
         let state: SessionStateChanged = fixture.next_as(method::SESSION_STATE);
         assert_eq!(state.state, SessionState::NeedsYou);
         assert_eq!(state.waits_for, Some(WaitsFor::Plan));
-        set_plan(&fixture.daemon, &retry(), &task, plan).unwrap();
-        assert_eq!(fixture.task().plan.unwrap().revision, 2);
+        let next = Plan {
+            revision: 1,
+            ..sample_plan()
+        };
+        assert_eq!(set_plan(&fixture.daemon, &retry(), &task, next).unwrap(), 2);
+        assert_eq!(fixture.plan().revision, 2);
+    }
+
+    #[test]
+    fn a_plan_stops_when_its_arm_ends() {
+        let mut fixture = fixture();
+        let (_, _) = fixture.add_with_steps_so_far();
+        fixture.forget_notifications();
+        arm_ended(&fixture.daemon, &ArmId("reader-1".to_string()));
+        assert_eq!(fixture.next(), None);
+        arm_ended(&fixture.daemon, &splitter());
+        let changed: TaskChanged = fixture.next_as(method::TASK_CHANGED);
+        let plan = changed.task.plan.unwrap();
+        assert_eq!(plan.state, PlanState::Stopped);
+        assert_eq!(plan.steps, sample_plan().steps);
+        fixture.forget_notifications();
+        arm_ended(&fixture.daemon, &splitter());
+        assert_eq!(fixture.next(), None);
+    }
+
+    #[test]
+    fn a_plan_that_waits_stays_when_its_arm_ends() {
+        let fixture = fixture();
+        fixture.add_with_plan();
+        let before = fixture.plan();
+        arm_ended(&fixture.daemon, &splitter());
+        assert_eq!(fixture.plan(), before);
+    }
+
+    #[test]
+    fn a_plan_that_was_being_written_is_stopped_after_a_restart() {
+        let first = fixture();
+        let (task, late) = first.add_with_steps_so_far();
+        let (daemon, app) = daemon_in(first.home.path());
+        let restarted = Fixture {
+            home: first.home,
+            daemon,
+            app,
+        };
+        assert_eq!(restarted.plan().state, PlanState::Stopped);
+        assert_eq!(restarted.plan().steps, sample_plan().steps);
+        assert!(restarted.file(1).contains("state: stopped"));
+        assert!(restarted.is_refused(&task, late));
+        restarted.change_plan(&task, PlanChange::UseSteps);
+        assert_eq!(restarted.plan().state, PlanState::Waiting);
+    }
+
+    #[test]
+    fn a_late_step_never_reaches_the_steps_you_use() {
+        let fixture = fixture();
+        let (task, late) = fixture.add_with_steps_so_far();
+        arm_ended(&fixture.daemon, &splitter());
+        assert!(fixture.is_refused(&task, late.clone()));
+        fixture.change_plan(&task, PlanChange::UseSteps);
+        assert!(fixture.is_refused(&task, late));
+    }
+
+    #[test]
+    fn a_late_step_never_reaches_the_step_you_add() {
+        let fixture = fixture();
+        let (task, late) = fixture.add_with_steps_so_far();
+        arm_ended(&fixture.daemon, &splitter());
+        let first = PlanChange::Add {
+            text: "Log each retry".to_string(),
+            repo: None,
+            after: None,
+        };
+        fixture.change_plan(&task, first);
+        assert_eq!(fixture.plan().state, PlanState::Waiting);
+        assert!(fixture.is_refused(&task, late));
+    }
+
+    #[test]
+    fn the_old_steps_stay_until_a_new_arm_writes_one() {
+        let fixture = fixture();
+        let (task, late) = fixture.add_with_steps_so_far();
+        arm_ended(&fixture.daemon, &splitter());
+        let mut by_a_new_arm = Plan {
+            revision: fixture.plan().revision,
+            ..late.clone()
+        };
+        by_a_new_arm.by.as_mut().unwrap().arm = ArmId("splitter-2".to_string());
+        by_a_new_arm.steps.truncate(1);
+        set_plan(&fixture.daemon, &retry(), &task, by_a_new_arm).unwrap();
+        assert_eq!(fixture.plan().steps.len(), 1);
+        assert!(fixture.is_refused(&task, late));
+        arm_ended(&fixture.daemon, &splitter());
+        assert_eq!(fixture.plan().state, PlanState::Writing);
     }
 
     #[test]

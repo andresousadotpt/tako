@@ -2188,6 +2188,10 @@ fn task_messages() -> Vec<(&'static str, String)> {
                 step: step_id("s2"),
             }),
         ),
+        (
+            "task-change-plan-use-steps-request",
+            change_plan(PlanChange::UseSteps),
+        ),
         ("task-change-plan-result", result(Empty {})),
         (
             "task-start-request",

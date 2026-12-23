@@ -50,6 +50,7 @@ use crate::mcp;
 use crate::mcp::asked::{self, Asker};
 use crate::mcp::entry::{SetupFor, TakoSetup};
 use crate::mcp::sign_in::Owner;
+use crate::tasks;
 use crate::trust_methods;
 
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
@@ -280,7 +281,9 @@ fn end_arm(daemon: &Arc<Daemon>, spec: &ArmSpec) {
 
 fn forget_arm(daemon: &Daemon, arm: &ArmId) -> bool {
     daemon.mcp().tokens().end_arm(arm);
-    daemon.arms().remove(arm)
+    let lets_others_go_on = daemon.arms().remove(arm);
+    tasks::arm_ended(daemon, arm);
+    lets_others_go_on
 }
 
 async fn set_up(

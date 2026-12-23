@@ -13,18 +13,43 @@ pub fn plan_of(task: &mut Task) -> Result<&mut Plan, RpcError> {
 }
 
 pub fn apply(plan: &mut Plan, change: PlanChange, repos: &[RepoId]) -> Result<(), RpcError> {
-    if plan.state == PlanState::Writing {
+    if !may_change(plan.state, &change) {
         return Err(RpcError::plan_changed(PlanChangedReason::State));
     }
+    let no_arm_wrote_a_step = plan.steps.is_empty();
     match change {
         PlanChange::Add { text, repo, after } => add(&mut plan.steps, &text, repo, after, repos),
         PlanChange::Edit { step, text, repo } => edit(&mut plan.steps, &step, &text, repo, repos),
         PlanChange::Move { step, after } => move_step(&mut plan.steps, &step, after),
         PlanChange::Skip { step } => set_state(&mut plan.steps, &step, StepState::Skipped),
         PlanChange::Restore { step } => set_state(&mut plan.steps, &step, StepState::Waiting),
+        PlanChange::UseSteps => check_has_steps(&plan.steps),
     }?;
+    if plan.state == PlanState::Stopped {
+        plan.state = PlanState::Waiting;
+    }
+    if no_arm_wrote_a_step {
+        plan.by = None;
+    }
     plan.revision += 1;
     Ok(())
+}
+
+fn may_change(state: PlanState, change: &PlanChange) -> bool {
+    match state {
+        PlanState::Writing => false,
+        PlanState::Stopped => matches!(change, PlanChange::UseSteps | PlanChange::Add { .. }),
+        PlanState::Waiting | PlanState::Approved => *change != PlanChange::UseSteps,
+    }
+}
+
+pub fn stop_writing(plan: &mut Plan) -> bool {
+    if plan.state != PlanState::Writing {
+        return false;
+    }
+    plan.state = PlanState::Stopped;
+    plan.revision += 1;
+    true
 }
 
 pub fn approve(plan: &mut Plan, revision: u32) -> Result<(), RpcError> {
@@ -106,6 +131,13 @@ fn move_step(steps: &mut Vec<Step>, step: &StepId, after: Option<StepId>) -> Res
 fn set_state(steps: &mut [Step], step: &StepId, state: StepState) -> Result<(), RpcError> {
     let position = position_to_change(steps, step)?;
     steps[position].state = state;
+    Ok(())
+}
+
+fn check_has_steps(steps: &[Step]) -> Result<(), RpcError> {
+    if steps.is_empty() {
+        return Err(RpcError::no_step_left());
+    }
     Ok(())
 }
 
@@ -440,8 +472,65 @@ mod tests {
     fn a_plan_an_arm_still_writes_takes_no_change() {
         let mut plan = sample_plan();
         plan.state = PlanState::Writing;
-        let error = change(&mut plan, edit_step("s1")).unwrap_err();
-        assert_eq!(reason(&error), PlanChangedReason::State);
+        for asked in [edit_step("s1"), add_after(None), PlanChange::UseSteps] {
+            let error = change(&mut plan, asked).unwrap_err();
+            assert_eq!(reason(&error), PlanChangedReason::State);
+        }
+    }
+
+    fn stopped_plan() -> Plan {
+        let mut plan = sample_plan();
+        plan.state = PlanState::Writing;
+        assert!(stop_writing(&mut plan));
+        plan
+    }
+
+    #[test]
+    fn only_a_plan_that_is_being_written_can_stop() {
+        let mut plan = sample_plan();
+        let first = plan.revision;
+        assert!(!stop_writing(&mut plan));
+        assert_eq!(plan, sample_plan());
+        let stopped = stopped_plan();
+        assert_eq!(
+            (stopped.state, stopped.revision),
+            (PlanState::Stopped, first + 1)
+        );
+    }
+
+    #[test]
+    fn a_stopped_plan_waits_for_you_with_the_steps_it_has() {
+        let mut plan = stopped_plan();
+        let (steps, revision) = (plan.steps.clone(), plan.revision);
+        change(&mut plan, PlanChange::UseSteps).unwrap();
+        assert_eq!(plan.state, PlanState::Waiting);
+        assert_eq!(plan.steps, steps);
+        assert_eq!(plan.revision, revision + 1);
+        let twice = change(&mut plan, PlanChange::UseSteps).unwrap_err();
+        assert_eq!(reason(&twice), PlanChangedReason::State);
+    }
+
+    #[test]
+    fn a_stopped_plan_with_no_step_waits_with_your_first_one() {
+        let mut plan = stopped_plan();
+        plan.steps.clear();
+        let error = change(&mut plan, PlanChange::UseSteps).unwrap_err();
+        assert_eq!(refused_field(&error), "steps");
+        assert_eq!(plan.state, PlanState::Stopped);
+        change(&mut plan, add_after(None)).unwrap();
+        assert_eq!(plan.state, PlanState::Waiting);
+        assert_eq!(plan.steps.len(), 1);
+        assert_eq!(plan.by, None);
+    }
+
+    #[test]
+    fn a_stopped_plan_takes_no_other_change_and_no_go() {
+        let mut plan = stopped_plan();
+        let edit = change(&mut plan, edit_step("s1")).unwrap_err();
+        assert_eq!(reason(&edit), PlanChangedReason::State);
+        let revision = plan.revision;
+        let go = approve(&mut plan, revision).unwrap_err();
+        assert_eq!(reason(&go), PlanChangedReason::State);
     }
 
     #[test]

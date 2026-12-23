@@ -45,6 +45,7 @@ pub struct Plan {
 #[serde(rename_all = "snake_case")]
 pub enum PlanState {
     Writing,
+    Stopped,
     Waiting,
     Approved,
 }
@@ -276,6 +277,7 @@ pub enum PlanChange {
     Restore {
         step: StepId,
     },
+    UseSteps,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
