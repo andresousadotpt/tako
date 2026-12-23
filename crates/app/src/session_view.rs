@@ -457,6 +457,33 @@ impl SessionView {
             .update(cx, |editor, cx| editor.open(file, window, cx));
     }
 
+    pub fn open_file_once_loaded(
+        &mut self,
+        file: OpenInEditor,
+        window: &Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        if self.live(cx).is_some() {
+            return self.open_file(file, window, cx);
+        }
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let loading = self.connection.update(cx, |connection, cx| {
+            connection.load_session(session.clone(), cx)
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let loaded = loading.await;
+            view.update_in(cx, |view, window, cx| {
+                if loaded.is_ok() && view.session.as_ref() == Some(&session) {
+                    view.open_file(file, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn shows_the_editor(&self, cx: &App) -> bool {
         self.editor.read(cx).is_open() && self.shows_the_side_pane(cx)
     }

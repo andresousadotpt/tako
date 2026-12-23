@@ -8,7 +8,7 @@ use gpui_kit_assets::IconName;
 use tako_protocol::types::SessionState;
 
 use crate::labels;
-use crate::palette::rows::{Group, Mark, Pick, Row};
+use crate::palette::rows::{Group, Mark, Note, Pick, Row};
 use crate::parts::button::shortcut_hint;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -30,6 +30,8 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::Session(session) => format!("palette-session-{session}"),
         Pick::Repo(folder) => format!("palette-repo-{}", folder.display()),
         Pick::Folder(folder) => format!("palette-folder-{}", folder.display()),
+        Pick::File(file) => format!("palette-file-{}", file.path.display()),
+        Pick::FilesLater => "palette-files-later".to_string(),
     }
 }
 
@@ -59,17 +61,22 @@ pub fn heading(label: SharedString, height: Pixels, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub fn no_match(text: String, cx: &App) -> AnyElement {
+pub fn note(note: &Note, cx: &App) -> AnyElement {
+    let palette = cx.palette();
+    let (selector, text, role, color) = match note {
+        Note::Info(text) => ("palette-note", text, TextRole::Body, palette.muted),
+        Note::Error(text) => ("palette-error-note", text, TextRole::Detail, palette.error),
+    };
     div()
-        .debug_selector(|| "palette-no-match".to_string())
+        .debug_selector(|| selector.to_string())
         .flex()
         .flex_none()
         .items_center()
         .h(ROW_HEIGHT)
         .px_3()
-        .text_role(TextRole::Body, cx)
-        .text_color(hsla(cx.palette().muted))
-        .child(div().min_w_0().truncate().child(text))
+        .text_role(role, cx)
+        .text_color(hsla(color))
+        .child(div().min_w_0().truncate().child(text.clone()))
         .into_any_element()
 }
 
@@ -116,15 +123,7 @@ fn fill_line(
         .gap(px(10.))
         .rounded(px(6.))
         .child(mark(&row.mark, row.waits, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_role(TextRole::Body, cx)
-                .text_color(hsla(text))
-                .child(row.title.clone()),
-        )
+        .child(title(row, cx).text_color(hsla(text)))
         .when(!row.badges.is_empty(), |line| {
             line.child(div().flex().flex_none().gap_1().children(badges(row, cx)))
         })
@@ -142,6 +141,15 @@ fn fill_line(
                 .flex_none()
                 .text_color(hsla(detail_color))
         }))
+}
+
+fn title(row: &Row, cx: &App) -> Div {
+    let title = div().flex_1().min_w_0().truncate().child(row.title.clone());
+    if matches!(row.pick, Pick::File(_)) {
+        title.text_ellipsis_start().text_role(TextRole::Mono, cx)
+    } else {
+        title.text_role(TextRole::Body, cx)
+    }
 }
 
 fn fill_card(

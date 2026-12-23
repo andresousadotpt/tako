@@ -901,9 +901,84 @@ fn preview_palette(name: &str, text: &'static str, palette_state: PaletteState) 
 fn palette_screens() {
     preview_palette("6-palette", SAMPLE_TASK, PaletteState::Open);
     preview_palette("43-palette-empty", "", PaletteState::Open);
-    preview_palette("44-palette-actions-files", "app", PaletteState::Open);
     preview_palette("45-palette-error", SAMPLE_TASK, PaletteState::FolderGone);
     preview_palette("47-palette-takod-down", "sync", PaletteState::TakodDown);
+}
+
+fn sample_found(files: &[(&str, &str)], failed: &[&str]) -> Value {
+    let files: Vec<Value> = files
+        .iter()
+        .map(|(folder, path)| {
+            json!({
+                "folder": sample_folder(folder),
+                "path": path,
+                "repo": format!("github.com/acme/{folder}"),
+            })
+        })
+        .collect();
+    let failed: Vec<PathBuf> = failed.iter().map(|name| sample_folder(name)).collect();
+    json!({"files": files, "failed": failed})
+}
+
+fn takod_that_finds_files() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let files = [
+        ("web", "src/App.tsx"),
+        ("web", "src/app/routes.tsx"),
+        ("sync-service", "src/sync/append.ts"),
+    ];
+    takod.set_reply(method::FILE_FIND, sample_found(&files, &[]));
+    takod
+}
+
+fn takod_that_cant_read_a_folder() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let files = [
+        ("sync-service", "src/sync/client.ts"),
+        ("sync-service", "src/sync/client.test.ts"),
+    ];
+    takod.set_reply(method::FILE_FIND, sample_found(&files, &["web"]));
+    takod
+}
+
+fn takod_that_still_walks_the_files() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.close_on(method::FILE_FIND);
+    takod
+}
+
+fn takod_that_cant_search_files() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    takod.time_out_on(method::FILE_FIND);
+    takod
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn palette_files_screens() {
+    let palette = |takod, text| Screen {
+        takod,
+        palette: Some(text),
+        ..Screen::session()
+    };
+    preview_screen(
+        "44-palette-actions-files",
+        "scale/44-palette-actions-files.png",
+        palette(takod_that_finds_files, "app"),
+    );
+    preview_screen(
+        "46-palette-files-error",
+        "scale/46-palette-files-error.png",
+        palette(takod_that_cant_read_a_folder, "client"),
+    );
+    render_both(
+        "palette-finding-files",
+        palette(takod_that_still_walks_the_files, "app"),
+    );
+    render_both(
+        "palette-cant-search-files",
+        palette(takod_that_cant_search_files, "app"),
+    );
 }
 
 fn takod_with_an_idle_session() -> Arc<FakeTakod> {

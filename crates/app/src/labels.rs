@@ -105,6 +105,8 @@ pub const DONE: &str = "Done";
 pub const SESSIONS: &str = "Sessions";
 pub const ACTIONS: &str = "Actions";
 pub const REPOS: &str = "Repos";
+pub const FINDING_FILES: &str = "Finding files…";
+pub const FILE_GONE: &str = "This file is gone";
 pub const WAITING_FOR_TAKOD: &str = "Waiting for takod…";
 pub const OPEN_A_SESSION_FIRST: &str = "Open a session first";
 pub const NO_ARM_IS_RUNNING: &str = "No arm is running";
@@ -489,6 +491,18 @@ pub fn cant_open(folder: &str, error: &CallError) -> String {
         }
         error => format!("tako can't open {folder}: {error}"),
     }
+}
+
+pub fn cant_search_files(error: &str) -> String {
+    format!("tako can't search files: {error}")
+}
+
+pub fn cant_read(folder: &str) -> String {
+    format!("tako can't read {folder}")
+}
+
+pub fn files_in(folders: &[String]) -> String {
+    format!("Files in {}", listed(folders))
 }
 
 pub fn new_session_with(task: &str) -> String {

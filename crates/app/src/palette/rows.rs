@@ -3,12 +3,14 @@ use std::path::{Path, PathBuf};
 
 use gpui::SharedString;
 use gpui_kit_assets::IconName;
+use tako_protocol::file::{FileFindResult, FoundFile};
 use tako_protocol::storage::ListedRepo;
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_search::rank;
 
 use crate::labels;
 use crate::pages::Page;
+use crate::palette::files::ShownFiles;
 use crate::palette::registry::{self, Now, PaletteAction};
 use crate::sessions;
 
@@ -23,6 +25,7 @@ pub struct Lists<'a> {
     pub home: Option<&'a Path>,
     pub linked: bool,
     pub folder: Option<&'a Path>,
+    pub files: &'a ShownFiles,
 }
 
 #[derive(Clone, Copy)]
@@ -46,6 +49,12 @@ pub struct NewTask {
     pub folder: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickedFile {
+    pub session: SessionId,
+    pub path: PathBuf,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     NewSession(NewTask),
@@ -54,6 +63,8 @@ pub enum Pick {
     Session(SessionId),
     Repo(PathBuf),
     Folder(PathBuf),
+    File(PickedFile),
+    FilesLater,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,13 +84,28 @@ pub struct Row {
     pub card: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    Info(String),
+    Error(String),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     pub heading: SharedString,
     pub rows: Vec<Row>,
+    pub notes: Vec<Note>,
 }
 
 impl Group {
+    fn of_rows(heading: impl Into<SharedString>, rows: Vec<Row>) -> Group {
+        Group {
+            heading: heading.into(),
+            rows,
+            notes: Vec::new(),
+        }
+    }
+
     fn waits(&self) -> bool {
         self.rows.iter().all(|row| row.waits)
     }
@@ -111,16 +137,20 @@ struct Matched {
 
 pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
     if query.trim().is_empty() {
-        nothing_typed(lists)
-    } else {
-        matching(query, lists)
+        return nothing_typed(lists);
     }
+    let mut groups = matching(query, lists);
+    groups.extend(files_group(lists));
+    groups
 }
 
 pub fn folders(query: &str, task: &str, lists: &Lists) -> Group {
+    let rows = folder_rows(query, lists.repos, lists.home);
+    let no_match = Note::Info(labels::no_folder_matches(query.trim()));
     Group {
         heading: labels::folder_for(task).into(),
-        rows: folder_rows(query, lists.repos, lists.home),
+        notes: rows.is_empty().then_some(no_match).into_iter().collect(),
+        rows,
     }
 }
 
@@ -166,10 +196,7 @@ fn nothing_typed(lists: &Lists) -> Vec<Group> {
         (labels::PAGES, pages),
     ]
     .into_iter()
-    .map(|(heading, rows)| Group {
-        heading: heading.into(),
-        rows,
-    })
+    .map(|(heading, rows)| Group::of_rows(heading, rows))
     .filter(|group| !group.rows.is_empty())
     .collect()
 }
@@ -211,10 +238,10 @@ fn matching(query: &str, lists: &Lists) -> Vec<Group> {
         .filter_map(|group| without(group, related.as_ref()));
     let mut groups: Vec<Group> = related.iter().cloned().chain(found).collect();
     let first = lists.linked && (is_a_task || groups.is_empty());
-    let new_session = Group {
-        heading: labels::NEW_SESSION.into(),
-        rows: vec![new_session_row(query.trim(), first, lists)],
-    };
+    let new_session = Group::of_rows(
+        labels::NEW_SESSION,
+        vec![new_session_row(query.trim(), first, lists)],
+    );
     let place = if first { 0 } else { groups.len() };
     groups.insert(place, new_session);
     groups
@@ -238,10 +265,7 @@ fn without(group: Group, shown: Option<&Group>) -> Option<Group> {
         .into_iter()
         .filter(|row| !is_shown(row))
         .collect();
-    (!rows.is_empty()).then_some(Group {
-        heading: group.heading,
-        rows,
-    })
+    (!rows.is_empty()).then(|| Group::of_rows(group.heading, rows))
 }
 
 fn related(words: &BTreeSet<String>, lists: &Lists) -> Group {
@@ -255,10 +279,7 @@ fn related(words: &BTreeSet<String>, lists: &Lists) -> Group {
         .take(ROWS_PER_GROUP)
         .map(|summary| session_row(summary, lists))
         .collect();
-    Group {
-        heading: labels::RELATED.into(),
-        rows,
-    }
+    Group::of_rows(labels::RELATED, rows)
 }
 
 fn words(text: &str) -> BTreeSet<String> {
@@ -301,10 +322,7 @@ fn best(query: &str, heading: &'static str, candidates: Vec<Candidate>) -> Optio
     rows.extend(rows_that_wait);
     rows.truncate(ROWS_PER_GROUP);
     Some(Matched {
-        group: Group {
-            heading: heading.into(),
-            rows,
-        },
+        group: Group::of_rows(heading, rows),
         score: score.or(waiting_score)?,
     })
 }
@@ -458,6 +476,104 @@ fn folder_row(folder: &Path, home: Option<&Path>) -> Row {
     }
 }
 
+fn files_group(lists: &Lists) -> Option<Group> {
+    let (rows, notes) = match lists.files {
+        ShownFiles::Nothing => return None,
+        ShownFiles::WaitForTakod { folders } => (vec![files_later_row(folders)], Vec::new()),
+        ShownFiles::Finding => (
+            Vec::new(),
+            vec![Note::Info(labels::FINDING_FILES.to_string())],
+        ),
+        ShownFiles::Failed(error) => (
+            Vec::new(),
+            vec![Note::Error(labels::cant_search_files(error))],
+        ),
+        ShownFiles::Found { session, found } => (
+            found
+                .files
+                .iter()
+                .map(|file| file_row(session, file))
+                .collect(),
+            unread_folders(found, lists.home),
+        ),
+    };
+    let has_something = !rows.is_empty() || !notes.is_empty();
+    has_something.then(|| Group {
+        heading: labels::FILES.into(),
+        rows,
+        notes,
+    })
+}
+
+fn unread_folders(found: &FileFindResult, home: Option<&Path>) -> Vec<Note> {
+    found
+        .failed
+        .iter()
+        .map(|folder| Note::Error(labels::cant_read(&labels::home_path(folder, home))))
+        .collect()
+}
+
+fn file_row(session: &SessionId, file: &FoundFile) -> Row {
+    let badge = match &file.repo {
+        Some(repo) => repo.0.clone(),
+        None => file.folder.display().to_string(),
+    };
+    Row {
+        pick: Pick::File(PickedFile {
+            session: session.clone(),
+            path: file.folder.join(&file.path),
+        }),
+        mark: Mark::Icon(IconName::Menu),
+        title: on_one_line(&file.path),
+        detail: Some(sessions::folder_name(&file.folder)),
+        badges: vec![badge],
+        waits: false,
+        card: false,
+    }
+}
+
+fn on_one_line(path: &Path) -> String {
+    path.to_string_lossy().replace(
+        char::is_control,
+        char::REPLACEMENT_CHARACTER.encode_utf8(&mut [0; 4]),
+    )
+}
+
+fn files_later_row(folders: &[PathBuf]) -> Row {
+    let names: Vec<String> = folders
+        .iter()
+        .map(|folder| sessions::folder_name(folder))
+        .collect();
+    Row {
+        pick: Pick::FilesLater,
+        mark: Mark::Icon(IconName::Menu),
+        title: labels::files_in(&names),
+        detail: Some(labels::WAITING_FOR_TAKOD.to_string()),
+        badges: Vec::new(),
+        waits: true,
+        card: false,
+    }
+}
+
+pub fn only_new_session_matches(groups: &[Group]) -> bool {
+    groups
+        .iter()
+        .flat_map(|group| &group.rows)
+        .filter(|row| !matches!(row.pick, Pick::File(_) | Pick::FilesLater))
+        .all(|row| matches!(row.pick, Pick::NewSession(_)))
+}
+
+pub fn file_your_text_names(query: &str, groups: &[Group]) -> Option<PickedFile> {
+    let one_word = query.split_whitespace().nth(1).is_none();
+    groups
+        .iter()
+        .flat_map(|group| &group.rows)
+        .find_map(|row| match &row.pick {
+            Pick::File(file) if one_word || has_every_word(&row.title, query) => Some(file.clone()),
+            _ => None,
+        })
+}
+
 fn urgency(state: SessionState) -> u8 {
     match state {
         SessionState::NeedsYou => 0,
@@ -517,6 +633,7 @@ mod tests {
             home: None,
             linked: true,
             folder: None,
+            files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
     }
@@ -718,6 +835,7 @@ mod tests {
                 home: None,
                 linked: true,
                 folder: None,
+                files: &ShownFiles::Nothing,
             };
             names_only_a_blocked_action(query, &lists)
         };
@@ -769,6 +887,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: Some(Path::new("/Users/example/code/api")),
+            files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
     }
@@ -808,6 +927,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: None,
+            files: &ShownFiles::Nothing,
         };
         folders(query, TASK, &lists)
     }
@@ -932,5 +1052,105 @@ mod tests {
         let row = &groups[1].rows[0];
         assert!(row.waits && !row.card && row.badges.is_empty());
         assert_eq!(row.detail.as_deref(), Some("Waiting for takod…"));
+    }
+
+    fn with_files(query: &str, files: &ShownFiles) -> Vec<Group> {
+        let lists = Lists {
+            now: &Now::default(),
+            sessions: &[],
+            asking: &BTreeMap::new(),
+            repos: &[],
+            home: Some(Path::new("/Users/example")),
+            linked: true,
+            folder: None,
+            files,
+        };
+        groups(query, &lists)
+    }
+
+    fn found(paths: &[&str], failed: &[&str]) -> ShownFiles {
+        let files = paths.iter().map(|path| FoundFile {
+            folder: PathBuf::from("/Users/example/code/web"),
+            path: PathBuf::from(path),
+            repo: None,
+        });
+        ShownFiles::Found {
+            session: SessionId("web".to_string()),
+            found: FileFindResult {
+                files: files.collect(),
+                failed: failed.iter().map(PathBuf::from).collect(),
+            },
+        }
+    }
+
+    #[test]
+    fn a_file_row_shows_its_path_and_its_folder() {
+        let groups = with_files("app", &found(&["src/App.tsx"], &[]));
+        let files = groups.last().unwrap();
+        assert_eq!(files.heading.as_ref(), "Files");
+        assert_eq!(shown(files), [("src/App.tsx", Some("web"), false)]);
+        assert_eq!(files.rows[0].badges, ["/Users/example/code/web"]);
+        assert_eq!(
+            files.rows[0].pick,
+            Pick::File(PickedFile {
+                session: SessionId("web".to_string()),
+                path: PathBuf::from("/Users/example/code/web/src/App.tsx"),
+            })
+        );
+    }
+
+    #[test]
+    fn files_dont_move_the_groups_above_them() {
+        for query in ["bots", "zzzz", TASK] {
+            let before = with_files(query, &ShownFiles::Nothing);
+            let mut after = with_files(query, &found(&["src/bots.ts"], &[]));
+            assert_eq!(after.pop().unwrap().heading.as_ref(), "Files");
+            assert_eq!(after, before);
+        }
+    }
+
+    #[test]
+    fn a_file_name_stays_on_one_line() {
+        let groups = with_files("app", &found(&["a\nb\u{1b}.ts"], &[]));
+        assert_eq!(titles(groups.last().unwrap()), ["a\u{fffd}b\u{fffd}.ts"]);
+    }
+
+    #[test]
+    fn the_files_group_says_what_it_waits_for_or_what_failed() {
+        let waiting = ShownFiles::WaitForTakod {
+            folders: vec![
+                PathBuf::from("/Users/example/code/sync-service"),
+                PathBuf::from("/Users/example/code/web"),
+            ],
+        };
+        let groups = with_files("app", &waiting);
+        assert_eq!(
+            shown(groups.last().unwrap()),
+            [(
+                "Files in sync-service and web",
+                Some("Waiting for takod…"),
+                true
+            )]
+        );
+        let notes = |files| with_files("app", files).pop().unwrap().notes;
+        let info = Note::Info("Finding files…".to_string());
+        assert_eq!(notes(&ShownFiles::Finding), [info]);
+        let error = Note::Error("tako can't read ~/code/web".to_string());
+        assert_eq!(notes(&found(&[], &["/Users/example/code/web"])), [error]);
+    }
+
+    #[test]
+    fn with_no_file_and_no_error_there_is_no_files_group() {
+        let groups = with_files("app", &found(&[], &[]));
+        assert!(!headings(&groups).contains(&"Files"));
+    }
+
+    #[test]
+    fn your_text_names_a_file_with_one_word_or_every_word() {
+        let files = found(&["src/fixtures/login.ts"], &[]);
+        let names = |query| file_your_text_names(query, &with_files(query, &files)).is_some();
+        assert!(names("fxlgn"));
+        assert!(names("fix login"));
+        assert!(!names("fix logout"));
     }
 }

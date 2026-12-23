@@ -21,6 +21,7 @@ use tako_protocol::agent::{Agent, AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::diff::FileDiff;
+use tako_protocol::file::{FileFindParams, FileFindResult};
 use tako_protocol::language_server::{LanguageServer, LanguageServerProblems};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -199,6 +200,14 @@ impl Connection {
             .map(PathBuf::as_path)
     }
 
+    pub fn session_to_search(&self, shown: Option<&SessionId>) -> Option<&SessionSummary> {
+        let has_folders = |summary: &&SessionSummary| !summary.folders.is_empty();
+        match shown {
+            Some(session) => self.session(session).filter(has_folders),
+            None => self.sessions.iter().find(has_folders),
+        }
+    }
+
     pub fn live_sessions(&self) -> &LiveSessions {
         &self.live
     }
@@ -346,6 +355,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<RepoBranchResult, CallError>> {
         self.call(cx, move |takod| takod.repo_branch(&folder))
+    }
+
+    pub fn find_files(
+        &mut self,
+        params: FileFindParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<FileFindResult, CallError>> {
+        self.call(cx, move |takod| takod.find_files(&params))
     }
 
     pub fn list_agents(

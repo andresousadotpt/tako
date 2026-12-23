@@ -1,5 +1,7 @@
+use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -13,6 +15,7 @@ use gpui_component::kbd::Kbd;
 use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit_assets::IconName;
 use tako_protocol::CallError;
+use tako_protocol::file::{FileFindParams, FileFindResult};
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
@@ -20,10 +23,13 @@ use crate::delete_session::has_a_busy_arm;
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
+use crate::palette::files::{Answer, FileQuery, FileSearch};
 use crate::palette::list::RowScroll;
 use crate::palette::registry::Now;
 use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
-use crate::palette::rows::{self, Group, ListedAction, Lists, NewTask, Pick, Row};
+use crate::palette::rows::{
+    self, Group, ListedAction, Lists, NewTask, Note, Pick, PickedFile, Row,
+};
 use crate::parts::button::shortcut_hint;
 use crate::parts::key_cap::key_cap;
 use crate::session_status;
@@ -50,6 +56,9 @@ const BORDER: Pixels = px(1.);
 const SCROLL_BAR_WIDTH: Pixels = px(6.);
 const SCROLL_BAR_RADIUS: Pixels = px(3.);
 
+const FILES_SHOWN: usize = 10;
+pub const WAIT_FOR_FILES: Duration = Duration::from_millis(100);
+
 const KEY_CONTEXT: &str = "CommandPalette";
 const FIELD_CONTEXT: Option<&str> = Some("CommandPalette > Input");
 const WORKSPACE_CONTEXT: &str = "Workspace";
@@ -70,6 +79,7 @@ pub enum PaletteEvent {
     RunAction(ListedAction),
     OpenPage(Page),
     OpenSession(SessionId),
+    OpenFile(PickedFile),
     StartTask { session: SessionId, prompt: String },
 }
 
@@ -77,7 +87,7 @@ pub enum PaletteEvent {
 enum Item {
     Heading(SharedString, Pixels),
     Row(usize),
-    NoMatch,
+    Note(Note),
 }
 
 struct FolderList {
@@ -100,6 +110,8 @@ pub struct PaletteView {
     error: Option<String>,
     home: Option<PathBuf>,
     opening: Option<Task<()>>,
+    files: FileSearch,
+    enter_waits: Option<Task<()>>,
     scroll: RowScroll,
     _subscriptions: Vec<Subscription>,
 }
@@ -144,6 +156,8 @@ impl PaletteView {
             error: None,
             home: std::env::home_dir(),
             opening: None,
+            files: FileSearch::default(),
+            enter_waits: None,
             scroll: RowScroll::default(),
             _subscriptions: subscriptions,
         };
@@ -219,7 +233,7 @@ impl PaletteView {
                 let heading = Item::Heading(group.heading.clone(), row::heading_height(group));
                 std::iter::once(heading)
                     .chain(rows)
-                    .chain(group.rows.is_empty().then_some(Item::NoMatch))
+                    .chain(group.notes.iter().cloned().map(Item::Note))
                     .collect::<Vec<Item>>()
             })
             .collect()
@@ -239,6 +253,7 @@ impl PaletteView {
             home: self.home.as_deref(),
             linked: self.linked(cx),
             folder: folder.as_deref(),
+            files: self.files.shown(),
         };
         let (groups, names_only_a_blocked_action) = match &self.folder_list {
             Some(list) => (vec![rows::folders(&query, &list.task, &lists)], false),
@@ -279,6 +294,8 @@ impl PaletteView {
     }
 
     fn query_changed(&mut self, cx: &mut Context<PaletteView>) {
+        self.enter_waits = None;
+        self.search_files(cx);
         self.list_rows(cx);
         self.selected = self.first_row();
         self.error = None;
@@ -287,10 +304,70 @@ impl PaletteView {
     }
 
     fn refresh(&mut self, cx: &mut Context<PaletteView>) {
+        self.search_files(cx);
+        self.list_rows_again(cx);
+    }
+
+    fn list_rows_again(&mut self, cx: &mut Context<PaletteView>) {
         let selected = self.selected_row().map(|row| row::row_id(&row.pick));
         self.list_rows(cx);
         self.select_row_named(selected);
         cx.notify();
+    }
+
+    fn search_files(&mut self, cx: &mut Context<PaletteView>) {
+        let text = self.field.read(cx).value().trim().to_string();
+        let linked = self.linked(cx);
+        let connection = self.connection.read(cx);
+        match connection.session_to_search(self.session.as_ref()) {
+            Some(summary) if !text.is_empty() => {
+                if linked {
+                    let session = summary.session.clone();
+                    self.files.want(FileQuery { session, text });
+                } else {
+                    self.files.wait_for_takod(&summary.folders);
+                }
+            }
+            _ => self.files.clear(),
+        }
+        self.find_files(cx);
+    }
+
+    fn find_files(&mut self, cx: &mut Context<PaletteView>) {
+        let Some(query) = self.files.next_call() else {
+            return;
+        };
+        let params = FileFindParams {
+            session: query.session,
+            query: query.text,
+            limit: Some(FILES_SHOWN),
+        };
+        let finding = self
+            .connection
+            .update(cx, |connection, cx| connection.find_files(params, cx));
+        cx.spawn(async move |palette, cx| {
+            let found = finding.await;
+            palette
+                .update(cx, |palette, cx| palette.files_found(found, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn files_found(
+        &mut self,
+        found: Result<FileFindResult, CallError>,
+        cx: &mut Context<PaletteView>,
+    ) {
+        let answer = self.files.answer(found);
+        self.find_files(cx);
+        if answer == Answer::Old {
+            return;
+        }
+        self.list_rows_again(cx);
+        if self.enter_waits.is_some() {
+            self.finish_enter(cx);
+        }
     }
 
     fn select_row_named(&mut self, row_id: Option<String>) {
@@ -408,6 +485,36 @@ impl PaletteView {
         }
     }
 
+    fn enter_pressed(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
+        let on_a_task = self
+            .selected_row()
+            .is_some_and(|row| matches!(row.pick, Pick::NewSession(_)));
+        let a_file_may_match =
+            self.files.is_on_its_way() && rows::only_new_session_matches(&self.groups);
+        if !on_a_task || !a_file_may_match {
+            self.pick(window, cx);
+        } else if self.enter_waits.is_none() {
+            self.enter_waits = Some(cx.spawn(async move |palette, cx| {
+                cx.background_executor().timer(WAIT_FOR_FILES).await;
+                palette
+                    .update(cx, |palette, cx| palette.finish_enter(cx))
+                    .ok();
+            }));
+        }
+    }
+
+    fn finish_enter(&mut self, cx: &mut Context<PaletteView>) {
+        self.enter_waits = None;
+        let query = self.field.read(cx).value();
+        let answered = !self.files.is_on_its_way();
+        let named = answered.then(|| rows::file_your_text_names(&query, &self.groups));
+        if let Some(file) = named.flatten() {
+            self.open_file(file, cx);
+        } else if let Some(Pick::NewSession(task)) = self.selected_row().map(|row| &row.pick) {
+            self.start_task(task.clone(), cx);
+        }
+    }
+
     pub fn pick(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
         let Some(pick) = self.selected_row().map(|row| row.pick.clone()) else {
             return;
@@ -418,11 +525,40 @@ impl PaletteView {
             Pick::Session(session) => cx.emit(PaletteEvent::OpenSession(session)),
             Pick::Repo(folder) => self.open_folder(folder, None, cx),
             Pick::Folder(folder) => self.use_folder(folder, window, cx),
-            Pick::NewSession(task) => match task.folder {
-                Some(folder) => self.open_folder(folder, Some(task.prompt), cx),
-                None => self.pick_task_folder(cx),
-            },
+            Pick::File(file) => self.open_file(file, cx),
+            Pick::NewSession(task) => self.start_task(task, cx),
+            Pick::FilesLater => {}
         }
+    }
+
+    fn start_task(&mut self, task: NewTask, cx: &mut Context<PaletteView>) {
+        match task.folder {
+            Some(folder) => self.open_folder(folder, Some(task.prompt), cx),
+            None => self.pick_task_folder(cx),
+        }
+    }
+
+    fn open_file(&mut self, file: PickedFile, cx: &mut Context<PaletteView>) {
+        if self.opening.is_some() {
+            return;
+        }
+        self.error = None;
+        let path = file.path.clone();
+        let looking = cx.background_spawn(async move { is_gone(&path) });
+        self.opening = Some(cx.spawn(async move |palette, cx| {
+            let gone = looking.await;
+            palette
+                .update(cx, |palette, cx| {
+                    palette.opening = None;
+                    if gone {
+                        palette.error = Some(labels::FILE_GONE.to_string());
+                        cx.notify();
+                    } else {
+                        cx.emit(PaletteEvent::OpenFile(file));
+                    }
+                })
+                .ok();
+        }));
     }
 
     fn pick_task_folder(&mut self, cx: &mut Context<PaletteView>) {
@@ -532,7 +668,7 @@ impl PaletteView {
             .map(|item| match item {
                 Item::Heading(_, height) => *height,
                 Item::Row(index) => self.row_at(*index).map_or(ROW_HEIGHT, row::height),
-                Item::NoMatch => ROW_HEIGHT,
+                Item::Note(_) => ROW_HEIGHT,
             })
             .collect();
         let error = self.error.as_ref().map_or(px(0.), |_| ERROR_HEIGHT);
@@ -585,10 +721,7 @@ impl PaletteView {
             .map(|item| match item {
                 Item::Heading(label, height) => row::heading(label.clone(), *height, cx),
                 Item::Row(index) => self.render_row(*index, window, cx),
-                Item::NoMatch => {
-                    let query = self.shown_field().read(cx).value();
-                    row::no_match(labels::no_folder_matches(query.trim()), cx)
-                }
+                Item::Note(note) => row::note(note, cx),
             })
             .collect();
         div()
@@ -719,7 +852,19 @@ fn enter_hint(pick: &Pick) -> &'static str {
         Pick::NewSession(_) => labels::START_HINT,
         Pick::Folder(_) => labels::PICK_HINT,
         Pick::Action(_) => labels::RUN_HINT,
-        Pick::Page(_) | Pick::Session(_) | Pick::Repo(_) => labels::OPEN_HINT,
+        Pick::Page(_) | Pick::Session(_) | Pick::Repo(_) | Pick::File(_) | Pick::FilesLater => {
+            labels::OPEN_HINT
+        }
+    }
+}
+
+fn is_gone(file: &Path) -> bool {
+    match file.symlink_metadata() {
+        Ok(found) => !found.is_file(),
+        Err(error) => matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        ),
     }
 }
 
@@ -759,7 +904,9 @@ impl Render for PaletteView {
                 cx.listener(|palette, _: &SelectPrevious, _, cx| palette.move_selection(-1, cx)),
             )
             .on_action(cx.listener(|palette, _: &SelectNext, _, cx| palette.move_selection(1, cx)))
-            .on_action(cx.listener(|palette, _: &PickRow, window, cx| palette.pick(window, cx)))
+            .on_action(
+                cx.listener(|palette, _: &PickRow, window, cx| palette.enter_pressed(window, cx)),
+            )
             .on_action(cx.listener(|palette, _: &ChangeFolder, window, cx| {
                 palette.change_folder(window, cx)
             }))

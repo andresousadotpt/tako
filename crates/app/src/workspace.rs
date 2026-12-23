@@ -24,12 +24,14 @@ use crate::delete_session::{DeleteEvent, DeleteSession};
 use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
+use crate::editor::view::OpenInEditor;
 use crate::link_state::{BannerAction, LinkState};
 use crate::new_session::{NewSessionView, StartTask};
 use crate::open_in_terminal::{ReviewTrust, ShowTerminal};
 use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
+use crate::palette::rows::PickedFile;
 use crate::palette::view::{PaletteEvent, PaletteView};
 use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, SessionMenu};
@@ -429,7 +431,9 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.close_palette(window, cx);
-        if let PaletteEvent::OpenSession(session) | PaletteEvent::StartTask { session, .. } = event
+        if let PaletteEvent::OpenSession(session)
+        | PaletteEvent::OpenFile(PickedFile { session, .. })
+        | PaletteEvent::StartTask { session, .. } = event
             && self.is_deleting(session, cx)
         {
             return;
@@ -438,6 +442,15 @@ impl Workspace {
             PaletteEvent::Closed => {}
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
+            PaletteEvent::OpenFile(PickedFile { session, path }) => {
+                self.go_to(Selection::Session(session.clone()), window, cx);
+                let file = OpenInEditor {
+                    path: path.clone(),
+                    line: None,
+                };
+                self.session_view
+                    .update(cx, |view, cx| view.open_file_once_loaded(file, window, cx));
+            }
             PaletteEvent::StartTask { session, prompt } => self.start_task(
                 StartTask {
                     session: session.clone(),

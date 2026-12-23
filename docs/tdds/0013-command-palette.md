@@ -78,6 +78,7 @@ One view, two places to show it. The app ranks what it holds in memory. `takod` 
 | Search          | `crates/search` (`tako-search`), new | `rank(query, items, limit)`: match, score, and break ties. Wraps the fuzzy library. No GPUI, no I/O |
 | Palette view    | `crates/app/src/palette/view.rs`     | The search field, groups, rows, and footer, on gpui-component's `Input` and `Scrollbar`             |
 | Rows            | `palette/rows.rs`                    | Turns the query and the lists into ordered groups. Pure, so unit tests cover it                     |
+| File search     | `palette/files.rs`                   | Which text to ask `file.find` for next, and what the Files group shows                              |
 | Palette actions | `palette/registry.rs`                | Joins each feature's palette actions into one list                                                  |
 | List            | `palette/list.rs`, `palette/row.rs`  | Scrolls by whole rows, and draws one row                                                            |
 | Overlay         | `palette/overlay.rs`                 | Dims the window and shows the view for ⌘K. `Workspace` holds it                                     |
@@ -140,7 +141,7 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. On `settings.changed`,
 | Pages              | The sidebar's pages, like "Go to Notes"          | `Page::ALL`                         | Opens the page                                                        | -        |
 | Sessions           | Title, state, and repo badges                    | `session.list`, in the app's memory | Opens the session                                                     | -        |
 | Repos              | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory    | Opens the session with only that folder, or a new one                 | -        |
-| Files              | Path and repo badge                              | `file.find` in `takod`              | Opens the file in the editor                                          | #33      |
+| Files              | Path, repo badge, and folder                     | `file.find` in `takod`              | Opens the file in the editor                                          | #33      |
 | Loops              | `/debug`, with one line about it                 | The loop files                      | Puts the loop on the New session row                                  | #43, #45 |
 | Same task, urgent  | Your text, with the urgent loop                  | What you typed                      | Starts it in the urgent loop                                          | #45      |
 | Notes              | Title                                            | `docs.search` in `takod`            | Opens the note                                                        | #59      |
@@ -226,7 +227,7 @@ Actions that can't run go under the ones that can. They must have every word you
 
 **The order of the groups:**
 
-- The group with the best row comes first. Files stay last, since they arrive later and mustn't push rows down.
+- The group with the best row comes first. Files stay last, since they arrive later and mustn't push rows down. They don't change where New session goes, for the same reason.
 - **New session goes last** when the query is one word, or when some row has every word you typed, letter for letter. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
 - **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more. It also goes first when nothing else matches.
 - A group with only gray rows goes under the ones that can run. ↑↓ skip gray rows.
@@ -234,7 +235,7 @@ Actions that can't run go under the ones that can. They must have every word you
 
 **With nothing typed:** the sessions that need you, the 5 newest other sessions, then the actions that can run now. With no sessions, the pages come after the actions.
 
-**The selection.** Each key press selects the first row that can run. When a gray action has every word you typed, and no row that can run does, nothing is selected. So "delete session" and Enter do nothing while an arm works, and ↑↓ still move. When file rows arrive, the selected row stays selected. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session.
+**The selection.** Each key press selects the first row that can run. When a gray action has every word you typed, and no row that can run does, nothing is selected. So "delete session" and Enter do nothing while an arm works, and ↑↓ still move. When file rows arrive, the selected row stays selected. If nothing but New session matches and the file answer is still on its way, Enter waits for it, at most 100 ms. So a fast "client.ts" and Enter doesn't start a session. It opens the best file when you typed one word, or when a file has every word you typed, letter for letter. Else it starts the session.
 
 ### Keys
 
@@ -279,7 +280,7 @@ It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `nu
 - **Files that match equally well:** the session's first folder first, then the shorter path, then A to Z. So `client.ts` comes before `client.test.ts`.
 - **A folder inside another folder of the session:** its files show once, under the inner folder.
 - **Memory.** 256,000 paths took 10.8 MB in the benchmark. `takod` drops a list 5 minutes after its last use, so it's gone when tako is idle.
-- **One call at a time.** The app sends the newest query when the last answer arrives, and drops an answer to an old query.
+- **One call at a time.** The app sends the newest query when the last answer arrives, and drops an answer to an old query. The rows of the last answer stay until the new one arrives.
 
 **`session.open`** gets an optional `new`. With `true`, `takod` makes a new session, even when one has the same folders. Without it, `takod` reuses the newest one, as `tako <folder>` and the palette's repo rows do.
 
@@ -372,7 +373,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
     - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
     - **Socket:** `repo.list` with two folders of one repo, with the cache deleted, and with `last_used` for a folder outside a repo. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
-    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. A gray action says why, and **Add a folder** works on the New session page. Every `tako` action is in the registry or left out by name.
+    - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Enter opens a file, also in a session that isn't on screen. A fast Enter waits for the files. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. A gray action says why, and **Add a folder** works on the New session page. Every `tako` action is in the registry or left out by name.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
 
 ## Plan

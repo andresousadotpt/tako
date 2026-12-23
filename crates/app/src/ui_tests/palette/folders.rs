@@ -108,7 +108,7 @@ fn with_no_match_the_footer_says_only_how_to_go_back(cx: &mut TestAppContext) {
     let harness = type_a_task(cx);
     press(&harness, "tab", cx);
     type_text(&harness, "mobile", cx);
-    assert!(harness.is_on_screen("palette-no-match", cx));
+    assert!(harness.is_on_screen("palette-note", cx));
     assert_eq!(hints(&harness, cx), ["Esc back"]);
     press(&harness, "down enter tab", cx);
     assert_eq!(query(&harness, cx), "mobile");

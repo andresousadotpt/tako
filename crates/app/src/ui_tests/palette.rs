@@ -18,6 +18,7 @@ use crate::palette::rows::Row;
 use crate::shell;
 use crate::workspace::Selection;
 
+mod files;
 mod folders;
 
 fn press(harness: &Harness, keys: &str, cx: &mut TestAppContext) {
@@ -575,7 +576,7 @@ fn repos_wait_while_takod_is_down(cx: &mut TestAppContext) {
     type_text(&harness, "sync", cx);
     assert_eq!(
         titles(&harness, cx),
-        ["sync-service", "New session: “sync”"]
+        ["sync-service", "New session: “sync”", "Files in api"]
     );
     assert_eq!(selected(&harness, cx), None);
     press(&harness, "down enter", cx);
@@ -590,11 +591,13 @@ fn the_arrows_skip_rows_that_wait(cx: &mut TestAppContext) {
     lose_takod(&harness, cx);
     press(&harness, "cmd-k", cx);
     type_text(&harness, "s", cx);
-    let running = titles(&harness, cx).len() - 2;
+    let waiting = ["sync-service", "New session: “s”", "Files in api"];
+    let running = titles(&harness, cx).len() - waiting.len();
     let first = selected(&harness, cx);
     for _ in 0..running {
         press(&harness, "down", cx);
-        assert_ne!(selected(&harness, cx).as_deref(), Some("sync-service"));
+        let now = selected(&harness, cx).unwrap();
+        assert!(!waiting.contains(&now.as_str()));
     }
     assert_eq!(selected(&harness, cx), first);
 }
