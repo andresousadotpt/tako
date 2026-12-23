@@ -1259,12 +1259,13 @@ async fn keep_trying(
     }
 }
 
-const SETTINGS_THE_APP_USES: [&str; 5] = [
+const SETTINGS_THE_APP_USES: [&str; 6] = [
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,
     syntax_themes::SETTING,
     shortcut::SETTING,
+    YOUR_MODEL,
 ];
 
 fn touches_the_app(changed: &SettingsChanged) -> bool {

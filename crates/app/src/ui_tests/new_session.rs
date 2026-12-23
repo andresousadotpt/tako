@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
@@ -243,6 +243,21 @@ fn the_model_you_pick_goes_to_the_session_and_its_agent_to_the_arm(cx: &mut Test
     press(&harness, "escape", cx);
     harness.click("send-button", cx);
     assert_eq!(opened(&harness)[0]["model"], json!({"agent": "codex"}));
+    assert_eq!(harness.takod.sent(method::ARM_START)[0]["agent"], "codex");
+}
+
+#[gpui::test]
+fn a_new_default_model_in_the_settings_reaches_the_open_app(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    let settings = Map::from_iter([("model".to_string(), json!({"agent": "codex"}))]);
+    harness.takod.set_settings_file(settings);
+    let changed = json!({"keys": [["model"]]});
+    harness
+        .takod
+        .notify_app(method::SETTINGS_CHANGED, Some(changed));
+    cx.run_until_parked();
+    type_in_composer(&harness, TASK, cx);
+    press(&harness, "enter", cx);
     assert_eq!(harness.takod.sent(method::ARM_START)[0]["agent"], "codex");
 }
 
