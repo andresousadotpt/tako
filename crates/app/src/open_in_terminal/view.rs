@@ -285,6 +285,11 @@ impl TerminalBox {
     fn command(&self, arm: &SessionArm, cx: &Context<TerminalBox>) -> impl IntoElement {
         let palette = cx.palette();
         let is_dark = cx.theme().is_dark();
+        let (copy, copy_selector) = if self.has_copied(&arm.arm) {
+            (labels::COPIED, "copied-attach-command")
+        } else {
+            (labels::COPY, "copy-attach-command")
+        };
         let command = self
             .session
             .as_ref()
@@ -320,12 +325,12 @@ impl TerminalBox {
             .child(
                 div()
                     .id("copy-attach-command")
-                    .debug_selector(|| "copy-attach-command".to_string())
+                    .debug_selector(move || copy_selector.to_string())
                     .flex_none()
                     .cursor_pointer()
                     .text_role(TextRole::Small, cx)
                     .text_color(hsla(palette.log_muted))
-                    .child(labels::COPY)
+                    .child(copy)
                     .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
             )
     }

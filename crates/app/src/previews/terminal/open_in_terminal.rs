@@ -17,6 +17,7 @@ const LEFT: f32 = 48.;
 const RIGHT: f32 = 728.;
 const THREAD_LEFT: f32 = 256.;
 const SIDE_PANE_LEFT: f32 = SCREEN_WIDTH - 580.;
+const COPY: Point<f32> = point(SCREEN_WIDTH - PANEL.width + 608., 287.);
 
 const fn top_right_corner(height: f32) -> Frame {
     Frame {
@@ -146,6 +147,15 @@ fn open_in_terminal_screens() {
         462.,
         &several,
     );
+    let copied = Setup {
+        act: |stage| {
+            open_the_box(stage);
+            stage.click(COPY);
+            stage.settle();
+        },
+        ..box_setup(with_four_arms)
+    };
+    preview_box("127-copied", OPEN_AN_ARM, (LEFT, 148.), 462., &copied);
     let works = Setup {
         act: |stage| {
             open_the_box(stage);

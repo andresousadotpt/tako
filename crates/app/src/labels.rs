@@ -540,8 +540,12 @@ impl Composer {
         }
     }
 
-    pub fn takes_text(self) -> bool {
-        !matches!(self, Composer::Off(_) | Composer::InItsCli)
+    pub fn is_off(self) -> bool {
+        matches!(self, Composer::Off(_))
+    }
+
+    pub fn is_read_only(self) -> bool {
+        self == Composer::InItsCli
     }
 
     pub fn can_send(self) -> bool {
@@ -1090,9 +1094,10 @@ mod tests {
         let stopped = Composer::of(&arm(ArmState::Stopped, false));
         let attached = Composer::of(&arm(ArmState::Attached, false));
         assert!(free.can_send());
-        assert!(!in_turn.can_send() && in_turn.takes_text());
+        assert!(!in_turn.can_send() && !in_turn.is_off() && !in_turn.is_read_only());
         assert_eq!(in_turn.note(), CANCEL_HINT);
-        assert!(!stopped.takes_text() && !attached.takes_text());
+        assert!(!stopped.can_send() && stopped.is_off());
+        assert!(!attached.can_send() && attached.is_read_only() && !attached.is_off());
         assert_eq!(attached.note(), "");
     }
 

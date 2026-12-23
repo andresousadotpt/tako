@@ -11,6 +11,7 @@ pub const TITLE: &str = "Open an arm in a terminal";
 pub const INTRO: &str =
     "The agent's own CLI, with the same history and worktree. Exit the CLI to come back to tako.";
 pub const COPY: &str = "Copy";
+pub const COPIED: &str = "Copied";
 pub const OPENING: &str = "Opening…";
 pub const REVIEW: &str = "Review";
 pub const SHOW_THE_TERMINAL: &str = "Show the terminal";

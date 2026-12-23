@@ -1706,7 +1706,8 @@ impl SessionView {
         let asks = message_card.is_some();
         let input = Textarea::new(&self.composer)
             .appearance(false)
-            .disabled(!state.takes_text());
+            .disabled(state.is_off())
+            .readonly(state.is_read_only());
         let input = if asks {
             input.text_role(TextRole::Body, cx)
         } else {
@@ -1724,6 +1725,7 @@ impl SessionView {
             hsla(palette.border)
         };
         let subtle = hsla(palette.subtle);
+        let off_in_its_cli = hsla(palette.fill);
         let can_send = state.can_send() && !self.sending;
         let on_send = {
             let view = cx.entity().downgrade();
@@ -1766,7 +1768,10 @@ impl SessionView {
                                         model_picker::render(picker, menu_anchor(target), picks, cx)
                                     }))
                                     .child(composer::note(note, cx))
-                                    .child(composer::send_button(can_send, on_send, cx)),
+                                    .child(
+                                        composer::send_button(can_send, on_send, cx)
+                                            .when(is_in_its_cli, |send| send.bg(off_in_its_cli)),
+                                    ),
                             ),
                     ),
             )

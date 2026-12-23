@@ -14,6 +14,7 @@ use super::{Harness, ready_agent, session, type_in_composer};
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::workspace::Selection;
 
+mod arm_cli;
 mod leaving;
 mod markdown;
 mod menu;

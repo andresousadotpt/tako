@@ -411,7 +411,7 @@ The agent lists a model's efforts only after a model is set ([ADR 0016](../adrs/
 
 ### Attach
 
-- **Attached state:** the chip of an arm whose `state` is `attached` says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako.", with **Show the terminal**. When the CLI runs in your own terminal app, the card says so and has no button. The composer is off, with "Exit the CLI to use this arm in tako". `session.changed` brings the arm back when the CLI exits.
+- **Attached state:** the chip of an arm whose `state` is `attached` says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako.", with **Show the terminal**. When the CLI runs in your own terminal app, the card says so and has no button. The composer is read-only, with "Exit the CLI to use this arm in tako". It keeps the text you typed before ([TDD 0016](0016-terminal.md#where-terminals-live)). `session.changed` brings the arm back when the CLI exits.
 - **Attach** on the card, and **Open in terminal** ⌘T in the header, open one box. There you copy the `tako attach` command, or open the CLI in the **Terminal** tab ([TDD 0016](0016-terminal.md#open-in-terminal)).
 - **Every arm that isn't attached shows Attach,** stopped arms too. When `agent.list` says the agent has no `attach`, the button is off, with "This agent can't open in a terminal".
 

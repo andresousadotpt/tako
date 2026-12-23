@@ -268,7 +268,8 @@ Every session screen has a **Terminal** tab in its right pane, next to **Diff**.
 - **An open file covers the pane** ([TDD 0012](0012-editor.md#open-a-file)). The terminal counts as hidden until you close the file.
 
 - **Open in terminal ⌘T** in the session's header opens an arm's CLI in a tako terminal ([Open in terminal](#open-in-terminal)).
-- **While an arm is in its CLI,** its chip says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako." **Show the terminal** on the card goes to its terminal. For a CLI that `tako attach` opened in your own app, the card says "Open in Claude Code's CLI, in another terminal", and has no button. The composer is off, with "Exit the CLI to use this arm in tako" ([screen 72](../../design/previews/terminal/72-agent-cli.png)).
+- **While an arm is in its CLI,** its chip says "in its CLI". Its card says "Open in Claude Code's CLI. When the CLI exits, the arm comes back to tako." **Show the terminal** on the card goes to its terminal. For a CLI that `tako attach` opened in your own app, the card says "Open in Claude Code's CLI, in another terminal", and has no button. The composer is read-only, with "Exit the CLI to use this arm in tako" ([screen 72](../../design/previews/terminal/72-agent-cli.png)).
+- **Text you typed before** stays in the composer, in place of that sentence. You can select and copy it, but not change or send it until the arm is back.
 - **A [PTY arm](0005-agents.md#pty-arms)** lives in this tab too. Its chip says "Terminal only". Its card names the command that starts it, and says "This agent has no ACP. It asks for permission in its terminal, and tako can't count its tokens." It has **Show the terminal** too. The composer is off, with "Type in the terminal to use this arm".
 - **Focus decides what ⌘T does.** In the editor, it finds [symbols in the repo](0015-code-intelligence.md#keys), so it never opens the box there.
 - **Open terminal** in Settings, for a signed-out agent, opens the **Terminal** tab of your last session, with the command typed but not run. With no session, it copies the command.
@@ -278,7 +279,7 @@ Every session screen has a **Terminal** tab in its right pane, next to **Diff**.
 The button opens a box under it, with a row for each arm ([screen 127](../../design/previews/terminal/127-open-in-terminal.png)). **Attach** on an arm's card opens the same box.
 
 - **The arm you see in the thread is picked.** ↑ and ↓ pick another one, and Enter presses the first button. Esc, ⌘T, or a click outside closes the box.
-- **The box shows the `tako attach` command,** with **Copy**, for your own terminal app. tako doesn't start another app, because that needs a macOS permission for each one.
+- **The box shows the `tako attach` command,** with **Copy**, for your own terminal app. After a click, **Copy** says "Copied" for 2 seconds. tako doesn't start another app, because that needs a macOS permission for each one.
 - **It says what changes:** tako's permission rules don't apply in the CLI, and the CLI doesn't get tako's MCP server. The note of the agent's profile comes next.
 - **Open in terminal** shows "Opening…" while `takod` closes the agent session. Then the box closes, and the CLI shows in the **Terminal** tab. An open file closes first, and tako asks about unsaved text, as with **New terminal here**. If you closed the box in the meantime, the CLI opens in the tab, and your keys stay where they are.
 - **When it fails,** the box says why, with **Try again** and **Ask an agent** ([screen 131](../../design/previews/terminal/131-after-the-click.png)).
@@ -296,6 +297,8 @@ The button opens a box under it, with a row for each arm ([screen 127](../../des
 | Has a prompt that waits             | Wait until tako sends it                                      |
 | Has no agent session yet            | Prompt it in tako                                             |
 | Works in a repo you haven't trusted | **Review** opens the [trust prompt](0006-gates.md#repo-trust) |
+
+**The rows** of arms that can't open are gray, with a short reason. An arm in the **Terminal** tab isn't gray, because its row leads there. After 8 rows, the list scrolls.
 
 **When only tako's own terminal can't open,** the command stays and the button is gray: with 50 terminals open, or with System Integrity Protection off.
 
@@ -673,6 +676,7 @@ The user answered the other questions on 2026-12-22:
 - **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
 - **New terminal here closes the file,** then shows the terminal ([Where terminals live](#where-terminals-live)).
 - **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.
+- **Open in terminal is approved as built,** on 2026-12-23. These states have no drawing: "Copied", a box with one arm that can open, gray rows for arms that can't, more than 8 arms, other errors, and a crash or restart that ends several CLIs ([Open in terminal](#open-in-terminal)).
 - **An arm's CLI in a terminal** gets the arm's environment plus the terminal's own variables. What it leaves behind ends when it exits. After a crash, `takod` ends a CLI that lost its terminal. The command to copy names the arm ([The shell](#the-shell)).
 - **Six states of links and the clipboard need no new drawing:** a mail link, a long address, a box near an edge, one copied line, no program in front, and how long the notice stays ([Drawing](#drawing)).
 

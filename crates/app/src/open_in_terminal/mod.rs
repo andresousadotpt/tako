@@ -5,10 +5,11 @@ mod view;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Pixels, Subscription,
-    Window,
+    Task, Window,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -30,6 +31,8 @@ use crate::connection::Connection;
 use crate::session_view::AskAnAgent;
 use crate::terminal_tab::TerminalTab;
 
+const COPIED_SHOWS_FOR: Duration = Duration::from_secs(2);
+
 pub struct ShowTerminal(pub TerminalKey);
 
 struct OpenBox {
@@ -45,6 +48,11 @@ enum Refusal {
     Failed { message: String, at: Timestamp },
 }
 
+struct Copied {
+    arm: ArmId,
+    _until: Task<()>,
+}
+
 pub struct TerminalBox {
     connection: Entity<Connection>,
     terminal: Entity<TerminalTab>,
@@ -54,6 +62,7 @@ pub struct TerminalBox {
     refused: Option<(ArmId, Refusal)>,
     untrusted: BTreeMap<RepoId, RepoTrust>,
     ask_error: Option<String>,
+    copied: Option<Copied>,
     button_place: Rc<Cell<Bounds<Pixels>>>,
     _subscription: Subscription,
 }
@@ -77,6 +86,7 @@ impl TerminalBox {
             refused: None,
             untrusted: BTreeMap::new(),
             ask_error: None,
+            copied: None,
             button_place: Rc::default(),
             _subscription: subscription,
         }
@@ -92,6 +102,7 @@ impl TerminalBox {
         }
         self.session = session;
         self.open = None;
+        self.copied = None;
         self.refused = None;
         self.ask_error = None;
         self.untrusted.clear();
@@ -134,6 +145,7 @@ impl TerminalBox {
         if let Some(before) = open.focus_before {
             before.focus(window, cx);
         }
+        self.copied = None;
         self.refused = None;
         self.ask_error = None;
         cx.notify();
@@ -388,11 +400,29 @@ impl TerminalBox {
             .update(cx, |connection, cx| connection.ask_about_trust(report, cx));
     }
 
-    fn copy(&self, cx: &mut Context<TerminalBox>) {
-        if let (Some(session), Some(arm)) = (&self.session, self.picked(cx)) {
-            let command = labels::attach_command(session, &arm.arm);
-            cx.write_to_clipboard(ClipboardItem::new_string(command));
-        }
+    fn copy(&mut self, cx: &mut Context<TerminalBox>) {
+        let (Some(session), Some(arm)) = (&self.session, self.picked(cx)) else {
+            return;
+        };
+        let arm = arm.arm.clone();
+        let command = labels::attach_command(session, &arm);
+        cx.write_to_clipboard(ClipboardItem::new_string(command));
+        let until = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED_SHOWS_FOR).await;
+            this.update(cx, |this, cx| {
+                this.copied = None;
+                cx.notify();
+            })
+            .ok();
+        });
+        self.copied = Some(Copied { arm, _until: until });
+        cx.notify();
+    }
+
+    fn has_copied(&self, arm: &ArmId) -> bool {
+        self.copied
+            .as_ref()
+            .is_some_and(|copied| &copied.arm == arm)
     }
 
     fn ask_an_agent(&mut self, message: String, at: Timestamp, cx: &mut Context<TerminalBox>) {

@@ -199,20 +199,23 @@ After a protocol mismatch, the connection stays open, but only the stable core w
 
 A mismatch happens when the app updated while bots ran, so the old `takod` still runs ([ADR 0002 › Updates](../adrs/0002-process-model.md#updates)).
 
-| Client | On a mismatch                                                                                                                             |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI    | Prints "takod runs protocol 3, but this tako needs 4. Run `tako restart`, or open tako." Exits with code 2                                |
-| App    | Asks about terminal shells, then calls `takod.quit_when_idle`. Shows "Restarting takod when 3 arms finish", with **Stop all and restart** |
+| Client | On a mismatch                                                                                                                               |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI    | Prints "takod runs protocol 3, but this tako needs 4. Run `tako restart`, or open tako." Exits with code 2                                  |
+| App    | Asks about running terminals, then calls `takod.quit_when_idle`. Shows "Restarting takod when 3 arms finish", with **Stop all and restart** |
 
-**Terminal shells.** A restart ends every terminal shell, like a dev server. So before the app calls `takod.quit_when_idle`, it checks `terminals` in `takod.status`:
+**Terminals.** A restart ends every terminal: your shells, like a dev server, and the CLIs of arms. So before the app calls `takod.quit_when_idle`, it checks `terminals` in `takod.status`:
 
-- **No shells run:** the app restarts `takod` with no prompt.
-- **Shells run:** the app asks "Restart takod? These shells will end. Arms that work now finish first." It lists each shell with its repo, title, and session, in tako's own dialog ([screen 73](../../design/previews/terminal/73-questions.png)). When an arm's CLI runs too, it says "These terminals will end. Arms that work in tako finish first." With only one CLI, it says "writer's CLI will end." The CLI's row has the arm and its agent ([screen 132](../../design/previews/terminal/132-cli-ends.png)). After a mismatch, `takod` doesn't list its sessions, so an app that just started shows a session's ID. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**. If the app is asking about [unsaved text](0012-editor.md#save), this question waits for your answer there.
+- **No terminals run:** the app restarts `takod` with no prompt.
+- **Only shells run:** the app asks "Restart takod? These shells will end. Arms that work now finish first." It lists each shell with its repo, title, and session, in tako's own dialog ([screen 73](../../design/previews/terminal/73-questions.png)).
+- **An arm's CLI runs too:** it says "These terminals will end. Arms that work in tako finish first." With only one CLI, it says "writer's CLI will end." The CLI's row has the arm and its agent ([screen 132](../../design/previews/terminal/132-cli-ends.png)).
+
+After a mismatch, `takod` doesn't list its sessions, so an app that just started shows a session's ID. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**. If the app is asking about [unsaved text](0012-editor.md#save), this question waits for your answer there.
 
 When `takod.quit_when_idle` arrives:
 
 1. `takod` stops starting new work. New sessions, arms, and terminals get `-32003`. Bot triggers and schedules that come due wait until the restart is done.
-2. When no arm or bot runs, it ends every terminal shell, sends `takod.stopping` with `reason: idle`, closes the socket, and quits with code 0.
+2. When no arm or bot runs, it ends every terminal, sends `takod.stopping` with `reason: idle`, closes the socket, and quits with code 0.
 3. The app sees the socket close. It runs `launchctl kickstart gui/<uid>/io.github.andresousadotpt.tako.takod`, then connects again.
 4. The new `takod` starts. Bot triggers that waited and schedules it missed run, as after sleep ([ADR 0002](../adrs/0002-process-model.md#sleep-schedules-and-webhooks)).
 

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::{ClipboardItem, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tako_protocol::error::RpcError;
@@ -18,6 +20,8 @@ const BOX: &str = "terminal-box";
 const OPEN: &str = "terminal-box-button";
 const OFF: &str = "terminal-box-button-off";
 const COMMAND: &str = "attach-command";
+const COPY: &str = "copy-attach-command";
+const COPIED: &str = "copied-attach-command";
 
 fn prompted_arm(name: &str) -> Value {
     let mut arm = listed_arm(name, "claude-code", false);
@@ -71,6 +75,16 @@ fn copied(cx: &mut TestAppContext) -> Option<String> {
     cx.read_from_clipboard().and_then(|item| item.text())
 }
 
+fn composer_text(harness: &Harness, cx: &mut TestAppContext) -> String {
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            workspace.session_view().read(cx).composer_text(cx)
+        })
+        .unwrap()
+        .to_string()
+}
+
 fn opened_arms(harness: &Harness) -> Vec<Value> {
     let opened = harness.takod.sent(method::TERMINAL_OPEN);
     opened
@@ -91,12 +105,62 @@ fn the_box_copies_the_command_of_the_picked_arm(cx: &mut TestAppContext) {
     let harness = open_with(vec![prompted_arm("writer"), prompted_arm("reviewer")], cx);
     press(&harness, "cmd-t", cx);
     assert!(harness.is_on_screen(BOX, cx));
-    harness.click("copy-attach-command", cx);
+    harness.click(COPY, cx);
     assert_eq!(copied(cx).as_deref(), Some("tako attach api writer"));
     harness.click("open-in-terminal-reviewer", cx);
-    harness.click("copy-attach-command", cx);
+    harness.click(COPY, cx);
     assert_eq!(copied(cx).as_deref(), Some("tako attach api reviewer"));
     assert!(opened_arms(&harness).is_empty());
+}
+
+#[gpui::test]
+fn copy_says_copied_for_two_seconds(cx: &mut TestAppContext) {
+    let harness = open_with(vec![prompted_arm("writer"), prompted_arm("reviewer")], cx);
+    harness.click(BUTTON, cx);
+    harness.click(COPY, cx);
+    assert!(harness.is_on_screen(COPIED, cx) && !harness.is_on_screen(COPY, cx));
+    cx.executor().advance_clock(Duration::from_millis(1500));
+    harness.click(COPIED, cx);
+    cx.executor().advance_clock(Duration::from_millis(1500));
+    cx.run_until_parked();
+    assert!(harness.is_on_screen(COPIED, cx));
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(harness.is_on_screen(COPY, cx) && !harness.is_on_screen(COPIED, cx));
+
+    harness.click(COPY, cx);
+    harness.click("open-in-terminal-reviewer", cx);
+    assert!(harness.is_on_screen(COPY, cx));
+    harness.click(COPY, cx);
+    press(&harness, "escape cmd-t", cx);
+    assert!(harness.is_on_screen(COPY, cx));
+}
+
+#[gpui::test]
+fn the_composer_of_an_arm_in_its_cli_keeps_your_text_and_takes_no_changes(cx: &mut TestAppContext) {
+    let harness = open_with(vec![prompted_arm("writer")], cx);
+    type_in_composer(&harness, "my draft", cx);
+    change(&harness, vec![arm_in_its_cli("writer")], &[], cx);
+    assert_eq!(composer_text(&harness, cx), "my draft");
+
+    cx.write_to_clipboard(ClipboardItem::new_string("pasted".to_string()));
+    type_in_composer(&harness, "typed", cx);
+    press(
+        &harness,
+        "cmd-v backspace cmd-a cmd-x cmd-v enter cmd-enter",
+        cx,
+    );
+    harness.click("send-button", cx);
+    assert_eq!(composer_text(&harness, cx), "my draft");
+    assert_eq!(copied(cx).as_deref(), Some("pasted"));
+    assert_eq!(harness.calls_to(method::ARM_PROMPT), 0);
+    press(&harness, "cmd-c", cx);
+    assert_eq!(copied(cx).as_deref(), Some("my draft"));
+
+    change(&harness, vec![prompted_arm("writer")], &[], cx);
+    press(&harness, "right enter", cx);
+    let sent = harness.takod.sent(method::ARM_PROMPT);
+    assert_eq!(sent, [json!({"arm": "writer", "prompt": "my draft"})]);
 }
 
 #[gpui::test]
@@ -140,13 +204,7 @@ fn the_box_closes_on_escape_on_its_button_and_on_a_click_next_to_it(cx: &mut Tes
     press(&harness, "cmd-t escape", cx);
     assert!(!harness.is_on_screen(BOX, cx));
     press(&harness, "b", cx);
-    let text = harness
-        .window(cx)
-        .read_with(cx, |workspace, cx| {
-            workspace.session_view().read(cx).composer_text(cx)
-        })
-        .unwrap();
-    assert_eq!(text, "ab");
+    assert_eq!(composer_text(&harness, cx), "ab");
 
     for next_to_it in [BUTTON, "composer"] {
         harness.click(BUTTON, cx);
