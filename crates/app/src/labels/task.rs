@@ -2,7 +2,7 @@ use tako_protocol::agent::{Agent, model_name, shown_name};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    ArmOff, Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, PlanArm, Stakes, Step,
+    ArmOff, ArmSwap, Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, PlanArm, Stakes, Step,
     StepChange, StepSize, StepState, Task,
 };
 
@@ -251,33 +251,42 @@ pub fn arm_in_the_loop(arm: &PlanArm, name_of: NameOfRepo<'_>) -> String {
         }
         _ => arm.name.clone(),
     };
-    let swaps = arm
-        .swaps
-        .iter()
-        .map(|swap| format!("{} in {}", swap.name, name_of(&swap.repo)));
-    std::iter::once(name)
-        .chain(swaps)
-        .collect::<Vec<_>>()
-        .join("  ·  ")
+    match arm.swaps.as_slice() {
+        [] => name,
+        [only] => format!("{name}  ·  {}", swapped_arm(only, name_of)),
+        several => format!("{name}  ·  {} repos use their own", several.len()),
+    }
 }
 
 pub fn swapped_in(arm: &PlanArm, name_of: NameOfRepo<'_>) -> Option<String> {
-    let repos: Vec<String> = arm.swaps.iter().map(|swap| name_of(&swap.repo)).collect();
-    let own = arm.name.to_lowercase();
-    match repos.as_slice() {
+    match arm.swaps.as_slice() {
         [] => None,
-        [only] => Some(format!("{only} swaps in its own {own}.")),
-        [first @ .., last] => Some(format!(
-            "{} and {last} swap in their own {own}.",
-            first.join(", ")
+        [only] => Some(format!(
+            "{} swaps in its own {}.",
+            name_of(&only.repo),
+            arm.name.to_lowercase()
+        )),
+        [first, second] => Some(format!(
+            "{}, {}",
+            swapped_arm(first, name_of),
+            swapped_arm(second, name_of)
+        )),
+        [first, rest @ ..] => Some(format!(
+            "{}, and {} more",
+            swapped_arm(first, name_of),
+            rest.len()
         )),
     }
 }
 
-pub fn arm_model(arm: &PlanArm, agents: &[Agent]) -> String {
-    match arm.off {
+fn swapped_arm(swap: &ArmSwap, name_of: NameOfRepo<'_>) -> String {
+    format!("{} in {}", swap.name, name_of(&swap.repo))
+}
+
+pub fn arm_model(arm: &PlanArm, agents: &[Agent], name_of: NameOfRepo<'_>) -> String {
+    match &arm.off {
         Some(ArmOff::Session) => "off for this session".to_string(),
-        Some(ArmOff::Repo) => "off in the repo's settings".to_string(),
+        Some(ArmOff::Repo(repo)) => format!("off in {}'s settings", name_of(repo)),
         None => super::model_and_source(
             planned_model(&arm.model, agents),
             arm.model.effort.clone(),
@@ -367,7 +376,6 @@ fn working_on(task: &Task, name_of: NameOfRepo<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use tako_protocol::task::ArmSwap;
     use tako_testkit::sample_task;
 
     use super::*;
@@ -615,13 +623,23 @@ mod tests {
             swapped_in(&reviewer, &name_of).unwrap(),
             "api swaps in its own reviewer."
         );
-        reviewer.swaps.push(ArmSwap {
-            repo: repo("web").unwrap(),
-            name: "web-reviewer".to_string(),
-        });
+        let swap = |repo_name: &str, arm: &str| ArmSwap {
+            repo: repo(repo_name).unwrap(),
+            name: arm.to_string(),
+        };
+        reviewer.swaps.push(swap("web", "ui-reviewer"));
+        assert_eq!(
+            arm_in_the_loop(&reviewer, &name_of),
+            "Reviewer  ·  2 repos use their own"
+        );
         assert_eq!(
             swapped_in(&reviewer, &name_of).unwrap(),
-            "api and web swap in their own reviewer."
+            "rust-reviewer in api, ui-reviewer in web"
+        );
+        reviewer.swaps.push(swap("docs", "docs-reviewer"));
+        assert_eq!(
+            swapped_in(&reviewer, &name_of).unwrap(),
+            "rust-reviewer in api, and 2 more"
         );
         reviewer.swaps.clear();
         assert_eq!(swapped_in(&reviewer, &name_of), None);
@@ -630,18 +648,24 @@ mod tests {
     #[test]
     fn an_arm_says_its_model_or_why_its_off() {
         let mut arms = plan("plan-waiting").arms;
-        assert_eq!(arm_model(&arms[0], &[]), "sonnet · low · from the arm");
         assert_eq!(
-            arm_model(&arms[2], &[]),
+            arm_model(&arms[0], &[], &name_of),
+            "sonnet · low · from the arm"
+        );
+        assert_eq!(
+            arm_model(&arms[2], &[], &name_of),
             "codex default · high · from the arm"
         );
         arms[2].model.agent = None;
         assert_eq!(
-            arm_model(&arms[2], &[]),
+            arm_model(&arms[2], &[], &name_of),
             "The agent's default model · high · from the arm"
         );
-        assert_eq!(arm_model(&arms[5], &[]), "off for this session");
-        arms[5].off = Some(ArmOff::Repo);
-        assert_eq!(arm_model(&arms[5], &[]), "off in the repo's settings");
+        assert_eq!(arm_model(&arms[5], &[], &name_of), "off for this session");
+        arms[5].off = Some(ArmOff::Repo(repo("sync-service").unwrap()));
+        assert_eq!(
+            arm_model(&arms[5], &[], &name_of),
+            "off in sync-service's settings"
+        );
     }
 }

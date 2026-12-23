@@ -5,7 +5,8 @@ use gpui::{
 use tako_protocol::RpcError;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    Found, LoopSource, Plan, PlanChangedReason, PlanState, Step, StepId, StepSize, StepState, Task,
+    ArmOff, ArmSwap, Found, LoopSource, Plan, PlanChangedReason, PlanState, Step, StepId, StepSize,
+    StepState, Task,
 };
 use tako_testkit::sample_task;
 
@@ -146,6 +147,18 @@ fn two_repos() -> Task {
         for arm in &mut plan.arms {
             arm.repos.truncate(2);
         }
+    })
+}
+
+fn repos_change_two_arms() -> Task {
+    task("plan-waiting", |plan| {
+        plan.steps = five_steps();
+        let web = repo(WEB).expect("a repo");
+        plan.arms[4].swaps.push(ArmSwap {
+            repo: web,
+            name: "ui-reviewer".to_string(),
+        });
+        plan.arms[5].off = repo(SYNC).map(ArmOff::Repo);
     })
 }
 
@@ -586,4 +599,19 @@ fn plan_with_terminal_screens() {
         (900., 780.),
         Act::Click(330., 106.),
     );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn loop_tab_screens() {
+    for (name, width) in [
+        ("186-loop-tab", SCREEN_WIDTH),
+        ("186-loop-tab-smallest", 1_180.),
+    ] {
+        let scene = Scene {
+            window: (width, SCREEN_HEIGHT),
+            ..Scene::of(repos_change_two_arms())
+        };
+        preview_scene(name, "186-loop-tab", scene.with_terminals_and(Tab::Loop));
+    }
 }

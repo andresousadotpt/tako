@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use tako_protocol::task::ArmOff;
+
 use super::*;
 use crate::task_controls::TaskControls;
 use crate::ui_tests::side_pane::narrow::resize;
@@ -76,6 +78,23 @@ fn the_controls_of_the_loop_panel_call_back(cx: &mut TestAppContext) {
     harness.click("pick-another-loop", cx);
     harness.click("undo-off-Skeptic", cx);
     assert_eq!(*calls.borrow(), ["pick", "undo Skeptic"]);
+}
+
+#[gpui::test]
+fn an_arm_that_a_repo_turned_off_has_no_undo(cx: &mut TestAppContext) {
+    let harness = waiting_plan(cx);
+    let controls = TaskControls {
+        undo_arm_off: Some(Rc::new(|_, _, _| {})),
+        ..TaskControls::default()
+    };
+    update_view(&harness, cx, |view, cx| view.connect_the_task(controls, cx));
+    assert!(harness.is_on_screen("undo-off-Skeptic", cx));
+    let task = plan_in(PlanState::Waiting, |plan| {
+        let skeptic = &mut plan.arms[5];
+        skeptic.off = Some(ArmOff::Repo(skeptic.repos[0].clone()));
+    });
+    send_task(&harness, &task, cx);
+    assert!(!harness.is_on_screen("undo-off-Skeptic", cx));
 }
 
 #[gpui::test]

@@ -80,6 +80,7 @@ fn number_of(path: &Path) -> Option<u32> {
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
+    use tako_protocol::task::ArmOff;
     use tako_testkit::{SAMPLE_TASKS, sample_task};
 
     use super::*;
@@ -96,6 +97,16 @@ mod tests {
             write(sessions.path(), &sample, 1);
             assert_eq!(read(sessions.path(), &retry(), 1), Some(sample), "{name}");
         }
+    }
+
+    #[test]
+    fn an_arm_that_a_repo_turned_off_keeps_the_repo() {
+        let sessions = tempfile::tempdir().unwrap();
+        let mut task = sample_task("plan-waiting");
+        let skeptic = &mut task.plan.as_mut().unwrap().arms[5];
+        skeptic.off = Some(ArmOff::Repo(skeptic.repos[0].clone()));
+        write(sessions.path(), &task, 1);
+        assert_eq!(read(sessions.path(), &retry(), 1), Some(task));
     }
 
     #[test]

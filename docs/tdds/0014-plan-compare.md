@@ -204,15 +204,15 @@ compares:
 
 **Plan.** `null` until `set_plan` brings the first one.
 
-| Field      | What                                                                                                                                                                                             |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `state`    | `writing`: an arm still writes it. `stopped`: that arm ended before the plan was done. `waiting`: it waits for you. `approved`: you pressed **Go**                                               |
-| `revision` | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                              |
-| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                           |
-| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                           |
-| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                                                        |
-| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` lists each `repo` that runs its own arm, with the arm's `name`. `off` is `session`, `repo`, or `null` |
-| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                                                                       |
+| Field      | What                                                                                                                                                                                                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`    | `writing`: an arm still writes it. `stopped`: that arm ended before the plan was done. `waiting`: it waits for you. `approved`: you pressed **Go**                                                                                                                                             |
+| `revision` | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                                                                                                                            |
+| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                                                                                                                         |
+| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                                                                                                                         |
+| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                                                                                                                                                      |
+| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` lists each `repo` that runs its own arm, with the arm's `name`. `off` is `null`, `session`, or `repo: <repo ID>`, the repo whose settings turned it off. See [An arm that's off](#an-arm-thats-off) |
+| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                                                                                                                                                                     |
 
 **Step**
 
@@ -375,7 +375,9 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 **The loop panel** fills the right pane while the plan waits, like screen 10. It has two tables:
 
 - **Which loop runs:** the four levels, each with its loop and who set it. The used one is marked "← used".
-- **The arms this loop runs:** each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). A model with no name says "Codex default". When a repo swaps an arm, the row names both, and says "api swaps in its own reviewer." An arm that's off for this session says so, with **Undo**.
+- **The arms this loop runs:** each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). A model with no name says "Codex default".
+
+**When a repo swaps an arm,** the row names both, and says "api swaps in its own reviewer." When two do, it says "Reviewer · 2 repos use their own", and below it "rust-reviewer in api, ui-reviewer in web". From three on, that line is "rust-reviewer in api, and 2 more" ([screen 186](../../design/previews/ship-a-feature/186-loop-tab.png)).
 
 **In a pane under 460 px,** each model goes under its arm's name ([screen 175](../../design/previews/ship-a-feature/175-plan-smallest-two-panes.png)).
 
@@ -387,6 +389,14 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 - **A terminal you open** shows in its tab, with the others next to it.
 - **Close the last terminal,** and only the loop panel is left.
 - **After Go,** only **Loop** leaves. The tab you see stays open. If that was **Loop**, you see **Diff**, and in a narrow window **Thread**.
+
+#### An arm that's off
+
+Its name is gray, and it doesn't run in this plan.
+
+- **Off for this session:** the row says "off for this session", with **Undo**.
+- **Off in a repo:** the row says "off in sync-service's settings", with no **Undo**.
+- **When one of several repos turns an arm off,** the arm doesn't run for that repo, and still runs for the others. So `repos` leaves that repo out, and `off` stays `null`. `off` names a repo only when no repo is left. When several repos turned it off, it names the first one in `repos`, and `repos` keeps them all.
 
 ### The compare view
 
@@ -553,7 +563,6 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
-- **Two rows of the loop panel:** an arm that a repo's settings turn off, and an arm that two repos swap. The user hasn't approved their drawing yet.
 - **A top bar that runs out of room** in a narrow window, and what gives way first. With many folders, **Go** in the top bar doesn't fit today. The one in the plan card does.
 
 What @andresousadotpt decided on 2026-12-21:

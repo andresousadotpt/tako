@@ -2052,22 +2052,33 @@ fn plan() -> Plan {
                 loop_level(LoopSource::You, Some("auto"), None),
             ],
         },
-        arms: vec![PlanArm {
-            stage: "Review".to_string(),
-            name: "Reviewer".to_string(),
-            repos: vec![api_repo()],
-            swaps: vec![ArmSwap {
-                repo: api_repo(),
-                name: "rust-reviewer".to_string(),
-            }],
-            model: ModelSetting {
-                agent: Some("claude-code".to_string()),
-                name: Some("opus".to_string()),
-                effort: Some("high".to_string()),
+        arms: vec![
+            PlanArm {
+                stage: "Review".to_string(),
+                name: "Reviewer".to_string(),
+                repos: vec![api_repo()],
+                swaps: vec![ArmSwap {
+                    repo: api_repo(),
+                    name: "rust-reviewer".to_string(),
+                }],
+                model: ModelSetting {
+                    agent: Some("claude-code".to_string()),
+                    name: Some("opus".to_string()),
+                    effort: Some("high".to_string()),
+                },
+                model_from: Some(ModelSource::Arm),
+                off: Some(ArmOff::Session),
             },
-            model_from: Some(ModelSource::Arm),
-            off: Some(ArmOff::Session),
-        }],
+            PlanArm {
+                stage: "Review".to_string(),
+                name: "Skeptic".to_string(),
+                repos: vec![api_repo()],
+                swaps: Vec::new(),
+                model: ModelSetting::default(),
+                model_from: None,
+                off: Some(ArmOff::Repo(api_repo())),
+            },
+        ],
         steps: vec![
             Step {
                 step: step_id("s1"),

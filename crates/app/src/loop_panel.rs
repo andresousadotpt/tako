@@ -277,7 +277,9 @@ fn arm_row(
             .truncate()
             .text_role(TextRole::Detail, cx)
             .text_color(hsla(palette.muted))
-            .child(labels::task::arm_model(arm, agents))
+            .child(labels::task::arm_model(arm, agents, &|repo| {
+                name_of_repo(repo, cx)
+            }))
     };
     let is_tight = room == Room::Tight;
     let vertical = if is_tight { px(9.) } else { px(10.) };
