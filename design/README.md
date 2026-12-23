@@ -24,7 +24,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 0 Shared                         | Sidebar, colors, patterns                                                                                | [shared](previews/shared/README.md)                               |
 | 1 Onboarding                     | 21, 25, 26; below: 27                                                                                    | [onboarding](previews/onboarding/README.md)                       |
 | 2 Ship a feature across repos    | 8, 36, 10, 1, 37, 38, 2, 11, 12; below: 50–67, 85–87, 95–107, 109, 110, 122, 123, 125, 126, 133, 137–139 | [ship-a-feature](previews/ship-a-feature/README.md)               |
-| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84, 108                                                                | [fix-an-error](previews/fix-an-error/README.md)                   |
+| 3 Fix an error                   | 22, 23, 18; below: 39, 40, 42, 80–84, 108, 163                                                           | [fix-an-error](previews/fix-an-error/README.md)                   |
 | 4 Learn a new codebase           | 4, 3                                                                                                     | [learn-a-new-codebase](previews/learn-a-new-codebase/README.md)   |
 | 5 Practice and learning sessions | 16, 17                                                                                                   | [practice-and-learning](previews/practice-and-learning/README.md) |
 | 6 Build your own                 | 13, 14                                                                                                   | [build-your-own](previews/build-your-own/README.md)               |
@@ -203,6 +203,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 160 | [The editor's menu, without Format](previews/code-intelligence/160-menu-without-format.png)              | Screens 111, 142            | In light and dark. In a repo with Prettier or Biome. ⇧⌥F says why it changes nothing                                                         |
 | 161 | [Settings for the editor](previews/code-intelligence/161-settings-editor.png)                            | Screen 28                   | In light and dark. A new group in General                                                                                                    |
 | 162 | [Settings for the editor: more states](previews/code-intelligence/162-settings-editor-states.png)        | Screen 161                  | In light and dark. Completion as you type, only with ⌃Space, or off                                                                          |
+| 163 | [Selected text in a log](previews/fix-an-error/163-selected-text-in-a-log.png)                           | Screen 23                   | In light and dark. The log box is always dark, so its highlight is too                                                                       |
 
 ## Brain map
 

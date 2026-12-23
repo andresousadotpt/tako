@@ -14,3 +14,5 @@ Exports of the page "3 Fix an error" in [mockups.figcraft](../../mockups.figcraf
 10. [83-failed-arm-after-restart.png](83-failed-arm-after-restart.png): edge case: a failed arm after `takod` restarted
 11. [84-failed-turn.png](84-failed-turn.png): edge case: a failed turn on an arm that still runs
 12. [108-starting-again-between-turns.png](108-starting-again-between-turns.png): edge case: an arm that failed between turns, while it starts again
+13. [163-selected-text-in-a-log.png](163-selected-text-in-a-log.png): edge case: text you select, from the facts into the log
+14. [163-selected-text-in-a-log-dark.png](163-selected-text-in-a-log-dark.png): the same in dark
