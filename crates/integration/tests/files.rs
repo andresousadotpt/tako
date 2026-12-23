@@ -61,7 +61,7 @@ fn finds_files_but_none_that_are_hidden_ignored_or_behind_a_link() {
     let found = find(&client, &session, "env", None).unwrap();
     assert_eq!(paths(&found), ["src/env.ts"]);
     assert_eq!(found.files[0].folder, repo.path());
-    assert!(found.failed.is_empty());
+    assert!(found.failed.is_empty() && found.cut_short.is_empty());
 }
 
 #[test]

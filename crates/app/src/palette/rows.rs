@@ -87,6 +87,7 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
     Info(String),
+    CutShort(String),
     Error(String),
 }
 
@@ -503,7 +504,7 @@ fn files_group(lists: &Lists) -> Option<Group> {
                 .iter()
                 .map(|file| file_row(session, file))
                 .collect(),
-            unread_folders(found, lists.home),
+            folder_notes(found, lists.home),
         ),
     };
     let has_something = !rows.is_empty() || !notes.is_empty();
@@ -514,12 +515,16 @@ fn files_group(lists: &Lists) -> Option<Group> {
     })
 }
 
-fn unread_folders(found: &FileFindResult, home: Option<&Path>) -> Vec<Note> {
-    found
-        .failed
-        .iter()
-        .map(|folder| Note::Error(labels::cant_read(&labels::home_path(folder, home))))
-        .collect()
+fn folder_notes(found: &FileFindResult, home: Option<&Path>) -> Vec<Note> {
+    let unread = |folder| Note::Error(labels::cant_read(&labels::home_path(folder, home)));
+    let cut_short = |folder| {
+        Note::CutShort(labels::searches_only_some_files(&sessions::folder_name(
+            folder,
+        )))
+    };
+    let failed = found.failed.iter().map(PathBuf::as_path).map(unread);
+    let large = found.cut_short.iter().map(PathBuf::as_path).map(cut_short);
+    failed.chain(large).collect()
 }
 
 fn file_row(session: &SessionId, file: &FoundFile) -> Row {
@@ -1088,7 +1093,19 @@ mod tests {
             found: FileFindResult {
                 files: files.collect(),
                 failed: failed.iter().map(PathBuf::from).collect(),
+                cut_short: Vec::new(),
             },
+        }
+    }
+
+    fn found_with_cut_short(paths: &[&str], failed: &[&str], cut_short: &[&str]) -> ShownFiles {
+        let ShownFiles::Found { session, found } = found(paths, failed) else {
+            unreachable!("found gives files");
+        };
+        let cut_short = cut_short.iter().map(PathBuf::from).collect();
+        ShownFiles::Found {
+            session,
+            found: FileFindResult { cut_short, ..found },
         }
     }
 
@@ -1146,6 +1163,21 @@ mod tests {
         assert_eq!(notes(&ShownFiles::Finding), [info]);
         let error = Note::Error("tako can't read ~/code/web".to_string());
         assert_eq!(notes(&found(&[], &["/Users/example/code/web"])), [error]);
+    }
+
+    #[test]
+    fn each_folder_tako_searches_in_part_has_a_line_after_the_errors() {
+        let home = |name: &str| format!("/Users/example/code/{name}");
+        let (api, web, docs) = (home("api"), home("web"), home("docs"));
+        let files = found_with_cut_short(&["src/app.ts"], &[&api], &[&web, &docs]);
+        let group = with_files("app", &files).pop().unwrap();
+        assert_eq!(group.rows.len(), 1);
+        let part = |name| {
+            let words = "has more than 500,000 files, so tako searches only some of them";
+            Note::CutShort(format!("{name} {words}"))
+        };
+        let error = Note::Error("tako can't read ~/code/api".to_string());
+        assert_eq!(group.notes, [error, part("web"), part("docs")]);
     }
 
     #[test]

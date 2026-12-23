@@ -917,8 +917,13 @@ fn sample_found(files: &[(&str, &str)], failed: &[&str]) -> Value {
         })
         .collect();
     let failed: Vec<PathBuf> = failed.iter().map(|name| sample_folder(name)).collect();
-    json!({"files": files, "failed": failed})
+    json!({"files": files, "failed": failed, "cut_short": []})
 }
+
+const CLIENT_FILES: [(&str, &str); 2] = [
+    ("sync-service", "src/sync/client.ts"),
+    ("sync-service", "src/sync/client.test.ts"),
+];
 
 fn takod_that_finds_files() -> Arc<FakeTakod> {
     let takod = sample_takod();
@@ -933,11 +938,23 @@ fn takod_that_finds_files() -> Arc<FakeTakod> {
 
 fn takod_that_cant_read_a_folder() -> Arc<FakeTakod> {
     let takod = sample_takod();
-    let files = [
-        ("sync-service", "src/sync/client.ts"),
-        ("sync-service", "src/sync/client.test.ts"),
-    ];
-    takod.set_reply(method::FILE_FIND, sample_found(&files, &["web"]));
+    takod.set_reply(method::FILE_FIND, sample_found(&CLIENT_FILES, &["web"]));
+    takod
+}
+
+fn takod_with_a_large_folder() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let mut found = sample_found(&CLIENT_FILES, &[]);
+    found["cut_short"] = json!([sample_folder("web")]);
+    takod.set_reply(method::FILE_FIND, found);
+    takod
+}
+
+fn takod_with_large_folders_and_one_it_cant_read() -> Arc<FakeTakod> {
+    let takod = sample_takod();
+    let mut found = sample_found(&CLIENT_FILES, &["api"]);
+    found["cut_short"] = json!([sample_folder("sync-service"), sample_folder("web")]);
+    takod.set_reply(method::FILE_FIND, found);
     takod
 }
 
@@ -970,6 +987,15 @@ fn palette_files_screens() {
         "46-palette-files-error",
         "scale/46-palette-files-error.png",
         palette(takod_that_cant_read_a_folder, "client"),
+    );
+    preview_screen(
+        "193-palette-large-folder",
+        "scale/193-palette-large-folder.png",
+        palette(takod_with_a_large_folder, "client"),
+    );
+    render_both(
+        "193-palette-several-folders",
+        palette(takod_with_large_folders_and_one_it_cant_read, "client"),
     );
     render_both(
         "palette-finding-files",

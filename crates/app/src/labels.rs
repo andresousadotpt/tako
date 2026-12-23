@@ -8,6 +8,7 @@ use serde_json::Value;
 use tako_protocol::agent::{Agent, PermissionMode, model_name, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::diff::NoText;
+use tako_protocol::file::MAX_FILES_PER_FOLDER;
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
 use tako_protocol::rule::RuleScope;
@@ -502,6 +503,11 @@ pub fn cant_search_files(error: &str) -> String {
 
 pub fn cant_read(folder: &str) -> String {
     format!("tako can't read {folder}")
+}
+
+pub fn searches_only_some_files(folder: &str) -> String {
+    let limit = with_commas(MAX_FILES_PER_FOLDER);
+    format!("{folder} has more than {limit} files, so tako searches only some of them")
 }
 
 pub fn files_in(folders: &[String]) -> String {

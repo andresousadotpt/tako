@@ -12,6 +12,7 @@ pub use walk::Paths;
 pub struct Listed {
     pub folders: Vec<ListedFolder>,
     pub failed: Vec<PathBuf>,
+    pub cut_short: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -21,11 +22,17 @@ pub struct ListedFolder {
 }
 
 pub async fn list(lists: &FileLists, folders: &[PathBuf]) -> Listed {
-    let walks = folders.iter().map(|folder| lists.paths(folder));
+    let walks = folders.iter().map(|folder| lists.files(folder));
     let mut listed = Listed::default();
-    for (folder, paths) in folders.iter().cloned().zip(join_all(walks).await) {
-        match paths {
-            Ok(paths) => listed.folders.push(ListedFolder { folder, paths }),
+    for (folder, files) in folders.iter().cloned().zip(join_all(walks).await) {
+        match files {
+            Ok(files) => {
+                if files.is_cut_short {
+                    listed.cut_short.push(folder.clone());
+                }
+                let paths = files.paths;
+                listed.folders.push(ListedFolder { folder, paths });
+            }
             Err(_) => listed.failed.push(folder),
         }
     }
@@ -70,6 +77,8 @@ fn is_in_one_of(folders: &[&Path], path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn listed(folder: &str, paths: &[&str]) -> ListedFolder {
@@ -93,6 +102,29 @@ mod tests {
             ]
         );
         assert_eq!(best("client", &folders, 1).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn names_each_folder_with_more_files_than_the_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let folder_with = |name: &str, files: &[&str]| {
+            let folder = root.path().join(name);
+            fs::create_dir(&folder).unwrap();
+            for file in files {
+                fs::write(folder.join(file), "").unwrap();
+            }
+            folder
+        };
+        let web = folder_with("web", &["a.ts", "b.ts", "c.ts"]);
+        let api = folder_with("api", &["a.ts", "b.ts"]);
+        let docs = folder_with("docs", &["a.md", "b.md", "c.md"]);
+        let gone = root.path().join("gone");
+        let folders = [web.clone(), api, gone.clone(), docs.clone()];
+        let listed = list(&FileLists::with_at_most(2), &folders).await;
+        assert_eq!(listed.cut_short, [web, docs]);
+        assert_eq!(listed.failed, [gone]);
+        let kept = listed.folders.iter().map(|listed| listed.paths.len());
+        assert_eq!(kept.collect::<Vec<_>>(), [2, 2, 2]);
     }
 
     #[test]

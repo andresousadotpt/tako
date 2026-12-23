@@ -7,6 +7,8 @@ use crate::method;
 use crate::storage::RepoId;
 use crate::types::SessionId;
 
+pub const MAX_FILES_PER_FOLDER: usize = 500_000;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileFindParams {
     pub session: SessionId,
@@ -18,6 +20,7 @@ pub struct FileFindParams {
 pub struct FileFindResult {
     pub files: Vec<FoundFile>,
     pub failed: Vec<PathBuf>,
+    pub cut_short: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

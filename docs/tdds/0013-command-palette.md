@@ -279,7 +279,7 @@ It reads the session files `takod` already holds, not the `folders` table. So it
 It returns `files`, a list of `folder`, `path` in that folder, and `repo` or `null`, best first. It also returns `failed`, the folders it couldn't read, and `cut_short`, the folders with more files than it lists. An unknown session gives `-32004`.
 
 - **The list.** `takod` walks each folder with the `ignore` crate, like the knowledge library, and keeps the paths in memory. So `.gitignore` counts, and hidden files like `.env` stay out. It doesn't follow symlinks in the folder. It leaves out a path that isn't UTF-8, since the socket can't carry it.
-- **At most 500,000 files of a folder.** The walk stops there, so a session on your home folder doesn't fill the memory. The palette says that it searches only some of the files.
+- **At most 500,000 files of a folder.** The walk stops there, so a session on your home folder doesn't fill the memory. The palette says that it searches only some of the files. It keeps the first files the walk finds, in the order macOS lists them. That order stays the same until a file is added or deleted `[AI INFERRED]`.
 - **The first call** waits for the walk. A call more than 10 seconds after the last walk answers from the old list and starts a new walk. No file watcher.
 - **Files that match equally well:** the session's first folder first, then the shorter path, then A to Z. So `client.ts` comes before `client.test.ts`.
 - **A folder inside another folder of the session:** its files show once, under the inner folder.
@@ -311,6 +311,7 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 | `file.find` fails                    | "tako can't search files: " and the error, in the Files group                                                                                                   |
 | A folder can't be read               | "tako can't read ~/code/web", under the files of the other folders                                                                                              |
 | A folder has more than 500,000 files | "web has more than 500,000 files, so tako searches only some of them", under the files ([screen 193](../../design/previews/scale/193-palette-large-folder.png)) |
+| Several folders have a problem       | One line per folder. First the folders tako can't read, then the ones with too many files                                                                       |
 | A file you pick is gone              | The palette stays open and says "This file is gone"                                                                                                             |
 | The link to `takod` is down          | The rows tako has in memory. New session, repos, and files say "Waiting for takod…" and can't run                                                               |
 | `session.open` fails                 | The palette stays open, with your text and the error under the field, like "tako can't open ~/code/api: the folder is gone."                                    |
@@ -378,6 +379,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
     - **Unit, shortcut:** `alt-space`, `off`, a key alone, and a bad value.
     - **Socket:** `repo.list` with two folders of one repo, with the cache deleted, and with `last_used` for a folder outside a repo. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
+    - **Unit, file lists:** the limit, with a small one that the test sets. A folder with exactly that many files isn't cut short.
     - **UI, with `FakeTakod`:** ⌘K opens the palette and Esc gives the focus back to the composer. Enter runs an action, opens a session, and starts an arm with the text. Late file rows keep the selection. An old answer is dropped. Enter opens a file, also in a session that isn't on screen. A fast Enter waits for the files. Tab lists the folders, and Enter and Esc go back with the text. With no session, the folder picker only fills the chip. With no known folder, Tab opens it too. Enter does nothing when only a gray action has your words. A gray action says why, and **Add a folder** works on the New session page. Every `tako` action is in the registry or left out by name.
     - **Real Mac:** ⌥ Space from another app, from a full-screen app, on a second screen, with the window closed, and after Cmd+Q. With another app that holds ⌥ Space, started before and after tako. After Esc, typing goes back to the other app. macOS asks for no permission. The first signed build repeats this as a [release check](../adrs/0008-release.md#release-checks).
 

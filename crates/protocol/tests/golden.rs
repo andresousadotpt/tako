@@ -363,6 +363,7 @@ fn storage_messages() -> Vec<(&'static str, String)> {
                     },
                 ],
                 failed: vec![PathBuf::from("/Users/example/repos/web")],
+                cut_short: vec![PathBuf::from("/Users/example/repos/api")],
             }),
         ),
         (

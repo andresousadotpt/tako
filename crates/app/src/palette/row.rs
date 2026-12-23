@@ -65,6 +65,12 @@ pub fn note(note: &Note, cx: &App) -> AnyElement {
     let palette = cx.palette();
     let (selector, text, role, color) = match note {
         Note::Info(text) => ("palette-note", text, TextRole::Body, palette.muted),
+        Note::CutShort(text) => (
+            "palette-cut-short-note",
+            text,
+            TextRole::Detail,
+            palette.muted,
+        ),
         Note::Error(text) => ("palette-error-note", text, TextRole::Detail, palette.error),
     };
     div()

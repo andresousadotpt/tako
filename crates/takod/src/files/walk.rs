@@ -7,30 +7,48 @@ use crate::index::walk::each_file;
 
 pub type Paths = Arc<[Box<str>]>;
 
-pub async fn walk(folder: PathBuf) -> io::Result<Paths> {
+#[derive(Debug, Clone)]
+pub struct FolderFiles {
+    pub paths: Paths,
+    pub is_cut_short: bool,
+}
+
+pub async fn walk(folder: PathBuf, max_files: usize) -> io::Result<FolderFiles> {
     let waiting = Arc::new(());
     let walk_waits = Arc::downgrade(&waiting);
-    tokio::task::spawn_blocking(move || files_in(&folder, || walk_waits.strong_count() > 0))
+    let is_wanted = move || walk_waits.strong_count() > 0;
+    tokio::task::spawn_blocking(move || files_in(&folder, max_files, is_wanted))
         .await
         .unwrap_or_else(|error| Err(error.into()))
 }
 
-fn files_in(folder: &Path, is_wanted: impl Fn() -> bool) -> io::Result<Paths> {
+fn files_in(
+    folder: &Path,
+    max_files: usize,
+    is_wanted: impl Fn() -> bool,
+) -> io::Result<FolderFiles> {
     fs::read_dir(folder)?;
-    let mut paths: Vec<Box<str>> = each_file(folder)
+    let mut found = each_file(folder)
         .take_while(|_| is_wanted())
         .filter_map(|file| {
             let path = file.strip_prefix(folder).ok()?.to_str()?;
             Some(Box::from(path))
-        })
-        .collect();
+        });
+    let mut paths: Vec<Box<str>> = found.by_ref().take(max_files).collect();
+    let is_cut_short = found.next().is_some();
     paths.sort_unstable_by(|one, other| (one.len(), one).cmp(&(other.len(), other)));
-    Ok(paths.into())
+    Ok(FolderFiles {
+        paths: paths.into(),
+        is_cut_short,
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::os::unix::fs::symlink;
+
+    use tako_protocol::file::MAX_FILES_PER_FOLDER;
 
     use super::*;
 
@@ -45,8 +63,8 @@ mod tests {
     }
 
     fn paths_in(folder: &Path) -> Vec<String> {
-        let paths = files_in(folder, || true).unwrap();
-        paths.iter().map(ToString::to_string).collect()
+        let files = files_in(folder, MAX_FILES_PER_FOLDER, || true).unwrap();
+        files.paths.iter().map(ToString::to_string).collect()
     }
 
     #[test]
@@ -83,12 +101,36 @@ mod tests {
     #[test]
     fn a_walk_nobody_waits_for_stops() {
         let folder = folder_with(&["a.ts", "b.ts"]);
-        assert!(files_in(folder.path(), || false).unwrap().is_empty());
+        let files = files_in(folder.path(), MAX_FILES_PER_FOLDER, || false).unwrap();
+        assert!(files.paths.is_empty());
     }
 
     #[test]
     fn a_missing_folder_is_an_error() {
         let folder = tempfile::tempdir().unwrap();
-        assert!(files_in(&folder.path().join("gone"), || true).is_err());
+        let gone = folder.path().join("gone");
+        assert!(files_in(&gone, MAX_FILES_PER_FOLDER, || true).is_err());
+    }
+
+    #[test]
+    fn a_walk_stops_at_the_limit_and_says_so() {
+        let folder = folder_with(&["a.ts", "b.ts", "src/c.ts"]);
+        for (max_files, kept, is_cut_short) in [(2, 2, true), (3, 3, false), (4, 3, false)] {
+            let files = files_in(folder.path(), max_files, || true).unwrap();
+            assert_eq!(files.paths.len(), kept, "limit {max_files}");
+            assert_eq!(files.is_cut_short, is_cut_short, "limit {max_files}");
+        }
+    }
+
+    #[test]
+    fn a_walk_looks_at_one_file_more_than_the_limit() {
+        let folder = folder_with(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
+        let looked_at = Cell::new(0);
+        let count = || {
+            looked_at.set(looked_at.get() + 1);
+            true
+        };
+        assert!(files_in(folder.path(), 2, count).unwrap().is_cut_short);
+        assert_eq!(looked_at.get(), 3);
     }
 }

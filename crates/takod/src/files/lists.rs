@@ -4,16 +4,24 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tako_protocol::file::MAX_FILES_PER_FOLDER;
 use tokio::time::{Instant, sleep};
 
-use super::walk::{Paths, walk};
+use super::walk::{FolderFiles, walk};
 
 const FRESH_FOR: Duration = Duration::from_secs(10);
 const KEPT_FOR: Duration = Duration::from_secs(5 * 60);
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct FileLists {
+    max_files: usize,
     kept: Arc<Mutex<HashMap<PathBuf, Kept>>>,
+}
+
+impl Default for FileLists {
+    fn default() -> FileLists {
+        FileLists::with_at_most(MAX_FILES_PER_FOLDER)
+    }
 }
 
 #[derive(Debug)]
@@ -23,8 +31,15 @@ struct Kept {
 }
 
 impl FileLists {
-    pub async fn paths(&self, folder: &Path) -> io::Result<Paths> {
-        self.list_of(folder).paths(folder).await
+    pub fn with_at_most(max_files: usize) -> FileLists {
+        FileLists {
+            max_files,
+            kept: Arc::default(),
+        }
+    }
+
+    pub async fn files(&self, folder: &Path) -> io::Result<FolderFiles> {
+        self.list_of(folder).files(folder).await
     }
 
     fn list_of(&self, folder: &Path) -> Arc<FileList> {
@@ -33,7 +48,7 @@ impl FileLists {
             found.used_at = Instant::now();
             return Arc::clone(&found.list);
         }
-        let list = Arc::new(FileList::default());
+        let list = Arc::new(FileList::with_at_most(self.max_files));
         let new = Kept {
             list: Arc::clone(&list),
             used_at: Instant::now(),
@@ -64,22 +79,23 @@ impl FileLists {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct FileList {
+    max_files: usize,
     walked: tokio::sync::Mutex<Option<Walked>>,
 }
 
 #[derive(Debug)]
 struct Walked {
-    paths: Paths,
+    files: FolderFiles,
     at: Instant,
     walks_again: bool,
 }
 
 impl Walked {
-    fn now(paths: Paths) -> Walked {
+    fn now(files: FolderFiles) -> Walked {
         Walked {
-            paths,
+            files,
             at: Instant::now(),
             walks_again: false,
         }
@@ -87,23 +103,30 @@ impl Walked {
 }
 
 impl FileList {
-    async fn paths(self: Arc<Self>, folder: &Path) -> io::Result<Paths> {
+    fn with_at_most(max_files: usize) -> FileList {
+        FileList {
+            max_files,
+            walked: tokio::sync::Mutex::default(),
+        }
+    }
+
+    async fn files(self: Arc<Self>, folder: &Path) -> io::Result<FolderFiles> {
         let mut walked = self.walked.lock().await;
         if let Some(old) = walked.as_mut() {
             if old.at.elapsed() > FRESH_FOR && !old.walks_again {
                 old.walks_again = true;
                 tokio::spawn(Arc::clone(&self).walk_again(folder.to_path_buf()));
             }
-            return Ok(Arc::clone(&old.paths));
+            return Ok(old.files.clone());
         }
-        let paths = walk(folder.to_path_buf()).await?;
-        *walked = Some(Walked::now(Arc::clone(&paths)));
-        Ok(paths)
+        let files = walk(folder.to_path_buf(), self.max_files).await?;
+        *walked = Some(Walked::now(files.clone()));
+        Ok(files)
     }
 
     async fn walk_again(self: Arc<Self>, folder: PathBuf) {
-        let paths = walk(folder).await;
-        *self.walked.lock().await = paths.ok().map(Walked::now);
+        let files = walk(folder, self.max_files).await;
+        *self.walked.lock().await = files.ok().map(Walked::now);
     }
 }
 
@@ -116,7 +139,7 @@ mod tests {
     use super::*;
 
     async fn count(lists: &FileLists, folder: &Path) -> usize {
-        lists.paths(folder).await.unwrap().len()
+        lists.files(folder).await.unwrap().paths.len()
     }
 
     fn one_file() -> tempfile::TempDir {
@@ -161,7 +184,20 @@ mod tests {
         advance(FRESH_FOR * 2).await;
         assert_eq!(count(&lists, &path).await, 1);
         wait_for_the_walk(&lists, &path).await;
-        assert!(lists.paths(&path).await.is_err());
+        assert!(lists.files(&path).await.is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_walk_stops_at_the_limit_too() {
+        let folder = one_file();
+        let lists = FileLists::with_at_most(1);
+        assert!(!lists.files(folder.path()).await.unwrap().is_cut_short);
+        fs::write(folder.path().join("b.ts"), "").unwrap();
+        advance(FRESH_FOR * 2).await;
+        count(&lists, folder.path()).await;
+        wait_for_the_walk(&lists, folder.path()).await;
+        let files = lists.files(folder.path()).await.unwrap();
+        assert_eq!((files.paths.len(), files.is_cut_short), (1, true));
     }
 
     #[tokio::test(start_paused = true)]

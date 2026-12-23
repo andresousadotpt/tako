@@ -116,6 +116,7 @@ mod tests {
         FileFindResult {
             files: Vec::new(),
             failed: vec![PathBuf::from(path)],
+            cut_short: Vec::new(),
         }
     }
 

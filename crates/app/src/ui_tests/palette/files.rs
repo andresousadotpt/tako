@@ -103,7 +103,7 @@ fn found(folder: &Path, files: &[&str], failed: &[&str]) -> Value {
         .iter()
         .map(|path| json!({"folder": folder, "path": path, "repo": "github.com/acme/api"}))
         .collect();
-    json!({"files": files, "failed": failed})
+    json!({"files": files, "failed": failed, "cut_short": []})
 }
 
 #[gpui::test]
@@ -246,6 +246,19 @@ fn a_folder_tako_cant_read_shows_under_the_files(cx: &mut TestAppContext) {
         repo.notes(cx),
         [Note::Error("tako can't read /srv/web".to_string())]
     );
+    assert!(titles(&repo.harness, cx).contains(&"src/client.ts".to_string()));
+}
+
+#[gpui::test]
+fn a_folder_tako_searches_in_part_shows_under_the_files(cx: &mut TestAppContext) {
+    let repo = Repo::with(&["src/client.ts"], cx);
+    let mut answer = found(&repo.folder, &["src/client.ts"], &[]);
+    answer["cut_short"] = json!(["/srv/web"]);
+    repo.harness.takod.set_reply(method::FILE_FIND, answer);
+    repo.search("client", cx);
+    let shown = "web has more than 500,000 files, so tako searches only some of them";
+    assert_eq!(repo.notes(cx), [Note::CutShort(shown.to_string())]);
+    assert!(repo.harness.is_on_screen("palette-cut-short-note", cx));
     assert!(titles(&repo.harness, cx).contains(&"src/client.ts".to_string()));
 }
 

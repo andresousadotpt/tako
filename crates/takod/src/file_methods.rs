@@ -36,6 +36,7 @@ pub async fn find(daemon: Arc<Daemon>, params: Option<Value>) -> Result<FileFind
         FileFindResult {
             files: files.collect(),
             failed: listed.failed,
+            cut_short: listed.cut_short,
         }
     };
     tokio::task::spawn_blocking(search)
