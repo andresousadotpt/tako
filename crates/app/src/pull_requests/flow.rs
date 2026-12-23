@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,13 +17,18 @@ pub struct PushFlow {
     heard: u64,
     typed: Typed,
     looked_at: Option<Draft>,
-    approved: Option<Draft>,
+    approved: Option<Approved>,
     refusal: Option<Refusal>,
     is_failure_put_away: bool,
     is_busy: bool,
     error: Option<String>,
     edit_turn: Arc<Mutex<()>>,
     sending_soon: Option<Task<()>>,
+}
+
+struct Approved {
+    draft: Draft,
+    committed_by_tako: BTreeSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -93,6 +98,26 @@ impl Typed {
                 }
             }
             DraftChange::Order { .. } => {}
+        }
+    }
+}
+
+impl Approved {
+    fn follow_takos_commits(&mut self, state: &PullRequests) {
+        let has_committed = |worktree: &Path| {
+            let mut progress = state.progress.iter();
+            progress.any(|repo| repo.worktree == worktree && repo.done.is_some())
+        };
+        for approved in &mut self.draft.repos {
+            let Some(now) = repo_in(&state.draft, approved) else {
+                continue;
+            };
+            if has_committed(&approved.worktree)
+                && self.committed_by_tako.insert(approved.worktree.clone())
+                && now.files_to_commit.is_empty()
+            {
+                approved.worktree_revision = now.worktree_revision;
+            }
         }
     }
 }
@@ -190,6 +215,10 @@ impl PushFlow {
         if known.is_some_and(|known| state.draft.revision < known) {
             return;
         }
+        let is_from_the_run = self.is_sending() || state.sending;
+        if let Some(approved) = self.approved.as_mut().filter(|_| is_from_the_run) {
+            approved.follow_takos_commits(&state);
+        }
         if state.sending {
             self.looked_at = None;
             self.refusal = None;
@@ -275,7 +304,10 @@ impl PushFlow {
     }
 
     pub fn approve(&mut self, shown: Draft) {
-        self.approved = Some(shown);
+        self.approved = Some(Approved {
+            draft: shown,
+            committed_by_tako: BTreeSet::new(),
+        });
     }
 
     pub fn forget_the_approval(&mut self) {
@@ -288,7 +320,7 @@ impl PushFlow {
         };
         let included = || latest.draft.repos.iter().filter(|repo| repo.included);
         match &self.approved {
-            Some(approved) => included().all(|repo| is_what_you_approved(repo, approved)),
+            Some(approved) => included().all(|repo| is_what_you_approved(repo, &approved.draft)),
             None => included().all(|repo| repo.is_pushed),
         }
     }
@@ -353,10 +385,9 @@ pub fn first_changed<'a>(shown: &Draft, latest: &'a Draft) -> Option<&'a DraftRe
 
 fn is_what_you_approved(now: &DraftRepo, approved: &Draft) -> bool {
     repo_in(approved, now).is_some_and(|before| {
-        let is_untouched = before.worktree_revision == now.worktree_revision;
-        let tako_committed_it =
-            now.files_to_commit.is_empty() && before.own_commits == now.own_commits;
-        before.included && goes_to_the_same(before, now) && (is_untouched || tako_committed_it)
+        before.included
+            && goes_to_the_same(before, now)
+            && before.worktree_revision == now.worktree_revision
     })
 }
 

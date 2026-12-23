@@ -109,6 +109,28 @@ impl Repo {
         Repo { folder, remote }
     }
 
+    fn arms_worktree(&self) -> (PathBuf, String) {
+        let listed = git(&self.folder, &["worktree", "list", "--porcelain"]);
+        let arms = listed.split("\n\n").nth(1).unwrap();
+        let value = |name: &str| {
+            arms.lines()
+                .find_map(|line| line.strip_prefix(name))
+                .unwrap()
+        };
+        let branch = value("branch refs/heads/").to_string();
+        (PathBuf::from(value("worktree ")), branch)
+    }
+
+    fn push_something_else_to_the_arms_branch(&self) -> String {
+        let (_, branch) = self.arms_worktree();
+        let other = ["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Else"];
+        let other = git(&self.folder, &other);
+        let target = format!("{other}:refs/heads/{branch}");
+        let url = self.remote.display().to_string();
+        git(&self.folder, &["push", "-q", &url, &target]);
+        branch
+    }
+
     fn pushed_files(&self) -> Vec<String> {
         let branches = git(&self.remote, &["branch", "--format=%(refname:short)"]);
         let pushed = branches.lines().filter(|branch| *branch != "main");
@@ -143,13 +165,16 @@ impl Shown {
         Shown { window }
     }
 
-    fn click(&self, selector: &'static str, cx: &mut TestAppContext) {
-        let window = self.window.into();
+    fn wait_for(&self, selector: &'static str, cx: &mut TestAppContext) {
         wait_until(selector, cx, |cx| {
-            let mut window = VisualTestContext::from_window(window, cx);
+            let mut window = VisualTestContext::from_window(self.window.into(), cx);
             window.debug_bounds(selector).is_some()
         });
-        let mut window = VisualTestContext::from_window(window, cx);
+    }
+
+    fn click(&self, selector: &'static str, cx: &mut TestAppContext) {
+        self.wait_for(selector, cx);
+        let mut window = VisualTestContext::from_window(self.window.into(), cx);
         let bounds = window.debug_bounds(selector).unwrap();
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         cx.run_until_parked();
@@ -200,40 +225,99 @@ fn start_an_arm_in(repos: [&Repo; 2], takod: &RealTakod) -> SessionId {
     session
 }
 
+struct Pushing {
+    programs: tempfile::TempDir,
+    _takod: RealTakod,
+    api: Repo,
+    web: Repo,
+    shown: Shown,
+}
+
+impl Pushing {
+    fn with_a_summary(cx: &mut TestAppContext) -> Pushing {
+        let programs = tempfile::tempdir().unwrap();
+        let log = programs.path().display();
+        let gh = program(programs.path().join("gh"), &format!("FOLDER='{log}'\n{GH}"));
+        let agent = program(programs.path().join("agent.sh"), AGENT);
+        let takod = RealTakod::start_with(|home, config| {
+            FakeAgentProfile::write(home, Path::new("/bin/sh"), &agent).unwrap();
+            config.shipped_agents = Vec::new();
+            config.git = tako_testkit::git_with_no_settings();
+            config.gh = gh;
+        });
+        let api = Repo::new(&takod, "api");
+        let web = Repo::new(&takod, "web");
+        let session = start_an_arm_in([&api, &web], &takod);
+        let shown = Shown::open(&takod, session, cx);
+        shown.click("pr-summary-box", cx);
+        cx.simulate_input(shown.window.into(), "Retry failed uploads");
+        Pushing {
+            programs,
+            _takod: takod,
+            api,
+            web,
+            shown,
+        }
+    }
+
+    fn rejected_in_web(cx: &mut TestAppContext) -> Pushing {
+        let pushing = Pushing::with_a_summary(cx);
+        pushing.shown.click("open-prs", cx);
+        let branch = pushing.web.push_something_else_to_the_arms_branch();
+        pushing.shown.click("push-and-open", cx);
+        pushing.shown.wait_for("push-try-again", cx);
+        git(&pushing.web.remote, &["branch", "-D", &branch]);
+        pushing
+    }
+
+    fn wait_for_the_links(&self, cx: &mut TestAppContext) {
+        let links = self.programs.path().join("web-links");
+        wait_until("the pull requests", cx, |cx| {
+            let chips = self.shown.chips(cx);
+            let numbers: Vec<_> = chips.iter().map(|chip| chip.number).collect();
+            numbers == [Some(12), Some(31)] && links.exists()
+        });
+    }
+}
+
 #[gpui::test]
 fn a_real_takod_pushes_two_repos_and_links_their_pull_requests(cx: &mut TestAppContext) {
-    let programs = tempfile::tempdir().unwrap();
-    let log = programs.path().display();
-    let gh = program(programs.path().join("gh"), &format!("FOLDER='{log}'\n{GH}"));
-    let agent = program(programs.path().join("agent.sh"), AGENT);
-    let takod = RealTakod::start_with(|home, config| {
-        FakeAgentProfile::write(home, Path::new("/bin/sh"), &agent).unwrap();
-        config.shipped_agents = Vec::new();
-        config.git = tako_testkit::git_with_no_settings();
-        config.gh = gh;
-    });
-    let api = Repo::new(&takod, "api");
-    let web = Repo::new(&takod, "web");
-    let session = start_an_arm_in([&api, &web], &takod);
-    let shown = Shown::open(&takod, session, cx);
-
-    shown.click("pr-summary-box", cx);
-    cx.simulate_input(shown.window.into(), "Retry failed uploads");
-    shown.click("open-prs", cx);
+    let pushing = Pushing::with_a_summary(cx);
+    let (api, web) = (&pushing.api, &pushing.web);
+    pushing.shown.click("open-prs", cx);
     assert!(api.pushed_files().is_empty() && web.pushed_files().is_empty());
-    shown.click("push-and-open", cx);
-    wait_until("the pull requests", cx, |cx| {
-        let numbers: Vec<_> = shown.chips(cx).iter().map(|chip| chip.number).collect();
-        numbers == [Some(12), Some(31)] && programs.path().join("web-links").exists()
-    });
+    pushing.shown.click("push-and-open", cx);
+    pushing.wait_for_the_links(cx);
 
     assert_eq!(api.pushed_files(), ["client.rs"]);
     assert_eq!(web.pushed_files(), ["client.rs"]);
-    let body = fs::read_to_string(programs.path().join("api-body")).unwrap();
+    let read = |name: &str| fs::read_to_string(pushing.programs.path().join(name)).unwrap();
+    let body = read("api-body");
     assert!(body.starts_with("Retry failed uploads"), "{body}");
-    let links = fs::read_to_string(programs.path().join("api-links")).unwrap();
-    assert!(
-        links.contains("https://github.com/acme/web/pull/31"),
-        "{links}"
-    );
+    let links = read("api-links");
+    let web_link = "https://github.com/acme/web/pull/31";
+    assert!(links.contains(web_link), "{links}");
+}
+
+#[gpui::test]
+fn try_again_pushes_the_commit_tako_made(cx: &mut TestAppContext) {
+    let pushing = Pushing::rejected_in_web(cx);
+    pushing.shown.click("push-try-again", cx);
+    pushing.wait_for_the_links(cx);
+    assert_eq!(pushing.web.pushed_files(), ["client.rs"]);
+}
+
+#[gpui::test]
+fn try_again_asks_before_it_pushes_another_commit(cx: &mut TestAppContext) {
+    let pushing = Pushing::rejected_in_web(cx);
+    let (worktree, _) = pushing.web.arms_worktree();
+    fs::write(worktree.join("later.rs"), "later\n").unwrap();
+    git(&worktree, &["add", "later.rs"]);
+    git(&worktree, &["commit", "-q", "-m", "Later"]);
+    pushing.shown.click("push-try-again", cx);
+    pushing.shown.wait_for("push-and-open", cx);
+    assert!(pushing.web.pushed_files().is_empty());
+    pushing.shown.click("push-and-open", cx);
+    pushing.wait_for_the_links(cx);
+    assert_eq!(pushing.web.pushed_files(), ["client.rs", "later.rs"]);
 }

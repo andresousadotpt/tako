@@ -1,6 +1,8 @@
 use tako_protocol::ask::ErrorAskResult;
 use tako_protocol::git_host::NotReadyReason;
-use tako_protocol::pull_request::{CantOpenData, CantOpenReason, FailedStepReason, SendStep};
+use tako_protocol::pull_request::{
+    CantOpenData, CantOpenReason, DraftRepo, FailedStepReason, RepoProgress, SendStep,
+};
 use tako_protocol::types::SessionId;
 use tako_testkit::sample_failed_step;
 
@@ -134,6 +136,43 @@ fn push_anyway_after_an_arm_worked_shows_the_review_card(cx: &mut TestAppContext
     harness.takod.answer_again(method::PULL_REQUEST_OPEN);
     end_a_turn(&harness, cx);
     harness.click("push-anyway", cx);
+    assert_eq!(opens(&harness).len(), 1);
+    assert!(is_reviewing(&harness, cx));
+}
+
+fn rejected_after_the_commits(cx: &mut TestAppContext) -> (Harness, PullRequests) {
+    let harness = review(sample(), cx);
+    harness.click("push-and-open", cx);
+    let mut state = push_rejected();
+    for repo in &mut state.draft.repos {
+        repo.worktree_revision += 1;
+        repo.files_to_commit.clear();
+    }
+    let committed = |repo: &DraftRepo| RepoProgress {
+        worktree: repo.worktree.clone(),
+        doing: None,
+        done: Some(SendStep::Commit),
+    };
+    state.progress = state.draft.repos.iter().map(committed).collect();
+    state.draft.revision = 10;
+    hear(&harness, &state, cx);
+    (harness, state)
+}
+
+#[gpui::test]
+fn try_again_after_a_rejected_push_goes_on_with_takos_commits(cx: &mut TestAppContext) {
+    let (harness, _) = rejected_after_the_commits(cx);
+    harness.click("push-try-again", cx);
+    assert_eq!(opens(&harness).len(), 2);
+}
+
+#[gpui::test]
+fn try_again_doesnt_push_a_commit_you_didnt_see(cx: &mut TestAppContext) {
+    let (harness, mut state) = rejected_after_the_commits(cx);
+    state.draft.revision += 1;
+    state.draft.repos[SYNC_SERVICE].worktree_revision += 1;
+    hear(&harness, &state, cx);
+    harness.click("push-try-again", cx);
     assert_eq!(opens(&harness).len(), 1);
     assert!(is_reviewing(&harness, cx));
 }
